@@ -54,7 +54,7 @@ Prepares a booted emulator for one keyboard. `run` calls it for you.
 - `--out-dir` defaults to `out`.
 - `--booted` is the host's epoch seconds when the emulator came online. Without it, the time preparation started is used.
 
-Preparation attempts to disable Play Store updates, waits out system error dialogs after boot, sets up Chrome and the soft keyboard and checks the page URL.
+Preparation first waits for the device to finish booting, until `getprop sys.boot_completed` prints `1`, and fails after 360 seconds without it. Nothing else touches the device before then, and the wait counts against the preparation's time limit. It then attempts to disable Play Store updates, waits out system error dialogs after boot, sets up Chrome and the soft keyboard and checks the page URL.
 
 For `ja`, it adds Gboard's Japanese QWERTY layout and waits for this boot's dictionary load, at most 360 seconds after `--booted`. It then switches Gboard to Japanese and checks that typing `kyou` offers conversion candidates.
 
