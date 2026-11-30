@@ -1,0 +1,13 @@
+steps:
+  - uses: actions/checkout@v7
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+  - run: npm run build
+  - name: Run on emulator
+    timeout-minutes: 143
+    uses: portabletext/thumbjar/android@v1
+    with:
+      test: tests/ja.test.ts
+      keyboard: ja

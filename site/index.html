@@ -1,0 +1,639 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      thumbjar: test rich text editors against a real phone keyboard
+    </title>
+    <meta
+      name="description"
+      content="Test rich text editors against a real Android or iOS keyboard."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="logo-small.png" type="image/png" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #fcfcfb;
+        --text: #1a1a19;
+        --muted: #5c5c58;
+        --rule: #e4e3df;
+        --surface: #f4f3f0;
+        /* Amber #d97706, darkened for 4.5:1 text contrast on --bg. */
+        --accent: #b45309;
+        --focus: #d97706;
+        --sans:
+          system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+          sans-serif;
+        --mono:
+          ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas,
+          'Liberation Mono', monospace;
+        --text-width: 720px;
+        --code-width: 860px;
+        --s1: 8px;
+        --s2: 16px;
+        --s3: 24px;
+        --s4: 32px;
+        --s5: 40px;
+        --s6: 48px;
+        --s8: 64px;
+        --s10: 80px;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #141413;
+          --text: #ecebe8;
+          --muted: #a3a29d;
+          --rule: #2e2d2b;
+          --surface: #1d1d1b;
+          --accent: #f59e0b;
+          --focus: #f59e0b;
+        }
+      }
+
+      *,
+      *::before,
+      *::after {
+        box-sizing: border-box;
+      }
+
+      html {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 18px/1.6 var(--sans);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      /* Layout: one column, code may run wider than text. */
+      .section {
+        max-width: calc(var(--text-width) + 2 * var(--s3));
+        margin: 0 auto;
+        padding: var(--s8) var(--s3);
+        border-top: 1px solid var(--rule);
+      }
+
+      .hero {
+        border-top: 0;
+        padding-top: var(--s10);
+      }
+
+      .code {
+        margin: var(--s4) 0 0;
+      }
+
+      @media (min-width: 908px) {
+        .code {
+          margin-inline: calc((var(--text-width) - var(--code-width)) / 2);
+        }
+      }
+
+      /* Type */
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      h1 {
+        font-size: 44px;
+        line-height: 1.15;
+        font-weight: 700;
+        letter-spacing: -0.025em;
+        text-wrap: balance;
+      }
+
+      h2 {
+        font-size: 28px;
+        line-height: 1.25;
+        font-weight: 650;
+        margin-bottom: var(--s3);
+      }
+
+      h3 {
+        font-size: 18px;
+        line-height: 1.4;
+        font-weight: 650;
+        margin-bottom: var(--s1);
+      }
+
+      p + p {
+        margin-top: var(--s2);
+      }
+
+      a {
+        color: var(--accent);
+        text-decoration-thickness: 1px;
+        text-underline-offset: 3px;
+      }
+
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+
+      a:focus-visible,
+      button:focus-visible {
+        outline: 2px solid var(--focus);
+        outline-offset: 3px;
+        border-radius: 2px;
+      }
+
+      code {
+        font-family: var(--mono);
+        font-size: 0.875em;
+      }
+
+      p code,
+      li code {
+        padding: 1px 5px;
+        background: var(--surface);
+        border-radius: 4px;
+      }
+
+      /* Hero */
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: var(--s1);
+        margin-bottom: var(--s5);
+        font-size: 22px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+
+      .lede {
+        margin-top: var(--s3);
+        font-size: 20px;
+        color: var(--muted);
+      }
+
+      .install {
+        display: flex;
+        align-items: center;
+        gap: var(--s2);
+        margin-top: var(--s5);
+        padding: var(--s2) var(--s3);
+        border: 1px solid var(--rule);
+        border-radius: 6px;
+        background: var(--surface);
+      }
+
+      .install code {
+        flex: 1;
+        min-width: 0;
+        overflow-x: auto;
+        white-space: nowrap;
+        font-size: 16px;
+        color: var(--accent);
+      }
+
+      .install code::before {
+        content: '$ ';
+        color: var(--muted);
+        user-select: none;
+      }
+
+      .copy {
+        flex: none;
+        padding: var(--s1) var(--s2);
+        border: 1px solid var(--rule);
+        border-radius: 4px;
+        background: var(--bg);
+        color: var(--text);
+        font: 14px/1 var(--sans);
+        cursor: pointer;
+      }
+
+      .copy:hover {
+        border-color: var(--muted);
+      }
+
+      .links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--s3);
+        margin-top: var(--s3);
+        font-weight: 600;
+      }
+
+      /* Lists */
+      ul,
+      ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .cards {
+        display: grid;
+        gap: var(--s2);
+        margin-top: var(--s4);
+      }
+
+      .cards li {
+        padding: var(--s2) var(--s3);
+        border: 1px solid var(--rule);
+        border-radius: 6px;
+      }
+
+      .list li {
+        position: relative;
+        padding-left: var(--s4);
+      }
+
+      .list li + li {
+        margin-top: var(--s2);
+      }
+
+      ul.list li::before {
+        content: '';
+        position: absolute;
+        left: var(--s1);
+        top: 0.75em;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--muted);
+      }
+
+      .steps {
+        counter-reset: step;
+      }
+
+      .steps li::before {
+        counter-increment: step;
+        content: counter(step);
+        position: absolute;
+        left: 0;
+        top: 0;
+        font-weight: 650;
+        font-variant-numeric: tabular-nums;
+        color: var(--muted);
+      }
+
+      /* Code blocks */
+      .shiki {
+        margin: 0;
+        padding: var(--s3);
+        overflow-x: auto;
+        border: 1px solid var(--rule);
+        border-radius: 6px;
+        background: var(--surface) !important;
+        font: 15px/1.6 var(--mono);
+        tab-size: 2;
+      }
+
+      .shiki code {
+        font-size: inherit;
+      }
+
+      .shiki span {
+        color: var(--shiki-light);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .shiki span {
+          color: var(--shiki-dark);
+        }
+      }
+
+      figcaption {
+        margin-top: var(--s2);
+        font-size: 16px;
+        color: var(--muted);
+      }
+
+      @media (min-width: 908px) {
+        figcaption {
+          padding-inline: calc((var(--code-width) - var(--text-width)) / 2);
+        }
+      }
+
+      /* Platforms */
+      .columns {
+        display: grid;
+        gap: var(--s4);
+      }
+
+      @media (min-width: 640px) {
+        .columns {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+
+      /* Footer */
+      .footer {
+        padding-bottom: var(--s10);
+        font-size: 16px;
+        color: var(--muted);
+      }
+
+      .docs {
+        display: grid;
+        gap: var(--s1) var(--s3);
+        margin-top: var(--s3);
+      }
+
+      @media (min-width: 640px) {
+        .docs {
+          grid-template-columns: 1fr 1fr;
+        }
+      }
+
+      .meta {
+        display: flex;
+        gap: var(--s3);
+        margin-top: var(--s4);
+        padding-top: var(--s3);
+        border-top: 1px solid var(--rule);
+      }
+
+      @media (max-width: 600px) {
+        body {
+          font-size: 17px;
+        }
+
+        .section {
+          padding: var(--s6) var(--s2);
+        }
+
+        .hero {
+          padding-top: var(--s6);
+        }
+
+        h1 {
+          font-size: 32px;
+        }
+
+        h2 {
+          font-size: 24px;
+        }
+
+        .lede {
+          font-size: 18px;
+        }
+
+        .install {
+          padding: var(--s1) var(--s1) var(--s1) var(--s2);
+        }
+
+        .install code {
+          font-size: 15px;
+          white-space: normal;
+        }
+
+        .shiki {
+          padding: var(--s2);
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="section hero">
+      <p class="brand">
+        <img src="logo.png" alt="" width="32" height="40" />
+        <span>thumbjar</span>
+      </p>
+      <h1>Test rich text editors against a real Android or iOS keyboard.</h1>
+      <p class="lede">
+        Write a Vitest test that types on Gboard in an Android emulator, or the
+        iOS keyboard in the Simulator. Get back the text, the selection and
+        every input event your page saw.
+      </p>
+      <div class="install">
+        <code id="install">npm install --save-dev thumbjar vitest</code>
+        <button type="button" class="copy" data-copy="install" hidden>
+          Copy
+        </button>
+      </div>
+      <nav class="links" aria-label="Project">
+        <a href="https://github.com/portabletext/thumbjar#a-first-test"
+          >Get started</a
+        >
+        <a href="https://github.com/portabletext/thumbjar">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="section" aria-labelledby="why">
+        <h2 id="why">Why a real keyboard</h2>
+        <p>
+          A phone keyboard composes words, offers candidates and decides on its
+          own when to capitalise. It reacts when your page changes the DOM in
+          the middle of a word. Playwright and jsdom send synthetic events, so
+          none of that happens in a desktop test.
+        </p>
+        <ul class="cards">
+          <li>
+            <strong>Composition.</strong> Type <code>kyou</code> on Japanese
+            Gboard and pick 今日 from the candidates.
+          </li>
+          <li>
+            <strong>Capitalisation.</strong> Gboard decides whether a key types
+            a capital. Your test sees what it decided.
+          </li>
+          <li>
+            <strong>Enter and Delete.</strong> The action key and Backspace,
+            tapped on the keyboard, not dispatched.
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" aria-labelledby="test">
+        <h2 id="test">A test</h2>
+        <figure class="code">
+          <pre
+            class="shiki shiki-themes github-light github-dark"
+            style="
+              --shiki-light: #24292e;
+              --shiki-dark: #e1e4e8;
+              --shiki-light-bg: #fff;
+              --shiki-dark-bg: #24292e;
+            "
+            tabindex="0"
+          ><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">test</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'kyou converts to 今日'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">async</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">context</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=></span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
+<span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> run</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> await</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> runOnDevice</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(context, {</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    url: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'http://localhost:8765/editor.html'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    keyboard: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'ja'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    steps: [{type: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'compose'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, letters: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'kyou'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, commit: {candidate: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'今日'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}}],</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  })</span></span>
+<span class="line"></span>
+<span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">  expect</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(run.text).</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">toEqual</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'今日'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">)</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">})</span></span></code></pre>
+          <figcaption>
+            Each step taps keys on the keyboard. The test asserts on what the
+            page recorded.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="section" aria-labelledby="result">
+        <h2 id="result">What your test gets back</h2>
+        <ul class="list">
+          <li>The field’s text and selection at the end of the run.</li>
+          <li>
+            Every <code>beforeinput</code>, <code>input</code> and composition
+            event, each with the text and selection at that moment.
+          </li>
+          <li>
+            For each step, the keys thumbjar tapped and the events they caused.
+          </li>
+          <li>
+            When something goes wrong: the first step that didn’t finish,
+            screenshots and the keyboard’s layout. In CI, one
+            <code>verdict.json</code> that says which tests failed and where.
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" aria-labelledby="how">
+        <h2 id="how">How it works</h2>
+        <ol class="list steps">
+          <li>
+            Your page calls <code>recordInput</code> on the field. It records
+            what the browser sends.
+          </li>
+          <li>
+            thumbjar taps keys on Gboard in an Android emulator through
+            uiautomator2.
+          </li>
+          <li>
+            The text, selection and events come back to your test as one object.
+          </li>
+        </ol>
+      </section>
+
+      <section class="section" aria-labelledby="ci">
+        <h2 id="ci">CI</h2>
+        <p>
+          The <code>portabletext/thumbjar/android</code> action boots a pinned
+          emulator, runs one device test file, retries once on a fresh emulator
+          when the failure is the infrastructure’s, and uploads the diagnostics.
+        </p>
+        <figure class="code">
+          <pre
+            class="shiki shiki-themes github-light github-dark"
+            style="
+              --shiki-light: #24292e;
+              --shiki-dark: #e1e4e8;
+              --shiki-light-bg: #fff;
+              --shiki-dark-bg: #24292e;
+            "
+            tabindex="0"
+          ><code><span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">steps</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">uses</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">actions/checkout@v7</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">uses</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">actions/setup-node@v7</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    with</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      node-version</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">24</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npm ci</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npm run build</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">name</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">Run on emulator</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    timeout-minutes</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">143</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    uses</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">portabletext/thumbjar/android@v1</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    with</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      test</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">tests/ja.test.ts</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      keyboard</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">ja</span></span></code></pre>
+        </figure>
+      </section>
+
+      <section class="section" aria-labelledby="platforms">
+        <h2 id="platforms">Platforms</h2>
+        <div class="columns">
+          <div>
+            <h3>Android</h3>
+            <p>
+              Chrome and Gboard, English and Japanese QWERTY, on an API 36 Play
+              Store emulator.
+            </p>
+          </div>
+          <div>
+            <h3>iOS Simulator</h3>
+            <p>
+              Mobile Safari through Appium. Letters committed with Space or a
+              Japanese candidate; the rest of the steps skip.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="section footer">
+      <p>Built to make the Portable Text Editor robust on mobile keyboards.</p>
+      <nav aria-label="Docs">
+        <ul class="docs">
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/page.md"
+              >Setting up the page</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/vitest.md"
+              >Configuring Vitest</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/cases.md"
+              >Writing cases</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/running.md"
+              >Running tests</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/ci.md"
+              >CI on GitHub Actions</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/ios.md"
+              >iOS Simulator</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/host.md"
+              >Host setup</a
+            >
+          </li>
+        </ul>
+      </nav>
+      <p class="meta">
+        <a href="https://github.com/portabletext/thumbjar">GitHub</a>
+        <a href="https://www.npmjs.com/package/thumbjar">npm</a>
+        <a href="https://github.com/portabletext/thumbjar/blob/main/LICENSE"
+          >MIT</a
+        >
+      </p>
+    </footer>
+    <script>
+      for (const button of document.querySelectorAll('[data-copy]')) {
+        const source = document.getElementById(button.dataset.copy)
+        if (!source || !navigator.clipboard) {
+          continue
+        }
+        button.hidden = false
+        button.addEventListener('click', async () => {
+          await navigator.clipboard.writeText(source.textContent)
+          button.textContent = 'Copied'
+          setTimeout(() => (button.textContent = 'Copy'), 1500)
+        })
+      }
+    </script>
+  </body>
+</html>
