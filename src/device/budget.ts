@@ -198,6 +198,13 @@ export function prepDeadlineSeconds(keyboard: 'ja' | 'en'): number {
 
 export const COMMAND_READ_SECONDS = 10
 export const COMMAND_KILL_SECONDS = 5
+
+/**
+ * `thumbjar run`'s read of the project's page URL: Vitest resolves the config and its projects, running the config
+ * and its plugins' hooks, and closes. It usually takes about 1.5 seconds. The reader gets `COMMAND_KILL_SECONDS` to
+ * stop after it.
+ */
+export const PAGE_URL_READ_SECONDS = 60
 export const DIAGNOSTICS_SECONDS = 60
 export const PREP_ADB_SECONDS = 60
 export const PLAY_STORE_COMMAND_SECONDS = 8
@@ -268,10 +275,10 @@ export const RUNNER_SETUP_SECONDS = 30
 
 /**
  * The longest the CI step takes when every stage of `thumbjar run` hangs to its bound:
- * the runner setup, the boot wait, the cap read, the prep with its kill-after, the test file with its kill-after, the
- * device check and the final diagnostics, each with the time it gets to stop, plus one kill grace for each of
- * the eight `execute` calls, an upper bound because the diagnostics share one deadline. A step cap below this lets
- * the CI system cut the step off before thumbjar can report why it ended.
+ * the runner setup, the boot wait, the cap read, the page URL read, the prep with its kill-after, the test file with
+ * its kill-after, the device check and the final diagnostics, each with the time it gets to stop, plus one kill grace
+ * for each of the nine `execute` calls, an upper bound because the diagnostics share one deadline. A step cap below
+ * this lets the CI system cut the step off before thumbjar can report why it ended.
  *
  * @internal
  */
@@ -282,8 +289,9 @@ export function runStepWorstSeconds(
   return (
     RUNNER_SETUP_SECONDS +
     EMULATOR_BOOT_SECONDS +
-    8 * KILL_GRACE_SECONDS +
+    9 * KILL_GRACE_SECONDS +
     (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS) +
+    (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +
     prepWorstSeconds(keyboard) +
     deviceTestFileSeconds(testCount) +
     RUN_TEST_KILL_SECONDS +

@@ -20,6 +20,7 @@ import {
   COMMAND_READ_SECONDS,
   COMMAND_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
+  KILL_GRACE_SECONDS,
 } from '../device/budget.ts'
 import {processAlive} from '../process.test-support.ts'
 import * as processes from '../process.ts'
@@ -28,6 +29,13 @@ import {run} from './run.ts'
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
 }))
+
+// Taken before any test spies on it, so a spy a timed-out test left behind is never taken for it.
+const realSpawn = childProcesses.spawn
+
+// Every run starts the page URL read, a Node process that loads Vitest and the config, which takes seconds under
+// the full suite's load.
+vi.setConfig({testTimeout: 30_000})
 
 let lastRunExit: number | null = null
 // The PREP FAILED line `thumbjar prepare` logs for a real CI boot whose Gboard never loaded the dictionary.
@@ -44,7 +52,11 @@ const orphanRecorderBound =
   COMMAND_KILL_SECONDS +
   COMMAND_KILL_SECONDS
 
-const orphanTestTimeout = (5 + orphanRecorderBound + 1 + 10) * 1000
+// How long the run gets to start every stage, the page URL read's load of Vitest and the config included.
+const orphanStartSeconds = 15
+
+const orphanTestTimeout =
+  (orphanStartSeconds + orphanRecorderBound + 1 + 10) * 1000
 
 test(
   'bounds every stage after the run process group is killed',
@@ -94,10 +106,14 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
 `,
       )
       chmodSync(join(bin, 'adb'), 0o755)
+      writeFileSync(
+        join(directory, 'vitest.config.mjs'),
+        `export default {test:{projects:[{test:{name:'foo',provide:{thumbjarPageUrl:'http://localhost:8765/index.html'}}}]}}\n`,
+      )
       const bootstrap = join(directory, 'run.mjs')
       writeFileSync(
         bootstrap,
-        `process.argv=[process.argv[0],${JSON.stringify(fileURLToPath(new URL('../bin.ts', import.meta.url)))},'run','foo','--keyboard','en','--page-dir','.','--config','foo','--project','foo','--out-dir','out'];await import(${JSON.stringify(fileURLToPath(new URL('../bin.ts', import.meta.url)))})
+        `process.argv=[process.argv[0],${JSON.stringify(fileURLToPath(new URL('../bin.ts', import.meta.url)))},'run','foo','--keyboard','en','--page-dir','.','--config','vitest.config.mjs','--project','foo','--out-dir','out'];await import(${JSON.stringify(fileURLToPath(new URL('../bin.ts', import.meta.url)))})
 `,
       )
       const child = childProcesses.spawn(
@@ -132,7 +148,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
             ),
           ).toEqual(true)
         },
-        {timeout: 5000},
+        {timeout: orphanStartSeconds * 1000},
       )
       const killedAt = Date.now()
       const remaining = (seconds: number) =>
@@ -204,7 +220,7 @@ describe('thumbjar run', () => {
       {
         status: 0,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'pnpm exec vitest run --config vitest.android.config.ts --project device tests/ja.test.ts',
           'adb logcat -d -b crash',
           'adb shell dumpsys activity exit-info com.android.chrome',
@@ -220,7 +236,7 @@ describe('thumbjar run', () => {
       {
         status: 0,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en-textarea.test.ts',
           'adb logcat -d -b crash',
           'adb shell dumpsys activity exit-info com.android.chrome',
@@ -236,6 +252,157 @@ describe('thumbjar run', () => {
     ])
   })
 
+  test("prepares against the page the selected project provides, without running the config's global setup, and closes Vitest before the prep", async () => {
+    expect(
+      await controlledRun({
+        lang: 'en',
+        file: 'tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        config: vitestConfig([
+          `{test:{name:'unit',include:['android/tests/*.test.ts'],provide:{thumbjarPageUrl:'http://localhost:8765/unit.html'}}}`,
+          DEVICE_PROJECT,
+        ]),
+      }),
+    ).toEqual({
+      status: 0,
+      setupRan: false,
+      closed: true,
+      closedAtPrep: true,
+      leakedAtPrep: [],
+      calls: [
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
+        'adb logcat -d -b crash',
+        'adb shell dumpsys activity exit-info com.android.chrome',
+        'adb exec-out screencap -p',
+      ],
+      phases: [
+        'http server',
+        `tests start, tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+      ],
+      timing: ['BOOTED', 'CHECKED skipped', 'DONE'],
+    })
+  })
+
+  test('fails before any device work when the config has no such project, or the project provides no page URL', async () => {
+    expect([
+      await controlledRun({
+        lang: 'en',
+        file: 'tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        config: vitestConfig([
+          `{test:{name:'unit',include:['android/tests/*.test.ts']}}`,
+        ]),
+      }),
+      await controlledRun({
+        lang: 'en',
+        file: 'tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        config: vitestConfig([
+          `{test:{name:'device',include:['android/tests/*.test.ts'],globalSetup:['./global-setup.mjs']}}`,
+        ]),
+      }),
+      await controlledRun({
+        lang: 'en',
+        file: 'tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        config: "throw new Error('broken config')\n",
+      }),
+    ]).toEqual([
+      {
+        status: 1,
+        setupRan: false,
+        closed: true,
+        calls: [],
+        phases: [
+          'PREP FAILED: read the page URL of project device from vitest.android.config.ts: vitest.android.config.ts has no project named device, only unit',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped'],
+      },
+      {
+        status: 1,
+        setupRan: false,
+        closed: true,
+        calls: [],
+        phases: [
+          'PREP FAILED: read the page URL of project device from vitest.android.config.ts: project device in vitest.android.config.ts provides no thumbjarPageUrl; define it with deviceProject',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped'],
+      },
+      {
+        status: 1,
+        setupRan: false,
+        closed: false,
+        calls: [],
+        phases: [
+          'PREP FAILED: read the page URL of project device from vitest.android.config.ts: broken config',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped'],
+      },
+    ])
+  })
+
+  test("reads the page in the environment Vitest's CLI gives the test stage, and leaves it out of the run", async () => {
+    const result = await controlledRun({
+      lang: 'en',
+      file: 'tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: `const cli = process.env.VITEST === 'true' && process.env.TEST === 'true' && process.env.NODE_ENV === 'test'
+export default {test:{projects:[{test:{name:'device',provide:{thumbjarPageUrl:cli ? 'http://localhost:8765/index.html' : 'http://localhost:8765/development.html'}}}]}}
+`,
+    })
+    expect({
+      status: result.status,
+      leakedAtPrep: result.leakedAtPrep,
+      prep: result.calls[0],
+    }).toEqual({
+      status: 0,
+      leakedAtPrep: [],
+      prep: 'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+    })
+  })
+
+  test('fails before any device work when Vitest does not resolve the config within the deadline', async () => {
+    const pageUrlSeconds = 1
+    const started = Date.now()
+    const result = await controlledRun({
+      lang: 'en',
+      file: 'tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: HANGING_CONFIG,
+      pageUrlSeconds,
+    })
+    expect({
+      ...result,
+      inTime:
+        Date.now() - started <
+        (pageUrlSeconds + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) * 1000,
+    }).toEqual({
+      status: 1,
+      setupRan: false,
+      closed: false,
+      calls: [],
+      phases: [
+        'PREP FAILED: read the page URL of project device from vitest.android.config.ts: Vitest did not resolve the config within 1 seconds',
+      ],
+      timing: ['BOOTED', 'CHECKED skipped'],
+      inTime: true,
+    })
+  }, 15_000)
+
   test('reads `adb get-state` once the failed test stage ended, and leaves a reachable device unmarked', async () => {
     expect(
       await controlledRun({
@@ -248,7 +415,7 @@ describe('thumbjar run', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
@@ -277,7 +444,7 @@ describe('thumbjar run', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
@@ -314,7 +481,7 @@ describe('thumbjar run', () => {
       {
         status: 1,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'adb get-state',
         ],
         phases: ['http server', 'device check: device'],
@@ -323,7 +490,7 @@ describe('thumbjar run', () => {
       {
         status: 1,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'adb get-state',
         ],
         phases: ['http server', 'device check: lost'],
@@ -385,7 +552,7 @@ describe('thumbjar run after a prep that named its failure', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
@@ -414,7 +581,7 @@ describe('thumbjar run after a prep that named its failure', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
@@ -450,7 +617,7 @@ describe('thumbjar run on the retry after adb lost the device', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
@@ -476,7 +643,7 @@ describe('thumbjar run cut off by its run step', () => {
       }),
     ).toEqual({
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
       ],
       timing: ['BOOTED'],
@@ -493,7 +660,7 @@ describe('thumbjar run cut off by its run step', () => {
       }),
     ).toEqual({
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
       ],
       timing: ['BOOTED'],
@@ -517,7 +684,7 @@ describe('thumbjar run cut off by its run step', () => {
     ]).toEqual([
       {
         calls: [
-          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
           'adb get-state',
         ],
@@ -525,7 +692,7 @@ describe('thumbjar run cut off by its run step', () => {
       },
       {
         calls: [
-          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
           'adb get-state',
         ],
@@ -548,7 +715,7 @@ describe('thumbjar run with a device check that never completes', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
@@ -577,7 +744,7 @@ describe('thumbjar run with a device check that never completes', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/editor.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'pnpm exec vitest run --config vitest.android.config.ts --project device tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
@@ -648,9 +815,42 @@ test('returns 1 when run is stopped by SIGINT', async () => {
   expect(lastRunExit).toEqual(1)
 }, 15_000)
 
+test('returns 1 when run is stopped by SIGINT while Vitest resolves the config', async () => {
+  const started = Date.now()
+  const result = await controlledRun(
+    {
+      lang: 'en',
+      file: 'tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: HANGING_CONFIG,
+    },
+    {stopAt: 'page url', signal: 'SIGINT'},
+  )
+  expect({
+    status: result.status,
+    calls: result.calls,
+    phases: result.phases,
+    timing: result.timing,
+    inTime:
+      Date.now() - started < (COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) * 1000,
+  }).toEqual({
+    status: 1,
+    calls: [],
+    phases: [''],
+    timing: ['BOOTED'],
+    inTime: true,
+  })
+}, 15_000)
+
 function runOnDevice(options: {
   lang: string
   file: string
+  /** The source of the run's Vitest config, `vitestConfig()` unless given. */
+  config?: string
+  /** The page URL read's deadline, `PAGE_URL_READ_SECONDS` unless given. */
+  pageUrlSeconds?: number
   /** The lines an earlier boot's run left in `phases.log`, as the retry finds them. */
   earlierPhases?: string[]
   prep: number
@@ -777,7 +977,7 @@ esac
 async function interruptOnDevice(options: {
   lang: string
   file: string
-  stopAt: 'tests' | 'device check log'
+  stopAt: 'tests' | 'device check log' | 'page url'
   getState: 'device' | 'none'
   signal?: 'SIGTERM' | 'SIGINT'
   tests?: number
@@ -903,7 +1103,36 @@ function getStateAnswer(state: 'device' | 'none' | 'stalled' | 'hung') {
   return 'kill -STOP $PPID; echo offline'
 }
 
-function deviceTree(directory: string) {
+/** What Vitest's CLI sets before it resolves the config, Vite's `NODE_ENV` included. */
+const CLI_ENVIRONMENT = ['NODE_ENV', 'VITEST', 'TEST']
+
+/** A config whose plugin's `config` hook leaves `hanging`, then never settles and keeps its process alive. */
+const HANGING_CONFIG = `import {writeFileSync} from 'node:fs'
+export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[{test:{name:'device',provide:{thumbjarPageUrl:'http://localhost:8765/index.html'}}}]}}
+`
+
+/** A project as `deviceProject` returns it, with a page other than `editor.html`. */
+const DEVICE_PROJECT = `{test:{name:'device',include:['android/tests/*.test.ts'],globalSetup:['./global-setup.mjs'],provide:{thumbjarPageUrl:'http://localhost:8765/index.html'}}}`
+
+/**
+ * The run's Vitest config, `vitest.android.config.ts`: its global setup leaves `setup-ran` and its plugin leaves
+ * `closed` once Vitest closes, so a run can show it read the config without running setup and closed Vitest after.
+ */
+function vitestConfig(projects = [DEVICE_PROJECT]) {
+  return `import {writeFileSync} from 'node:fs'
+export default {plugins:[{name:'closed',closeBundle(){writeFileSync(new URL('closed', import.meta.url),'')}}],test:{projects:[${projects.join(',')}]}}
+`
+}
+
+function deviceTree(directory: string, config = vitestConfig()) {
+  writeFileSync(join(directory, 'package.json'), '{"type":"module"}')
+  writeFileSync(join(directory, 'vitest.android.config.ts'), config)
+  writeFileSync(
+    join(directory, 'global-setup.mjs'),
+    `import {writeFileSync} from 'node:fs'
+export default () => writeFileSync(new URL('setup-ran', import.meta.url), '')
+`,
+  )
   mkdirSync(join(directory, 'bin'))
   mkdirSync(join(directory, 'android/tests'), {recursive: true})
   writeFileSync(join(directory, 'android/tests/empty.test.ts'), '')
@@ -918,7 +1147,7 @@ function deviceTree(directory: string) {
 async function controlledRun(
   options: Parameters<typeof runOnDevice>[0],
   interruption?: {
-    stopAt: 'tests' | 'device check log'
+    stopAt: 'tests' | 'device check log' | 'page url'
     signal?: 'SIGTERM' | 'SIGINT'
   },
 ) {
@@ -933,10 +1162,12 @@ async function controlledRun(
   const directory = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
   const out = join(directory, 'android/out')
   const calls: string[] = []
+  let closedAtPrep: boolean | undefined
+  let leakedAtPrep: string[] | undefined
   const argv = process.argv
   const exitCode = process.exitCode
   try {
-    deviceTree(directory)
+    deviceTree(directory, options.config)
     runBootstrap(directory, options)
     mkdirSync(out, {recursive: true})
     if (options.earlierPhases !== undefined) {
@@ -957,11 +1188,21 @@ async function controlledRun(
       vi.stubEnv(name, undefined)
     }
     vi.stubEnv('NODE_PATH', '')
+    // Unset, as they are for `thumbjar run` from a shell or CI. Vitest's CLI sets all three, and Vite `NODE_ENV`.
+    for (const name of CLI_ENVIRONMENT) {
+      vi.stubEnv(name, undefined)
+    }
     Reflect.get(Module, '_initPaths')()
     vi.spyOn(process, 'cwd').mockReturnValue(directory)
-    vi.spyOn(childProcesses, 'spawn').mockReturnValue(
-      new childProcesses.ChildProcess(),
-    )
+    // Stubs the logcat recorder only; the page URL read's guard and reader really run.
+    vi.spyOn(childProcesses, 'spawn').mockImplementation(((
+      command: string,
+      args: readonly string[],
+      settings: childProcesses.SpawnOptions,
+    ) =>
+      args[0] === processes.entry('run/logcat')
+        ? new childProcesses.ChildProcess()
+        : realSpawn(command, args, settings)) as typeof childProcesses.spawn)
     vi.spyOn(childProcesses, 'spawnSync').mockImplementation(
       (command, args = []) => {
         expect([command, ...args]).toEqual(['adb', 'get-state'])
@@ -980,6 +1221,7 @@ async function controlledRun(
         }
       },
     )
+    const realExecute = processes.execute
     vi.spyOn(processes, 'execute').mockImplementation(
       async (command, args, settings) => {
         settings.signal?.throwIfAborted()
@@ -997,6 +1239,26 @@ async function controlledRun(
           'THUMBJAR_BOOTED',
         ]) {
           expect(settings.env?.[name]).toEqual(undefined)
+        }
+        if (args[0] === processes.entry('run/project')) {
+          if (interruption?.stopAt === 'page url') {
+            settings.signal?.addEventListener(
+              'abort',
+              () => {
+                heldStageAborted = true
+              },
+              {once: true},
+            )
+            // Signal only once the config's hook hangs, so the stop interrupts it.
+            void vi
+              .waitFor(
+                () =>
+                  expect(existsSync(join(directory, 'hanging'))).toEqual(true),
+                {timeout: 10_000},
+              )
+              .then(() => reached.resolve(), failure.reject)
+          }
+          return realExecute(command, args, settings)
         }
         let stdout = ''
         let status = 0
@@ -1037,6 +1299,12 @@ async function controlledRun(
             '8765',
           ])
         } else if (args[1] === 'prepare') {
+          closedAtPrep = existsSync(join(directory, 'closed'))
+          leakedAtPrep = CLI_ENVIRONMENT.filter(
+            (name) =>
+              process.env[name] !== undefined ||
+              settings.env?.[name] !== undefined,
+          )
           expect(args[args.indexOf('--out-dir') + 1]).toEqual(out)
           calls.push(
             `pnpm exec thumbjar ${args
@@ -1068,6 +1336,7 @@ async function controlledRun(
         }
         if (
           interruption !== undefined &&
+          interruption.stopAt !== 'page url' &&
           (interruption.stopAt === 'device check log'
             ? args[0] === processes.entry('run/check')
             : command !== 'adb' &&
@@ -1101,15 +1370,20 @@ async function controlledRun(
         return {status, stdout, stderr: ''}
       },
     )
-    running = run({
-      file: options.file,
-      keyboard: options.lang,
-      pageDir: join(directory, 'android/dist'),
-      config: 'vitest.android.config.ts',
-      project: 'device',
-      port: '8765',
-      out,
-    })
+    running = run(
+      {
+        file: options.file,
+        keyboard: options.lang,
+        pageDir: join(directory, 'android/dist'),
+        config: 'vitest.android.config.ts',
+        project: 'device',
+        port: '8765',
+        out,
+      },
+      options.pageUrlSeconds === undefined
+        ? {}
+        : {pageUrlSeconds: options.pageUrlSeconds},
+    )
     if (interruption !== undefined) {
       await Promise.race([
         reached.promise,
@@ -1128,6 +1402,13 @@ async function controlledRun(
     const status = await running
     return {
       status,
+      ...(options.config !== undefined
+        ? {
+            setupRan: existsSync(join(directory, 'setup-ran')),
+            closed: existsSync(join(directory, 'closed')),
+            ...(closedAtPrep === undefined ? {} : {closedAtPrep, leakedAtPrep}),
+          }
+        : {}),
       ...(options.missingVitest
         ? {
             vitestReason: readFileSync(join(out, 'vitest.log'), 'utf8').split(
@@ -1137,7 +1418,10 @@ async function controlledRun(
           }
         : {}),
       calls,
-      phases: readFileSync(join(out, 'phases.log'), 'utf8')
+      phases: (existsSync(join(out, 'phases.log'))
+        ? readFileSync(join(out, 'phases.log'), 'utf8')
+        : ''
+      )
         .trimEnd()
         .split('\n')
         .map((line) => line.replace(/^PHASE \d\d:\d\d:\d\d /, '')),

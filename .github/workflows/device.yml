@@ -31,7 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         # A run's cap covers `runStepWorstSeconds` from `thumbjar/vitest` for the row's file: 62 minutes for
-        # `ja` with 3 tests (59 worst) and 50 for `en` with 2 (46 worst). Composite steps take no cap of their own,
+        # `ja` with 3 tests (60 worst) and 50 for `en` with 2 (48 worst). Composite steps take no cap of their own,
         # so `actionMinutes` covers two runs, as with a retry, plus 4 for the jar, 9 for the emulator install, 5 for
         # the upload and 1 for the rest.
         include:

@@ -18,13 +18,13 @@ The jar goes to `node_modules/.cache/thumbjar/u2.jar` in the nearest directory w
 npx thumbjar run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project device
 ```
 
-Serves the page, prepares the device, runs one test file and collects diagnostics. It is the usual way to run device tests.
+Serves the page, prepares the device against the `pageUrl` of the project given by `--project`, runs one test file and collects diagnostics. It is the usual way to run device tests.
 
 - `<file>` is the test file to run.
 - `--keyboard` is `ja` or `en`.
-- `--page-dir` is the built page directory. It must contain `editor.html`.
+- `--page-dir` is the built page directory. It must contain the page the project's `pageUrl` names.
 - `--config` is the Vitest config file.
-- `--project` is the device project's name.
+- `--project` is the device project's name. `run` reads its `pageUrl` from the config before it prepares the device, in a separate process with the environment `vitest run` sets (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests. It fails when the config has no such project, the project has no `pageUrl`, or Vitest does not resolve the config within 60 seconds.
 - `--port` is the port to serve on. It defaults to `8765`.
 - `--out-dir` is where output goes. It defaults to `out`.
 

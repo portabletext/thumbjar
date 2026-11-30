@@ -3,6 +3,8 @@ import {prepDeadlines} from '../prepare/prepare.ts'
 import {
   countDeviceTests,
   CAPTURE_SEED_SECONDS,
+  COMMAND_KILL_SECONDS,
+  PAGE_URL_READ_SECONDS,
   DEVICE_STATE_READ_SECONDS,
   DEVICE_TEST_TIMEOUT_SECONDS,
   FAULT_READ_SECONDS,
@@ -167,17 +169,21 @@ test('accepts a declared count for data-driven device suites', () => {
 })
 
 describe(runStepWorstSeconds.name, () => {
-  test('adds the boot wait, the prep, the test file, the device check and the diagnostics, each with its time to stop', () => {
+  test('adds the boot wait, the page URL read, the prep, the test file, the device check and the diagnostics, each with its time to stop', () => {
     expect({
       en9: runStepWorstSeconds('en', 9),
       ja3: runStepWorstSeconds('ja', 3),
       en1: runStepWorstSeconds('en', 1),
-    }).toEqual({en9: 7382, ja3: 3483, en1: 2094})
+    }).toEqual({en9: 7449, ja3: 3550, en1: 2161})
   })
 })
 
-test('includes runner setup and the kill grace of all eight execute calls', () => {
-  expect(runStepWorstSeconds('en', 9) - 7336).toEqual(
-    RUNNER_SETUP_SECONDS + 8 * KILL_GRACE_SECONDS,
+test('includes runner setup and the kill grace of all nine execute calls', () => {
+  expect(runStepWorstSeconds('en', 9) - 7401).toEqual(
+    RUNNER_SETUP_SECONDS + 9 * KILL_GRACE_SECONDS,
   )
+})
+
+test('charges the page URL read its deadline and its time to stop', () => {
+  expect(PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS).toEqual(65)
 })
