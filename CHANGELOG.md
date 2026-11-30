@@ -1,5 +1,25 @@
 # thumbjar
 
+## 1.2.1
+
+### Patch Changes
+
+- [#23](https://github.com/portabletext/thumbjar/pull/23) [`9929492`](https://github.com/portabletext/thumbjar/commit/992949220fb0277afc24259c5526d8db12749965) Thanks [@christianhg](https://github.com/christianhg)! - fix: write GitHub summaries without explicit project wiring
+
+  The setup file `deviceProject` adds now appends each test file's outcome counts and table of tests to `$GITHUB_STEP_SUMMARY` when no `summaryFile` is given, so a GitHub Actions run gets them in its job summary without `summaryFile: process.env.GITHUB_STEP_SUMMARY`. A given `summaryFile` still wins, and nothing is written when neither is set.
+
+- [#19](https://github.com/portabletext/thumbjar/pull/19) [`ba0e864`](https://github.com/portabletext/thumbjar/commit/ba0e864f00f61b3ee48a67a8534cd508b60f555a) Thanks [@christianhg](https://github.com/christianhg)! - fix: retry a failed Japanese keyboard setup on Android
+
+  `thumbjar ci android retry` now retries once on a fresh emulator when Gboard's Japanese keyboard setup failed on a reachable device, as it already does when the Japanese dictionary never loads.
+
+- [#21](https://github.com/portabletext/thumbjar/pull/21) [`a7ee8ec`](https://github.com/portabletext/thumbjar/commit/a7ee8ec3a4f38a21de3205468cc3615652cfce1d) Thanks [@christianhg](https://github.com/christianhg)! - fix: wait for the device to finish booting before preparing it
+
+  `thumbjar prepare` now waits until `getprop sys.boot_completed` prints `1` before it reads or changes anything on the device, the Japanese boot capture included, and fails when it has not finished booting after 360 seconds, naming the device when adb reports its serial. The wait comes out of the prep's existing time limit. adb lists an emulator as `device` well before Android finished booting, and prepare then failed in confusing ways.
+
+- [#24](https://github.com/portabletext/thumbjar/pull/24) [`8e4489c`](https://github.com/portabletext/thumbjar/commit/8e4489c8ab250679b7be8ff93cfe1a832970b74c) Thanks [@christianhg](https://github.com/christianhg)! - fix: warm up the configured page instead of editor.html
+
+  `thumbjar run` and `thumbjar ci android run` now prepare the device against the `pageUrl` of the project given by `--project`, read from the Vitest config given by `--config`, instead of always `/editor.html`. They read it before any device work, in a separate process with the environment `vitest run` sets (`VITEST` and `TEST` set to `true`, `NODE_ENV` to `test` unless set), without running global setup or tests, and fail when the config has no such project, the project has no `pageUrl`, or Vitest does not resolve the config within 60 seconds. `runStepWorstSeconds` includes the read. A page with another name, such as `dist/index.html`, now works without other changes.
+
 ## 1.2.0
 
 ### Minor Changes
