@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>
+      thumbjar: test rich text editors against a real phone keyboard
+    </title>
+    <meta
+      name="description"
+      content="Test rich text editors against a real Android or iOS keyboard."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="logo-small.png" type="image/png" />
+    <style>
+      /* style.css */
+    </style>
+  </head>
+  <body>
+    <header class="section hero">
+      <p class="brand">
+        <img src="logo.png" alt="" width="32" height="40" />
+        <span>thumbjar</span>
+      </p>
+      <h1>Test rich text editors against a real Android or iOS keyboard.</h1>
+      <p class="lede">
+        Write a Vitest test that types on Gboard in an Android emulator, or the
+        iOS keyboard in the Simulator. Get back the text, the selection and
+        every input event your page saw.
+      </p>
+      <div class="install">
+        <code id="install">npm install --save-dev thumbjar vitest</code>
+        <button type="button" class="copy" data-copy="install" hidden>
+          Copy
+        </button>
+      </div>
+      <nav class="links" aria-label="Project">
+        <a href="https://github.com/portabletext/thumbjar#a-first-test"
+          >Get started</a
+        >
+        <a href="https://github.com/portabletext/thumbjar">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <section class="section" aria-labelledby="why">
+        <h2 id="why">Why a real keyboard</h2>
+        <p>
+          A phone keyboard composes words, offers candidates and decides on its
+          own when to capitalise. It reacts when your page changes the DOM in
+          the middle of a word. Playwright and jsdom send synthetic events, so
+          none of that happens in a desktop test.
+        </p>
+        <ul class="cards">
+          <li>
+            <strong>Composition.</strong> Type <code>kyou</code> on Japanese
+            Gboard and pick 今日 from the candidates.
+          </li>
+          <li>
+            <strong>Capitalisation.</strong> Gboard decides whether a key types
+            a capital. Your test sees what it decided.
+          </li>
+          <li>
+            <strong>Enter and Delete.</strong> The action key and Backspace,
+            tapped on the keyboard, not dispatched.
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" aria-labelledby="test">
+        <h2 id="test">A test</h2>
+        <figure class="code">
+          <!-- code:ts:test.ts -->
+          <figcaption>
+            Each step taps keys on the keyboard. The test asserts on what the
+            page recorded.
+          </figcaption>
+        </figure>
+      </section>
+
+      <section class="section" aria-labelledby="result">
+        <h2 id="result">What your test gets back</h2>
+        <ul class="list">
+          <li>The field’s text and selection at the end of the run.</li>
+          <li>
+            Every <code>beforeinput</code>, <code>input</code> and composition
+            event, each with the text and selection at that moment.
+          </li>
+          <li>
+            For each step, the keys thumbjar tapped and the events they caused.
+          </li>
+          <li>
+            When something goes wrong: the first step that didn’t finish,
+            screenshots and the keyboard’s layout. In CI, one
+            <code>verdict.json</code> that says which tests failed and where.
+          </li>
+        </ul>
+      </section>
+
+      <section class="section" aria-labelledby="how">
+        <h2 id="how">How it works</h2>
+        <ol class="list steps">
+          <li>
+            Your page calls <code>recordInput</code> on the field. It records
+            what the browser sends.
+          </li>
+          <li>
+            thumbjar taps keys on Gboard in an Android emulator through
+            uiautomator2.
+          </li>
+          <li>
+            The text, selection and events come back to your test as one object.
+          </li>
+        </ol>
+      </section>
+
+      <section class="section" aria-labelledby="ci">
+        <h2 id="ci">CI</h2>
+        <p>
+          The <code>portabletext/thumbjar/android</code> action boots a pinned
+          emulator, runs one device test file, retries once on a fresh emulator
+          when the failure is the infrastructure’s, and uploads the diagnostics.
+        </p>
+        <figure class="code">
+          <!-- code:yaml:ci.yml -->
+        </figure>
+      </section>
+
+      <section class="section" aria-labelledby="platforms">
+        <h2 id="platforms">Platforms</h2>
+        <div class="columns">
+          <div>
+            <h3>Android</h3>
+            <p>
+              Chrome and Gboard, English and Japanese QWERTY, on an API 36 Play
+              Store emulator.
+            </p>
+          </div>
+          <div>
+            <h3>iOS Simulator</h3>
+            <p>
+              Mobile Safari through Appium. Letters committed with Space or a
+              Japanese candidate; the rest of the steps skip.
+            </p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="section footer">
+      <p>Built to make the Portable Text Editor robust on mobile keyboards.</p>
+      <nav aria-label="Docs">
+        <ul class="docs">
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/page.md"
+              >Setting up the page</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/vitest.md"
+              >Configuring Vitest</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/cases.md"
+              >Writing cases</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/running.md"
+              >Running tests</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/ci.md"
+              >CI on GitHub Actions</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/ios.md"
+              >iOS Simulator</a
+            >
+          </li>
+          <li>
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/host.md"
+              >Host setup</a
+            >
+          </li>
+        </ul>
+      </nav>
+      <p class="meta">
+        <a href="https://github.com/portabletext/thumbjar">GitHub</a>
+        <a href="https://www.npmjs.com/package/thumbjar">npm</a>
+        <a href="https://github.com/portabletext/thumbjar/blob/main/LICENSE"
+          >MIT</a
+        >
+      </p>
+    </footer>
+    <script>
+      /* copy.js */
+    </script>
+  </body>
+</html>
