@@ -25,7 +25,7 @@ const USAGE = `Usage:
       What the Android GitHub action runs inside the emulator runner: \`thumbjar run\` with the same flags.
   thumbjar ci android retry [--out-dir out]
       After a failed \`thumbjar run\` in CI, read <out-dir>/timing.txt and exit 0 when the run should be retried once
-      on a fresh emulator: its emulator never booted, adb lost the device, or Gboard's Japanese dictionary never
+      on a fresh emulator: its emulator never booted, adb lost the device, or Gboard's Japanese setup failed or its dictionary never
       loaded. It then appends a \`RETRY\` line, so the retry's lines follow it. Exit 1 after any other failure, a test
       failure included, and after a retry.
   thumbjar ci android sdk-cache-key --api <level>

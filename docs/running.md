@@ -84,7 +84,7 @@ npx thumbjar ci android retry --out-dir out
 
 Decides, after a failed run in CI, whether to run once more on a fresh emulator. It reads `<out-dir>/timing.txt` and needs no device. `--out-dir` defaults to `out`.
 
-It exits with `0` when the emulator never booted, adb lost the device after boot, or Gboard's Japanese dictionary never loaded on a device that was still reachable. It then appends a `RETRY` line to `timing.txt`, so the retry's lines follow it. It exits with `1` after any other failure, a test failure included, and when `timing.txt` already holds a `RETRY` line. It prints one line saying why.
+It exits with `0` when the emulator never booted, adb lost the device after boot, or Gboard's Japanese keyboard setup failed or its dictionary never loaded on a device that was still reachable. It then appends a `RETRY` line to `timing.txt`, so the retry's lines follow it. It exits with `1` after any other failure, a test failure included, and when `timing.txt` already holds a `RETRY` line. It prints one line saying why.
 
 ## Artifacts
 
