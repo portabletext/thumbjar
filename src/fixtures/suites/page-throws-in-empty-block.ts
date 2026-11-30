@@ -6,7 +6,6 @@ test.fails('Scenario: The editor throws while kyou is typed into an empty block'
   const typing = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou'}],
   })
   await Promise.allSettled([typing, vi.runAllTimersAsync()])

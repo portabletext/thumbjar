@@ -47,7 +47,6 @@ export function openScratchKeyboard(
     {
       url: purposePageUrl(pageUrl, 'dictionary-check'),
       keyboard: 'en',
-      prefix: '',
     },
     connect,
     {},

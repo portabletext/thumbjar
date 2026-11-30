@@ -43,7 +43,7 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
 
 // The page's DevTools endpoint. On the first attempt `window.__state()` throws, the way the editor's
 // `getSnapshot` would, and the reply carries `exceptionDetails` instead of a value.
-const url = 'http://localhost:8765/editor.html?prefix='
+const url = 'http://localhost:8765/editor.html'
 vi.stubGlobal('fetch', () =>
   Promise.resolve({
     json: () =>

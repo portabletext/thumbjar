@@ -5,8 +5,7 @@ import type {RunOnDeviceOptions} from '../../steps.ts'
 const enterAfterFoo: RunOnDeviceOptions = {
   keyboard: 'en',
   url: 'http://localhost:8765/editor.html',
-  prefix: 'foo',
-  steps: [{type: 'enter'}],
+  steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
 }
 
 beforeEach(() => {
@@ -39,7 +38,7 @@ test.fails('Scenario: Expected failure', async (context) => {
 })
 
 test('Scenario: Inconclusive after input', async (context) => {
-  globalThis.gboardDevice.lostReads = [2, 2]
+  globalThis.gboardDevice.lostReads = [3, 3]
   const running = runOnDevice(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   await running
@@ -122,7 +121,7 @@ describe('A group', () => {
 
 describe('Another group', () => {
   test('Scenario: Passed in a group', async (context) => {
-    globalThis.gboardDevice.lostReads = [2, 2]
+    globalThis.gboardDevice.lostReads = [3, 3]
     const running = runOnDevice(context, enterAfterFoo)
     await Promise.allSettled([running, vi.runAllTimersAsync()])
     await running

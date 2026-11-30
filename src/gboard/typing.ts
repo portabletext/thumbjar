@@ -24,7 +24,7 @@ import {
   setCurrentUrl,
   targets,
 } from '../device/cdp.ts'
-import {localhostPort, prefixedPageUrl} from '../device/page-url.ts'
+import {localhostPort, openedPageUrl} from '../device/page-url.ts'
 import {RPCError, type Device} from '../device/u2.ts'
 import {
   currentInspection,
@@ -105,13 +105,13 @@ export type AttemptHooks = {
  */
 export async function runInChrome(
   name: string,
-  {url: pageUrl, keyboard, prefix, steps}: RunOnDeviceOptions,
+  {url: pageUrl, keyboard, steps}: RunOnDeviceOptions,
   connect: () => Promise<Device>,
   onStepFailure?: (error: unknown, records: StepRecord[]) => void,
   hooks?: AttemptHooks,
   onTaps?: (taps: StepTaps[]) => void,
 ): Promise<Run> {
-  const result: Record<string, unknown> = {url: pageUrl, prefix, steps}
+  const result: Record<string, unknown> = {url: pageUrl, steps}
   const records: StepRecord[] = []
   const writeRecords = () => {
     result.records = records
@@ -124,10 +124,11 @@ export async function runInChrome(
     }
   }
   let run: Run
+  let initialText: string | null = null
   try {
     const device = await openKeyboard(
       name,
-      {url: pageUrl, keyboard, prefix},
+      {url: pageUrl, keyboard},
       connect,
       result,
       hooks?.previousChrome,
@@ -138,6 +139,7 @@ export async function runInChrome(
       hooks,
       onTaps,
     })
+    initialText = outcome.initialText
     run = {
       steps: records,
       text: outcome.text,
@@ -176,7 +178,7 @@ export async function runInChrome(
   if (!steps.some((step) => step.type === 'page')) {
     throwOnUnexpectedDigit(
       run.text,
-      prefix +
+      (initialText ?? '') +
         steps
           .map((step) =>
             step.type === 'compose' ? (step.letters ?? step.text) : '',
@@ -219,11 +221,7 @@ function field(convert: () => string, fallback = UNPRINTABLE_ERROR): string {
 /** Open the page in Chrome, tap its field and wait until Gboard shows the keyboard's layout. */
 export async function openKeyboard(
   name: string,
-  {
-    url: pageUrl,
-    keyboard,
-    prefix,
-  }: Pick<RunOnDeviceOptions, 'url' | 'keyboard' | 'prefix'>,
+  {url: pageUrl, keyboard}: Pick<RunOnDeviceOptions, 'url' | 'keyboard'>,
   connect: () => Promise<Device>,
   result: Record<string, unknown>,
   previousChrome?: string[],
@@ -260,7 +258,7 @@ export async function openKeyboard(
     `uiautomator2 up: ${pyStr(info.productName)} ${pyRepr(await device.windowSize()).replace(/^\[(.*)\]$/, '($1)')}`,
   )
 
-  const url = prefixedPageUrl(pageUrl, prefix)
+  const url = openedPageUrl(pageUrl)
   setCurrentUrl(url)
   await openInChrome(url)
   phase('chrome launched')
@@ -390,6 +388,8 @@ async function runSteps(
     onTaps?: ((taps: StepTaps[]) => void) | undefined
   },
 ): Promise<{
+  /** The text at the boundary after the field took focus, before the first step. */
+  initialText: string | null
   state?: unknown
   text: string | null
   selection: GraphemeSelection | null
@@ -398,6 +398,7 @@ async function runSteps(
 }> {
   const taps: StepTaps[] = []
   let last = await readBoundary()
+  const initialText = last.state.text
   const firstEnd = last.state.events.length
   let eventsBefore = firstEnd
   for (const [index, step] of steps.entries()) {
@@ -454,6 +455,7 @@ async function runSteps(
   }
   result.state = last.state
   return {
+    initialText,
     text: last.state.text,
     ...(Object.hasOwn(last.state, 'state') ? {state: last.state.state} : {}),
     selection: last.selection,
@@ -555,15 +557,17 @@ async function runStep(
  * Throw a driver fault for a digit in `text` that `inputs` does not hold.
  *
  * The one place the driver reads the page's text to classify a fault. The symbol check classifies from
- * the tap's `beforeinput` instead. A digit neither the prefix nor the letters hold can only come from a
- * tap that landed as a long press on a key's number hint. An editor that produced one every time would
- * fault twice and fail the test, so a retry can only hide an editor that produces it intermittently.
+ * the tap's `beforeinput` instead. A digit that neither the field's text before the first step nor the
+ * letters hold can only come from a tap that landed as a long press on a key's number hint. A case with a
+ * page step is not checked, since an action may put any text in the field. An editor that produced one
+ * every time would fault twice and fail the test, so a retry can only hide an editor that produces it
+ * intermittently.
  */
 function throwOnUnexpectedDigit(text: string | null, inputs: string): void {
   const digit = unexpectedDigit(text, inputs)
   if (digit !== undefined) {
     throw new MistapError(
-      `mistap: digit ${digit} in typed text ${pyRepr(text)} that neither the prefix nor the letters hold`,
+      `mistap: digit ${digit} in typed text ${pyRepr(text)} that neither the starting text nor the letters hold`,
     )
   }
 }

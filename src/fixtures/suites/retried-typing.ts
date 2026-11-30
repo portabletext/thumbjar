@@ -5,7 +5,6 @@ test('Scenario: A call with its options first throws before the device', async (
   const options = {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   }
   const call = runOnDevice as unknown as (
@@ -26,7 +25,6 @@ test('Scenario: Typing kyou after a driver fault', async (context) => {
   const typing = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
   await vi.runAllTimersAsync()

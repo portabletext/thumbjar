@@ -17,7 +17,6 @@ test.fails('Scenario: A case reached after the test timed out', async (context) 
     lateCall = await runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
       steps: [{type: 'enter'}],
     }).catch((error: unknown) => error)
   } finally {

@@ -14,8 +14,11 @@ test("Scenario: Each step's record holds whether the field has focus, read in th
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'backspace'}, {type: 'enter'}],
+    steps: [
+      {type: 'page', action: 'load', args: 'foo'},
+      {type: 'backspace'},
+      {type: 'enter'},
+    ],
   })
   await vi.runAllTimersAsync()
   const run = await running
@@ -25,6 +28,15 @@ test("Scenario: Each step's record holds whether the field has focus, read in th
     evaluations: globalThis.gboardDevice.evaluations,
   }).toEqual({
     steps: [
+      {
+        type: 'page',
+        status: 'done',
+        textAfter: 'foo',
+        selectionAfter: {anchor: 3, focus: 3},
+        focusedAfter: true,
+        keys: [],
+        events: [],
+      },
       {
         type: 'backspace',
         status: 'done',
@@ -44,7 +56,14 @@ test("Scenario: Each step's record holds whether the field has focus, read in th
         events: [],
       },
     ],
-    evaluations: ['focused', 'focused', 'boundary', 'boundary', 'boundary'],
+    evaluations: [
+      'focused',
+      'focused',
+      'boundary',
+      'boundary',
+      'boundary',
+      'boundary',
+    ],
   })
 })
 
@@ -55,8 +74,12 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'backspace'}, {type: 'enter'}, {type: 'backspace'}],
+    steps: [
+      {type: 'page', action: 'load', args: 'foo'},
+      {type: 'backspace'},
+      {type: 'enter'},
+      {type: 'backspace'},
+    ],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
@@ -71,12 +94,22 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
     message: [
       'injected tap 3 was rejected',
       'Steps:',
-      "  1. backspace: done, textAfter 'fo', keys Delete",
-      "  2. enter: failed (Error: injected tap 3 was rejected), textAfter 'fo\\n', keys Enter",
-      '  3. backspace: skipped (step 2 failed), textAfter None, keys none',
+      "  1. page: done, textAfter 'foo', keys none",
+      "  2. backspace: done, textAfter 'fo', keys Delete",
+      "  3. enter: failed (Error: injected tap 3 was rejected), textAfter 'fo\\n', keys Enter",
+      '  4. backspace: skipped (step 3 failed), textAfter None, keys none',
     ].join('\n'),
     cause: 'Error: injected tap 3 was rejected',
     records: [
+      {
+        type: 'page',
+        status: 'done',
+        textAfter: 'foo',
+        selectionAfter: {anchor: 3, focus: 3},
+        focusedAfter: true,
+        keys: [],
+        events: [],
+      },
       {
         type: 'backspace',
         status: 'done',
@@ -99,7 +132,7 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
       {
         type: 'backspace',
         status: 'skipped',
-        reason: 'step 2 failed',
+        reason: 'step 3 failed',
         textAfter: null,
         selectionAfter: null,
         focusedAfter: null,
@@ -115,8 +148,7 @@ test("Scenario: The page is read into the failed step's record after the attempt
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
@@ -130,9 +162,19 @@ test("Scenario: The page is read into the failed step's record after the attempt
     message: [
       'attempt en-the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
       'Steps:',
-      "  1. enter: failed (DeadlineError: attempt en-the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s), textAfter 'foo\\n', keys Enter",
+      "  1. page: done, textAfter 'foo', keys none",
+      "  2. enter: failed (DeadlineError: attempt en-the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s), textAfter 'foo\\n', keys Enter",
     ].join('\n'),
     records: [
+      {
+        type: 'page',
+        status: 'done',
+        textAfter: 'foo',
+        selectionAfter: {anchor: 3, focus: 3},
+        focusedAfter: true,
+        keys: [],
+        events: [],
+      },
       {
         type: 'enter',
         status: 'failed',
@@ -150,12 +192,11 @@ test("Scenario: The page is read into the failed step's record after the attempt
 
 test("Scenario: A read after the failed step that does not answer leaves its text, selection and focus unread, and the error is the step's", async (context) => {
   globalThis.gboardDevice.rejectedTaps = [2]
-  globalThis.gboardDevice.hungReads = [2]
+  globalThis.gboardDevice.hungReads = [3]
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
@@ -171,17 +212,30 @@ test("Scenario: A read after the failed step that does not answer leaves its tex
     message: [
       'injected tap 2 was rejected',
       'Steps:',
-      '  1. enter: failed (Error: injected tap 2 was rejected), textAfter None, keys Enter',
+      "  1. page: done, textAfter 'foo', keys none",
+      '  2. enter: failed (Error: injected tap 2 was rejected), textAfter None, keys Enter',
     ].join('\n'),
     cause: 'Error: injected tap 2 was rejected',
     run: {
       test: "Scenario: A read after the failed step that does not answer leaves its text, selection and focus unread, and the error is the step's",
       fails: false,
       state: 'inconclusive',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason: 'the driver faulted after it sent input, so it was not retried',
     },
     records: [
+      {
+        type: 'page',
+        status: 'done',
+        textAfter: 'foo',
+        selectionAfter: {anchor: 3, focus: 3},
+        focusedAfter: true,
+        keys: [],
+        events: [],
+      },
       {
         type: 'enter',
         status: 'failed',
@@ -205,8 +259,7 @@ test("Scenario: A failed step read back before the test's deadline ends the call
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -224,10 +277,22 @@ test("Scenario: A failed step read back before the test's deadline ends the call
       test: "Scenario: A failed step read back before the test's deadline ends the call inconclusive",
       fails: false,
       state: 'inconclusive',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason: 'the driver faulted after it sent input, so it was not retried',
     },
     records: [
+      {
+        type: 'page',
+        status: 'done',
+        textAfter: 'foo',
+        selectionAfter: {anchor: 3, focus: 3},
+        focusedAfter: true,
+        keys: [],
+        events: [],
+      },
       {
         type: 'enter',
         status: 'failed',
@@ -246,14 +311,13 @@ test("Scenario: A failed step whose read back is still running at the test's dea
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.rejectedTaps = [2]
-  globalThis.gboardDevice.hungReads = [2]
+  globalThis.gboardDevice.hungReads = [3]
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -271,10 +335,22 @@ test("Scenario: A failed step whose read back is still running at the test's dea
       test: "Scenario: A failed step whose read back is still running at the test's deadline ends the call inconclusive, and the read is stopped",
       fails: false,
       state: 'inconclusive',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason: 'the driver faulted after it sent input, so it was not retried',
     },
     records: [
+      {
+        type: 'page',
+        status: 'done',
+        textAfter: 'foo',
+        selectionAfter: {anchor: 3, focus: 3},
+        focusedAfter: true,
+        keys: [],
+        events: [],
+      },
       {
         type: 'enter',
         status: 'failed',
@@ -298,8 +374,7 @@ test("Scenario: The test's deadline during a step that still runs ends the call 
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -312,13 +387,17 @@ test("Scenario: The test's deadline during a step that still runs ends the call 
     error: [
       'Error: test deadline',
       'Steps:',
-      '  1. enter: failed (Error: test deadline), textAfter None, keys Enter',
+      "  1. page: done, textAfter 'foo', keys none",
+      '  2. enter: failed (Error: test deadline), textAfter None, keys Enter',
     ].join('\n'),
     run: {
       test: "Scenario: The test's deadline during a step that still runs ends the call aborted",
       fails: false,
       state: 'aborted',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
     },
   })
 })
@@ -335,8 +414,7 @@ test("Scenario: A tap that times out after input, with the state read answered b
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -349,7 +427,10 @@ test("Scenario: A tap that times out after input, with the state read answered b
         test: "Scenario: A tap that times out after input, with the state read answered before the test's deadline, ends the call inconclusive and answered",
         fails: false,
         state: 'inconclusive',
-        taps: [{keys: ['Enter'], events: []}],
+        taps: [
+          {keys: [], events: []},
+          {keys: ['Enter'], events: []},
+        ],
         reason: 'the driver faulted after it sent input, so it was not retried',
         deviceAnswered: true,
       },
@@ -370,8 +451,7 @@ test("Scenario: A tap that times out after input, with the state read still runn
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -384,7 +464,10 @@ test("Scenario: A tap that times out after input, with the state read still runn
         test: "Scenario: A tap that times out after input, with the state read still running at the test's deadline, ends the call inconclusive and unconfirmed",
         fails: false,
         state: 'inconclusive',
-        taps: [{keys: ['Enter'], events: []}],
+        taps: [
+          {keys: [], events: []},
+          {keys: ['Enter'], events: []},
+        ],
         reason: 'the driver faulted after it sent input, so it was not retried',
         deviceUnconfirmed: true,
       },
@@ -404,8 +487,7 @@ test("Scenario: A pid read that times out, with the state read answered before t
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -440,8 +522,7 @@ test("Scenario: A pid read that times out, with the state read still running at 
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -472,8 +553,7 @@ test("Scenario: A rejected tap after input, with the failure dump done before th
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -486,7 +566,10 @@ test("Scenario: A rejected tap after input, with the failure dump done before th
         test: "Scenario: A rejected tap after input, with the failure dump done before the test's deadline, ends the call inconclusive",
         fails: false,
         state: 'inconclusive',
-        taps: [{keys: ['Enter'], events: []}],
+        taps: [
+          {keys: [], events: []},
+          {keys: ['Enter'], events: []},
+        ],
         reason: 'the driver faulted after it sent input, so it was not retried',
       },
     },
@@ -503,8 +586,7 @@ test("Scenario: A rejected tap after input, with the failure dump still running 
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -517,7 +599,10 @@ test("Scenario: A rejected tap after input, with the failure dump still running 
         test: "Scenario: A rejected tap after input, with the failure dump still running at the test's deadline, ends the call inconclusive",
         fails: false,
         state: 'inconclusive',
-        taps: [{keys: ['Enter'], events: []}],
+        taps: [
+          {keys: [], events: []},
+          {keys: ['Enter'], events: []},
+        ],
         reason: 'the driver faulted after it sent input, so it was not retried',
       },
     },
@@ -527,14 +612,13 @@ test("Scenario: A rejected tap after input, with the failure dump still running 
 test("Scenario: An exception in the page, with the read of the page done before the test's deadline, ends the call on the page's exception", async (context) => {
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
-  globalThis.gboardDevice.pageExceptionReads = [2]
+  globalThis.gboardDevice.pageExceptionReads = [3]
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -548,7 +632,10 @@ test("Scenario: An exception in the page, with the read of the page done before 
         test: "Scenario: An exception in the page, with the read of the page done before the test's deadline, ends the call on the page's exception",
         fails: false,
         state: 'page-exception',
-        taps: [{keys: ['Enter'], events: []}],
+        taps: [
+          {keys: [], events: []},
+          {keys: ['Enter'], events: []},
+        ],
         pageException:
           'Uncaught in `window.__state()`: Error: getSnapshot failed',
       },
@@ -559,15 +646,14 @@ test("Scenario: An exception in the page, with the read of the page done before 
 test("Scenario: An exception in the page, with the read of the page still running at the test's deadline, ends the call on the page's exception", async (context) => {
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
-  globalThis.gboardDevice.pageExceptionReads = [2]
-  globalThis.gboardDevice.hungReads = [3]
+  globalThis.gboardDevice.pageExceptionReads = [3]
+  globalThis.gboardDevice.hungReads = [4]
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -581,7 +667,10 @@ test("Scenario: An exception in the page, with the read of the page still runnin
         test: "Scenario: An exception in the page, with the read of the page still running at the test's deadline, ends the call on the page's exception",
         fails: false,
         state: 'page-exception',
-        taps: [{keys: ['Enter'], events: []}],
+        taps: [
+          {keys: [], events: []},
+          {keys: ['Enter'], events: []},
+        ],
         pageException:
           'Uncaught in `window.__state()`: Error: getSnapshot failed',
       },
@@ -598,15 +687,14 @@ test('Scenario: The outcome of a failed attempt is recorded before any diagnosti
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.hungDumpsAfterTap = [2]
-  globalThis.gboardDevice.hungReads = [2]
+  globalThis.gboardDevice.hungReads = [3]
   globalThis.gboardDevice.getState = 'hangs'
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -618,7 +706,10 @@ test('Scenario: The outcome of a failed attempt is recorded before any diagnosti
       test: 'Scenario: The outcome of a failed attempt is recorded before any diagnostic, so one that never answers changes nothing',
       fails: false,
       state: 'inconclusive',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason: 'the driver faulted after it sent input, so it was not retried',
       deviceUnconfirmed: true,
     },
@@ -639,8 +730,7 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -656,7 +746,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
       test: "Scenario: A tap that fails on adb's error for a lost device, from adb's CLI, ends the call device offline from that error alone, with the state read hanging at the test's deadline",
       fails: false,
       state: 'device-offline',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason:
         'adb lost the device, so it was not retried: adb shell input tap exited with 1: error: device offline',
     },
@@ -685,8 +778,7 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -702,7 +794,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
       test: "Scenario: A tap that fails on adb's error for a lost device, from adb's CLI, ends the call device offline from that error alone, with the failure dump hanging at the test's deadline",
       fails: false,
       state: 'device-offline',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason:
         'adb lost the device, so it was not retried: adb shell input tap exited with 1: error: device offline',
     },
@@ -729,8 +824,7 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -746,7 +840,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
       test: "Scenario: A tap that fails on adb's error for a lost device, from the adb server's `FAIL`, ends the call device offline from that error alone, with the state read hanging at the test's deadline",
       fails: false,
       state: 'device-offline',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason:
         'adb lost the device, so it was not retried: the adb server answered FAIL: device offline',
     },
@@ -774,8 +871,7 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -791,7 +887,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
       test: "Scenario: A tap that fails on adb's error for a lost device, from the adb server's `FAIL`, ends the call device offline from that error alone, with the failure dump hanging at the test's deadline",
       fails: false,
       state: 'device-offline',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason:
         'adb lost the device, so it was not retried: the adb server answered FAIL: device offline',
     },
@@ -817,8 +916,7 @@ test("Scenario: A timeout before any input, with the state read still running at
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -857,8 +955,7 @@ test("Scenario: A timeout before any input, with the failure dump still running 
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -896,8 +993,7 @@ test("Scenario: A timeout before any input, with the state read answering device
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -939,8 +1035,7 @@ test("Scenario: A timeout before any input, with the state read answering offlin
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -978,8 +1073,7 @@ test("Scenario: A rejected tap before any input, with the failure dump still run
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1011,8 +1105,7 @@ test("Scenario: A retry that refuses a Chrome that did not restart still ends th
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
@@ -1027,7 +1120,8 @@ test("Scenario: A retry that refuses a Chrome that did not restart still ends th
     message: [
       'injected dump was rejected',
       'Steps:',
-      "  1. enter: failed (Error: injected dump was rejected), textAfter 'foo', keys none",
+      "  1. page: done, textAfter 'foo', keys none",
+      "  2. enter: failed (Error: injected dump was rejected), textAfter 'foo', keys none",
     ].join('\n'),
     run: {
       test: "Scenario: A retry that refuses a Chrome that did not restart still ends the call on the first attempt's step records",
@@ -1047,8 +1141,7 @@ test("Scenario: A retry whose own step fails ends the call on its own step recor
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
@@ -1062,7 +1155,8 @@ test("Scenario: A retry whose own step fails ends the call on its own step recor
     message: [
       'injected tap 2 was rejected',
       'Steps:',
-      "  1. enter: failed (Error: injected tap 2 was rejected), textAfter 'foo', keys Enter",
+      "  1. page: done, textAfter 'foo', keys none",
+      "  2. enter: failed (Error: injected tap 2 was rejected), textAfter 'foo', keys Enter",
     ].join('\n'),
     attempts: ['attempt 1', 'attempt 2'],
   })
@@ -1077,8 +1171,7 @@ test("Scenario: A rejected tap before any input, with the failure dump done befo
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   )
   await vi.runAllTimersAsync()
@@ -1094,7 +1187,10 @@ test("Scenario: A rejected tap before any input, with the failure dump done befo
       test: "Scenario: A rejected tap before any input, with the failure dump done before the test's deadline, is retried and the call completes",
       fails: false,
       state: 'complete',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
     },
     calls: [
       'open chrome',
@@ -1132,8 +1228,7 @@ test("Scenario: A test deadline that reading adb's lost-device error itself abor
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1149,7 +1244,10 @@ test("Scenario: A test deadline that reading adb's lost-device error itself abor
       test: "Scenario: A test deadline that reading adb's lost-device error itself aborts still ends the call device offline, since the failure was already being classified",
       fails: false,
       state: 'device-offline',
-      taps: [{keys: ['Enter'], events: []}],
+      taps: [
+        {keys: [], events: []},
+        {keys: ['Enter'], events: []},
+      ],
       reason:
         'adb lost the device, so it was not retried: adb shell input tap exited with 1: error: device offline',
     },
@@ -1182,8 +1280,7 @@ test('Scenario: A test deadline that reading a pre-input timeout itself aborts e
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
-      steps: [{type: 'enter'}],
+      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1216,8 +1313,8 @@ test('Scenario: No diagnostic read sits between two inputs', async (context) => 
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [
+      {type: 'page', action: 'load', args: 'foo'},
       {type: 'backspace', times: 2},
       {type: 'compose', text: 'ab', commit: 'none'},
       {type: 'enter'},
@@ -1248,6 +1345,7 @@ test('Scenario: No diagnostic read sits between two inputs', async (context) => 
       'focused',
       'boundary',
       'boundary',
+      'boundary',
       'state',
       'boundary',
       'boundary',
@@ -1261,7 +1359,6 @@ test('Scenario: A candidate Gboard offers is tapped', async (context) => {
   const running = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
   await vi.runAllTimersAsync()
@@ -1283,7 +1380,6 @@ test('Scenario: A candidate Gboard does not offer fails the step instead of comm
   const running = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'enter'},
@@ -1317,7 +1413,6 @@ test("Scenario: '- ' in English text is typed on Gboard's symbol layout, which t
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', text: '- ', commit: 'none'},
       {type: 'compose', text: 'ab', commit: 'none'},
@@ -1352,7 +1447,6 @@ test("Scenario: ' -' in English text is typed in its order, reopening the symbol
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', text: ' -', commit: 'none'},
       {type: 'compose', text: 'k', commit: 'none'},
@@ -1387,7 +1481,6 @@ test("Scenario: '- ' in Japanese text is typed through the alphabet layout, the 
   const running = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: '- ', commit: 'none'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
@@ -1419,7 +1512,6 @@ test("Scenario: ' -' in Japanese text is typed in its order, reopening 記号キ
   const running = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', text: ' -', commit: 'none'},
       {type: 'compose', letters: 'k', commit: 'none'},
@@ -1456,7 +1548,6 @@ test("Scenario: '- -' in Japanese text is typed in its order, reopening 記号�
   const running = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', text: '- -', commit: 'none'},
       {type: 'compose', letters: 'k', commit: 'none'},
@@ -1496,7 +1587,6 @@ test("Scenario: '-  ' in Japanese text types both spaces on the numeric pad afte
   const running = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', text: '-  ', commit: 'none'},
       {type: 'compose', letters: 'k', commit: 'none'},
@@ -1535,7 +1625,6 @@ test("Scenario: ' ' in Japanese text is tapped on the numeric pad even when the 
   const running = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: ' ', commit: 'none'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
@@ -1564,7 +1653,6 @@ test("Scenario: ' ' in English text is tapped on the symbol layout even when the
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: ' ', commit: 'none'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()

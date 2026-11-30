@@ -1,11 +1,9 @@
 /**
- * The URL the driver opens: `url` with its `prefix` search parameter set to `prefix`. Chrome reports a
- * page target by the serialized URL, so the driver opens and matches this one string.
+ * The URL the driver opens: `url` as given, serialized. Chrome reports a page target by the serialized
+ * URL, so the driver opens and matches this one string.
  */
-export function prefixedPageUrl(url: string, prefix: string): string {
-  const pageUrl = new URL(url)
-  pageUrl.searchParams.set('prefix', prefix)
-  return pageUrl.href
+export function openedPageUrl(url: string): string {
+  return new URL(url).href
 }
 
 export function purposePageUrl(pageUrl: string, purpose: string): string {

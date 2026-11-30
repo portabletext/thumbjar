@@ -39,7 +39,6 @@ export async function prepareEnglishKeyboard(
           {
             url,
             keyboard: 'en',
-            prefix: '',
             steps: [{type: 'compose', letters: 'hello', commit: 'space'}],
           },
           connect,

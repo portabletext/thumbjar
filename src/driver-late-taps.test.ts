@@ -53,7 +53,6 @@ test(`runOnDevice keeps the taps of the retry when the first attempt reports aft
   const running = runOnDevice(context, {
     url,
     keyboard: 'en',
-    prefix: '',
     steps: [],
   })
   await vi.advanceTimersByTimeAsync(

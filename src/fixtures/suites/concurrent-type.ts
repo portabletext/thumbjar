@@ -4,8 +4,10 @@ import {driverRuns, runOnDevice, type RunOnDeviceOptions} from '../../driver.ts'
 const options: RunOnDeviceOptions = {
   keyboard: 'ja',
   url: 'http://localhost:8765/editor.html',
-  prefix: 'foo',
-  steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+  steps: [
+    {type: 'page', action: 'load', args: 'foo'},
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ],
 }
 
 // The test Vitest holds as current when each first test calls the driver.

@@ -14,7 +14,6 @@ test('Scenario: A page transport fault before input replays the whole case', asy
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'page', action: 'select', args: {offset: 0}},
       {type: 'enter'},
@@ -63,7 +62,6 @@ test('Scenario: A page transport fault in step five after input in step two is i
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'page', action: 'select'},
       {type: 'enter'},
@@ -111,12 +109,62 @@ test('Scenario: A page transport fault in step five after input in step two is i
   })
 })
 
+test('Scenario: A page-owned load runs after the field has focus and the typing starts at the next step', async (context) => {
+  const running = runOnDevice(context, {
+    keyboard: 'en',
+    url: 'http://localhost:8765/editor.html',
+    steps: [
+      {type: 'page', action: 'load', args: 'foo'},
+      {type: 'compose', letters: 'a', commit: 'none'},
+    ],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+  expect({
+    actions: globalThis.gboardDevice.pageActions,
+    tapsBefore: globalThis.gboardDevice.pageActionTaps,
+    calls: globalThis.gboardDevice.calls,
+    steps: run.steps,
+    text: run.text,
+  }).toEqual({
+    actions: ['window.__action("load", "foo")'],
+    tapsBefore: [1],
+    calls: [
+      'open chrome',
+      'attempt 1',
+      'tap field',
+      'tap A',
+      'force-stop chrome',
+    ],
+    steps: [
+      {
+        type: 'page',
+        status: 'done',
+        textAfter: 'foo',
+        selectionAfter: {anchor: 3, focus: 3},
+        focusedAfter: true,
+        events: [],
+        keys: [],
+      },
+      {
+        type: 'compose',
+        status: 'done',
+        textAfter: 'fooa',
+        selectionAfter: {anchor: 4, focus: 4},
+        focusedAfter: true,
+        events: [],
+        keys: ['A'],
+      },
+    ],
+    text: 'fooa',
+  })
+})
+
 test('Scenario: A page case may contain digits absent from keyboard inputs', async (context) => {
   globalThis.gboardDevice.rewrittenText = '7'
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'page', action: 'state', args: '7'}],
   })
   await vi.runAllTimersAsync()

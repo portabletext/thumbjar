@@ -120,8 +120,8 @@ export async function cdpEval(
 }
 
 async function cdpEvalOnce(expression: string): Promise<unknown> {
-  // Match the whole URL. An empty `prefix=` is a prefix of every other prefix, so a tab Chrome restored from an
-  // earlier test would otherwise match.
+  // Match the whole URL. A tab Chrome restored from an earlier test whose URL merely starts with this one
+  // would otherwise match.
   const page = (await targets(10)).find(
     (target) => target.type === 'page' && target.url === currentUrl,
   )

@@ -1100,7 +1100,7 @@ describe('a page exception in the read of a failed step', () => {
           outcome: 'failed',
           reason: 'Uncaught in `window.__state()`: Error: getSnapshot failed',
           firstDivergingStep: {
-            index: 0,
+            index: 1,
             type: 'compose',
             status: 'failed',
             reason: 'Error: injected tap 2 was rejected',
@@ -1108,7 +1108,10 @@ describe('a page exception in the read of a failed step', () => {
             events: [],
             textAfter: null,
           },
-          taps: [{keys: 0, events: 0}],
+          taps: [
+            {keys: 0, events: 0},
+            {keys: 0, events: 0},
+          ],
           artifacts: name.includes('retry') ? 6 : 3,
         })),
         {
@@ -1119,7 +1122,7 @@ describe('a page exception in the read of a failed step', () => {
           outcome: 'failed',
           reason: 'Uncaught in `window.__state()`: Error: getSnapshot failed',
           firstDivergingStep: {
-            index: 0,
+            index: 1,
             type: 'enter',
             status: 'failed',
             reason: 'Error: injected tap 2 was rejected',
@@ -1127,7 +1130,10 @@ describe('a page exception in the read of a failed step', () => {
             events: [],
             textAfter: null,
           },
-          taps: [{keys: 1, events: 0}],
+          taps: [
+            {keys: 0, events: 0},
+            {keys: 1, events: 0},
+          ],
           artifacts: 3,
         },
         {
@@ -1136,7 +1142,10 @@ describe('a page exception in the read of a failed step', () => {
           file: 'src/fixtures/suites/readback-page-exception.ts',
           name: 'Scenario: Another error in the read of a failed step stays a diagnostic, and the call still retries',
           outcome: 'passed',
-          taps: [{keys: 1, events: 0}],
+          taps: [
+            {keys: 0, events: 0},
+            {keys: 1, events: 0},
+          ],
           artifacts: 5,
         },
       ],
@@ -1266,7 +1275,7 @@ describe('the job summary', () => {
         '| 1 | Scenario: Passed | passed | 23.4 s |  |',
         "| 2 | Scenario: Failed | failed | 23.4 s | expected 'foo\\\\n' to deeply equal 'foo' |",
         '| 3 | Scenario: Expected failure | expected failure | 23.4 s |  |',
-        '| 4 | Scenario: Inconclusive after input | inconclusive | 23.4 s | read 2 of the page failed |',
+        '| 4 | Scenario: Inconclusive after input | inconclusive | 23.4 s | read 3 of the page failed |',
         '| 5 | Scenario: Device offline | device offline | 23.4 s | adb shell dumpsys input_method exited with 1: error: device offline |',
         '| 6 | Scenario: Driver fault | driver fault | 23.4 s | read 1 of the page failed |',
         '| 7 | Scenario: Inconclusive while the device answered | inconclusive | 23.4 s | read 1 of the page failed |',
@@ -1275,7 +1284,7 @@ describe('the job summary', () => {
         '| 10 | Scenario: Passed on its last call after a driver fault | passed | 23.4 s |  |',
         '| 11 | A group > Scenario: Passed in a group | passed | 23.4 s |  |',
         '| 12 | A group > Scenario: Expected failure in a group | expected failure | 23.4 s |  |',
-        '| 13 | Another group > Scenario: Passed in a group | inconclusive | 23.4 s | read 2 of the page failed |',
+        '| 13 | Another group > Scenario: Passed in a group | inconclusive | 23.4 s | read 3 of the page failed |',
         '| 14 | A group that runs nothing > Scenario: Skipped | not run |  |  |',
         '| 15 | A group that runs nothing > Scenario: Todo | not run |  |  |',
         '| 16 | A group that runs nothing > Scenario: A case Gboard cannot drive | not run |  |  |',
@@ -1284,11 +1293,11 @@ describe('the job summary', () => {
         '',
         'Could not check whether the device was reachable, so the device offline count can be too low.',
         '',
-        'Taps sent and page events for "Scenario: Failed":\n  step 1: sent Enter\n          page (none)',
+        'Taps sent and page events for "Scenario: Failed":\n  step 1: sent (none)\n          page (none)\n  step 2: sent Enter\n          page (none)',
         '',
-        'Taps sent and page events for "Scenario: Inconclusive after input":\n  step 1: sent Enter\n          page (none)',
+        'Taps sent and page events for "Scenario: Inconclusive after input":\n  step 1: sent (none)\n          page (none)\n  step 2: sent Enter\n          page (none)',
         '',
-        'Taps sent and page events for "Scenario: Passed in a group":\n  step 1: sent Enter\n          page (none)',
+        'Taps sent and page events for "Scenario: Passed in a group":\n  step 1: sent (none)\n          page (none)\n  step 2: sent Enter\n          page (none)',
         '',
         '',
       ].join('\n'),
@@ -1310,7 +1319,10 @@ describe('the job summary', () => {
             file: EVERY_OUTCOME,
             name: 'Scenario: Passed',
             outcome: 'passed',
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: ['en-passed-keyboard.xml', 'en-passed.json'],
           },
           {
@@ -1320,7 +1332,10 @@ describe('the job summary', () => {
             name: 'Scenario: Failed',
             outcome: 'failed',
             reason: "expected 'foo\\n' to deeply equal 'foo'",
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: ['en-failed-keyboard.xml', 'en-failed.json'],
           },
           {
@@ -1329,7 +1344,10 @@ describe('the job summary', () => {
             file: EVERY_OUTCOME,
             name: 'Scenario: Expected failure',
             outcome: 'expected failure',
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: [
               'en-expected-failure-keyboard.xml',
               'en-expected-failure.json',
@@ -1344,15 +1362,18 @@ describe('the job summary', () => {
             reason:
               'the driver faulted after it sent input, so it was not retried',
             firstDivergingStep: {
-              index: 0,
+              index: 1,
               type: 'enter',
               status: 'failed',
-              reason: 'Error: read 2 of the page failed',
+              reason: 'Error: read 3 of the page failed',
               keys: ['Enter'],
               events: [],
               textAfter: null,
             },
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: [
               'en-inconclusive-after-input-fail.xml',
               'en-inconclusive-after-input-keyboard.xml',
@@ -1425,7 +1446,10 @@ describe('the job summary', () => {
             file: EVERY_OUTCOME,
             name: 'Scenario: Passed on its last call after a driver fault',
             outcome: 'passed',
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: [
               'en-passed-on-its-last-call-after-a-driver-fault-fail.xml',
               'en-passed-on-its-last-call-after-a-driver-fault-keyboard.xml',
@@ -1442,7 +1466,10 @@ describe('the job summary', () => {
             file: EVERY_OUTCOME,
             name: 'A group > Scenario: Passed in a group',
             outcome: 'passed',
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: [
               'en-passed-in-a-group-keyboard.xml',
               'en-passed-in-a-group.json',
@@ -1454,7 +1481,10 @@ describe('the job summary', () => {
             file: EVERY_OUTCOME,
             name: 'A group > Scenario: Expected failure in a group',
             outcome: 'expected failure',
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: [
               'en-expected-failure-in-a-group-keyboard.xml',
               'en-expected-failure-in-a-group.json',
@@ -1469,15 +1499,18 @@ describe('the job summary', () => {
             reason:
               'the driver faulted after it sent input, so it was not retried',
             firstDivergingStep: {
-              index: 0,
+              index: 1,
               type: 'enter',
               status: 'failed',
-              reason: 'Error: read 2 of the page failed',
+              reason: 'Error: read 3 of the page failed',
               keys: ['Enter'],
               events: [],
               textAfter: null,
             },
-            taps: [{keys: 1, events: 0}],
+            taps: [
+              {keys: 0, events: 0},
+              {keys: 1, events: 0},
+            ],
             artifacts: [
               'en-passed-in-a-group-fail.xml',
               'en-passed-in-a-group-keyboard.xml',
@@ -1636,8 +1669,8 @@ describe('the taps a failed test prints', () => {
         ],
       },
       stderr: [
-        'Taps sent and page events for "Scenario: Ordinary failure":\n  step 1: sent Enter\n          page (none)',
-        'Taps sent and page events for "Scenario: Unexpected pass":\n  step 1: sent Enter\n          page (none)',
+        'Taps sent and page events for "Scenario: Ordinary failure":\n  step 1: sent (none)\n          page (none)\n  step 2: sent Enter\n          page (none)',
+        'Taps sent and page events for "Scenario: Unexpected pass":\n  step 1: sent (none)\n          page (none)\n  step 2: sent Enter\n          page (none)',
         '',
       ].join('\n'),
     })
@@ -1722,7 +1755,15 @@ test('classified mistaps under runOnDevice', async () => {
         state: 'passed',
       },
       {
-        name: 'Scenario: a digit already in the prefix counts as an editor result',
+        name: 'Scenario: a digit a load step put in the field counts as an editor result',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a digit the page created on load counts as an editor result',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a digit a long press typed after page-created digits is a mistap',
         state: 'passed',
       },
     ],
@@ -1748,7 +1789,7 @@ test('test.fails cannot hide repeated mistaps', async () => {
     },
   ])
   expect(result.errors).toEqual([
-    "In \"Scenario: inconclusive _ cannot be an expected failure\" the driver ended inconclusive: mistap: key 'Dash' typed '_' instead of '-'. In \"Scenario: inconclusive 7 cannot be an expected failure\" the driver ended inconclusive: mistap: digit 7 in typed text '7' that neither the prefix nor the letters hold. These tests are marked `test.fails`, which counts any error as the expected failure, so they say nothing about the editor.",
+    "In \"Scenario: inconclusive _ cannot be an expected failure\" the driver ended inconclusive: mistap: key 'Dash' typed '_' instead of '-'. In \"Scenario: inconclusive 7 cannot be an expected failure\" the driver ended inconclusive: mistap: digit 7 in typed text '7' that neither the starting text nor the letters hold. These tests are marked `test.fails`, which counts any error as the expected failure, so they say nothing about the editor.",
   ])
 }, 30_000)
 
@@ -1770,6 +1811,10 @@ test('page actions share whole-case retry and input boundaries', async () => {
       },
       {
         name: 'Scenario: A page transport fault in step five after input in step two is inconclusive',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: A page-owned load runs after the field has focus and the typing starts at the next step',
         state: 'passed',
       },
       {
@@ -1823,7 +1868,10 @@ describe('verdict.json', () => {
           file: 'src/fixtures/suites/verdict-calls.ts',
           name: 'Scenario: Two calls',
           outcome: 'passed',
-          taps: [{keys: 1, events: 0}],
+          taps: [
+            {keys: 0, events: 0},
+            {keys: 1, events: 0},
+          ],
           artifacts: [
             'en-two-calls-keyboard.xml',
             'en-two-calls.json',

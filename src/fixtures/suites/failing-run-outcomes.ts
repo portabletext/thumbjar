@@ -11,8 +11,11 @@ test.fails('Scenario: Backspace and Enter after foo', async (context) => {
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'backspace'}, {type: 'enter'}],
+    steps: [
+      {type: 'page', action: 'load', args: 'foo'},
+      {type: 'backspace'},
+      {type: 'enter'},
+    ],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running
@@ -31,8 +34,7 @@ test.fails('Scenario: Enter after foo', async (context) => {
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running

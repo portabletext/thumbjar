@@ -13,7 +13,7 @@ import {
   vi,
 } from 'vitest'
 import {adb} from '../device/adb.ts'
-import {prefixedPageUrl} from '../device/page-url.ts'
+import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, type Device} from '../device/u2.ts'
 import {recordInput} from '../page.ts'
 import type {RunOnDeviceOptions} from '../steps.ts'
@@ -157,7 +157,7 @@ describe(keyboardState.name, () => {
 describe(openInChrome.name, () => {
   test('the device shell hands Chrome the whole URL, query, fragment and all', async () => {
     await openInChrome(
-      prefixedPageUrl('http://localhost:8765/editor.html?mode=a#field', 'あ'),
+      openedPageUrl('http://localhost:8765/editor.html?mode=a#field'),
     )
 
     expect(
@@ -169,7 +169,7 @@ describe(openInChrome.name, () => {
         '-a',
         'android.intent.action.VIEW',
         '-d',
-        'http://localhost:8765/editor.html?mode=a&prefix=%E3%81%82#field',
+        'http://localhost:8765/editor.html?mode=a#field',
         'com.android.chrome',
       ],
     ])
@@ -346,7 +346,7 @@ describe(runInChrome.name, () => {
       'cdp typeof window.__state',
       "cdp typeof window.__field === 'function' && window.__field() !== null",
       'cdp location.href',
-      'phase page loaded: https://example.test/textarea.html?prefix=',
+      'phase page loaded: https://example.test/textarea.html',
       "phase before field lookup: {'package': 'com.android.chrome', 'activity': 'Main', 'pid': 1}",
       'cdp FIELD_RECT',
       "phase field rect {'x': 110, 'y': 60, 'devicePixelRatio': 1, 'innerHeight': 768, 'screenHeight': 768}, tapping 110,60 on 1080x2400",
@@ -1051,7 +1051,7 @@ describe(runInChrome.name, () => {
 
     const run = await runInChrome(
       'enter',
-      {...runOptions, prefix: 'foo', steps: [{type: 'enter'}]},
+      {...runOptions, steps: [{type: 'enter'}]},
       connectGboard,
     )
 
@@ -1134,7 +1134,7 @@ describe(runInChrome.name, () => {
 
     const run = await runInChrome(
       'enter',
-      {...runOptions, prefix: 'foo', steps: [{type: 'enter'}]},
+      {...runOptions, steps: [{type: 'enter'}]},
       connectGboard,
     )
 
@@ -1210,7 +1210,6 @@ describe(runInChrome.name, () => {
       {
         ...runOptions,
         keyboard: 'ja',
-        prefix: '👍🏽foo',
         steps: [{type: 'backspace'}, {type: 'backspace', times: 2}],
       },
       connectGboard,
@@ -1384,7 +1383,6 @@ describe(runInChrome.name, () => {
         {
           ...runOptions,
           keyboard,
-          prefix: 'foo',
           steps: [{type: 'compose', letters: 'k', commit: 'none'}],
         },
         connectGboard,
@@ -1403,11 +1401,7 @@ describe(runInChrome.name, () => {
     fake.opened = () => loadGboardTextareaPage('foo', 'en-keyboard.xml')
 
     expect(
-      await runInChrome(
-        'no-steps',
-        {...runOptions, prefix: 'foo', steps: []},
-        connectGboard,
-      ),
+      await runInChrome('no-steps', {...runOptions, steps: []}, connectGboard),
     ).toEqual({
       steps: [],
       text: 'foo',
@@ -1426,7 +1420,7 @@ describe(runInChrome.name, () => {
 
     const run = await runInChrome(
       'pre-events',
-      {...runOptions, prefix: 'foo', steps: [{type: 'enter'}]},
+      {...runOptions, steps: [{type: 'enter'}]},
       connectGboard,
     )
 
@@ -1500,7 +1494,6 @@ describe(runInChrome.name, () => {
       'late-events',
       {
         ...runOptions,
-        prefix: 'foo',
         steps: [{type: 'backspace'}, {type: 'enter'}],
       },
       connectGboard,
@@ -1657,7 +1650,6 @@ describe(runInChrome.name, () => {
         'no-enter',
         {
           ...runOptions,
-          prefix: 'foo',
           steps: [{type: 'backspace'}, {type: 'enter'}, {type: 'backspace'}],
         },
         connectGboard,
@@ -1727,14 +1719,13 @@ describe(runInChrome.name, () => {
 const options: RunOnDeviceOptions = {
   url: 'https://example.test/textarea.html',
   keyboard: 'en',
-  prefix: '',
   steps: [],
 }
 
 /** A page that runs `recordInput` with no field and renders its `textarea` on the `sleeps`th sleep after. */
 function loadLateFieldPage(sleeps: number): void {
   const {window} = new JSDOM('', {
-    url: prefixedPageUrl(options.url, ''),
+    url: openedPageUrl(options.url),
     runScripts: 'outside-only',
   })
   Object.defineProperty(window.screen, 'height', {value: 768})
@@ -1777,7 +1768,7 @@ function rerenderField(): void {
 function loadNamedTextareaPage(): void {
   const {window} = new JSDOM(
     '<div contenteditable="true">bar</div><textarea>foo</textarea>',
-    {url: prefixedPageUrl(options.url, ''), runScripts: 'outside-only'},
+    {url: openedPageUrl(options.url), runScripts: 'outside-only'},
   )
   Object.defineProperty(window.screen, 'height', {value: 768})
   window.document.querySelector('div')!.getBoundingClientRect = () =>
@@ -1795,25 +1786,25 @@ function loadNamedTextareaPage(): void {
 const runOptions = {
   url: 'https://example.test/textarea.html',
   keyboard: 'en' as const,
-  prefix: '',
 }
 
 /**
- * A page with a `textarea` the page names, seeded with `prefix`, under a Gboard that shows `keyboard`.
+ * A page with a `textarea` the page names, holding `text` when it loads, under a Gboard that shows
+ * `keyboard`.
  * Tapping its Enter or Delete key edits the `textarea` at its caret the way Chrome does for Gboard's key.
  */
 function loadGboardTextareaPage(
-  prefix: string,
+  text: string,
   keyboard: string,
   editDump: (xml: string) => string = (xml) => xml,
 ): void {
   const {window} = new JSDOM('<textarea></textarea>', {
-    url: prefixedPageUrl(runOptions.url, prefix),
+    url: openedPageUrl(runOptions.url),
     runScripts: 'outside-only',
   })
   Object.defineProperty(window.screen, 'height', {value: 768})
   const field = window.document.querySelector('textarea')!
-  field.value = prefix
+  field.value = text
   field.getBoundingClientRect = () => new window.DOMRect(10, 20, 200, 80)
   fake.window = window as unknown as Window & typeof globalThis
   const dump = editDump(

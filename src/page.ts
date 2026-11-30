@@ -45,7 +45,8 @@ const EVENT_TYPES = [
  * driver types into. With `field`, events are recorded on the field with its text at each event, and
  * `window.__state()` returns `{text, events}`.
  *
- * A page seeds the field and then leaves it to the keyboard. A page that controls it, writing its
+ * The page sets up the field's starting text itself, when it loads or in an action a page step calls,
+ * and then leaves the field to the keyboard. A page that controls it, writing its
  * `value` back from its own state on each input the way a React `value` prop does, restarts Gboard's
  * composition: it nested 7 of 8 Japanese compositions on a `textarea`.
  *
@@ -65,13 +66,18 @@ const EVENT_TYPES = [
  * import {recordInput} from 'thumbjar/page'
  *
  * const field = document.querySelector<HTMLElement>('[contenteditable]')!
- * field.textContent = new URL(location.href).searchParams.get('prefix') ?? ''
  *
  * recordInput({
  *   field,
  *   getText: () => field.textContent,
  *   getState: () => ({length: field.textContent?.length ?? 0}),
  *   actions: {
+ *     load: (text) => {
+ *       field.textContent = String(text)
+ *       // Put the caret after the text, where the keyboard types next.
+ *       getSelection().selectAllChildren(field)
+ *       getSelection().collapseToEnd()
+ *     },
  *     clear: () => {
  *       field.textContent = ''
  *     },

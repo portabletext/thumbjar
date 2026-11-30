@@ -15,8 +15,7 @@
     import {recordInput} from './page.js'
 
     const field = document.getElementById('ed')
-    let value = new URL(location.href).searchParams.get('prefix') ?? ''
-    field.textContent = value
+    let value = ''
     field.addEventListener('beforeinput', (event) => {
       value += event.data ?? ''
     })

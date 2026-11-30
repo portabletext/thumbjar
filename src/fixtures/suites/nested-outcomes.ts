@@ -13,7 +13,6 @@ describe('outer', () => {
       const running = runOnDevice(context, {
         keyboard: 'en',
         url: 'http://localhost:8765/editor.html',
-        prefix: '',
         steps: [{type: 'enter'}],
       })
       await vi.runAllTimersAsync()
@@ -45,7 +44,6 @@ describe('first', () => {
     const running = runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'enter'}],
     }).catch(() => {})
     await vi.runAllTimersAsync()

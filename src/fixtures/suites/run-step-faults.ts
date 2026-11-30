@@ -128,7 +128,7 @@ function pageReply(expression: string): unknown {
     return true
   }
   if (expression === 'location.href') {
-    return 'http://localhost:8765/editor.html?prefix=foo'
+    return 'http://localhost:8765/editor.html'
   }
   if (expression === FIELD_FOCUSED) {
     return true

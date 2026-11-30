@@ -274,7 +274,6 @@ let previousRun: Promise<void> = Promise.resolve()
  *   const run = await runOnDevice(context, {
  *     url: 'http://localhost:8765/editor.html',
  *     keyboard: 'en',
- *     prefix: '',
  *     steps: [
  *       {type: 'compose', letters: 'kyou', commit: 'none'},
  *       {type: 'enter'},

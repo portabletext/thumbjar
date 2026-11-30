@@ -10,7 +10,6 @@ test('compose and clear', async (context) => {
   const run = await runOnDevice(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
-    prefix: '',
     steps: [
       {type: 'compose', letters: 'kyou', commit: 'none'},
       {type: 'enter'},
@@ -31,7 +30,6 @@ The options are these.
 
 - `url` is the page to open. A `localhost` port is forwarded to the device with `adb reverse`.
 - `keyboard` is `'ja'` for Gboard's Japanese QWERTY layout or `'en'` for English.
-- `prefix` is the text the field holds before the first step. Use `''` for an empty field. See [page.md](page.md#the-prefix).
 - `steps` is the list of steps.
 
 Calls drive the device one at a time, in the order they were made. Time spent waiting for earlier calls counts against the calling test's timeout.
@@ -54,9 +52,40 @@ Before touching the device, `runOnDevice` checks that it can drive every step. I
 
 ## Page steps
 
-A page step awaits the handler registered under `action` in `recordInput({actions})`. `args` is any JSON value. A step without `args` passes `null`.
+A page step awaits the handler registered under `action` in `recordInput({actions})`. The page names its actions, and thumbjar defines none. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and Gboard sees the DOM, as soon as it resolves.
 
-An unknown action or a handler that throws is a page exception. It is never retried, and the setup file fails the test file. Cases with page steps skip the check for unexpected digits in the final text, since an action may put any text in the field.
+An unknown action fails with `Unknown page action: <name>`, and a handler that throws fails with its error. Either is a page exception. It is never retried, and the setup file fails the test file. Cases with page steps skip the check for unexpected digits in the final text, since an action may put any text in the field. iOS does not run page steps yet and skips such a case (see [ios.md](ios.md)).
+
+## Starting from existing content
+
+`runOnDevice` has no starting-text option. Type the text with a `compose` step, create it in the page when it loads, or load it with a page step (see [page.md](page.md#starting-text)). A page with a `load` action:
+
+```ts
+recordInput({
+  field,
+  getText: () => field.textContent,
+  actions: {
+    load: async (text) => {
+      field.textContent = String(text)
+      // Put the caret after the text, where the keyboard types next.
+      getSelection().selectAllChildren(field)
+      getSelection().collapseToEnd()
+      await rendered()
+    },
+  },
+})
+```
+
+```ts
+steps: [
+  {type: 'page', action: 'load', args: 'Hi'},
+  {type: 'compose', letters: 'kyou', commit: 'space'},
+]
+```
+
+The driver taps the field before the first step, so the action runs after the field has focus, and the selection it sets is the one Gboard types at. The load is `run.steps[0]`, and the typing starts at `run.steps[1]`.
+
+Loaded text starts cold for Gboard: it has no word in progress, no suggestions and nothing learned, unlike text it typed. The check for unexpected digits allows any digit the field held before the first step.
 
 ## Run
 

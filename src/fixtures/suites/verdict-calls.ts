@@ -7,8 +7,7 @@ test('Scenario: Two calls', async (context) => {
   const english = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
   expect((await english).text).toEqual('foo\n')
@@ -17,8 +16,7 @@ test('Scenario: Two calls', async (context) => {
   const japanese = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
   expect((await japanese).text).toEqual('foo\n')
@@ -38,7 +36,6 @@ test('Scenario: Two calls retry', async (context) => {
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: '-', commit: 'none'}],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])
@@ -52,8 +49,7 @@ test('Scenario: Caught driver fault', async (context) => {
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
-    steps: [{type: 'enter'}],
+    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   // The test caught the call's fault and fails on its own, unrelated assertion.

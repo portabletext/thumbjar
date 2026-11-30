@@ -5,7 +5,6 @@ test.fails('Scenario: Typing kyou into an empty block times out while Chrome sto
   const typed = await runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
 

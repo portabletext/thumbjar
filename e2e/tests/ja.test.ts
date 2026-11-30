@@ -29,7 +29,6 @@ test('Scenario: Converting kyou to 今日 twice', async (context) => {
   const run = await runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
@@ -47,7 +46,6 @@ test('Scenario: Composing kyou', async (context) => {
   const run = await runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: 'none'}],
   })
 
@@ -65,7 +63,6 @@ test.fails('Scenario: Composing kyou in a field that handles input in beforeinpu
   const run = await runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/beforeinput.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: 'none'}],
   })
 

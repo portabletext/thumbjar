@@ -8,13 +8,18 @@ thumbjar types into a page you build and serve. That page calls `recordInput` fr
 import {recordInput} from 'thumbjar/page'
 
 const field = document.querySelector<HTMLElement>('[contenteditable]')!
-field.textContent = new URL(location.href).searchParams.get('prefix') ?? ''
 
 recordInput({
   field,
   getText: () => field.textContent,
   getState: () => ({length: field.textContent?.length ?? 0}),
   actions: {
+    load: (text) => {
+      field.textContent = String(text)
+      // Put the caret after the text, where the keyboard types next.
+      getSelection().selectAllChildren(field)
+      getSelection().collapseToEnd()
+    },
     clear: () => {
       field.textContent = ''
     },
@@ -31,11 +36,17 @@ recordInput({
 
 Exceptions thrown from `getText` and `getState` reach the driver.
 
-## The prefix
+## Starting text
 
-`runOnDevice` sets the page URL's `prefix` search parameter to the case's `prefix`. It adds the parameter or replaces it if the URL already has one. Read it in your page and put that text in the field before the keyboard types.
+`runOnDevice` opens the page URL as given and adds nothing to it. The page owns the field's starting text. There are three ways to set it, from simplest to most general.
 
-Seed the field and then leave it to the keyboard. A page that writes the field's `value` back from its own state on every input, the way a React `value` prop does, restarts Gboard's composition.
+1. **Type it.** If a user would type the starting text, type it with a `compose` step. No page code is needed.
+2. **The page creates it when it loads.** For content that was already there, such as an open document, create the editor with that value. The case needs no setup step. For a few fixed states, serve one page per state and open it with its own `url`.
+3. **A page step loads it.** When many cases need different starting states, give the page a loading action and pass each case's state as the step's `args`. See [cases.md](cases.md#starting-from-existing-content).
+
+thumbjar defines no actions of its own, so `load` is just a name your page chooses.
+
+Set up the field and then leave it to the keyboard. A page that writes the field's `value` back from its own state on every input, the way a React `value` prop does, restarts Gboard's composition.
 
 ## Finding the field
 
