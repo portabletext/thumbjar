@@ -73,7 +73,9 @@ afterAll(({}, file) => {
   } catch (error) {
     console.warn(`verdict.json not written: ${String(error)}`)
   }
-  const summaryFile = inject('thumbjarSummaryFile')
+  // A given summaryFile wins; without one, GitHub Actions' job summary, if the run has one.
+  const summaryFile =
+    inject('thumbjarSummaryFile') || process.env.GITHUB_STEP_SUMMARY
   if (summaryFile) {
     appendFileSync(
       summaryFile,

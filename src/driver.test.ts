@@ -1201,6 +1201,7 @@ describe('the job summary', () => {
     )
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
     vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
+    vi.stubEnv('GITHUB_STEP_SUMMARY', summaryFile)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -1212,7 +1213,6 @@ describe('the job summary', () => {
           'src/fixtures/suites/summary-durations.ts',
         ],
         testTimeout: 15_000,
-        provide: {thumbjarSummaryFile: summaryFile},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1510,24 +1510,34 @@ describe('the job summary', () => {
     })
   }, 60_000)
 
-  test('lists skipped, todo and runtime-skipped tests as not run, and counts a retried test and two same-named tests by their own results', async () => {
-    const summaryFile = join(
-      mkdtempSync(join(tmpdir(), 'thumbjar-summary-')),
-      'summary.md',
-    )
-    const result = await runSuite({
-      root,
-      file: 'src/fixtures/suites/nested-outcomes.ts',
-      setupFiles: [
-        'src/fixtures/suites/gboard-device.ts',
-        'src/vitest/setup.ts',
-        'src/fixtures/suites/summary-durations.ts',
-      ],
-      testTimeout: 15_000,
-      provide: {thumbjarSummaryFile: summaryFile},
-    })
+  test('lists skipped, todo and runtime-skipped tests as not run, and counts a retried test and two same-named tests by their own results, in a given summaryFile over GITHUB_STEP_SUMMARY', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'thumbjar-summary-'))
+    const summaryFile = join(directory, 'summary.md')
+    const stepSummary = join(directory, 'step-summary.md')
+    writeFileSync(stepSummary, '')
+    vi.stubEnv('GITHUB_STEP_SUMMARY', stepSummary)
+    let result: Awaited<ReturnType<typeof runSuite>>
+    try {
+      result = await runSuite({
+        root,
+        file: 'src/fixtures/suites/nested-outcomes.ts',
+        setupFiles: [
+          'src/fixtures/suites/gboard-device.ts',
+          'src/vitest/setup.ts',
+          'src/fixtures/suites/summary-durations.ts',
+        ],
+        testTimeout: 15_000,
+        provide: {thumbjarSummaryFile: summaryFile},
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
 
-    expect({result, summary: readFileSync(summaryFile, 'utf8')}).toEqual({
+    expect({
+      result,
+      stepSummary: readFileSync(stepSummary, 'utf8'),
+      summary: readFileSync(summaryFile, 'utf8'),
+    }).toEqual({
       result: {
         file: 'passed',
         errors: [],
@@ -1562,6 +1572,31 @@ describe('the job summary', () => {
         '',
         '',
       ].join('\n'),
+      stepSummary: '',
+    })
+  }, 60_000)
+
+  // A write to no destination would throw in the setup file and fail the file.
+  test('is not written without GITHUB_STEP_SUMMARY or a summaryFile', async () => {
+    vi.stubEnv('GITHUB_STEP_SUMMARY', undefined)
+    let result: Awaited<ReturnType<typeof runSuite>>
+    try {
+      result = await runSuite({
+        root,
+        file: 'src/fixtures/suites/nested-outcomes.ts',
+        setupFiles: [
+          'src/fixtures/suites/gboard-device.ts',
+          'src/vitest/setup.ts',
+        ],
+        testTimeout: 15_000,
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    expect({file: result.file, errors: result.errors}).toEqual({
+      file: 'passed',
+      errors: [],
     })
   }, 60_000)
 })
