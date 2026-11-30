@@ -14,7 +14,7 @@
 <path d="M78 130 H740 Q758 130 758 148 V192 H60 V148 Q60 130 78 130" fill="#769b17"/>
 <text x="86" y="172" font-size="28" font-weight="650" style="fill:white" xml:space="preserve">A Vitest test</text>
 <text x="86" y="230" font-size="26" class="code" xml:space="preserve">const run = await runOnDevice(context, {</text>
-<text x="86" y="267" font-size="26" class="code" xml:space="preserve">  url, keyboard: 'ja', prefix: '',</text>
+<text x="86" y="267" font-size="26" class="code" xml:space="preserve">  url, keyboard: 'ja',</text>
 <text x="86" y="304" font-size="26" class="code" xml:space="preserve">  steps: [{</text>
 <text x="86" y="341" font-size="26" class="code" xml:space="preserve">    type: 'compose', letters: 'kyou',</text>
 <text x="86" y="378" font-size="26" class="code" xml:space="preserve">    commit: {candidate: '今日'},</text>

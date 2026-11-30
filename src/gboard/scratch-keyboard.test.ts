@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {JSDOM} from 'jsdom'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import {adb} from '../device/adb.ts'
-import {prefixedPageUrl} from '../device/page-url.ts'
+import {openedPageUrl} from '../device/page-url.ts'
 import {recordInput} from '../page.ts'
 import {openScratchKeyboard, scratchKeyboard} from './scratch-keyboard.ts'
 
@@ -116,10 +116,10 @@ describe(openScratchKeyboard.name, () => {
     ).toEqual(['open', 'open', 'tap 110,60'])
   })
 
-  test.each(['', 'x'])(
-    'opens a URL no device test opens, for a test with prefix %j',
-    async (prefix) => {
-      const pageUrl = 'https://example.test/editor.html'
+  test.each(['', '?mode=a'])(
+    'opens a URL no device test opens, for a test page with query %j',
+    async (query) => {
+      const pageUrl = `https://example.test/editor.html${query}`
       fake.foreground = 'com.android.chrome'
       fake.opened = () => loadScratchPage()
       const device = fakeDevice({dumps: [GBOARD_KEYS.english]})
@@ -131,8 +131,7 @@ describe(openScratchKeyboard.name, () => {
       )
       expect(openedUrls).toHaveLength(1)
       expect(openedUrls[0]).toMatch(/^https:\/\/example\.test\/editor\.html\?/)
-      expect(openedUrls[0]).not.toEqual(prefixedPageUrl(pageUrl, prefix))
-      expect(openedUrls[0]).not.toEqual(pageUrl)
+      expect(openedUrls[0]).not.toEqual(openedPageUrl(pageUrl))
       expect(fake.currentUrls).toEqual([openedUrls[0]])
     },
   )
@@ -229,7 +228,7 @@ function withoutKey(xml: string, label: string): string {
 /** A page with a textarea at (110, 60) that installs `window.__state`, as the scratch page does. */
 function loadScratchPage(): void {
   const {window} = new JSDOM('<textarea></textarea>', {
-    url: 'https://example.test/textarea.html?prefix=',
+    url: 'https://example.test/textarea.html',
     runScripts: 'outside-only',
   })
   Object.defineProperty(window.screen, 'height', {value: 768})

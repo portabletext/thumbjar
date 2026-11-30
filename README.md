@@ -24,7 +24,6 @@ In the page under test, record what happens in the field. Bundle this into the p
 import {recordInput} from 'thumbjar/page'
 
 const field = document.querySelector<HTMLElement>('[contenteditable]')!
-field.textContent = new URL(location.href).searchParams.get('prefix') ?? ''
 
 recordInput({field, getText: () => field.textContent})
 ```
@@ -58,7 +57,6 @@ test('kyou converts to 今日', async (context) => {
   const run = await runOnDevice(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
 

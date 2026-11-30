@@ -5,8 +5,7 @@ import type {RunOnDeviceOptions} from '../../steps.ts'
 const enterAfterFoo: RunOnDeviceOptions = {
   keyboard: 'en',
   url: 'http://localhost:8765/editor.html',
-  prefix: 'foo',
-  steps: [{type: 'enter'}],
+  steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
 }
 
 beforeEach(() => {

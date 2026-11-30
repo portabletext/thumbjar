@@ -14,7 +14,7 @@ vi.mock(import('./adb.ts'), async (importOriginal) => ({
   },
 }))
 
-const page = 'http://localhost:8765/editor.html?prefix='
+const page = 'http://localhost:8765/editor.html'
 
 afterEach(() => {
   vi.unstubAllGlobals()

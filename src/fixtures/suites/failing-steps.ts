@@ -8,7 +8,6 @@ test('Scenario: Backspace, Enter and Backspace fail before any input, then on En
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}, {type: 'enter'}, {type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -39,7 +38,6 @@ test('Scenario: Enter fails before the first step on both attempts', async (cont
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -62,7 +60,6 @@ test('Scenario: The page throws after Backspace, ending the call without a retry
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -101,7 +98,6 @@ test('Scenario: A step error thrown again before the first step of the retry is 
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -128,7 +124,6 @@ test('Scenario: An error thrown by a step in two calls carries only the records 
     const running = runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
       steps: [{type: 'backspace'}, {type: 'enter'}],
     }).catch((error: unknown) => error)
     await vi.runAllTimersAsync()
@@ -159,7 +154,6 @@ test('Scenario: A frozen step error is the cause of the error with the records',
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -189,7 +183,6 @@ test('Scenario: A step that throws a string fails with the string and the record
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -224,7 +217,6 @@ test('Scenario: A step that throws a value whose `toString` throws fails with th
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -263,7 +255,6 @@ test('Scenario: A step error whose `message` getter throws is the cause of the e
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -304,7 +295,6 @@ test('Scenario: A step error whose `message` is an object whose `toString` throw
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -337,7 +327,6 @@ test('Scenario: A step error whose `message` is a Symbol fails with its descript
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -367,7 +356,6 @@ test('Scenario: A step that throws NaN fails with NaN and the records', async (c
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -396,7 +384,6 @@ test('Scenario: A step that throws a revoked Proxy is retried as a driver fault'
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   })
   await vi.runAllTimersAsync()
@@ -424,7 +411,6 @@ test('Scenario: A step that throws a revoked Proxy after input fails with the Pr
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -464,7 +450,6 @@ test('Scenario: An abort reason whose `toString` throws is the error of a call a
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
       steps: [{type: 'backspace'}],
     },
   ).catch((error: unknown) => error)
@@ -495,7 +480,6 @@ test('Scenario: An abort reason whose `message` is a Symbol is the error of a ca
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
       steps: [{type: 'backspace'}],
     },
   ).catch((error: unknown) => error)
@@ -527,7 +511,6 @@ test('Scenario: A step whose `toJSON` throws fails with the step error and the r
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [step],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -563,7 +546,6 @@ test('Scenario: The page throws after a step whose `toJSON` throws, ending the c
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [step],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -601,7 +583,6 @@ test('Scenario: The page throws after a step whose `toJSON` throws only once, an
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [step],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()

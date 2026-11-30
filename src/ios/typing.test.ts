@@ -129,7 +129,6 @@ test('skips the whole case before opening a session when a later step is unsuppo
         {
           url: 'http://localhost:8765/editor.html',
           keyboard: 'en',
-          prefix: '',
           steps: [{type: 'compose', letters: 'foo', commit: 'space'}, step],
         },
       ),
@@ -144,7 +143,6 @@ test('a missing Japanese candidate fails the step and skips later steps without 
     runOnSimulator(context, {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'ja',
-      prefix: '',
       steps: [
         {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         {type: 'compose', letters: 'foo'},
@@ -170,7 +168,6 @@ test('waits for a required Japanese candidate that appears on the second lookup'
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
   expect(run).toEqual({
@@ -223,7 +220,6 @@ test('stops waiting for a required Japanese candidate when the signal aborts', a
       {
         url: 'http://localhost:8765/editor.html',
         keyboard: 'ja',
-        prefix: '',
         steps: [
           {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         ],
@@ -239,7 +235,6 @@ test('records page boundaries and taps each letter once in each compose step', a
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    prefix: '',
     steps: [
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'compose', letters: 'foo', commit: 'space'},
@@ -303,7 +298,6 @@ test('a dropped first tap fails with the letter missing instead of tapping it ag
     runOnSimulator(context, {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'en',
-      prefix: '',
       steps: [
         {type: 'compose', letters: 'foo', commit: 'space'},
         {type: 'compose', letters: 'bar', commit: 'space'},
@@ -322,7 +316,6 @@ test('an iOS session fault before a typing tap ends faulted', async (context) =>
     runOnDevice(context, {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'en',
-      prefix: '',
       steps: [{type: 'compose', letters: 'foo'}],
     }),
   ).rejects.toThrow('session failed')
@@ -335,7 +328,6 @@ test('an iOS fault after a typing tap ends inconclusive', async (context) => {
     runOnDevice(context, {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'ja',
-      prefix: '',
       steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
     }),
   ).rejects.toThrow('did not offer the candidate')
@@ -345,12 +337,11 @@ test('an iOS fault after a typing tap ends inconclusive', async (context) => {
 
 test("lists the page source, screenshot and result JSON of each of a test's calls", async (context) => {
   device.keyboard = 'en'
-  for (const prefix of ['', 'foo']) {
+  for (const letters of ['foo', 'bar']) {
     await runOnDevice(context, {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'en',
-      prefix,
-      steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
+      steps: [{type: 'compose', letters, commit: 'space'}],
     })
   }
   device.keyboard = 'ja'
@@ -358,7 +349,6 @@ test("lists the page source, screenshot and result JSON of each of a test's call
   await runOnDevice(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
 
@@ -385,7 +375,6 @@ test('keeps the step records of a failed step for the verdict, and lists no scre
     runOnDevice(context, {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'ja',
-      prefix: '',
       steps: [
         {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         {type: 'compose', letters: 'foo'},
@@ -434,7 +423,6 @@ test("records the abort reason of a test that times out before the driver's clea
   const options = {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    prefix: '',
     steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
   } satisfies RunOnDeviceOptions
   const timedOut = {...context, signal: controller.signal}

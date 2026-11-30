@@ -10,7 +10,6 @@ describe('Setup that throws', () => {
     await runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
       steps: [{type: 'enter'}],
     })
   })
@@ -20,7 +19,6 @@ test.fails('Scenario: Same name', async (context) => {
   await runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'enter'}],
   })
   throw new Error('the editor failed')
@@ -35,7 +33,6 @@ describe('Same name group', () => {
     await runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'foo',
       steps: [{type: 'enter'}],
     })
   })

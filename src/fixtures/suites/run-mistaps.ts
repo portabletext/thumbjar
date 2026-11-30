@@ -12,7 +12,6 @@ for (const keyboard of ['en', 'ja'] as const) {
     const typing = runOnDevice(context, {
       keyboard,
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', text: '- ', commit: 'none'}],
     })
     await vi.runAllTimersAsync()
@@ -31,7 +30,6 @@ test('Scenario: en retries a Space-committed Dash mistap', async (context) => {
   const typing = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: '-'}],
   })
   await vi.runAllTimersAsync()
@@ -52,7 +50,6 @@ test('Scenario: a Space tap with non-space insertText cannot classify a symbol',
   const typing = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: '-'}],
   })
   await vi.runAllTimersAsync()
@@ -69,7 +66,6 @@ test('Scenario: retries a digit', async (context) => {
   const typing = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'a', commit: 'none'}],
   }).catch((error: Error) => error.message)
   await vi.runAllTimersAsync()
@@ -87,7 +83,6 @@ for (const typed of ['_', '7']) {
     const typing = runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', text: '-', commit: 'none'}],
     }).catch((error: Error) => error.message)
     await vi.runAllTimersAsync()
@@ -97,7 +92,7 @@ for (const typed of ['_', '7']) {
     expect(driverRuns.at(-1)?.state).toEqual('inconclusive')
     expect(driverRuns.at(-1)?.reason).toEqual(
       typed === '7'
-        ? "mistap: digit 7 in typed text '7' that neither the prefix nor the letters hold"
+        ? "mistap: digit 7 in typed text '7' that neither the starting text nor the letters hold"
         : "mistap: key 'Dash' typed '_' instead of '-'",
     )
   })
@@ -117,7 +112,6 @@ for (const [name, data, text] of [
     const typing = runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', text: '- ', commit: 'none'}],
     })
     await vi.runAllTimersAsync()
@@ -147,7 +141,6 @@ for (const [name, events] of [
     const typing = runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', text: '- ', commit: 'none'}],
     })
     await vi.runAllTimersAsync()
@@ -166,7 +159,6 @@ test('Scenario: a page exception takes precedence over a symbol mistap', async (
   const typing = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: '-', commit: 'none'}],
   }).catch((error: Error) => error.message)
   await vi.runAllTimersAsync()
@@ -192,7 +184,6 @@ test('Scenario: a timeout after mistap classification keeps its reason', async (
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', text: '-', commit: 'none'}],
     },
   ).catch((error: unknown) => error)
@@ -223,7 +214,6 @@ test('Scenario: a timeout during a mistap restart keeps its reason', async (cont
     {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', text: '-', commit: 'none'}],
     },
   ).catch((error: unknown) => error)
@@ -263,7 +253,6 @@ test('Scenario: a Dash mistap restart with an offline force-stop ends device off
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: '-', commit: 'none'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -292,7 +281,6 @@ test('Scenario: a Dash mistap restart whose old Chrome never stops ends inconclu
   const running = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', text: '-', commit: 'none'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -313,7 +301,7 @@ test('Scenario: a Dash mistap restart whose old Chrome never stops ends inconclu
   })
 })
 
-test('Scenario: a digit already in the prefix counts as an editor result', async (context) => {
+test('Scenario: a digit a load step put in the field counts as an editor result', async (context) => {
   vi.useFakeTimers()
   gboardDevice.reset()
   gboardDevice.typedOverrides = ['x7a']
@@ -321,11 +309,45 @@ test('Scenario: a digit already in the prefix counts as an editor result', async
   const typing = runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'x7',
+    steps: [
+      {type: 'page', action: 'load', args: 'x7'},
+      {type: 'compose', letters: 'a', commit: 'none'},
+    ],
+  })
+  await vi.runAllTimersAsync()
+  expect((await typing).text).toEqual('x7a')
+  expect(driverRuns.at(-1)?.mistapRetries).toEqual(undefined)
+  expect(gboardDevice.attempt).toEqual(1)
+})
+
+test('Scenario: a digit the page created on load counts as an editor result', async (context) => {
+  vi.useFakeTimers()
+  gboardDevice.reset()
+  gboardDevice.pageText = 'x7'
+  const typing = runOnDevice(context, {
+    keyboard: 'en',
+    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'a', commit: 'none'}],
   })
   await vi.runAllTimersAsync()
   expect((await typing).text).toEqual('x7a')
   expect(driverRuns.at(-1)?.mistapRetries).toEqual(undefined)
   expect(gboardDevice.attempt).toEqual(1)
+})
+
+test('Scenario: a digit a long press typed after page-created digits is a mistap', async (context) => {
+  vi.useFakeTimers()
+  gboardDevice.reset()
+  gboardDevice.recordEvents = true
+  gboardDevice.pageText = 'x7'
+  gboardDevice.typedOverrides = ['8']
+  const typing = runOnDevice(context, {
+    keyboard: 'en',
+    url: 'http://localhost:8765/editor.html',
+    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  expect((await typing).text).toEqual('x7a')
+  expect(driverRuns.at(-1)?.mistapRetries).toEqual(1)
+  expect(gboardDevice.attempt).toEqual(2)
 })

@@ -39,6 +39,8 @@ const device = vi.hoisted(() => {
     recordEvents: false,
     pageState: undefined as unknown,
     pageActions: [] as string[],
+    /** The attempt's taps so far when each page action ran, the field's being the first. */
+    pageActionTaps: [] as number[],
     pageActionRetries: [] as (boolean | undefined)[],
     pageActionErrors: [] as unknown[],
     beforeinputEvents: undefined as
@@ -47,6 +49,8 @@ const device = vi.hoisted(() => {
     events: [] as Array<{type: string; inputType: string; data: string}>,
     typedOverrides: [] as Array<string | undefined>,
     rewrittenText: undefined as string | undefined,
+    /** The text the page creates in its field each time it loads. */
+    pageText: '',
     composing: '',
     focused: true,
     /** The candidate the strip offers once letters are composing, none when `undefined`. */
@@ -299,10 +303,8 @@ function deviceAnswer(args: string[]): ProcessAnswer {
     device.chromePid = 0
   }
   if (call === 'open chrome') {
-    // The page seeds its field with the URL's `prefix` each time it loads.
-    const url = /https?:\/\/[^\s']+/.exec(command)?.[0]
-    device.text =
-      url === undefined ? '' : (new URL(url).searchParams.get('prefix') ?? '')
+    // The page creates its field's text each time it loads.
+    device.text = device.pageText
     device.composing = ''
     device.events = []
     device.focused = true
@@ -493,9 +495,16 @@ function pageReply(expression: string): unknown {
   }
   if (expression.startsWith('window.__action(')) {
     device.pageActions.push(expression)
+    device.pageActionTaps.push(device.taps)
     const error = device.pageActionErrors.shift()
     if (error !== undefined) {
       throw error
+    }
+    // The page's own `load` action replaces the field's text, leaving the caret at its end.
+    const load = /^window\.__action\("load", (.*)\)$/.exec(expression)
+    if (load !== null) {
+      device.text = JSON.parse(load[1]!) as string
+      device.composing = ''
     }
     return undefined
   }

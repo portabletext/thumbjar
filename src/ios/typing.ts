@@ -2,7 +2,7 @@ import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import type {TestContext} from 'vitest'
 import {remote} from 'webdriverio'
-import {prefixedPageUrl} from '../device/page-url.ts'
+import {openedPageUrl} from '../device/page-url.ts'
 import {pyRepr, recordArtifact, sleep, writeArtifact} from '../device/util.ts'
 import {slug} from '../driver.ts'
 import {
@@ -101,7 +101,7 @@ export async function runOnSimulator(
       capabilities: safariCapabilities(),
     })
     await web()
-    await browser.url(prefixedPageUrl(options.url, options.prefix))
+    await browser.url(openedPageUrl(options.url))
     let field: WebdriverIO.Element | null = null
     await browser.waitUntil(
       async () => (field = await browser.execute(readyField)) !== null,

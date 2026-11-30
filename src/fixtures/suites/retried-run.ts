@@ -7,7 +7,6 @@ test('Scenario: A call without the test context throws before its steps are chec
     runOnDevice(undefined as never, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', letters: '💥'}],
     }),
   ).rejects.toThrow(
@@ -19,7 +18,6 @@ test('Scenario: A call with its options first throws before its steps are checke
   const options = {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: '💥'}],
   }
   // The call before `runOnDevice` took the test context.
@@ -36,7 +34,6 @@ test('Scenario: Pressing Enter after a driver fault', async (context) => {
   const run = await runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: 'foo',
     steps: [{type: 'enter'}],
   })
 
@@ -50,7 +47,6 @@ test('Scenario: A candidate on the English keyboard is unsupported and never rea
   await runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'enter'},
@@ -62,7 +58,6 @@ test('Scenario: Letters without a key, after a step Gboard drives, are unsupport
   await runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'enter'}, {type: 'compose', letters: '💥'}],
   })
 })
@@ -73,7 +68,6 @@ test.fails('Scenario: An empty slot before a step Gboard drives is unsupported a
   await runOnDevice(context, {
     keyboard: 'en',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps,
   })
 })

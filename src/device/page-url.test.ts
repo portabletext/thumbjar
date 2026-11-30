@@ -1,34 +1,30 @@
 import {describe, expect, test} from 'vitest'
-import {localhostPort, prefixedPageUrl, purposePageUrl} from './page-url.ts'
+import {localhostPort, openedPageUrl, purposePageUrl} from './page-url.ts'
 
-describe(prefixedPageUrl.name, () => {
+describe(openedPageUrl.name, () => {
   test('a bare origin gets the path Chrome reports for it', () => {
-    expect(prefixedPageUrl('http://localhost:8765', 'x')).toEqual(
-      'http://localhost:8765/?prefix=x',
+    expect(openedPageUrl('http://localhost:8765')).toEqual(
+      'http://localhost:8765/',
     )
   })
 
-  test('the prefix goes in the query, before the fragment', () => {
+  test('the query and fragment are opened as given, with no parameter added', () => {
     expect(
-      prefixedPageUrl('http://localhost:8765/editor.html#field', 'x'),
-    ).toEqual('http://localhost:8765/editor.html?prefix=x#field')
+      openedPageUrl(
+        'http://localhost:8765/editor.html?mode=a&prefix=old#field',
+      ),
+    ).toEqual('http://localhost:8765/editor.html?mode=a&prefix=old#field')
   })
 
-  test('an existing query keeps its parameters and the fragment stays last', () => {
-    expect(
-      prefixedPageUrl('http://localhost:8765/editor.html?mode=a#field', 'あ'),
-    ).toEqual('http://localhost:8765/editor.html?mode=a&prefix=%E3%81%82#field')
-  })
-
-  test('an existing prefix is replaced', () => {
-    expect(
-      prefixedPageUrl('http://localhost:8765/editor.html?prefix=old', 'x'),
-    ).toEqual('http://localhost:8765/editor.html?prefix=x')
+  test('a page without a query is opened without one', () => {
+    expect(openedPageUrl('http://localhost:8765/editor.html')).toEqual(
+      'http://localhost:8765/editor.html',
+    )
   })
 
   test('a default port is dropped as Chrome drops it', () => {
-    expect(prefixedPageUrl('http://localhost:80/editor.html', '')).toEqual(
-      'http://localhost/editor.html?prefix=',
+    expect(openedPageUrl('http://localhost:80/editor.html')).toEqual(
+      'http://localhost/editor.html',
     )
   })
 })

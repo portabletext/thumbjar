@@ -848,3 +848,30 @@ test('awaits a named page action and rejects inherited action names', async () =
     'Unknown page action: toString',
   )
 })
+
+test("awaits the page's own load action, which sets the starting text, with the null a step without args passes", async () => {
+  document.body.innerHTML = '<textarea></textarea>'
+  const field = document.querySelector('textarea')!
+  const received: unknown[] = []
+  recordInput({
+    getText: () => field.value,
+    field,
+    actions: {
+      load: async (args) => {
+        received.push(args)
+        await Promise.resolve()
+        field.value = typeof args === 'string' ? args : ''
+      },
+    },
+  })
+  await window.__action('load', 'x7')
+  expect(window.__state()).toEqual({text: 'x7', events: []})
+  await window.__action('load', null)
+  expect({received, text: field.value}).toEqual({
+    received: ['x7', null],
+    text: '',
+  })
+  await expect(window.__action('reset', null)).rejects.toThrow(
+    'Unknown page action: reset',
+  )
+})

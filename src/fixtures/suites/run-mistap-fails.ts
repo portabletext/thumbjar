@@ -10,7 +10,6 @@ for (const typed of ['_', '7']) {
     const typing = runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', text: '-', commit: 'none'}],
     })
     const rejected = typing.catch((error: unknown) => {

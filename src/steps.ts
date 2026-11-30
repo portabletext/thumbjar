@@ -141,14 +141,13 @@ export type StepRecord = {
 export type RunOnDeviceOptions = {
   /**
    * The page to type into, served on the host. A `localhost` port is reversed to the device with
-   * `adb reverse`. The driver sets `prefix` as its `prefix` search parameter, and the page installs
-   * `window.__state` with `recordInput` from `thumbjar/page`.
+   * `adb reverse`. The driver opens it as given, and the page installs `window.__state` with
+   * `recordInput` from `thumbjar/page`. The page sets up the field's starting text itself, when it loads
+   * or in a page step.
    */
   url: string
   /** `ja` switches Gboard to its Japanese QWERTY layout first, `en` leaves it on English. */
   keyboard: 'ja' | 'en'
-  /** Text the field holds before the first step, `''` for an empty field. */
-  prefix: string
   steps: Step[]
 }
 

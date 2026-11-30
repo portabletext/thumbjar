@@ -16,7 +16,6 @@ test.concurrent('Scenario: An unsupported case in a concurrent test skips that t
     await runOnDevice(context, {
       keyboard: 'en',
       url: 'http://localhost:8765/editor.html',
-      prefix: '',
       steps: [{type: 'compose', letters: '💥'}],
     })
   } finally {

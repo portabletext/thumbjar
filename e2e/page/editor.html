@@ -9,11 +9,22 @@
   ></div>
   <pre id="log" style="font-size: 10px"></pre>
   <script type="module">
-    // The correct page: seed the field from `prefix`, then leave it to the keyboard.
+    // The correct page: it starts empty, a test can load text with its `load` action, and the field is
+    // left to the keyboard.
     import {recordInput} from './page.js'
 
     const field = document.getElementById('ed')
-    field.textContent = new URL(location.href).searchParams.get('prefix') ?? ''
-    recordInput({field, getText: () => field.textContent})
+    recordInput({
+      field,
+      getText: () => field.textContent,
+      actions: {
+        load: (text) => {
+          field.textContent = text
+          // Put the caret after the loaded text, where the keyboard types next.
+          getSelection().selectAllChildren(field)
+          getSelection().collapseToEnd()
+        },
+      },
+    })
   </script>
 </html>

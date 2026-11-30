@@ -7,7 +7,6 @@ test.fails('Scenario: Stopping Chrome after typing leaves an adb process that ou
   const typing = runOnDevice(context, {
     keyboard: 'ja',
     url: 'http://localhost:8765/editor.html',
-    prefix: '',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
   await Promise.allSettled([typing, vi.runAllTimersAsync()])
@@ -21,7 +20,6 @@ test('Scenario: The next test types nothing', async (context) => {
     runOnDevice(context, {
       keyboard: 'ja',
       url: 'http://localhost:8765/editor.html',
-      prefix: 'x',
       steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
     }),
   ).rejects.toThrow(
