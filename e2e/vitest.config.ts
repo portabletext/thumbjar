@@ -21,7 +21,6 @@ export default defineConfig({
         include: ['tests/*.test.ts'],
         outDir: fileURLToPath(new URL('out', import.meta.url)),
         pageUrl: 'http://localhost:8765/editor.html',
-        summaryFile: process.env.GITHUB_STEP_SUMMARY,
         pageHint:
           'Run `pnpm build`, copy `dist/page.js` to `e2e/page/page.js` and serve `e2e/page` with `thumbjar serve`.',
       }),

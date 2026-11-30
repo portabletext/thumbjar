@@ -49,7 +49,7 @@ export type DeviceProjectOptions = {
   pageHint: string
   /** Where `runOnDevice` writes its artifacts, relative to the working directory. `out` unless given. */
   outDir?: string
-  /** A file the setup file appends each test file's outcome counts and a table of its tests to, such as GitHub's job summary. None is written unless given. */
+  /** A file the setup file appends each test file's outcome counts and a table of its tests to. Defaults to `GITHUB_STEP_SUMMARY`, GitHub Actions' job summary; none is written when neither is set. */
   summaryFile?: string | undefined
   /** More setup files, run after thumbjar's own. */
   setupFiles?: string[]
@@ -64,7 +64,8 @@ export type DeviceProjectOptions = {
  * The iOS backend uses a local Appium XCUITest server on port 4723 and makes one attempt, without a retry.
  * A setup file fails a test file in which an adb process outlived SIGKILL or the page threw while the
  * driver typed, or whose `test.fails` test ended inconclusive, with the device offline, on a driver fault or
- * never completed. With `summaryFile` given, it appends each test file's outcome counts and a table of its tests to it.
+ * never completed. It appends each test file's outcome counts and a table of its tests to `summaryFile`, or without it to
+ * `GITHUB_STEP_SUMMARY` when set, so a GitHub Actions run gets them in its job summary.
  *
  * @example
  * ```ts

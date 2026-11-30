@@ -13,7 +13,6 @@ export default defineConfig({
         include: ['tests/*.test.ts'],
         pageUrl: 'http://localhost:8765/editor.html',
         pageHint: 'Build the page into dist and serve it with thumbjar serve.',
-        summaryFile: process.env.GITHUB_STEP_SUMMARY,
       }),
     ],
   },
@@ -28,7 +27,7 @@ export default defineConfig({
 - `name` is the project's name. It defaults to `device`.
 - `device` is `'android'` or `'ios'`. It defaults to `'android'`. See [ios.md](ios.md).
 - `outDir` is where `runOnDevice` writes artifacts, relative to the working directory. It defaults to `out`.
-- `summaryFile` is a file that each test file's outcome counts and a table of its tests are appended to. Nothing is written without it.
+- `summaryFile` is a file that each test file's outcome counts and a table of its tests are appended to. It defaults to `$GITHUB_STEP_SUMMARY`, so a GitHub Actions run gets them in its job summary. Nothing is written when neither is set.
 - `setupFiles` adds your own setup files. They run after thumbjar's.
 
 ## What the project sets
@@ -54,4 +53,4 @@ thumbjar's setup file, `thumbjar/vitest/setup`, runs after each test file. It fa
 
 The last rule exists because `test.fails` counts any error as the expected failure. An infrastructure error would otherwise pass as a page bug.
 
-For a failed test, the setup file prints the keys the driver tapped and the events each step recorded. It writes the run's [verdict.json](running.md#verdictjson). With `summaryFile` it also appends the file's summary.
+For a failed test, the setup file prints the keys the driver tapped and the events each step recorded. It writes the run's [verdict.json](running.md#verdictjson). It also appends the file's summary to `summaryFile` or `$GITHUB_STEP_SUMMARY`, when either is set.

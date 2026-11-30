@@ -1,5 +1,5 @@
 // A device test file's lines in the job summary, which the setup file `deviceProject` adds writes to
-// its `summaryFile` after the file's tests.
+// its `summaryFile`, or `GITHUB_STEP_SUMMARY`, after the file's tests.
 
 import {stripVTControlCharacters} from 'node:util'
 import type {DriverRun} from '../driver.ts'

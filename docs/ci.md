@@ -147,7 +147,7 @@ The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with h
 
 The `google_apis_playstore` image comes with Chrome and Gboard. `thumbjar run` serves the page, prepares the device and runs the file inside the runner's `script`, so the emulator stays up for all of it.
 
-Pass `summaryFile: process.env.GITHUB_STEP_SUMMARY` to `deviceProject` to get a table of each file's tests in the job summary. See [vitest.md](vitest.md).
+The job summary gets a table of each file's tests, since the setup file writes to `$GITHUB_STEP_SUMMARY` unless `deviceProject` is given another `summaryFile`. See [vitest.md](vitest.md).
 
 ## Time budgets
 
