@@ -158,7 +158,7 @@ runs:
           if [ -n "$THUMBJAR_PINNED_BUILD" ]; then npx --no thumbjar ci android check-emulator --build "$THUMBJAR_PINNED_BUILD"; fi
           npx --no thumbjar ci android run "$THUMBJAR_TEST" --keyboard "$THUMBJAR_KEYBOARD" --page-dir "$THUMBJAR_PAGE_DIR" --config "$THUMBJAR_CONFIG" --project "$THUMBJAR_PROJECT" --out-dir "$THUMBJAR_OUT_DIR"
 
-    # The emulator sometimes never comes online, adb loses it after boot, or Gboard's Japanese dictionary never loads
+    # The emulator sometimes never comes online, adb loses it after boot, or Gboard's Japanese setup fails or its dictionary never loads
     # on that boot. Exits 0 to retry once on a fresh emulator then, never after a test failure on a reachable device.
     # A run stopped by the pin check never wrote `BOOTED`, so the pin is checked again first and its failure is never
     # retried as a boot failure.

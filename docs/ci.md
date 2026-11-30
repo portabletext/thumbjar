@@ -74,7 +74,7 @@ When the first run fails, `thumbjar ci android retry` reads `timing.txt` and the
 
 - The emulator never booted.
 - adb lost the device after boot.
-- Gboard's Japanese dictionary never loaded on a device that was still reachable.
+- Gboard's Japanese keyboard setup failed, or its dictionary never loaded, on a device that was still reachable.
 
 A test failure on a reachable device is never retried, and a retry is never retried. The action fails when its last run failed. Both runs write to the same `out-dir`, and the artifact is uploaded either way.
 

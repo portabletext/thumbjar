@@ -29,6 +29,28 @@ describe(retryAfter.name, () => {
     })
   })
 
+  test('retries a run whose Japanese keyboard setup failed on a device the check found reachable', () => {
+    expect(
+      retryAfter(
+        'BOOTED at 160\nPREP FAILED: japanese setup, see ja-setup.log\nCHECKED device at 400\n',
+      ),
+    ).toEqual({
+      retry: true,
+      line: "JA_SETUP_RETRY: Gboard's Japanese keyboard setup failed, retrying once on a fresh emulator",
+    })
+  })
+
+  test('never retries any other prep failure on a reachable device', () => {
+    expect([
+      retryAfter(
+        'BOOTED at 160\nPREP FAILED: soft keyboard\nCHECKED device at 400\n',
+      ),
+      retryAfter(
+        'BOOTED at 160\nPREP FAILED: japanese setup, see ja-setup.log and more\nCHECKED device at 400\n',
+      ),
+    ]).toEqual([{retry: false}, {retry: false}])
+  })
+
   test('never retries a test failure on a reachable device', () => {
     expect(
       retryAfter('BOOTED at 160\nCHECKED device at 900\nDONE at 960\n'),
