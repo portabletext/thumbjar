@@ -122,6 +122,9 @@ export function deviceTestFileSeconds(testCount: number): number {
  */
 export const PREP_STAGES_SECONDS = 600
 
+/** How often the prep reads `sys.boot_completed` while it waits for the device to finish booting. */
+export const BOOT_POLL_SECONDS = 2
+
 /** The Japanese prep's boot capture: its header, the `main` buffer's size, the seed dump and logd's counts. */
 export const CAPTURE_SEED_SECONDS = 15
 

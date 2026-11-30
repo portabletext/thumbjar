@@ -35,6 +35,8 @@ import {
   JAPANESE_SETUP_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
   CAPTURE_KILL_WAIT_SECONDS,
+  EMULATOR_BOOT_SECONDS,
+  BOOT_POLL_SECONDS,
 } from '../device/budget.ts'
 import {
   Deadline,
@@ -69,6 +71,7 @@ export const prepDeadlines = {
     killAfter: DICTIONARY_CHECK_KILL_SECONDS,
   },
   adb: {seconds: PREP_ADB_SECONDS, killAfter: COMMAND_KILL_SECONDS},
+  boot: {seconds: EMULATOR_BOOT_SECONDS, poll: BOOT_POLL_SECONDS},
   playStoreCommand: {
     seconds: PLAY_STORE_COMMAND_SECONDS,
     killAfter: PLAY_STORE_COMMAND_KILL_SECONDS,
@@ -184,7 +187,53 @@ export async function prepare(
     void stopCapture()
   }
   stop.signal.addEventListener('abort', captureAbort, {once: true})
+  const deadline =
+    dependencies.deadline ?? prepDeadlines.prep[keyboard === 'ja' ? 'ja' : 'en']
   try {
+    // adb lists an emulator as `device` well before Android finished booting, and the capture, settings and
+    // package manager calls below fail in confusing ways on a device that has not. The wait comes out of the
+    // prep's deadline: the stages after the boot capture get what is left of it.
+    const bootStart = Date.now()
+    const bootSeconds = Math.min(prepDeadlines.boot.seconds, deadline)
+    let serial = ''
+    try {
+      await within(
+        bootSeconds,
+        prepDeadlines.prep.killAfter,
+        stop.signal,
+        async (signal) => {
+          while (
+            (
+              await adb(
+                ['shell', 'getprop', 'sys.boot_completed'],
+                signal,
+                true,
+              )
+            ).stdout.trim() !== '1'
+          ) {
+            if (!serial) {
+              log('waiting for the device to finish booting')
+              serial =
+                (await adb(['get-serialno'], signal, true)).stdout.trim() ||
+                'the device'
+            }
+            await sleep(prepDeadlines.boot.poll, signal)
+          }
+        },
+      )
+    } catch (error) {
+      if (
+        !stop.signal.aborted &&
+        error instanceof Deadline &&
+        bootSeconds < deadline
+      ) {
+        fail(
+          `${serial || 'the device'} had not finished booting after ${bootSeconds}s: \`getprop sys.boot_completed\` never printed 1`,
+        )
+      }
+      throw error
+    }
+    const booting = Math.ceil((Date.now() - bootStart) / 1000)
     if (keyboard === 'ja') {
       log('boot capture')
       try {
@@ -267,11 +316,8 @@ export async function prepare(
         closeSync(descriptor)
       }
     }
-    const deadline =
-      dependencies.deadline ??
-      prepDeadlines.prep[keyboard === 'ja' ? 'ja' : 'en']
     await within(
-      deadline,
+      Math.max(0, deadline - booting),
       prepDeadlines.prep.killAfter,
       stop.signal,
       async (signal) => {
@@ -562,7 +608,7 @@ export async function prepare(
     }
     if (error instanceof Deadline) {
       if (error.status === 124) {
-        log(`PREP FAILED: prep ran past ${error.seconds}s`)
+        log(`PREP FAILED: prep ran past ${deadline}s`)
       }
       return 1
     }

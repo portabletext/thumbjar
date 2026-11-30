@@ -117,6 +117,7 @@ test('passes caller paths and the inherited environment to the dictionary check'
 const args=process.argv.slice(2).join(' ')
 if(args==='shell cat /proc/sys/kernel/random/boot_id')console.log('62cd1ade-9b02-4723-ba9e-2749dda3d074')
 if(args==='shell echo $(date +%s) $(cat /proc/uptime)')console.log('1793515008 40.00 31.20')
+if(args==='shell getprop sys.boot_completed')console.log('1')
 if(args==='logcat -d -v epoch -b main')console.log('1793514994.898 668 799 I ArtService: foo')
 if(args==='logcat -v epoch -b main')setInterval(()=>{},1000)
 if(args==='shell pm list packages -d com.android.vending')console.log('package:com.android.vending')
@@ -205,7 +206,11 @@ registerHooks({resolve(specifier,context,next){if(specifier==='node:timers/promi
 
 test('returns a prep deadline as status 1 when it interrupts the settle pause', () => {
   const result = deadlinePrep(false)
-  expect(result).toEqual({status: 1, failure: 'PREP FAILED: prep ran past 1s'})
+  expect(result.status).toEqual(1)
+  expect(result.phases.slice(-2)).toEqual([
+    'settle start',
+    'PREP FAILED: prep ran past 2s',
+  ])
 }, 15_000)
 
 test('returns a prep deadline as status 1 when it interrupts the HTTP retry pause', async () => {
@@ -218,7 +223,12 @@ test('returns a prep deadline as status 1 when it interrupts the HTTP retry paus
 
 test('keeps the prep deadline status when its stage needs SIGKILL', () => {
   const result = deadlinePrep(true)
-  expect(result).toEqual({status: 1, failure: 'PREP FAILED: prep ran past 1s'})
+  expect(result.status).toEqual(1)
+  expect(result.failure).toEqual('PREP FAILED: prep ran past 2s')
+  expect(result.calls).toEqual([
+    'shell getprop sys.boot_completed',
+    'shell settings put global hide_error_dialogs 1',
+  ])
 }, 15_000)
 
 describe('prepare.sh', () => {
@@ -248,6 +258,7 @@ describe('prepare.sh', () => {
     expect(await prepareWithoutProcesses('disabled')).toEqual({
       status: 0,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell settings put global hide_error_dialogs 1',
         'adb shell pm disable-user --user 0 com.android.vending',
         'adb shell pm list packages -d com.android.vending',
@@ -271,10 +282,113 @@ describe('prepare.sh', () => {
     })
   })
 
+  test('waits for the device to finish booting before it changes any setting, saying so while it waits', async () => {
+    const result = await prepare({
+      keyboard: 'en',
+      playStore: 'disabled',
+      boot: 'after 3 reads',
+    })
+    expect({
+      status: result.status,
+      calls: result.calls.slice(0, 5),
+      phases: result.phases.slice(0, 2),
+    }).toEqual({
+      status: 0,
+      calls: [
+        'adb shell getprop sys.boot_completed',
+        'adb get-serialno',
+        'adb shell getprop sys.boot_completed',
+        'adb shell getprop sys.boot_completed',
+        'adb shell settings put global hide_error_dialogs 1',
+      ],
+      phases: [
+        'waiting for the device to finish booting',
+        'self-update block: disabling com.android.vending succeeded, pm list packages -d lists it',
+      ],
+    })
+  })
+
+  test('fails the prep naming the device and how long it waited when the device never finishes booting, and changes no setting', async () => {
+    const seconds = prepareModule.prepDeadlines.boot.seconds
+    prepareModule.prepDeadlines.boot.seconds = 0
+    try {
+      const result = await prepare({
+        keyboard: 'en',
+        playStore: 'disabled',
+        boot: 'never',
+      })
+      expect({
+        status: result.status,
+        calls: [...new Set(result.calls)],
+        failure: result.phases.at(-1),
+      }).toEqual({
+        status: 1,
+        calls: ['adb shell getprop sys.boot_completed', 'adb get-serialno'],
+        failure:
+          'PREP FAILED: emulator-5554 had not finished booting after 0s: `getprop sys.boot_completed` never printed 1',
+      })
+    } finally {
+      prepareModule.prepDeadlines.boot.seconds = seconds
+    }
+  })
+
+  test('ends a boot read that is still running at the boot deadline, instead of letting it run on', async () => {
+    const seconds = prepareModule.prepDeadlines.boot.seconds
+    prepareModule.prepDeadlines.boot.seconds = 0
+    try {
+      const result = await prepare({
+        keyboard: 'en',
+        playStore: 'disabled',
+        boot: 'hangs',
+      })
+      expect({
+        status: result.status,
+        calls: result.calls,
+        failure: result.phases.at(-1),
+      }).toEqual({
+        status: 1,
+        calls: ['adb shell getprop sys.boot_completed'],
+        failure:
+          'PREP FAILED: the device had not finished booting after 0s: `getprop sys.boot_completed` never printed 1',
+      })
+    } finally {
+      prepareModule.prepDeadlines.boot.seconds = seconds
+    }
+  })
+
+  test('waits for a Japanese device to finish booting before the boot capture reads or changes anything on it', async () => {
+    const result = await prepare({
+      keyboard: 'ja',
+      playStore: 'disabled',
+      boot: 'after 3 reads',
+    })
+    expect({
+      status: result.status,
+      calls: result.calls.slice(0, 7),
+      phases: result.phases.slice(0, 2),
+      captureHeader: result.captureHeader,
+    }).toEqual({
+      status: 0,
+      calls: [
+        'adb shell getprop sys.boot_completed',
+        'adb get-serialno',
+        'adb shell getprop sys.boot_completed',
+        'adb shell getprop sys.boot_completed',
+        'adb shell cat /proc/sys/kernel/random/boot_id',
+        'adb shell echo $(date +%s) $(cat /proc/uptime)',
+        'adb logcat -G 16M -b main',
+      ],
+      phases: ['waiting for the device to finish booting', 'boot capture'],
+      captureHeader:
+        'CAPTURE boot_id=62cd1ade-9b02-4723-ba9e-2749dda3d074 btime=1793514968',
+    })
+  })
+
   test('logs a failed disable that leaves Play Store enabled, and goes on with the prep', async () => {
     expect(await prepareWithoutProcesses('refused')).toEqual({
       status: 0,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell settings put global hide_error_dialogs 1',
         'adb shell pm disable-user --user 0 com.android.vending',
         'adb shell pm list packages -d com.android.vending',
@@ -302,6 +416,7 @@ describe('prepare.sh', () => {
     expect(prepareWithProcesses({keyboard: 'en', playStore: 'hung'})).toEqual({
       status: 0,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell settings put global hide_error_dialogs 1',
         'adb shell pm disable-user --user 0 com.android.vending',
         'adb shell pm list packages -d com.android.vending',
@@ -335,6 +450,7 @@ describe('prepare.sh', () => {
     ).toEqual({
       status: 0,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell settings put global hide_error_dialogs 1',
         'adb shell pm disable-user --user 0 com.android.vending',
         'adb shell pm list packages -d com.android.vending',
@@ -362,6 +478,7 @@ describe('prepare.sh', () => {
     expect(await prepare({keyboard: 'ja', playStore: 'disabled'})).toEqual({
       status: 0,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell cat /proc/sys/kernel/random/boot_id',
         'adb shell echo $(date +%s) $(cat /proc/uptime)',
         'adb logcat -G 16M -b main',
@@ -409,6 +526,7 @@ describe('prepare.sh', () => {
     ).toEqual({
       status: 3,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell cat /proc/sys/kernel/random/boot_id',
         'adb shell echo $(date +%s) $(cat /proc/uptime)',
         'adb logcat -G 16M -b main',
@@ -451,6 +569,7 @@ describe('prepare.sh', () => {
     ).toEqual({
       status: 1,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell cat /proc/sys/kernel/random/boot_id',
         'adb shell echo $(date +%s) $(cat /proc/uptime)',
         'adb logcat -G 16M -b main',
@@ -493,6 +612,7 @@ describe('prepare.sh', () => {
     ).toEqual({
       status: 1,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell cat /proc/sys/kernel/random/boot_id',
         'adb shell echo $(date +%s) $(cat /proc/uptime)',
         'adb logcat -G 16M -b main',
@@ -534,6 +654,7 @@ describe('prepare.sh', () => {
     ).toEqual({
       status: 1,
       calls: [
+        'adb shell getprop sys.boot_completed',
         'adb shell cat /proc/sys/kernel/random/boot_id',
         'adb shell echo $(date +%s) $(cat /proc/uptime)',
         'adb logcat -G 16M -b main',
@@ -581,6 +702,7 @@ describe('prepare.sh exit status', () => {
       {
         status: 0,
         calls: [
+          'adb shell getprop sys.boot_completed',
           'adb shell settings put global hide_error_dialogs 1',
           'adb shell pm disable-user --user 0 com.android.vending',
           'adb shell pm list packages -d com.android.vending',
@@ -606,6 +728,7 @@ describe('prepare.sh exit status', () => {
       {
         status: 0,
         calls: [
+          'adb shell getprop sys.boot_completed',
           'adb shell cat /proc/sys/kernel/random/boot_id',
           'adb shell echo $(date +%s) $(cat /proc/uptime)',
           'adb logcat -G 16M -b main',
@@ -803,6 +926,8 @@ type PrepareOptions = {
     | 'check fails'
   setup?: 'exits 3'
   reverseList?: 'exits 3'
+  /** When `getprop sys.boot_completed` first prints `1`, from the first read unless given; `hangs` never answers. */
+  boot?: 'after 3 reads' | 'never' | 'hangs'
   /** What an earlier prep left in `out/ja-dictionary.log`, written before this prep runs. */
   earlierDictionaryLog?: string
   /** More environment the prep inherits from its caller. */
@@ -836,6 +961,7 @@ echo "adb $*" >> ${calls}
 case "$*" in
   "shell cat /proc/sys/kernel/random/boot_id") echo 62cd1ade-9b02-4723-ba9e-2749dda3d074 ;;
   "shell echo \\$(date +%s) \\$(cat /proc/uptime)") echo '1793515008 40.00 31.20' ;;
+  "shell getprop sys.boot_completed") echo 1 ;;
   "logcat -d -v epoch -b main") printf '%s\\n' '--------- beginning of main' '         1793514994.898   668   799 I ArtService: Dexopt result' ;;
   "logcat -S -b main") printf '%s\\n' 'size/num main' 'Total 1560142/9812' 'Now 1102028/6947' ;;
   "shell pm disable-user --user 0 com.android.vending")
@@ -975,6 +1101,7 @@ case "$*" in
     ;;
   "shell cat /proc/sys/kernel/random/boot_id") echo 62cd1ade-9b02-4723-ba9e-2749dda3d074 ;;
   "shell echo \\$(date +%s) \\$(cat /proc/uptime)") echo '1793515008 40.00 31.20' ;;
+  "shell getprop sys.boot_completed") echo 1 ;;
   "shell pm list packages -d com.android.vending") echo package:com.android.vending ;;
 esac
 exit 0
@@ -1147,11 +1274,17 @@ function deadlinePrep(stubborn: boolean) {
   const directory = mkdtempSync(join(tmpdir(), 'thumbjar-deadline-'))
   try {
     const bin = join(directory, 'bin')
+    const calls = join(directory, 'calls.log')
     mkdirSync(bin)
     writeFileSync(
       join(bin, 'adb'),
       `#!${process.execPath}
-${stubborn ? "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)" : ''}
+require('node:fs').appendFileSync(${JSON.stringify(calls)}, process.argv.slice(2).join(' ') + '\\n')
+if (process.argv.slice(2).join(' ') === 'shell getprop sys.boot_completed') {
+  console.log('1')
+} else {
+  ${stubborn ? "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)" : ''}
+}
 `,
     )
     chmodSync(join(bin, 'adb'), 0o755)
@@ -1160,23 +1293,27 @@ ${stubborn ? "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)" : ''
       bootstrap,
       `import {prepare,prepDeadlines} from ${JSON.stringify(prepareScript)}
 ${stubborn ? 'prepDeadlines.adb.killAfter=20' : ''}
-process.exitCode = await prepare({keyboard:'en', out:${JSON.stringify(join(directory, 'out'))}, pageUrl:'http://localhost:1/', port:'', booted:0}, {deadline:1})
+process.exitCode = await prepare({keyboard:'en', out:${JSON.stringify(join(directory, 'out'))}, pageUrl:'http://localhost:1/', port:'', booted:0}, {deadline:2})
 `,
     )
     const result = spawnSync(process.execPath, [bootstrap], {
       encoding: 'utf8',
       env: {...process.env, PATH: `${bin}:${process.env.PATH}`},
     })
-    const phases = join(directory, 'out/phases.log')
+    const phaseFile = join(directory, 'out/phases.log')
+    const phases = existsSync(phaseFile)
+      ? readFileSync(phaseFile, 'utf8')
+          .trimEnd()
+          .split('\n')
+          .map((line) => line.replace(/^PHASE \d\d:\d\d:\d\d /, ''))
+      : []
     return {
       status: result.status,
-      failure: existsSync(phases)
-        ? readFileSync(phases, 'utf8')
-            .trimEnd()
-            .split('\n')
-            .at(-1)
-            ?.replace(/^PHASE \d\d:\d\d:\d\d /, '')
-        : undefined,
+      failure: phases.at(-1),
+      phases,
+      calls: existsSync(calls)
+        ? readFileSync(calls, 'utf8').trimEnd().split('\n')
+        : [],
     }
   } finally {
     rmSync(directory, {recursive: true, force: true})
@@ -1200,6 +1337,7 @@ async function controlledPrepare(
     writeFileSync(join(out, 'ja-dictionary.log'), settings.earlierDictionaryLog)
   }
   const calls: string[] = []
+  let bootReads = 0
   let reachedHTTP = false
   const clock = new AbortController()
   try {
@@ -1234,7 +1372,24 @@ async function controlledPrepare(
           stdout = 'package:com.android.vending\n'
         }
         let stderr = ''
+        if (args.join(' ') === 'shell getprop sys.boot_completed') {
+          if (settings.boot === 'hangs') {
+            const signal = options.signal!
+            return new Promise((_, reject) => {
+              signal.addEventListener('abort', () => reject(signal.reason), {
+                once: true,
+              })
+            })
+          }
+          bootReads += 1
+          stdout =
+            settings.boot === 'never' ||
+            (settings.boot === 'after 3 reads' && bootReads < 3)
+              ? '\n'
+              : '1\n'
+        }
         const answer = {
+          'get-serialno': 'emulator-5554\n',
           'shell cat /proc/sys/kernel/random/boot_id':
             '62cd1ade-9b02-4723-ba9e-2749dda3d074\n',
           'shell echo $(date +%s) $(cat /proc/uptime)':
@@ -1288,13 +1443,11 @@ async function controlledPrepare(
       },
     )
     if (http) {
-      let first = true
+      // The boot wait's deadline comes first, the prep's second.
+      let timeouts = 0
       vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
-        if (first) {
-          first = false
-          return clock.signal
-        }
-        return new AbortController().signal
+        timeouts += 1
+        return timeouts === 2 ? clock.signal : new AbortController().signal
       })
       const real = await vi.importActual<typeof import('node:timers/promises')>(
         'node:timers/promises',
@@ -1326,7 +1479,8 @@ async function controlledPrepare(
         setup: 'setup-ja.js',
         dictionary: 'dictionary.js',
         warmup: 'warmup.js',
-        sleep: async () => {},
+        // A macrotask, so a deadline can fire between polls.
+        sleep: () => new Promise((resolve) => setImmediate(resolve)),
         ...(http ? {deadline: 5} : {request: () => Promise.resolve(true)}),
       },
     )
