@@ -37,7 +37,7 @@ jobs:
           keyboard: ${{ matrix.lang }}
 ```
 
-Run the action after checkout, Node setup, the install that brings in `thumbjar` and the build that writes `editor.html` into the page directory. Swap `npm ci` and `npm run build` for your package manager and page build. It enables KVM, runs `thumbjar fetch-u2-jar`, installs the pinned emulator, then runs `thumbjar ci android run` inside [`reactivecircus/android-emulator-runner`](https://github.com/ReactiveCircus/android-emulator-runner) with the same emulator settings as [the manual job](#the-manual-job).
+Run the action after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page, the one its `pageUrl` names and the prep warms up, into the page directory. Swap `npm ci` and `npm run build` for your package manager and page build. It enables KVM, runs `thumbjar fetch-u2-jar`, installs the pinned emulator, then runs `thumbjar ci android run` inside [`reactivecircus/android-emulator-runner`](https://github.com/ReactiveCircus/android-emulator-runner) with the same emulator settings as [the manual job](#the-manual-job).
 
 ### Inputs
 
@@ -46,7 +46,7 @@ Run the action after checkout, Node setup, the install that brings in `thumbjar`
 | `test`              | required                                    | The device test file, relative to `working-directory`.                                          |
 | `keyboard`          | required                                    | `ja` or `en`.                                                                                   |
 | `working-directory` | `.`                                         | The package that depends on `thumbjar` and holds the Vitest config.                             |
-| `page-dir`          | `dist`                                      | The built page directory, a direct child of `working-directory`. It must contain `editor.html`. |
+| `page-dir`          | `dist`                                      | The built page directory, a direct child of `working-directory`. It must hold the project page. |
 | `config`            | `vitest.config.ts`                          | The Vitest config, relative to `working-directory`.                                             |
 | `project`           | `device`                                    | The Vitest project with the device tests.                                                       |
 | `out-dir`           | `out`                                       | Where the CLI writes its logs, relative to `working-directory`. It is uploaded as an artifact.  |
@@ -156,6 +156,7 @@ Every stage of thumbjar has a time bound. Set your step timeouts at or above the
 - One `runOnDevice` call takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier calls counts against it.
 - `thumbjar prepare` takes at most 889 seconds for `ja` and 822 for `en`.
 - `thumbjar fetch-u2-jar` takes at most 165 seconds.
+- `thumbjar run` reads the project's page URL from the Vitest config in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
 - The pinned emulator's install has 510 seconds of timed stages: three downloads of 120 seconds, 15 apart, and an unpack of 120. Checking the unpacked build and the swap have no bound of their own, and only take seconds.
 - The emulator runner waits up to 360 seconds for boot with `emulator-boot-timeout: 360`.
 
@@ -174,7 +175,7 @@ These bounds assume adb processes exit after SIGKILL. When one does not, no late
 // thumbjar-test-count: 13
 ```
 
-Each `runMinutes` must cover the runner setup, the boot wait, preparation, the test file and the final diagnostics. In thumbjar's own workflow that is 59 minutes for `ja` with 3 tests and 46 for `en` with 2. Each added test adds up to 661 seconds, so raise them when you add tests.
+Each `runMinutes` must cover the runner setup, the boot wait, the read of the project's page URL, preparation, the test file and the final diagnostics. In thumbjar's own workflow that is 60 minutes for `ja` with 3 tests and 48 for `en` with 2. Each added test adds up to 661 seconds, so raise them when you add tests.
 
 ## Failures and flakes
 

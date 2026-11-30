@@ -5,6 +5,7 @@ import {dirname, join, resolve} from 'node:path'
 import {
   COMMAND_READ_SECONDS,
   COMMAND_KILL_SECONDS,
+  PAGE_URL_READ_SECONDS,
   RUN_TEST_KILL_SECONDS,
   PREP_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
@@ -18,15 +19,18 @@ import {
   within,
 } from '../process.ts'
 
-export async function run(options: {
-  file: string
-  keyboard: string
-  pageDir: string
-  config: string
-  project: string
-  port: string
-  out: string
-}): Promise<number> {
+export async function run(
+  options: {
+    file: string
+    keyboard: string
+    pageDir: string
+    config: string
+    project: string
+    port: string
+    out: string
+  },
+  dependencies: {pageUrlSeconds?: number} = {},
+): Promise<number> {
   const {file, keyboard, pageDir, config, project, port, out} = options
   const env = {
     ...process.env,
@@ -34,7 +38,7 @@ export async function run(options: {
     THUMBJAR_RUN_CHECK: entry('run/check'),
   }
   const execute: typeof executeChild = (command, args, options) =>
-    executeChild(command, args, {...options, env})
+    executeChild(command, args, {env, ...options})
   mkdirSync(out, {recursive: true})
   const stop = termination()
   const serverStop = new AbortController()
@@ -92,6 +96,39 @@ export async function run(options: {
       skipped()
       return 1
     }
+    const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
+    const discovery = await execute(
+      process.execPath,
+      [entry('run/project'), process.cwd(), config, project],
+      {
+        // Vitest's CLI sets these before it resolves the config, so a config that branches on them selects here
+        // what the test stage runs. Only the reader gets them.
+        env: {
+          ...env,
+          NODE_ENV: process.env.NODE_ENV ?? 'test',
+          VITEST: 'true',
+          TEST: 'true',
+        },
+        seconds: pageUrlSeconds,
+        killAfter: COMMAND_KILL_SECONDS,
+        signal: stop.signal,
+        stderr: (chunk) => process.stderr.write(chunk),
+      },
+    )
+    const answer = pageUrlAnswer(discovery.stdout)
+    if (!('pageUrl' in answer)) {
+      await log(
+        `PREP FAILED: read the page URL of project ${project} from ${config}: ${
+          answer.error ??
+          (discovery.status === 124 || discovery.status === 137
+            ? `Vitest did not resolve the config within ${pageUrlSeconds} seconds`
+            : `the reader exited with status ${discovery.status} and no answer`)
+        }`,
+      )
+      skipped()
+      return 1
+    }
+    const {pageUrl} = answer
     await log('http server')
     const httpOutput = (chunk: Buffer) =>
       appendFileSync(join(out, 'http.log'), chunk)
@@ -115,7 +152,7 @@ export async function run(options: {
         '--keyboard',
         keyboard,
         '--page-url',
-        `http://localhost:${port}/editor.html`,
+        pageUrl,
         '--out-dir',
         out,
         '--booted',
@@ -250,6 +287,22 @@ export async function run(options: {
 
 function epoch() {
   return Math.floor(Date.now() / 1000)
+}
+
+function pageUrlAnswer(stdout: string): {pageUrl: string} | {error?: string} {
+  const last = stdout.trimEnd().split('\n').at(-1)
+  try {
+    const answer: unknown = JSON.parse(last ?? '')
+    if (typeof answer === 'object' && answer !== null) {
+      if ('pageUrl' in answer && typeof answer.pageUrl === 'string') {
+        return {pageUrl: answer.pageUrl}
+      }
+      if ('error' in answer && typeof answer.error === 'string') {
+        return {error: answer.error}
+      }
+    }
+  } catch {}
+  return {}
 }
 
 function read(file: string): Buffer {

@@ -21,6 +21,11 @@ export default defineConfig({
     },
     {source: './src/run/cap.ts', import: './dist/run/cap.js', runtime: 'node'},
     {
+      source: './src/run/project.ts',
+      import: './dist/run/project.js',
+      runtime: 'node',
+    },
+    {
       source: './src/run/check.ts',
       import: './dist/run/check.js',
       runtime: 'node',
