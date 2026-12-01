@@ -13,8 +13,10 @@ const USAGE = `Usage:
       and check its hash before the emulator boots.
   thumbjar serve <dir> [--port 8765]
       Serve a built page directory over HTTP, one log line per request.
-  thumbjar run <file> --keyboard ja|en --page-dir <dir> --config <vitest config> --project <name> [--port 8765] [--out-dir out]
-      Serve the page, prepare a booted device, run one test file under its cap and collect diagnostics.
+  thumbjar run <file> [--config vitest.config.ts] [--port 8765]
+      Find the one Android device project in the Vitest config that includes <file>, serve its page's directory,
+      prepare a booted device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
+      Vitest root.
   thumbjar prepare --keyboard ja|en --page-url <url> [--out-dir out] [--booted <epoch seconds>]
       Prepare a booted emulator: keep Play Store from updating apps, wait out the post-boot ANR storm,
       set up Chrome and Gboard, add the Japanese layout for \`--keyboard ja\` and wait until Gboard has
@@ -164,20 +166,18 @@ async function runCommand(args: string[]): Promise<number> {
     args,
     allowPositionals: true,
     options: {
+      'config': {type: 'string', default: 'vitest.config.ts'},
+      'port': {type: 'string', default: '8765'},
+      // Until the Android action stops passing them: the project gives the keyboard, page and project, so these
+      // three are ignored, and `--out-dir` replaces `out` under the Vitest root.
       'keyboard': {type: 'string'},
       'page-dir': {type: 'string'},
-      'config': {type: 'string'},
       'project': {type: 'string'},
-      'port': {type: 'string', default: '8765'},
-      'out-dir': {type: 'string', default: 'out'},
+      'out-dir': {type: 'string'},
     },
   })
   if (
     positionals.length !== 1 ||
-    (values.keyboard !== 'ja' && values.keyboard !== 'en') ||
-    !values['page-dir'] ||
-    !values.config ||
-    !values.project ||
     !/^\d+$/.test(values.port) ||
     Number(values.port) < 1 ||
     Number(values.port) > 65535
@@ -187,12 +187,11 @@ async function runCommand(args: string[]): Promise<number> {
   const {run} = await import('./run/run.ts')
   return run({
     file: positionals[0]!,
-    keyboard: values.keyboard,
-    pageDir: resolve(values['page-dir']),
     config: values.config,
-    project: values.project,
     port: values.port,
-    out: resolve(values['out-dir']),
+    ...(values['out-dir'] === undefined
+      ? {}
+      : {out: resolve(values['out-dir'])}),
   })
 }
 

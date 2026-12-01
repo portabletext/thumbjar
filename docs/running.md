@@ -8,27 +8,28 @@ The `thumbjar` command prepares a booted emulator and runs device tests on it. I
 npx thumbjar fetch-u2-jar
 ```
 
-Downloads the uiautomator2 server jar that the driver installs on the device. Run it from the package you run Vitest in, so the tests find the cached jar. It needs no device.
+Downloads the uiautomator2 server jar that the driver installs on the device. You don't need to run it: the driver downloads the jar the first time it is missing. The Android action runs it before the emulator boots. Run it from the package you run Vitest in, so the tests find the cached jar. It needs no device.
 
 The jar goes to `node_modules/.cache/thumbjar/u2.jar` in the nearest directory with a `package.json`. Set `CACHE_DIR` to use `$CACHE_DIR/thumbjar/u2.jar` instead. The command checks the jar's pinned hash and reuses a cached file that matches. It tries three downloads of up to 45 seconds each, 15 seconds apart.
 
 ## thumbjar run
 
 ```sh
-npx thumbjar run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project ja
+npx thumbjar run tests/ja.test.ts
+npx thumbjar run tests/ja.test.ts --config vitest.android.config.ts --port 9000
 ```
 
-Serves the page, prepares the device against the page of the project given by `--project`, runs one test file and collects diagnostics. It is the usual way to run device tests.
+Finds the device project that includes the file, serves its page, prepares the device for its keyboard, runs the file and collects diagnostics. It is the usual way to run device tests.
 
-- `<file>` is the test file to run.
-- `--keyboard` is `ja` or `en`.
-- `--page-dir` is the built page directory. It must contain the page the project's `page` names.
-- `--config` is the Vitest config file.
-- `--project` is the device project's name. `run` reads its page from the config before it prepares the device, in a separate process with the environment `vitest run` sets (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests. It fails when the config has no such project, the project has no `thumbjar` metadata, or Vitest does not resolve the config within 60 seconds.
-- `--port` is the port to serve on. It defaults to `8765`. `run` passes its port to the page URL it prepares against and sets `THUMBJAR_PAGE_PORT` in the environment of the test process. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
-- `--out-dir` is where output goes. It defaults to `out`.
+- `<file>` is the test file to run, relative to the working directory.
+- `--config` is the Vitest config file. It defaults to `vitest.config.ts`.
+- `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL it prepares against, reverses it to the device and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
 
-`run` resolves Vitest from the working directory's package. It reads the test file relative to the page directory's parent to work out the file's time budget, so run it from that directory with the tests next to the page directory.
+`run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests, and closes it again. It takes the projects made with `deviceProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. It fails before any device work when none does, when more than one does, when the match is an iOS project, when the project's page does not exist, or when Vitest does not resolve the config within 60 seconds.
+
+The project's `page` is resolved against the Vitest root, the config's `root` or the working directory, even for a project with a `root` of its own. `run` serves the page's directory and opens the page by its file name. Everything `run` and the tests write goes to `out/` under the same root.
+
+`run` resolves Vitest from the working directory's package and runs exactly that file in that project through Vitest's Node API, as `vitest run --config <config> --project <project>` would run it. Unlike a file filter on the command line, this never also runs a file whose path starts with the given one.
 
 If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status.
 
@@ -71,7 +72,7 @@ For `en`, it types `hello` and Space into the page so Chrome and Gboard are past
 ## thumbjar ci android run
 
 ```sh
-npx thumbjar ci android run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project ja
+npx thumbjar ci android run tests/ja.test.ts
 ```
 
 What the [Android GitHub action](ci.md#the-github-action) runs inside the emulator runner. It is `thumbjar run` with the same flags, defaults and exit statuses.
@@ -96,7 +97,7 @@ It exits with `0` when the emulator never booted, adb lost the device after boot
 
 - `verdict.json` is the run's verdict, one file for every test file. See [below](#verdictjson).
 
-`thumbjar run` also writes these to `--out-dir`.
+`thumbjar run` also writes these to `out/` under the Vitest root.
 
 - `timing.txt` and `phases.log` time each stage.
 - `http.log` logs the page server's requests.

@@ -109,6 +109,23 @@ test('Scenario: A query or fragment is kept and not read as a path', async (cont
   ])
 })
 
+test('Scenario: A page whose file name has a # or % is given encoded, as the project page is', async (context) => {
+  vi.useFakeTimers()
+  gboardDevice.reset()
+  for (const page of ['my%20page%231.html', '100%25.html']) {
+    const running = runOnDevice(context, {
+      page,
+      steps: [{type: 'page', action: 'load', args: 'e'}, {type: 'enter'}],
+    })
+    await vi.runAllTimersAsync()
+    await running
+  }
+  expect(fetched).toEqual([
+    'http://localhost:8765/my%20page%231.html',
+    'http://localhost:8765/100%25.html',
+  ])
+})
+
 test('Scenario: Missing page fails before device activity', async (context) => {
   vi.useFakeTimers()
   gboardDevice.reset()

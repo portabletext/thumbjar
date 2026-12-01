@@ -11,6 +11,7 @@ import {
   DIAGNOSTICS_SECONDS,
   RUN_SERVER_KILL_SECONDS,
 } from '../device/budget.ts'
+import {pageUrl as projectPageUrl} from '../device/page-url.ts'
 import {
   Deadline,
   entry,
@@ -22,16 +23,14 @@ import {
 export async function run(
   options: {
     file: string
-    keyboard: string
-    pageDir: string
     config: string
-    project: string
     port: string
-    out: string
+    /** Where the run's own diagnostics go, `out` under the Vitest root unless given. */
+    out?: string
   },
   dependencies: {pageUrlSeconds?: number} = {},
 ): Promise<number> {
-  const {file, keyboard, pageDir, config, project, port, out} = options
+  const {file, config, port} = options
   const env = {
     ...process.env,
     THUMBJAR_RUN_CAP: entry('run/cap'),
@@ -40,16 +39,22 @@ export async function run(
   }
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {env, ...options})
-  mkdirSync(out, {recursive: true})
   const stop = termination()
   const serverStop = new AbortController()
   const command = entry('bin')
+  const booted = epoch()
+  let out = ''
   const timing = (line: string, print = false) => {
     const text = `${line}\n`
     appendFileSync(join(out, 'timing.txt'), text)
     if (print) {
       process.stdout.write(text)
     }
+  }
+  const begin = (directory: string) => {
+    out = directory
+    mkdirSync(out, {recursive: true})
+    timing(`BOOTED at ${booted}`, true)
   }
   const log = (message: string) => {
     stop.signal.throwIfAborted()
@@ -79,28 +84,13 @@ export async function run(
   }
   let server: Promise<unknown> | undefined
   try {
-    const booted = epoch()
-    timing(`BOOTED at ${booted}`, true)
-    const cap = await execute(
-      process.execPath,
-      [entry('run/cap'), join(pageDir, '..', file)],
-      {
-        seconds: COMMAND_READ_SECONDS,
-        killAfter: COMMAND_KILL_SECONDS,
-        signal: stop.signal,
-        stderr: (chunk) => process.stderr.write(chunk),
-      },
-    )
-    const seconds = cap.stdout.trimEnd()
-    if (!/^\d+$/.test(seconds)) {
-      await log(`PREP FAILED: read the test stage timeout for ${file}`)
-      skipped()
-      return 1
+    if (options.out !== undefined) {
+      begin(options.out)
     }
     const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
     const discovery = await execute(
       process.execPath,
-      [entry('run/project'), process.cwd(), config, project],
+      [entry('run/project'), process.cwd(), config, file],
       {
         // Vitest's CLI sets these before it resolves the config, so a config that branches on them selects here
         // what the test stage runs. Only the reader gets them.
@@ -116,11 +106,15 @@ export async function run(
         stderr: (chunk) => process.stderr.write(chunk),
       },
     )
-    const answer = pageUrlAnswer(discovery.stdout)
-    if (!('pageUrl' in answer)) {
+    const found = projectAnswer(discovery.stdout)
+    if (out === '') {
+      // Vitest's default root when it never resolved the config.
+      begin(join(found.root ?? process.cwd(), 'out'))
+    }
+    if (!('page' in found)) {
       await log(
-        `PREP FAILED: read the page URL of project ${project} from ${config}: ${
-          answer.error ??
+        `PREP FAILED: find the device project of ${file} in ${config}: ${
+          found.error ??
           (discovery.status === 124 || discovery.status === 137
             ? `Vitest did not resolve the config within ${pageUrlSeconds} seconds`
             : `the reader exited with status ${discovery.status} and no answer`)
@@ -129,14 +123,30 @@ export async function run(
       skipped()
       return 1
     }
-    const {pageUrl} = answer
+    const cap = await execute(
+      process.execPath,
+      [entry('run/cap'), found.file],
+      {
+        seconds: COMMAND_READ_SECONDS,
+        killAfter: COMMAND_KILL_SECONDS,
+        signal: stop.signal,
+        stderr: (chunk) => process.stderr.write(chunk),
+      },
+    )
+    const seconds = cap.stdout.trimEnd()
+    if (!/^\d+$/.test(seconds)) {
+      await log(`PREP FAILED: read the test stage timeout for ${file}`)
+      skipped()
+      return 1
+    }
+    const pageUrl = projectPageUrl(found.page, port)
     await log('http server')
     const httpOutput = (chunk: Buffer) =>
       appendFileSync(join(out, 'http.log'), chunk)
     writeFileSync(join(out, 'http.log'), '')
     server = execute(
       process.execPath,
-      [command, 'serve', pageDir, '--port', port],
+      [command, 'serve', dirname(found.page), '--port', port],
       {
         killAfter: RUN_SERVER_KILL_SECONDS,
         signal: AbortSignal.any([stop.signal, serverStop.signal]),
@@ -151,7 +161,7 @@ export async function run(
         command,
         'prepare',
         '--keyboard',
-        keyboard,
+        found.keyboard,
         '--page-url',
         pageUrl,
         '--out-dir',
@@ -210,7 +220,13 @@ export async function run(
     try {
       tests = await execute(
         process.execPath,
-        [vitestBin(), 'run', '--config', config, '--project', project, file],
+        [
+          entry('run/tests'),
+          vitestNode(),
+          resolve(config),
+          found.project,
+          found.file,
+        ],
         {
           seconds: Number(seconds),
           killAfter: RUN_TEST_KILL_SECONDS,
@@ -276,6 +292,10 @@ export async function run(
     return tests.status
   } catch (error) {
     if (stop.signal.aborted) {
+      if (out === '') {
+        // Stopped before Vitest resolved its root, which defaults to the working directory.
+        begin(join(process.cwd(), 'out'))
+      }
       return 1
     }
     throw error
@@ -290,16 +310,40 @@ function epoch() {
   return Math.floor(Date.now() / 1000)
 }
 
-function pageUrlAnswer(stdout: string): {pageUrl: string} | {error?: string} {
+type Answer =
+  | {
+      project: string
+      keyboard: string
+      page: string
+      file: string
+      root: string
+    }
+  | {error?: string; root?: string}
+
+function projectAnswer(stdout: string): Answer {
   const last = stdout.trimEnd().split('\n').at(-1)
   try {
     const answer: unknown = JSON.parse(last ?? '')
     if (typeof answer === 'object' && answer !== null) {
-      if ('pageUrl' in answer && typeof answer.pageUrl === 'string') {
-        return {pageUrl: answer.pageUrl}
+      const fields = answer as Record<string, unknown>
+      const root = typeof fields.root === 'string' ? fields.root : undefined
+      if (
+        typeof fields.project === 'string' &&
+        typeof fields.keyboard === 'string' &&
+        typeof fields.page === 'string' &&
+        typeof fields.file === 'string' &&
+        root !== undefined
+      ) {
+        return {
+          project: fields.project,
+          keyboard: fields.keyboard,
+          page: fields.page,
+          file: fields.file,
+          root,
+        }
       }
-      if ('error' in answer && typeof answer.error === 'string') {
-        return {error: answer.error}
+      if (typeof fields.error === 'string') {
+        return {error: fields.error, ...(root === undefined ? {} : {root})}
       }
     }
   } catch {}
@@ -314,16 +358,8 @@ function read(file: string): Buffer {
   }
 }
 
-function vitestBin() {
-  const require = createRequire(join(process.cwd(), 'package.json'))
-  const manifestPath = require.resolve('vitest/package.json')
-  const manifest: {bin: string | Record<string, string>} = JSON.parse(
-    readFileSync(manifestPath, 'utf8'),
+function vitestNode() {
+  return createRequire(join(process.cwd(), 'package.json')).resolve(
+    'vitest/node',
   )
-  const bin =
-    typeof manifest.bin === 'string' ? manifest.bin : manifest.bin.vitest
-  if (!bin) {
-    throw new Error('vitest has no bin')
-  }
-  return resolve(dirname(manifestPath), bin)
 }

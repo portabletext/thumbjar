@@ -82,6 +82,9 @@ test('a project page is served at the root, because thumbjar serves its director
   expect(pageUrl('page/editor.html', '9000')).toBe(
     'http://localhost:9000/editor.html',
   )
+  expect(pageUrl('dist/my page#1.html', '8765')).toBe(
+    'http://localhost:8765/my%20page%231.html',
+  )
 })
 
 test('pagePort reads THUMBJAR_PAGE_PORT or defaults to 8765', () => {

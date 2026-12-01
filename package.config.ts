@@ -26,6 +26,11 @@ export default defineConfig({
       runtime: 'node',
     },
     {
+      source: './src/run/tests.ts',
+      import: './dist/run/tests.js',
+      runtime: 'node',
+    },
+    {
       source: './src/run/check.ts',
       import: './dist/run/check.js',
       runtime: 'node',
