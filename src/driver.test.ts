@@ -4,12 +4,29 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test, vi} from 'vitest'
 import packageJson from '../package.json' with {type: 'json'}
-import {runOnDevice} from './driver.ts'
+import {runOnDevice, slug} from './driver.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
 import {runSuite} from './testing.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const EVERY_OUTCOME = 'src/fixtures/suites/every-outcome.ts'
+
+const EN_CONTEXT = {
+  thumbjar: {
+    version: 2,
+    device: 'android',
+    keyboard: 'en',
+    page: 'editor.html',
+  },
+} as const
+const JA_CONTEXT = {
+  thumbjar: {
+    version: 2,
+    device: 'android',
+    keyboard: 'ja',
+    page: 'editor.html',
+  },
+} as const
 
 /** Vitest's error for a test that ran past its timeout of `ms`. */
 function testTimedOut(ms: number): string {
@@ -33,6 +50,7 @@ describe(runOnDevice.name, () => {
         file: 'src/fixtures/suites/retried-typing.ts',
         setupFiles: ['src/fixtures/suites/dump-hangs.ts'],
         testTimeout: 15_000,
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -56,6 +74,7 @@ describe(runOnDevice.name, () => {
           'src/fixtures/suites/typing-loses-first-character.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -87,6 +106,7 @@ describe(runOnDevice.name, () => {
           'src/fixtures/suites/typing-loses-first-character.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -110,6 +130,7 @@ describe('an exception in the page', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -136,6 +157,7 @@ describe('an adb process that outlives SIGKILL', () => {
           'src/fixtures/suites/adb-outlives-sigkill-once.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -160,6 +182,7 @@ describe('an adb process that outlives SIGKILL', () => {
           'src/fixtures/suites/adb-outlives-sigkill-once.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -191,6 +214,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 1_000,
+        provide: JA_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -230,6 +254,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 1_000,
+        provide: JA_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -268,6 +293,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/chrome-stop-finishes-late.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -314,6 +340,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/typing-faults-twice.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -335,6 +362,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/typing-faults-once.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -354,6 +382,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/typing-loses-first-character.ts',
           'src/vitest/setup.ts',
         ],
+        provide: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -373,6 +402,7 @@ describe(runOnDevice.name, () => {
         root,
         file: 'src/fixtures/suites/retried-run.ts',
         setupFiles: ['src/fixtures/suites/run-faults-once.ts'],
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -422,6 +452,7 @@ describe(runOnDevice.name, () => {
           'src/fixtures/suites/run-faults-once.ts',
           'src/vitest/setup.ts',
         ],
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -446,6 +477,7 @@ describe(runOnDevice.name, () => {
         file: 'src/fixtures/suites/failing-steps.ts',
         setupFiles: ['src/fixtures/suites/run-step-faults.ts'],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -537,6 +569,7 @@ describe(runOnDevice.name, () => {
         root,
         file: 'src/fixtures/suites/concurrent-unsupported.ts',
         setupFiles: ['src/vitest/setup.ts'],
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -564,6 +597,7 @@ describe(runOnDevice.name, () => {
           'src/fixtures/suites/run-records-attempts.ts',
           'src/vitest/setup.ts',
         ],
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -591,6 +625,7 @@ describe(runOnDevice.name, () => {
         root,
         file: 'src/fixtures/suites/late-unsupported.ts',
         setupFiles: ['src/vitest/setup.ts'],
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -619,6 +654,7 @@ describe(runOnDevice.name, () => {
           'src/fixtures/suites/run-records-attempts.ts',
           'src/vitest/setup.ts',
         ],
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -647,6 +683,7 @@ describe(runOnDevice.name, () => {
           'src/fixtures/suites/run-faults-twice.ts',
           'src/vitest/setup.ts',
         ],
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -668,6 +705,7 @@ describe('the retry of a `runOnDevice` call', () => {
         file: 'src/fixtures/suites/run-retry-policy.ts',
         setupFiles: ['src/fixtures/suites/gboard-device.ts'],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -827,6 +865,7 @@ describe('the step records of a `runOnDevice` call', () => {
         file: 'src/fixtures/suites/run-step-records.ts',
         setupFiles: ['src/fixtures/suites/gboard-device.ts'],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -958,11 +997,13 @@ describe('the step records of a `runOnDevice` call', () => {
         },
         {
           name: 'Scenario: A candidate Gboard offers is tapped',
-          state: 'passed',
+          state: 'skipped',
+          note: 'needs ja',
         },
         {
           name: 'Scenario: A candidate Gboard does not offer fails the step instead of committing with Space',
-          state: 'passed',
+          state: 'skipped',
+          note: 'needs ja',
         },
         {
           name: "Scenario: '- ' in English text is typed on Gboard's symbol layout, which the step leaves for the letters again",
@@ -971,6 +1012,201 @@ describe('the step records of a `runOnDevice` call', () => {
         {
           name: "Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters",
           state: 'passed',
+        },
+        {
+          name: "Scenario: '- ' in Japanese text is typed through the alphabet layout, the numeric pad and its 記号キーボード, which the step leaves for romaji again",
+          state: 'skipped',
+          note: 'needs ja',
+        },
+        {
+          name: "Scenario: ' -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji",
+          state: 'skipped',
+          note: 'needs ja',
+        },
+        {
+          name: "Scenario: '- -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji",
+          state: 'skipped',
+          note: 'needs ja',
+        },
+        {
+          name: "Scenario: '-  ' in Japanese text types both spaces on the numeric pad after the dash, and the step ends on romaji",
+          state: 'skipped',
+          note: 'needs ja',
+        },
+        {
+          name: "Scenario: ' ' in Japanese text is tapped on the numeric pad even when the dump after 数字キーボード still shows the alphabet layout",
+          state: 'skipped',
+          note: 'needs ja',
+        },
+        {
+          name: "Scenario: ' ' in English text is tapped on the symbol layout even when the dump after Symbol keyboard still shows the letters",
+          state: 'passed',
+        },
+      ],
+    })
+  }, 60_000)
+
+  test("run under ja: fail a candidate Gboard does not offer, and type '- ' on the Japanese symbol layouts", async () => {
+    expect(
+      await runSuite({
+        root,
+        file: 'src/fixtures/suites/run-step-records.ts',
+        setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+        testTimeout: 15_000,
+        provide: JA_CONTEXT,
+      }),
+    ).toEqual({
+      file: 'passed',
+      errors: [],
+      tests: [
+        {
+          name: "Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: After a step fails, the page's text, selection and focus are read into its record, and the error is the step's",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: The page is read into the failed step's record after the attempt timed out, on a clock of its own",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: A read after the failed step that does not answer leaves its text, selection and focus unread, and the error is the step's",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: A failed step read back before the test's deadline ends the call inconclusive",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: A failed step whose read back is still running at the test's deadline ends the call inconclusive, and the read is stopped",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: The test's deadline during a step that still runs ends the call aborted",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A tap that times out after input, with the state read answered before the test's deadline, ends the call inconclusive and answered",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A tap that times out after input, with the state read still running at the test's deadline, ends the call inconclusive and unconfirmed",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A pid read that times out, with the state read answered before the test's deadline, ends the call inconclusive and answered",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A pid read that times out, with the state read still running at the test's deadline, ends the call inconclusive and unconfirmed",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A rejected tap after input, with the failure dump done before the test's deadline, ends the call inconclusive",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A rejected tap after input, with the failure dump still running at the test's deadline, ends the call inconclusive",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: An exception in the page, with the read of the page done before the test's deadline, ends the call on the page's exception",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: An exception in the page, with the read of the page still running at the test's deadline, ends the call on the page's exception",
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: The outcome of a failed attempt is recorded before any diagnostic, so one that never answers changes nothing',
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A tap that fails on adb's error for a lost device, from adb's CLI, ends the call device offline from that error alone, with the state read hanging at the test's deadline",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A tap that fails on adb's error for a lost device, from adb's CLI, ends the call device offline from that error alone, with the failure dump hanging at the test's deadline",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A tap that fails on adb's error for a lost device, from the adb server's `FAIL`, ends the call device offline from that error alone, with the state read hanging at the test's deadline",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A tap that fails on adb's error for a lost device, from the adb server's `FAIL`, ends the call device offline from that error alone, with the failure dump hanging at the test's deadline",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A timeout before any input, with the state read still running at the test's deadline before the retry, ends the call inconclusive and unconfirmed",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A timeout before any input, with the failure dump still running at the test's deadline before the retry, ends the call inconclusive and unconfirmed",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A timeout before any input, with the state read answering device before the test's deadline, retries, and the deadline during the retry's restart ends the call aborted",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A timeout before any input, with the state read answering offline before the test's deadline, ends the call device offline",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A rejected tap before any input, with the failure dump still running at the test's deadline before the retry, ends the call on a driver fault",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A retry that refuses a Chrome that did not restart still ends the call on the first attempt's step records",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: A retry whose own step fails ends the call on its own step records, not the first attempt's",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A rejected tap before any input, with the failure dump done before the test's deadline, is retried and the call completes",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A test deadline that reading adb's lost-device error itself aborts still ends the call device offline, since the failure was already being classified",
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A test deadline that reading a pre-input timeout itself aborts ends the call inconclusive and unconfirmed, since the failure was already being classified',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: No diagnostic read sits between two inputs',
+          state: 'skipped',
+          note: "Gboard cannot drive step 3 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
+        },
+        {
+          name: 'Scenario: A candidate Gboard offers is tapped',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A candidate Gboard does not offer fails the step instead of committing with Space',
+          state: 'passed',
+        },
+        {
+          name: "Scenario: '- ' in English text is typed on Gboard's symbol layout, which the step leaves for the letters again",
+          state: 'skipped',
+          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
+        },
+        {
+          name: "Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters",
+          state: 'skipped',
+          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
         },
         {
           name: "Scenario: '- ' in Japanese text is typed through the alphabet layout, the numeric pad and its 記号キーボード, which the step leaves for romaji again",
@@ -994,7 +1230,8 @@ describe('the step records of a `runOnDevice` call', () => {
         },
         {
           name: "Scenario: ' ' in English text is tapped on the symbol layout even when the dump after Symbol keyboard still shows the letters",
-          state: 'passed',
+          state: 'skipped',
+          note: 'needs en',
         },
       ],
     })
@@ -1064,6 +1301,7 @@ describe('a page exception in the read of a failed step', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1188,6 +1426,7 @@ describe('a test.fails `runOnDevice` test with the device setup file', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -1222,6 +1461,7 @@ describe('the job summary', () => {
           'src/fixtures/suites/summary-durations.ts',
         ],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1543,9 +1783,8 @@ describe('the job summary', () => {
     })
   }, 60_000)
 
-  test('lists skipped, todo and runtime-skipped tests as not run, and counts a retried test and two same-named tests by their own results, in a given summaryFile over GITHUB_STEP_SUMMARY', async () => {
+  test('writes the summary to GITHUB_STEP_SUMMARY', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'thumbjar-summary-'))
-    const summaryFile = join(directory, 'summary.md')
     const stepSummary = join(directory, 'step-summary.md')
     writeFileSync(stepSummary, '')
     vi.stubEnv('GITHUB_STEP_SUMMARY', stepSummary)
@@ -1560,7 +1799,7 @@ describe('the job summary', () => {
           'src/fixtures/suites/summary-durations.ts',
         ],
         testTimeout: 15_000,
-        provide: {thumbjarSummaryFile: summaryFile},
+        provide: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1569,7 +1808,6 @@ describe('the job summary', () => {
     expect({
       result,
       stepSummary: readFileSync(stepSummary, 'utf8'),
-      summary: readFileSync(summaryFile, 'utf8'),
     }).toEqual({
       result: {
         file: 'passed',
@@ -1589,7 +1827,7 @@ describe('the job summary', () => {
           {name: 'Scenario: Same name', state: 'passed'},
         ],
       },
-      summary: [
+      stepSummary: [
         '`src/fixtures/suites/nested-outcomes.ts`: 3 passed, 0 failed, 1 expected failure, 1 inconclusive, 0 device offline, 0 driver fault',
         '',
         '| # | Test | Outcome | Duration | Failure |',
@@ -1605,12 +1843,11 @@ describe('the job summary', () => {
         '',
         '',
       ].join('\n'),
-      stepSummary: '',
     })
   }, 60_000)
 
   // A write to no destination would throw in the setup file and fail the file.
-  test('is not written without GITHUB_STEP_SUMMARY or a summaryFile', async () => {
+  test('is not written without GITHUB_STEP_SUMMARY', async () => {
     vi.stubEnv('GITHUB_STEP_SUMMARY', undefined)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
@@ -1622,6 +1859,7 @@ describe('the job summary', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1653,6 +1891,7 @@ describe('the taps a failed test prints', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1684,12 +1923,115 @@ test('classified mistaps under runOnDevice', async () => {
       file: 'src/fixtures/suites/run-mistaps.ts',
       setupFiles: ['src/fixtures/suites/gboard-device.ts'],
       testTimeout: 15_000,
+      provide: EN_CONTEXT,
     }),
   ).toEqual({
     file: 'passed',
     errors: [],
     tests: [
       {name: 'Scenario: en retries a symbol popup', state: 'passed'},
+      {
+        name: 'Scenario: ja retries a symbol popup',
+        state: 'skipped',
+        note: 'needs ja',
+      },
+      {
+        name: 'Scenario: en retries a Space-committed Dash mistap',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a Space tap with non-space insertText cannot classify a symbol',
+        state: 'passed',
+      },
+      {name: 'Scenario: retries a digit', state: 'passed'},
+      {name: 'Scenario: repeated _ is inconclusive', state: 'passed'},
+      {name: 'Scenario: repeated 7 is inconclusive', state: 'passed'},
+      {
+        name: 'Scenario: an editor that rewrites - as _ keeps its text',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: an editor that rewrites - as ~ keeps its text',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: an unrecorded ~ keeps the editor text',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: missing beforeinputs cannot classify a symbol',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: extra beforeinputs cannot classify a symbol',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: reordered beforeinputs cannot classify a symbol',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: unmatched following tap beforeinputs cannot classify a symbol',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: multiple characters beforeinputs cannot classify a symbol',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a page exception takes precedence over a symbol mistap',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a timeout after mistap classification keeps its reason',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a timeout during a mistap restart keeps its reason',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a Dash mistap restart with an offline force-stop ends device offline',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a Dash mistap restart whose old Chrome never stops ends inconclusive',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a digit a load step put in the field counts as an editor result',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a digit the page created on load counts as an editor result',
+        state: 'passed',
+      },
+      {
+        name: 'Scenario: a digit a long press typed after page-created digits is a mistap',
+        state: 'passed',
+      },
+    ],
+  })
+}, 30_000)
+
+test('classified mistaps under runOnDevice with ja keyboard', async () => {
+  expect(
+    await runSuite({
+      root,
+      file: 'src/fixtures/suites/run-mistaps.ts',
+      setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+      testTimeout: 15_000,
+      provide: JA_CONTEXT,
+    }),
+  ).toEqual({
+    file: 'passed',
+    errors: [],
+    tests: [
+      {
+        name: 'Scenario: en retries a symbol popup',
+        state: 'skipped',
+        note: 'needs en',
+      },
       {name: 'Scenario: ja retries a symbol popup', state: 'passed'},
       {
         name: 'Scenario: en retries a Space-committed Dash mistap',
@@ -1776,6 +2118,7 @@ test('test.fails cannot hide repeated mistaps', async () => {
     file: 'src/fixtures/suites/run-mistap-fails.ts',
     setupFiles: ['src/fixtures/suites/gboard-device.ts', 'src/vitest/setup.ts'],
     testTimeout: 15_000,
+    provide: EN_CONTEXT,
   })
   expect(result.file).toEqual('failed')
   expect(result.tests).toEqual([
@@ -1793,6 +2136,130 @@ test('test.fails cannot hide repeated mistaps', async () => {
   ])
 }, 30_000)
 
+describe('the page override of a `runOnDevice` call', () => {
+  test('resolves a sibling, a subdirectory and the default, keeps a query, rejects any page outside the page directory, and fails a missing page before device activity', async () => {
+    expect(
+      await runSuite({
+        root,
+        file: 'src/fixtures/suites/page-override.ts',
+        setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+        testTimeout: 15_000,
+        provide: EN_CONTEXT,
+      }),
+    ).toEqual({
+      file: 'passed',
+      errors: [],
+      tests: [
+        {
+          name: 'Scenario: Default page uses the project page',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Sibling page resolves to the same directory',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Subdirectory page resolves under the served directory',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "../outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "%2e%2e/outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page ".%2e/outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "%2E./outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "..\\\\outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "%2e%2e%2foutside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "sub/../../outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "..?x" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "..#x" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "/abs.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page " /abs.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "\\\\abs.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "//evil.com/page.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "http://evil.com/page.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "http://probe.invalid/dir/outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "//probe.invalid/dir/outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "http://localhost:8765/outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page " http://localhost:8765/outside.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "C:\\\\page.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Page "%E0%A4%A.html" outside the page directory is rejected before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A query or fragment is kept and not read as a path',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Missing page fails before device activity',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: An unsupported step with a missing page is skipped without fetching',
+          state: 'skipped',
+          note: "Gboard cannot drive step 1 (compose): '💥' has no key on Gboard's letter page, which only maps a to z",
+        },
+      ],
+    })
+  }, 60_000)
+})
+
 test('page actions share whole-case retry and input boundaries', async () => {
   expect(
     await runSuite({
@@ -1800,6 +2267,7 @@ test('page actions share whole-case retry and input boundaries', async () => {
       file: 'src/fixtures/suites/page-actions.ts',
       setupFiles: ['src/fixtures/suites/gboard-device.ts'],
       testTimeout: 15_000,
+      provide: EN_CONTEXT,
     }),
   ).toEqual({
     file: 'passed',
@@ -1825,13 +2293,19 @@ test('page actions share whole-case retry and input boundaries', async () => {
   })
 })
 
+test('artifact names are prefixed with the keyboard and slugified test name', () => {
+  expect(slug('Scenario: Two calls')).toEqual('two-calls')
+  expect(slug('Scenario: Pressing Enter while kyou is composing')).toEqual(
+    'pressing-enter-while-kyou-is-composing',
+  )
+})
+
 describe('verdict.json', () => {
   test("lists the files every call of a test wrote in this run, and quotes the driver's reason for an outcome the driver decided", async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
     // An earlier run's files, which no call of this run writes. The second test's files also start with
     // the first test's artifact name, and are not the first test's either.
     writeFileSync(join(out, 'en-two-calls-fail.xml'), '')
-    writeFileSync(join(out, 'ja-two-calls-retry.json'), '{}')
     vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
@@ -1843,6 +2317,7 @@ describe('verdict.json', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
+        provide: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1872,12 +2347,7 @@ describe('verdict.json', () => {
             {keys: 0, events: 0},
             {keys: 1, events: 0},
           ],
-          artifacts: [
-            'en-two-calls-keyboard.xml',
-            'en-two-calls.json',
-            'ja-two-calls-keyboard.xml',
-            'ja-two-calls.json',
-          ],
+          artifacts: ['en-two-calls-keyboard.xml', 'en-two-calls.json'],
         },
         {
           project: '',
@@ -1908,6 +2378,84 @@ describe('verdict.json', () => {
             'en-caught-driver-fault-keyboard.xml',
             'en-caught-driver-fault-retry-fail.xml',
             'en-caught-driver-fault-retry-keyboard.xml',
+          ],
+        },
+      ],
+    })
+  }, 60_000)
+
+  test('lists the files every call of a test wrote under the ja keyboard', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
+    let result: Awaited<ReturnType<typeof runSuite>>
+    try {
+      result = await runSuite({
+        root,
+        file: 'src/fixtures/suites/verdict-calls.ts',
+        setupFiles: [
+          'src/fixtures/suites/gboard-device.ts',
+          'src/vitest/setup.ts',
+        ],
+        testTimeout: 15_000,
+        provide: JA_CONTEXT,
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+
+    expect({
+      result,
+      tests: JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')).tests,
+    }).toEqual({
+      result: {
+        file: 'failed',
+        errors: [],
+        tests: [
+          {name: 'Scenario: Two calls', state: 'passed'},
+          {name: 'Scenario: Two calls retry', state: 'failed'},
+          {name: 'Scenario: Caught driver fault', state: 'failed'},
+        ],
+      },
+      tests: [
+        {
+          project: '',
+          platform: 'android',
+          file: 'src/fixtures/suites/verdict-calls.ts',
+          name: 'Scenario: Two calls',
+          outcome: 'passed',
+          taps: [
+            {keys: 0, events: 0},
+            {keys: 1, events: 0},
+          ],
+          artifacts: ['ja-two-calls-keyboard.xml', 'ja-two-calls.json'],
+        },
+        {
+          project: '',
+          platform: 'android',
+          file: 'src/fixtures/suites/verdict-calls.ts',
+          name: 'Scenario: Two calls retry',
+          outcome: 'device offline',
+          reason:
+            'adb lost the device, so it was not retried: adb shell am force-stop com.android.chrome exited with 1: error: device offline',
+          taps: [{keys: 1, events: 1}],
+          artifacts: [
+            'ja-two-calls-retry-fail.xml',
+            'ja-two-calls-retry-keyboard.xml',
+            'ja-two-calls-retry.json',
+          ],
+        },
+        {
+          project: '',
+          platform: 'android',
+          file: 'src/fixtures/suites/verdict-calls.ts',
+          name: 'Scenario: Caught driver fault',
+          outcome: 'driver fault',
+          reason: 'read 1 of the page failed',
+          artifacts: [
+            'ja-caught-driver-fault-fail.xml',
+            'ja-caught-driver-fault-keyboard.xml',
+            'ja-caught-driver-fault-retry-fail.xml',
+            'ja-caught-driver-fault-retry-keyboard.xml',
           ],
         },
       ],

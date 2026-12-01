@@ -15,17 +15,17 @@ The jar goes to `node_modules/.cache/thumbjar/u2.jar` in the nearest directory w
 ## thumbjar run
 
 ```sh
-npx thumbjar run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project device
+npx thumbjar run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project ja
 ```
 
-Serves the page, prepares the device against the `pageUrl` of the project given by `--project`, runs one test file and collects diagnostics. It is the usual way to run device tests.
+Serves the page, prepares the device against the page of the project given by `--project`, runs one test file and collects diagnostics. It is the usual way to run device tests.
 
 - `<file>` is the test file to run.
 - `--keyboard` is `ja` or `en`.
-- `--page-dir` is the built page directory. It must contain the page the project's `pageUrl` names.
+- `--page-dir` is the built page directory. It must contain the page the project's `page` names.
 - `--config` is the Vitest config file.
-- `--project` is the device project's name. `run` reads its `pageUrl` from the config before it prepares the device, in a separate process with the environment `vitest run` sets (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests. It fails when the config has no such project, the project has no `pageUrl`, or Vitest does not resolve the config within 60 seconds.
-- `--port` is the port to serve on. It defaults to `8765`.
+- `--project` is the device project's name. `run` reads its page from the config before it prepares the device, in a separate process with the environment `vitest run` sets (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests. It fails when the config has no such project, the project has no `thumbjar` metadata, or Vitest does not resolve the config within 60 seconds.
+- `--port` is the port to serve on. It defaults to `8765`. `run` passes its port to the page URL it prepares against and sets `THUMBJAR_PAGE_PORT` in the environment of the test process. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
 - `--out-dir` is where output goes. It defaults to `out`.
 
 `run` resolves Vitest from the working directory's package. It reads the test file relative to the page directory's parent to work out the file's time budget, so run it from that directory with the tests next to the page directory.
@@ -71,7 +71,7 @@ For `en`, it types `hello` and Space into the page so Chrome and Gboard are past
 ## thumbjar ci android run
 
 ```sh
-npx thumbjar ci android run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project device
+npx thumbjar ci android run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project ja
 ```
 
 What the [Android GitHub action](ci.md#the-github-action) runs inside the emulator runner. It is `thumbjar run` with the same flags, defaults and exit statuses.
@@ -88,7 +88,7 @@ It exits with `0` when the emulator never booted, adb lost the device after boot
 
 ## Artifacts
 
-`runOnDevice` writes to the project's `outDir`, `out` by default. File names start with the keyboard and the test name in lowercase with dashes, such as `ja-kyou-converts-to.json`. A leading `Scenario: ` is dropped. Retry artifacts add `-retry`.
+`runOnDevice` writes to `{project root}/out`. File names start with the keyboard and the test name in lowercase with dashes, such as `ja-kyou-converts-to.json`. A leading `Scenario: ` is dropped. Retry artifacts add `-retry`.
 
 - `<name>.json` holds the options, step records and result.
 - `<name>-keyboard.xml` and a screenshot capture the keyboard after loading.
@@ -109,7 +109,7 @@ After failed preparation or failed tests, `run` checks the device and records th
 
 ### verdict.json
 
-Start here after downloading the artifact. thumbjar's setup file writes `verdict.json` to `outDir` after each test file and merges every test file of the run into it. Each entry names the Vitest project and the platform, so two device projects that share an `outDir` keep their entries apart. A test file that runs again in the same project replaces its entries. Entries of test files that no longer exist under the project's root are dropped. Each project prunes only its own entries. Global setup removes the verdict an earlier run left. `counts` counts the entries of `tests` by outcome. Writers take turns through `verdict.json.lock` beside it. Each Vitest process launched separately removes the verdict at its start, which can drop the entries another one already wrote to the same `outDir`, so give each one its own `outDir`.
+Start here after downloading the artifact. thumbjar's setup file writes `verdict.json` to `{project root}/out` after each test file and merges every test file of the run into it. Each entry names the Vitest project and the platform, so two device projects keep their entries apart. A test file that runs again in the same project replaces its entries. Entries of test files that no longer exist under the project's root are dropped. Each project prunes only its own entries. Global setup removes the verdict an earlier run left. `counts` counts the entries of `tests` by outcome. Writers take turns through `verdict.json.lock` beside it.
 
 Each test has the outcome the job summary counts it by and, for a test that did not pass, the `reason`. For `inconclusive`, `device offline` and `driver fault` it is the driver's own reason, or else the message of the error the test's last driver call threw. For a test that timed out before that call settled, that message is the test's timeout. It is never the test's own error, which can be an unrelated assertion after the test caught the call's error. For `failed` it is the page's exception or else the assertion's message. The entry also holds the first step of the last attempt that did not end `done`, the keys and events counted per step, and the files every driver call of the test wrote in this run.
 

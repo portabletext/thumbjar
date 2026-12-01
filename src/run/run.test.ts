@@ -108,7 +108,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
       chmodSync(join(bin, 'adb'), 0o755)
       writeFileSync(
         join(directory, 'vitest.config.mjs'),
-        `export default {test:{projects:[{test:{name:'foo',provide:{thumbjarPageUrl:'http://localhost:8765/index.html'}}}]}}\n`,
+        `export default {test:{projects:[{test:{name:'foo',provide:{thumbjar:{version:2,device:'android',keyboard:'en',page:'index.html'}}}}]}}\n`,
       )
       const bootstrap = join(directory, 'run.mjs')
       writeFileSync(
@@ -252,6 +252,20 @@ describe('thumbjar run', () => {
     ])
   })
 
+  test('uses the given port in the page URL, the serve command, and the child environment', async () => {
+    const result = await controlledRun({
+      lang: 'en',
+      file: 'tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      port: '9000',
+    })
+    expect(result.calls[0]).toEqual(
+      'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:9000/index.html --out-dir android/out --booted BOOTED',
+    )
+  })
+
   test("prepares against the page the selected project provides, without running the config's global setup, and closes Vitest before the prep", async () => {
     expect(
       await controlledRun({
@@ -261,7 +275,7 @@ describe('thumbjar run', () => {
         tests: 0,
         getState: 'device',
         config: vitestConfig([
-          `{test:{name:'unit',include:['android/tests/*.test.ts'],provide:{thumbjarPageUrl:'http://localhost:8765/unit.html'}}}`,
+          `{test:{name:'unit',include:['android/tests/*.test.ts'],provide:{thumbjar:{version:2,device:'android',keyboard:'en',page:'unit.html'}}}}`,
           DEVICE_PROJECT,
         ]),
       }),
@@ -334,7 +348,7 @@ describe('thumbjar run', () => {
         closed: true,
         calls: [],
         phases: [
-          'PREP FAILED: read the page URL of project device from vitest.android.config.ts: project device in vitest.android.config.ts provides no thumbjarPageUrl; define it with deviceProject',
+          'PREP FAILED: read the page URL of project device from vitest.android.config.ts: project device in vitest.android.config.ts provides no thumbjar metadata; define it with deviceProject',
         ],
         timing: ['BOOTED', 'CHECKED skipped'],
       },
@@ -359,7 +373,7 @@ describe('thumbjar run', () => {
       tests: 0,
       getState: 'device',
       config: `const cli = process.env.VITEST === 'true' && process.env.TEST === 'true' && process.env.NODE_ENV === 'test'
-export default {test:{projects:[{test:{name:'device',provide:{thumbjarPageUrl:cli ? 'http://localhost:8765/index.html' : 'http://localhost:8765/development.html'}}}]}}
+export default {test:{projects:[{test:{name:'device',provide:{thumbjar:{version:2,device:'android',keyboard:'en',page:cli ? 'index.html' : 'development.html'}}}}]}}
 `,
     })
     expect({
@@ -853,6 +867,7 @@ function runOnDevice(options: {
   pageUrlSeconds?: number
   /** The lines an earlier boot's run left in `phases.log`, as the retry finds them. */
   earlierPhases?: string[]
+  port?: string
   prep: number
   missingVitest?: boolean
   /** The PREP FAILED line's reason the fake prep logs to `phases.log`, as `thumbjar prepare` does. */
@@ -1018,9 +1033,11 @@ function runBootstrap(
   options: {
     lang: string
     file: string
+    port?: string
     missingVitest?: boolean
   },
 ) {
+  const port = options.port ?? '8765'
   writeFileSync(
     join(directory, 'environment.mjs'),
     `import {deepStrictEqual} from 'node:assert'
@@ -1028,7 +1045,7 @@ const keys=['THUMBJAR_RUN_CAP','THUMBJAR_RUN_CHECK','THUMBJAR_KEYBOARD','THUMBJA
 deepStrictEqual(Object.fromEntries(keys.map(key=>[key,process.env[key]??null])),{
   THUMBJAR_RUN_CAP:${JSON.stringify(fileURLToPath(new URL('cap.ts', import.meta.url)))},
   THUMBJAR_RUN_CHECK:${JSON.stringify(fileURLToPath(new URL('check.ts', import.meta.url)))},
-  THUMBJAR_KEYBOARD:null,THUMBJAR_OUT_DIR:null,THUMBJAR_PAGE_URL:null,THUMBJAR_PAGE_PORT:null,THUMBJAR_BOOTED:null
+  THUMBJAR_KEYBOARD:null,THUMBJAR_OUT_DIR:null,THUMBJAR_PAGE_URL:null,THUMBJAR_PAGE_PORT:${JSON.stringify(port)},THUMBJAR_BOOTED:null
 })
 `,
   )
@@ -1108,11 +1125,11 @@ const CLI_ENVIRONMENT = ['NODE_ENV', 'VITEST', 'TEST']
 
 /** A config whose plugin's `config` hook leaves `hanging`, then never settles and keeps its process alive. */
 const HANGING_CONFIG = `import {writeFileSync} from 'node:fs'
-export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[{test:{name:'device',provide:{thumbjarPageUrl:'http://localhost:8765/index.html'}}}]}}
+export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[{test:{name:'device',provide:{thumbjar:{version:2,device:'android',keyboard:'en',page:'index.html'}}}}]}}
 `
 
 /** A project as `deviceProject` returns it, with a page other than `editor.html`. */
-const DEVICE_PROJECT = `{test:{name:'device',include:['android/tests/*.test.ts'],globalSetup:['./global-setup.mjs'],provide:{thumbjarPageUrl:'http://localhost:8765/index.html'}}}`
+const DEVICE_PROJECT = `{test:{name:'device',include:['android/tests/*.test.ts'],globalSetup:['./global-setup.mjs'],provide:{thumbjar:{version:2,device:'android',keyboard:'en',page:'index.html'}}}}`
 
 /**
  * The run's Vitest config, `vitest.android.config.ts`: its global setup leaves `setup-ran` and its plugin leaves
@@ -1235,11 +1252,11 @@ async function controlledRun(
           'THUMBJAR_KEYBOARD',
           'THUMBJAR_OUT_DIR',
           'THUMBJAR_PAGE_URL',
-          'THUMBJAR_PAGE_PORT',
           'THUMBJAR_BOOTED',
         ]) {
           expect(settings.env?.[name]).toEqual(undefined)
         }
+        expect(settings.env?.THUMBJAR_PAGE_PORT).toEqual(options.port ?? '8765')
         if (args[0] === processes.entry('run/project')) {
           if (interruption?.stopAt === 'page url') {
             settings.signal?.addEventListener(
@@ -1296,7 +1313,7 @@ async function controlledRun(
             'serve',
             join(directory, 'android/dist'),
             '--port',
-            '8765',
+            options.port ?? '8765',
           ])
         } else if (args[1] === 'prepare') {
           closedAtPrep = existsSync(join(directory, 'closed'))
@@ -1377,7 +1394,7 @@ async function controlledRun(
         pageDir: join(directory, 'android/dist'),
         config: 'vitest.android.config.ts',
         project: 'device',
-        port: '8765',
+        port: options.port ?? '8765',
         out,
       },
       options.pageUrlSeconds === undefined

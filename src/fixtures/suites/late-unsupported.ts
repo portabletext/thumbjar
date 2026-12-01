@@ -14,8 +14,6 @@ test.fails('Scenario: An unsupported case reached after the test timed out', asy
   await nextTestStarted
   try {
     await runOnDevice(context, {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'compose', letters: '💥'}],
     })
   } finally {

@@ -36,6 +36,7 @@ export async function run(
     ...process.env,
     THUMBJAR_RUN_CAP: entry('run/cap'),
     THUMBJAR_RUN_CHECK: entry('run/check'),
+    THUMBJAR_PAGE_PORT: port,
   }
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {env, ...options})

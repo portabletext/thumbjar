@@ -11,8 +11,6 @@ describe('outer', () => {
       globalThis.gboardDevice.reset()
       vi.useFakeTimers()
       const running = runOnDevice(context, {
-        keyboard: 'en',
-        url: 'http://localhost:8765/editor.html',
         steps: [{type: 'enter'}],
       })
       await vi.runAllTimersAsync()
@@ -42,8 +40,6 @@ describe('first', () => {
     vi.useFakeTimers()
     globalThis.gboardDevice.rejectedTaps = [2]
     const running = runOnDevice(context, {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'enter'}],
     }).catch(() => {})
     await vi.runAllTimersAsync()

@@ -18,11 +18,14 @@ export default defineConfig({
         : ['default'],
     projects: [
       deviceProject({
-        include: ['tests/*.test.ts'],
-        outDir: fileURLToPath(new URL('out', import.meta.url)),
-        pageUrl: 'http://localhost:8765/editor.html',
-        pageHint:
-          'Run `pnpm build`, copy `dist/page.js` to `e2e/page/page.js` and serve `e2e/page` with `thumbjar serve`.',
+        keyboard: 'en',
+        page: 'page/editor.html',
+        include: ['tests/en.test.ts'],
+      }),
+      deviceProject({
+        keyboard: 'ja',
+        page: 'page/editor.html',
+        include: ['tests/ja.test.ts'],
       }),
     ],
   },

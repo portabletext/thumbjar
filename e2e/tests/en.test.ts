@@ -3,8 +3,6 @@ import {expect, test} from 'vitest'
 
 test('Scenario: Typing kyou twice into an empty field', async (context) => {
   const run = await runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', letters: 'kyou', commit: 'space'},
       {type: 'compose', letters: 'kyou', commit: 'space'},
@@ -17,8 +15,6 @@ test('Scenario: Typing kyou twice into an empty field', async (context) => {
 
 test('Scenario: Typing kyou twice after existing text', async (context) => {
   const run = await runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'x'},
       {type: 'compose', letters: 'kyou', commit: 'space'},

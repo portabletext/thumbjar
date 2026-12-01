@@ -100,6 +100,7 @@ describe(prepareEnglishKeyboard.name, () => {
           url: 'http://localhost:8765/custom?foo=bar&thumbjar=english-warmup',
           keyboard: 'en',
           steps: [{type: 'compose', letters: 'hello', commit: 'space'}],
+          out,
         },
       ],
       [
@@ -108,6 +109,7 @@ describe(prepareEnglishKeyboard.name, () => {
           url: 'http://localhost:8765/custom?foo=bar&thumbjar=english-warmup',
           keyboard: 'en',
           steps: [{type: 'compose', letters: 'hello', commit: 'space'}],
+          out,
         },
       ],
     ])

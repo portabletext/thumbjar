@@ -12,8 +12,6 @@ test('Scenario: A page transport fault before input replays the whole case', asy
   globalThis.gboardDevice.pageState = 'B: foo|'
   globalThis.gboardDevice.pageActionErrors = [new Error('page socket lost')]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'select', args: {offset: 0}},
       {type: 'enter'},
@@ -60,8 +58,6 @@ test('Scenario: A page transport fault in step five after input in step two is i
     new Error('page socket lost'),
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'select'},
       {type: 'enter'},
@@ -111,8 +107,6 @@ test('Scenario: A page transport fault in step five after input in step two is i
 
 test('Scenario: A page-owned load runs after the field has focus and the typing starts at the next step', async (context) => {
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'compose', letters: 'a', commit: 'none'},
@@ -163,8 +157,6 @@ test('Scenario: A page-owned load runs after the field has focus and the typing 
 test('Scenario: A page case may contain digits absent from keyboard inputs', async (context) => {
   globalThis.gboardDevice.rewrittenText = '7'
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'state', args: '7'}],
   })
   await vi.runAllTimersAsync()

@@ -4,8 +4,6 @@ import {runOnDevice} from '../../driver.ts'
 test.fails('Scenario: The editor throws while kyou is typed into an empty block', async (context) => {
   vi.useFakeTimers()
   const typing = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou'}],
   })
   await Promise.allSettled([typing, vi.runAllTimersAsync()])

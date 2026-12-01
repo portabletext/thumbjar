@@ -11,7 +11,7 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
-import type {PageEvent, RunOnDeviceOptions, Step} from '../steps.ts'
+import type {PageEvent, Step} from '../steps.ts'
 import {runOnSimulator} from './typing.ts'
 
 const device = vi.hoisted(() => ({
@@ -27,7 +27,15 @@ const device = vi.hoisted(() => ({
 
 vi.mock('vitest', async (importOriginal) => ({
   ...(await importOriginal<typeof import('vitest')>()),
-  inject: () => 'ios',
+  inject: (key: string) =>
+    key === 'thumbjar'
+      ? {
+          version: 2,
+          device: 'ios',
+          keyboard: device.keyboard,
+          page: 'editor.html',
+        }
+      : undefined,
 }))
 
 vi.mock('../device/util.ts', async (importOriginal) => ({
@@ -111,6 +119,7 @@ afterEach(() => {
 })
 
 test('skips the whole case before opening a session when a later step is unsupported', async (context) => {
+  device.keyboard = 'en'
   for (const step of [
     {type: 'enter'},
     {type: 'backspace'},
@@ -127,8 +136,6 @@ test('skips the whole case before opening a session when a later step is unsuppo
       runOnDevice(
         {...context, skip},
         {
-          url: 'http://localhost:8765/editor.html',
-          keyboard: 'en',
           steps: [{type: 'compose', letters: 'foo', commit: 'space'}, step],
         },
       ),
@@ -147,6 +154,7 @@ test('a missing Japanese candidate fails the step and skips later steps without 
         {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         {type: 'compose', letters: 'foo'},
       ],
+      out: process.env.THUMBJAR_OUT_DIR!,
     }).catch((error: Error) => error.message),
   ).resolves.toEqual(
     "iOS keyboard did not offer the candidate '今日' in step 1, candidates ['きょう']\nSteps:\n  1. compose: failed (Error: iOS keyboard did not offer the candidate '今日' in step 1, candidates ['きょう']), textAfter 'kyou', keys k y o u\n  2. compose: skipped (step 1 failed), textAfter None, keys none",
@@ -169,6 +177,7 @@ test('waits for a required Japanese candidate that appears on the second lookup'
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+    out: process.env.THUMBJAR_OUT_DIR!,
   })
   expect(run).toEqual({
     text: 'kyou今日',
@@ -223,6 +232,7 @@ test('stops waiting for a required Japanese candidate when the signal aborts', a
         steps: [
           {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         ],
+        out: process.env.THUMBJAR_OUT_DIR!,
       },
     ).catch((error: Error) => error.cause),
   ).resolves.toEqual(reason)
@@ -239,6 +249,7 @@ test('records page boundaries and taps each letter once in each compose step', a
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'compose', letters: 'foo', commit: 'space'},
     ],
+    out: process.env.THUMBJAR_OUT_DIR!,
   })
   expect(device.candidate.mock.calls).toEqual([])
   expect(vi.mocked(sleep).mock.calls).toEqual([])
@@ -302,6 +313,7 @@ test('a dropped first tap fails with the letter missing instead of tapping it ag
         {type: 'compose', letters: 'foo', commit: 'space'},
         {type: 'compose', letters: 'bar', commit: 'space'},
       ],
+      out: process.env.THUMBJAR_OUT_DIR!,
     }).catch((error: Error) => error.message),
   ).resolves.toEqual(
     "condition not met\nSteps:\n  1. compose: failed (Error: condition not met), textAfter 'oospace', keys f o o space\n  2. compose: skipped (step 1 failed), textAfter None, keys none",
@@ -311,11 +323,10 @@ test('a dropped first tap fails with the letter missing instead of tapping it ag
 })
 
 test('an iOS session fault before a typing tap ends faulted', async (context) => {
+  device.keyboard = 'en'
   device.remote.mockRejectedValueOnce(new Error('session failed'))
   await expect(
     runOnDevice(context, {
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
       steps: [{type: 'compose', letters: 'foo'}],
     }),
   ).rejects.toThrow('session failed')
@@ -326,8 +337,6 @@ test('an iOS session fault before a typing tap ends faulted', async (context) =>
 test('an iOS fault after a typing tap ends inconclusive', async (context) => {
   await expect(
     runOnDevice(context, {
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'ja',
       steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
     }),
   ).rejects.toThrow('did not offer the candidate')
@@ -339,16 +348,12 @@ test("lists the page source, screenshot and result JSON of each of a test's call
   device.keyboard = 'en'
   for (const letters of ['foo', 'bar']) {
     await runOnDevice(context, {
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
       steps: [{type: 'compose', letters, commit: 'space'}],
     })
   }
   device.keyboard = 'ja'
   device.candidate.mockReturnValue(true)
   await runOnDevice(context, {
-    url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
 
@@ -373,8 +378,6 @@ test('keeps the step records of a failed step for the verdict, and lists no scre
   device.saveScreenshot.mockRejectedValue(new Error('screenshot failed'))
   await expect(
     runOnDevice(context, {
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'ja',
       steps: [
         {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         {type: 'compose', letters: 'foo'},
@@ -420,11 +423,12 @@ test("records the abort reason of a test that times out before the driver's clea
         openSession = () => resolve(session!())
       }),
   )
+  device.keyboard = 'en'
   const options = {
-    url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
-    steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
-  } satisfies RunOnDeviceOptions
+    steps: [
+      {type: 'compose' as const, letters: 'foo', commit: 'space' as const},
+    ],
+  }
   const timedOut = {...context, signal: controller.signal}
   const earlier = driverRuns.length
   const first = runOnDevice(timedOut, options)

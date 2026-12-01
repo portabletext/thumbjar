@@ -5,8 +5,6 @@ import type {Step} from '../../steps.ts'
 test('Scenario: A call without the test context throws before its steps are checked', async () => {
   await expect(
     runOnDevice(undefined as never, {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'compose', letters: '💥'}],
     }),
   ).rejects.toThrow(
@@ -16,8 +14,6 @@ test('Scenario: A call without the test context throws before its steps are chec
 
 test('Scenario: A call with its options first throws before its steps are checked', async () => {
   const options = {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: '💥'}],
   }
   // The call before `runOnDevice` took the test context.
@@ -32,8 +28,6 @@ test('Scenario: A call with its options first throws before its steps are checke
 
 test('Scenario: Pressing Enter after a driver fault', async (context) => {
   const run = await runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'enter'}],
   })
 
@@ -45,8 +39,6 @@ test('Scenario: Pressing Enter after a driver fault', async (context) => {
 
 test('Scenario: A candidate on the English keyboard is unsupported and never reaches the device', async (context) => {
   await runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'enter'},
@@ -56,8 +48,6 @@ test('Scenario: A candidate on the English keyboard is unsupported and never rea
 
 test('Scenario: Letters without a key, after a step Gboard drives, are unsupported and never reach the device', async (context) => {
   await runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'enter'}, {type: 'compose', letters: '💥'}],
   })
 })
@@ -65,11 +55,7 @@ test('Scenario: Letters without a key, after a step Gboard drives, are unsupport
 test.fails('Scenario: An empty slot before a step Gboard drives is unsupported and never reaches the device', async (context) => {
   const steps = new Array<Step>(2)
   steps[1] = {type: 'enter'}
-  await runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
-    steps,
-  })
+  await runOnDevice(context, {steps})
 })
 
 test('Scenario: The device saw only the case Gboard can drive', () => {

@@ -27,8 +27,6 @@ function compositionstartPerStep(run: Run): number[] {
 
 test('Scenario: Converting kyou to 今日 twice', async (context) => {
   const run = await runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
@@ -44,8 +42,6 @@ test('Scenario: Converting kyou to 今日 twice', async (context) => {
 
 test('Scenario: Composing kyou', async (context) => {
   const run = await runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: 'none'}],
   })
 
@@ -61,8 +57,7 @@ test('Scenario: Composing kyou', async (context) => {
 // the call cannot end on a missing one: only the assertion can fail, which `test.fails` expects.
 test.fails('Scenario: Composing kyou in a field that handles input in beforeinput', async (context) => {
   const run = await runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/beforeinput.html',
+    page: 'beforeinput.html',
     steps: [{type: 'compose', letters: 'kyou', commit: 'none'}],
   })
 

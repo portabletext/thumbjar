@@ -3,8 +3,6 @@ import {runOnDevice} from '../../driver.ts'
 import type {RunOnDeviceOptions} from '../../steps.ts'
 
 const enterAfterFoo: RunOnDeviceOptions = {
-  keyboard: 'en',
-  url: 'http://localhost:8765/editor.html',
   steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
 }
 

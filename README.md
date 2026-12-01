@@ -38,9 +38,9 @@ export default defineConfig({
   test: {
     projects: [
       deviceProject({
+        keyboard: 'ja',
+        page: 'dist/editor.html',
         include: ['tests/*.test.ts'],
-        pageUrl: 'http://localhost:8765/editor.html',
-        pageHint: 'Build the page into dist first.',
       }),
     ],
   },
@@ -55,8 +55,6 @@ import {expect, test} from 'vitest'
 
 test('kyou converts to 今日', async (context) => {
   const run = await runOnDevice(context, {
-    url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
 
@@ -64,11 +62,11 @@ test('kyou converts to 今日', async (context) => {
 })
 ```
 
-Build the page into `dist`: `thumbjar run` prepares the device against the `pageUrl` of the project it runs, here `/editor.html`. Fetch the uiautomator2 server jar once, boot the emulator, then serve `dist`, prepare the device and run the file in one command.
+Build the page into `dist`: `thumbjar run` prepares the device against the page of the project it runs, here `dist/editor.html`. Fetch the uiautomator2 server jar once, boot the emulator, then serve `dist`, prepare the device and run the file in one command.
 
 ```sh
 npx thumbjar fetch-u2-jar
-npx thumbjar run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project device
+npx thumbjar run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project ja
 ```
 
 ## Docs

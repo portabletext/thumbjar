@@ -10,7 +10,6 @@ import {
   FIELD_MISSING,
   failedStepRecords,
   graphemeSelection,
-  outDir,
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
@@ -28,7 +27,7 @@ export async function runOnSimulator(
   context.signal.throwIfAborted()
   const records: StepRecord[] = []
   let activeKeys: string[] | undefined
-  const directory = outDir()
+  const directory = options.out
   mkdirSync(directory, {recursive: true})
   const artifact = join(
     directory,

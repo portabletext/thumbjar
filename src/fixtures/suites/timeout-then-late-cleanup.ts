@@ -3,8 +3,6 @@ import {driverRuns, runOnDevice} from '../../driver.ts'
 
 test.fails('Scenario: Typing kyou into an empty block times out while Chrome stops', async (context) => {
   const typed = await runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
 

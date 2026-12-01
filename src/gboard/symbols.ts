@@ -5,7 +5,7 @@
 
 import type {Device} from '../device/u2.ts'
 import {phase, pyRepr, sleep} from '../device/util.ts'
-import type {RunOnDeviceOptions} from '../steps.ts'
+import type {ResolvedRunOptions} from '../steps.ts'
 import {packageNodes, type PackageNode} from './hierarchy.ts'
 
 const GBOARD = 'com.google.android.inputmethod.latin'
@@ -25,7 +25,7 @@ export const TEXT_SYMBOLS = ['-', ' ']
  * letter layout and the page text `- `). Every other key keeps its layout.
  */
 export const LAYOUTS: Record<
-  RunOnDeviceOptions['keyboard'],
+  ResolvedRunOptions['keyboard'],
   Record<
     string,
     {
@@ -70,7 +70,7 @@ const LAYOUT_DUMPS = 8
  */
 export async function typeSymbols(
   device: Device,
-  keyboard: RunOnDeviceOptions['keyboard'],
+  keyboard: ResolvedRunOptions['keyboard'],
   text: string,
   tap: (label: string, center: [number, number]) => Promise<void>,
 ): Promise<void> {
@@ -98,7 +98,7 @@ export async function typeSymbols(
 }
 
 function routeTo(
-  layouts: (typeof LAYOUTS)[RunOnDeviceOptions['keyboard']],
+  layouts: (typeof LAYOUTS)[ResolvedRunOptions['keyboard']],
   from: string,
   wanted: (name: string) => boolean,
 ): Array<{key: string; to: string}> {
@@ -122,7 +122,7 @@ function routeTo(
 /** A dump can still show the layout the driver just left, so a key counts only on a dump that shows `layout`. */
 async function waitForKey(
   device: Device,
-  layouts: (typeof LAYOUTS)[RunOnDeviceOptions['keyboard']],
+  layouts: (typeof LAYOUTS)[ResolvedRunOptions['keyboard']],
   layout: string,
   label: string,
 ): Promise<PackageNode> {

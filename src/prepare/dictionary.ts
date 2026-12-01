@@ -92,7 +92,7 @@ async function check(out: string, pageUrl: string): Promise<void> {
   const bootId = await deviceBootId()
   let device: Device | undefined
   try {
-    device = await openScratchKeyboard(pageUrl, () => Device.connect())
+    device = await openScratchKeyboard(pageUrl, () => Device.connect(), out)
     const confirmation = await confirmDictionary(
       scratchKeyboard(device, out),
       bootId,

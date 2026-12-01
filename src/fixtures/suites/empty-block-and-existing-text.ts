@@ -3,8 +3,6 @@ import {runOnDevice} from '../../driver.ts'
 
 test.fails('Scenario: Typing kyou into an empty block', async (context) => {
   const typed = await runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
 
@@ -13,8 +11,6 @@ test.fails('Scenario: Typing kyou into an empty block', async (context) => {
 
 test('Scenario: Typing kyou after existing text', async (context) => {
   const typed = await runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'x'},
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},

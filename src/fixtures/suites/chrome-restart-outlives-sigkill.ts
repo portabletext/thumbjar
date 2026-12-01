@@ -5,8 +5,6 @@ test('Scenario: Stopping Chrome for the retry leaves an adb process that outlive
   globalThis.firstAttemptFaults = true
   vi.useFakeTimers()
   const typing = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   }).catch((error: Error) => error.name)
   await vi.runAllTimersAsync()

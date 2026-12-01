@@ -139,16 +139,12 @@ export type StepRecord = {
  * @public
  */
 export type RunOnDeviceOptions = {
-  /**
-   * The page to type into, served on the host. A `localhost` port is reversed to the device with
-   * `adb reverse`. The driver opens it as given, and the page installs `window.__state` with
-   * `recordInput` from `thumbjar/page`. The page sets up the field's starting text itself, when it loads
-   * or in a page step.
-   */
-  url: string
-  /** `ja` switches Gboard to its Japanese QWERTY layout first, `en` leaves it on English. */
-  keyboard: 'ja' | 'en'
   steps: Step[]
+  /**
+   * A page in the same directory as the project's page, for example `'plain.html'`. Resolved against
+   * the project's page URL. Without it, the project's page is used.
+   */
+  page?: string
 }
 
 /**
@@ -161,6 +157,7 @@ export type ResolvedRunOptions = {
   url: string
   keyboard: 'ja' | 'en'
   steps: Step[]
+  out: string
 }
 
 /**

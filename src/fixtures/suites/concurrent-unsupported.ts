@@ -14,8 +14,6 @@ test.concurrent('Scenario: An unsupported case in a concurrent test skips that t
   await siblingStarted
   try {
     await runOnDevice(context, {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'compose', letters: '💥'}],
     })
   } finally {

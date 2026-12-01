@@ -9,8 +9,6 @@ test.fails('Scenario: Backspace and Enter after foo', async (context) => {
   globalThis.gboardDevice.lostReads = [3, 3]
   vi.useFakeTimers()
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'backspace'},
@@ -32,8 +30,6 @@ test.fails('Scenario: Enter after foo', async (context) => {
   globalThis.gboardDevice.getState = offline
   vi.useFakeTimers()
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])

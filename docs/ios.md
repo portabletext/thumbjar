@@ -10,11 +10,10 @@ export default defineConfig({
   test: {
     projects: [
       deviceProject({
-        name: 'ios',
         device: 'ios',
+        keyboard: 'ja',
+        page: 'dist/editor.html',
         include: ['tests/*.test.ts'],
-        pageUrl: 'http://localhost:8765/editor.html',
-        pageHint: 'Build the page into dist and serve it with thumbjar serve.',
       }),
     ],
   },

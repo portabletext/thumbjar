@@ -16,7 +16,7 @@ import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, type Device} from '../device/u2.ts'
 import {recordInput} from '../page.ts'
-import type {RunOnDeviceOptions} from '../steps.ts'
+import type {ResolvedRunOptions} from '../steps.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {packageKeys, packageNodes} from './hierarchy.ts'
 import {
@@ -1031,7 +1031,9 @@ describe(runInChrome.name, () => {
   const adbImplementation = vi.mocked(adb).getMockImplementation()!
 
   beforeEach(() => {
-    vi.stubEnv('THUMBJAR_OUT_DIR', mkdtempSync(join(tmpdir(), 'thumbjar-run-')))
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
+    vi.stubEnv('THUMBJAR_OUT_DIR', out)
+    runOptions.out = out
     // Gboard shows once the field is tapped.
     vi.mocked(adb).mockImplementation((args) =>
       args.includes('input_method')
@@ -1716,10 +1718,11 @@ describe(runInChrome.name, () => {
   })
 })
 
-const options: RunOnDeviceOptions = {
+const options: ResolvedRunOptions = {
   url: 'https://example.test/textarea.html',
   keyboard: 'en',
   steps: [],
+  out: 'out',
 }
 
 /** A page that runs `recordInput` with no field and renders its `textarea` on the `sleeps`th sleep after. */
@@ -1783,9 +1786,10 @@ function loadNamedTextareaPage(): void {
   }
 }
 
-const runOptions = {
+const runOptions: Omit<ResolvedRunOptions, 'steps'> = {
   url: 'https://example.test/textarea.html',
-  keyboard: 'en' as const,
+  keyboard: 'en',
+  out: 'out',
 }
 
 /**
@@ -1858,7 +1862,10 @@ function loadGboardTextareaPage(
 
 /** A page and Gboard where each letter key adds its letter to the field, except the second `o` of a word. */
 function useGboardTextarea(): void {
-  vi.stubEnv('THUMBJAR_OUT_DIR', mkdtempSync(join(tmpdir(), 'thumbjar-run-')))
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
+  vi.stubEnv('THUMBJAR_OUT_DIR', out)
+  options.out = out
+  runOptions.out = out
   const adbImplementation = vi.mocked(adb).getMockImplementation()!
   vi.mocked(adb).mockImplementation((args) =>
     args.includes('input_method')
