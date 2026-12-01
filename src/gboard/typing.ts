@@ -47,8 +47,8 @@ import type {
   Commit,
   GraphemeSelection,
   PageEvent,
+  ResolvedRunOptions,
   Run,
-  RunOnDeviceOptions,
   Step,
   StepRecord,
 } from '../steps.ts'
@@ -105,7 +105,7 @@ export type AttemptHooks = {
  */
 export async function runInChrome(
   name: string,
-  {url: pageUrl, keyboard, steps}: RunOnDeviceOptions,
+  {url: pageUrl, keyboard, steps}: ResolvedRunOptions,
   connect: () => Promise<Device>,
   onStepFailure?: (error: unknown, records: StepRecord[]) => void,
   hooks?: AttemptHooks,
@@ -221,7 +221,7 @@ function field(convert: () => string, fallback = UNPRINTABLE_ERROR): string {
 /** Open the page in Chrome, tap its field and wait until Gboard shows the keyboard's layout. */
 export async function openKeyboard(
   name: string,
-  {url: pageUrl, keyboard}: Pick<RunOnDeviceOptions, 'url' | 'keyboard'>,
+  {url: pageUrl, keyboard}: Pick<ResolvedRunOptions, 'url' | 'keyboard'>,
   connect: () => Promise<Device>,
   result: Record<string, unknown>,
   previousChrome?: string[],
@@ -382,7 +382,7 @@ async function runSteps(
     onTaps,
   }: {
     records: StepRecord[]
-    keyboard: RunOnDeviceOptions['keyboard']
+    keyboard: ResolvedRunOptions['keyboard']
     hooks?: AttemptHooks | undefined
     /** Called with the list of steps once the first begins. Each step's keys are added as they are tapped and its events once it is read, so the list holds the steps so far when one throws. */
     onTaps?: ((taps: StepTaps[]) => void) | undefined
@@ -513,7 +513,7 @@ async function runStep(
   result: Record<string, unknown>,
   step: Step,
   position: number,
-  keyboard: RunOnDeviceOptions['keyboard'],
+  keyboard: ResolvedRunOptions['keyboard'],
   hooks: AttemptHooks | undefined,
   sent: string[],
 ): Promise<void> {
@@ -579,7 +579,7 @@ function throwOnUnexpectedDigit(text: string | null, inputs: string): void {
  */
 function throwOnSymbolMistap(
   record: StepRecord,
-  keyboard: RunOnDeviceOptions['keyboard'],
+  keyboard: ResolvedRunOptions['keyboard'],
 ): void {
   const keys = record.keys ?? []
   const beforeinputs = record.events.filter(
@@ -1192,7 +1192,7 @@ async function compose(
   }: {
     letters: string
     literal: boolean
-    keyboard: RunOnDeviceOptions['keyboard']
+    keyboard: ResolvedRunOptions['keyboard']
     commit: Commit
     position: number
     tap: (label: string, center: [number, number]) => Promise<void>

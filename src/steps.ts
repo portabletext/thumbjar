@@ -152,6 +152,18 @@ export type RunOnDeviceOptions = {
 }
 
 /**
+ * The resolved inputs the driver backends use. `runOnDevice` resolves these from the project context and
+ * the call's options before passing them to a backend.
+ *
+ * @internal
+ */
+export type ResolvedRunOptions = {
+  url: string
+  keyboard: 'ja' | 'en'
+  steps: Step[]
+}
+
+/**
  * One record per step and the page's state at the boundary after the last one.
  *
  * @public

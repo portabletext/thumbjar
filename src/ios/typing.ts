@@ -14,7 +14,7 @@ import {
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
-import type {PageEvent, Run, RunOnDeviceOptions, StepRecord} from '../steps.ts'
+import type {PageEvent, ResolvedRunOptions, Run, StepRecord} from '../steps.ts'
 import {safariCapabilities} from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
 
@@ -22,7 +22,7 @@ type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
 
 export async function runOnSimulator(
   context: TestContext,
-  options: RunOnDeviceOptions,
+  options: ResolvedRunOptions,
   onTaps?: (taps: StepTaps[], records: StepRecord[]) => void,
 ): Promise<Run> {
   context.signal.throwIfAborted()
@@ -287,7 +287,7 @@ export async function runOnSimulator(
 }
 
 export function simulatorUnsupportedNote(
-  options: RunOnDeviceOptions,
+  options: ResolvedRunOptions,
 ): string | undefined {
   const unsupported = options.steps.flatMap((step, index) => {
     const reason =
