@@ -104,8 +104,7 @@ function Probe() {
           const leaves = [
             ...(document
               .querySelector('[data-pt-block]')
-              ?.querySelectorAll('[data-pt-text], [data-pt-zero-width]') ??
-              []),
+              ?.querySelectorAll('[data-pt-text], [data-pt-zero-width]') ?? []),
           ]
           if (leaves.length !== first.children.length) {
             throw new Error(
