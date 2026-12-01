@@ -59,7 +59,12 @@ import {
   type AdbLoss,
   type AttemptHooks,
 } from './gboard/typing.ts'
-import type {Run, RunOnDeviceOptions, StepRecord} from './steps.ts'
+import type {
+  ResolvedRunOptions,
+  Run,
+  RunOnDeviceOptions,
+  StepRecord,
+} from './steps.ts'
 
 export type {
   BackspaceStep,
@@ -78,6 +83,10 @@ export type {
 } from './steps.ts'
 
 const WATCHDOG_SECONDS = ATTEMPT_SECONDS - 15
+
+function resolveRunOptions(options: RunOnDeviceOptions): ResolvedRunOptions {
+  return {url: options.url, keyboard: options.keyboard, steps: options.steps}
+}
 
 /** One `runOnDevice` call and how it ended. */
 export type DriverRun = {
@@ -293,11 +302,12 @@ export async function runOnDevice(
       '`runOnDevice` takes the context Vitest passes to the test first: `runOnDevice(context, options)`',
     )
   }
+  const resolved = resolveRunOptions(options)
   if (inject('thumbjarDevice') === 'ios') {
     const {simulatorUnsupportedNote, runOnSimulator} =
       await import('./ios/typing.ts')
     context.signal.throwIfAborted()
-    const note = simulatorUnsupportedNote(options)
+    const note = simulatorUnsupportedNote(resolved)
     if (note) {
       context.skip(note)
     }
@@ -311,7 +321,7 @@ export async function runOnDevice(
       try {
         context.signal.throwIfAborted()
         const result = await collectInto(details, () =>
-          runOnSimulator(context, options, (taps, records) => {
+          runOnSimulator(context, resolved, (taps, records) => {
             run.taps = taps
             if (records.some((record) => record.status !== 'done')) {
               details.records = records
@@ -353,7 +363,7 @@ export async function runOnDevice(
       throw error
     }
   }
-  const note = unsupportedNote(options.steps, options.keyboard)
+  const note = unsupportedNote(resolved.steps, resolved.keyboard)
   if (note !== undefined) {
     context.skip(note)
   }
@@ -369,7 +379,7 @@ export async function runOnDevice(
     // A value a step throws and the signal's reason end up in its records and its error, never a
     // conversion error.
     return await drive(
-      options.keyboard,
+      resolved.keyboard,
       {
         name: context.task.name,
         fails: Boolean(context.task.fails),
@@ -384,7 +394,7 @@ export async function runOnDevice(
         const signal = currentSignal()
         return runInChrome(
           name,
-          options,
+          resolved,
           connect,
           (error, records) => {
             attempt.failure = {error, records}
@@ -425,7 +435,7 @@ export async function runOnDevice(
  * and retries only the way `strictRetry` allows.
  */
 async function drive<T>(
-  keyboard: RunOnDeviceOptions['keyboard'],
+  keyboard: ResolvedRunOptions['keyboard'],
   test: {name: string; fails: boolean; signal: AbortSignal; task: object},
   attempt: (run: DriverRun) => Attempt<T>,
 ): Promise<T> {

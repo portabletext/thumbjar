@@ -2,7 +2,7 @@
 // device, and skips the test of a case it cannot drive, so the case never runs halfway.
 
 import {pyRepr} from '../device/util.ts'
-import type {RunOnDeviceOptions, Step} from '../steps.ts'
+import type {ResolvedRunOptions, Step} from '../steps.ts'
 import {TEXT_SYMBOLS} from './symbols.ts'
 
 /**
@@ -16,7 +16,7 @@ export const LETTERS = [...'abcdefghijklmnopqrstuvwxyz']
 /** Why Gboard cannot drive `step` on `keyboard`, or `undefined` when it can. */
 export function unsupportedReason(
   step: Step,
-  keyboard: RunOnDeviceOptions['keyboard'],
+  keyboard: ResolvedRunOptions['keyboard'],
 ): string | undefined {
   if (typeof step !== 'object' || step === null) {
     return `${pyRepr(step)} is not a step`
@@ -49,7 +49,7 @@ export function unsupportedReason(
  */
 export function unsupportedNote(
   steps: Step[],
-  keyboard: RunOnDeviceOptions['keyboard'],
+  keyboard: ResolvedRunOptions['keyboard'],
 ): string | undefined {
   // `Array.from` visits an empty slot as `undefined`, where `map` and `every` skip it and would let it
   // reach the device.
@@ -82,7 +82,7 @@ function stepType(step: Step): Step['type'] | undefined {
 
 function unsupportedCompose(
   step: Extract<Step, {type: 'compose'}>,
-  keyboard: RunOnDeviceOptions['keyboard'],
+  keyboard: ResolvedRunOptions['keyboard'],
 ): string | undefined {
   const {letters, text, commit} = step
   if ((letters === undefined) === (text === undefined)) {
