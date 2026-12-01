@@ -19,7 +19,7 @@ import {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {recordInput} from 'thumbjar/page'
 import {big, fontSize, heading} from './big.ts'
-import {caretOffset, initialRuns, settle} from './seed.ts'
+import {caretOffset, initialRuns, locate, settle} from './seed.ts'
 
 const schemaDefinition = defineSchema({
   styles: [{name: 'normal'}],
@@ -97,9 +97,39 @@ function Probe() {
           if (!point) {
             throw new Error(`No span point at offset ${offset}`)
           }
-          editor.send({type: 'focus'})
-          editor.send({type: 'select', at: {anchor: point, focus: point}})
+          // The driver taps the field before this step, so the editor already has focus, and on Android
+          // Chrome a `select` event sent then leaves the caret where the tap put it. Setting the DOM
+          // selection is what a tap does, and the editor syncs its own selection from it.
+          const texts = [
+            ...document.querySelectorAll('[data-pt-block] [data-pt-text]'),
+          ].map((element) => element.firstChild)
+          const at = locate(
+            texts.map((text) => text?.textContent?.length ?? 0),
+            offset,
+          )
+          const text = texts[at.index]
+          if (!text) {
+            throw new Error(`No text node at offset ${offset}`)
+          }
+          const range = document.createRange()
+          range.setStart(text, at.offset)
+          range.collapse(true)
+          const selection = getSelection()
+          if (!selection) {
+            throw new Error('No DOM selection')
+          }
+          selection.removeAllRanges()
+          selection.addRange(range)
           await settle()
+          const focus = editor.getSnapshot().context.selection?.focus
+          if (
+            JSON.stringify(focus?.path) !== JSON.stringify(point.path) ||
+            focus?.offset !== point.offset
+          ) {
+            throw new Error(
+              `Caret should be at ${JSON.stringify(point)}, editor has ${JSON.stringify(focus)}`,
+            )
+          }
         },
       },
     })
