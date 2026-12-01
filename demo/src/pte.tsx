@@ -85,8 +85,8 @@ function Probe() {
           const offset = caretOffset(args)
           const snapshot = editor.getSnapshot()
           const first = snapshot.context.value[0]
-          if (!first) {
-            throw new Error('No first block')
+          if (!first || !isTextBlock(snapshot.context, first)) {
+            throw new Error('No first text block')
           }
           // `backward` lands an offset on a span boundary at the end of the earlier span, as the Slate page does.
           const point = blockOffsetToSpanSelectionPoint({
@@ -100,19 +100,33 @@ function Probe() {
           // The driver taps the field before this step, so the editor already has focus, and on Android
           // Chrome a `select` event sent then leaves the caret where the tap put it. Setting the DOM
           // selection is what a tap does, and the editor syncs its own selection from it.
-          const texts = [
-            ...document.querySelectorAll('[data-pt-block] [data-pt-text]'),
-          ].map((element) => element.firstChild)
+          // The page has no decorations, so each span renders as one leaf: text, or zero-width when empty.
+          const leaves = [
+            ...(document
+              .querySelector('[data-pt-block]')
+              ?.querySelectorAll('[data-pt-text], [data-pt-zero-width]') ??
+              []),
+          ]
+          if (leaves.length !== first.children.length) {
+            throw new Error(
+              `The first block has ${first.children.length} spans but ${leaves.length} leaves`,
+            )
+          }
           const at = locate(
-            texts.map((text) => text?.textContent?.length ?? 0),
+            first.children.map((child) =>
+              typeof child.text === 'string' ? child.text.length : 0,
+            ),
             offset,
           )
-          const text = texts[at.index]
-          if (!text) {
-            throw new Error(`No text node at offset ${offset}`)
-          }
+          const leaf = leaves[at.index]!
           const range = document.createRange()
-          range.setStart(text, at.offset)
+          if (leaf.hasAttribute('data-pt-zero-width')) {
+            range.setStart(leaf, 0)
+          } else if (leaf.firstChild) {
+            range.setStart(leaf.firstChild, at.offset)
+          } else {
+            throw new Error(`The leaf at offset ${offset} has no text node`)
+          }
           range.collapse(true)
           const selection = getSelection()
           if (!selection) {
@@ -120,15 +134,22 @@ function Probe() {
           }
           selection.removeAllRanges()
           selection.addRange(range)
-          await settle()
-          const focus = editor.getSnapshot().context.selection?.focus
-          if (
-            JSON.stringify(focus?.path) !== JSON.stringify(point.path) ||
-            focus?.offset !== point.offset
-          ) {
-            throw new Error(
-              `Caret should be at ${JSON.stringify(point)}, editor has ${JSON.stringify(focus)}`,
-            )
+          // The editor throttles syncing the DOM selection, so wait for it rather than a fixed number of frames.
+          const deadline = performance.now() + 1000
+          for (;;) {
+            await settle()
+            const focus = editor.getSnapshot().context.selection?.focus
+            if (
+              JSON.stringify(focus?.path) === JSON.stringify(point.path) &&
+              focus?.offset === point.offset
+            ) {
+              return
+            }
+            if (performance.now() > deadline) {
+              throw new Error(
+                `Caret should be at ${JSON.stringify(point)}, editor has ${JSON.stringify(focus)}`,
+              )
+            }
           }
         },
       },
