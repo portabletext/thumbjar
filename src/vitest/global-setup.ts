@@ -18,10 +18,11 @@ import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
 export default async function setup(
   project: Pick<TestProject, 'getProvidedContext'> & {
     provide?: TestProject['provide']
-    config?: {env?: Record<string, unknown>; root?: string}
+    globalConfig?: {root?: string}
   },
 ): Promise<void> {
-  const root = project.config?.root ?? process.cwd()
+  // The top-level Vitest root, not this project's own root.
+  const root = project.globalConfig?.root ?? process.cwd()
   const outDir = join(root, 'out')
   try {
     rmSync(join(outDir, 'verdict.json'), {force: true})
