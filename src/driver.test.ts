@@ -2247,6 +2247,10 @@ describe('the page override of a `runOnDevice` call', () => {
           state: 'passed',
         },
         {
+          name: 'Scenario: A page whose file name has a # or % is given encoded, as the project page is',
+          state: 'passed',
+        },
+        {
           name: 'Scenario: Missing page fails before device activity',
           state: 'passed',
         },

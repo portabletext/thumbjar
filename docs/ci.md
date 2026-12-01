@@ -65,9 +65,7 @@ The action pins emulator 37.2.12, build `16428233`, since emulator 37.2.13 crash
 
 The input is trimmed, as the runner trims its inputs, and must then be digits or empty. The install assumes one writer per SDK. If the job is killed during the swap, `$ANDROID_HOME/emulator` can be missing, with the old emulator left at `$ANDROID_HOME/.thumbjar-emulator-*/previous`: move it back to `$ANDROID_HOME/emulator`, or delete that `.thumbjar-emulator-*` directory and rerun the job to install the pin afresh. The SDK cache holds only the system image, never the emulator.
 
-thumbjar reads the test file relative to the page directory's parent to work out its time budget, so `page-dir` must sit directly in `working-directory`, next to the tests. A nested one such as `build/web` fails before the emulator starts.
-
-`out-dir` only moves the CLI's own logs. The per-test diagnostics go to `{project root}/out`, so if you change `out-dir`, make sure the artifact upload covers both.
+`thumbjar run` finds the device project that includes `test` in `config` and takes the keyboard and page from it, see [running.md](running.md#thumbjar-run). The action still passes `keyboard`, `page-dir` and `project`, which `run` ignores; it passes `out-dir`, so the CLI's own logs go there, while the per-test diagnostics go to `out/` under the Vitest root. If those differ, make sure the artifact upload covers both.
 
 ### The retry
 
@@ -114,10 +112,6 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-      - name: Fetch the uiautomator2 server jar
-        timeout-minutes: 4
-        run: npx thumbjar fetch-u2-jar
-
       - name: Run on emulator
         timeout-minutes: ${{ matrix.runMinutes }}
         uses: reactivecircus/android-emulator-runner@v2
@@ -133,7 +127,7 @@ jobs:
           heap-size: 512M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           emulator-boot-timeout: 360
-          script: npx thumbjar run tests/${{ matrix.lang }}.test.ts --keyboard ${{ matrix.lang }} --page-dir dist --config vitest.config.ts --project ${{ matrix.lang }}
+          script: npx thumbjar run tests/${{ matrix.lang }}.test.ts
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -146,7 +140,7 @@ The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with h
 
 `emulator-build: 16428233` pins emulator 37.2.12. Emulator 37.2.13 crashes during guest process cleanup.
 
-The `google_apis_playstore` image comes with Chrome and Gboard. `thumbjar run` serves the page, prepares the device and runs the file inside the runner's `script`, so the emulator stays up for all of it.
+The `google_apis_playstore` image comes with Chrome and Gboard. `thumbjar run` finds the file's device project, serves its page, prepares the device and runs the file inside the runner's `script`, so the emulator stays up for all of it. The driver downloads the uiautomator2 jar on first use. Each file in its own job needs one device project per keyboard, see [vitest.md](vitest.md).
 
 The job summary gets a table of each file's tests, since the setup file writes to `$GITHUB_STEP_SUMMARY`. See [vitest.md](vitest.md).
 
@@ -157,7 +151,7 @@ Every stage of thumbjar has a time bound. Set your step timeouts at or above the
 - One `runOnDevice` call takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier calls counts against it.
 - `thumbjar prepare` takes at most 889 seconds for `ja` and 822 for `en`.
 - `thumbjar fetch-u2-jar` takes at most 165 seconds.
-- `thumbjar run` reads the project's page URL from the Vitest config in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
+- `thumbjar run` finds the file's device project in the Vitest config in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
 - The pinned emulator's install has 510 seconds of timed stages: three downloads of 120 seconds, 15 apart, and an unpack of 120. Checking the unpacked build and the swap have no bound of their own, and only take seconds.
 - The emulator runner waits up to 360 seconds for boot with `emulator-boot-timeout: 360`.
 

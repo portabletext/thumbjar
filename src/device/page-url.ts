@@ -33,7 +33,7 @@ export function pagePort(): string {
 
 /** The URL of a project's `page`: thumbjar serves the page's directory, so the page is at the root. */
 export function pageUrl(page: string, port: string): string {
-  return `http://localhost:${port}/${basename(page)}`
+  return `http://localhost:${port}/${encodeURIComponent(basename(page))}`
 }
 
 /** Fail unless `url` answers 200, naming the page so a missing one fails before any device work. */

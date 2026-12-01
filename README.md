@@ -62,11 +62,10 @@ test('kyou converts to 今日', async (context) => {
 })
 ```
 
-Build the page into `dist`: `thumbjar run` prepares the device against the page of the project it runs, here `dist/editor.html`. Fetch the uiautomator2 server jar once, boot the emulator, then serve `dist`, prepare the device and run the file in one command.
+Build the page into `dist`, boot the emulator, then run the file. `thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file.
 
 ```sh
-npx thumbjar fetch-u2-jar
-npx thumbjar run tests/ja.test.ts --keyboard ja --page-dir dist --config vitest.config.ts --project ja
+npx thumbjar run tests/ja.test.ts
 ```
 
 ## Docs

@@ -200,7 +200,7 @@ export const COMMAND_READ_SECONDS = 10
 export const COMMAND_KILL_SECONDS = 5
 
 /**
- * `thumbjar run`'s read of the project's page URL: Vitest resolves the config and its projects, running the config
+ * `thumbjar run`'s search for the file's device project: Vitest resolves the config and its projects, running the config
  * and its plugins' hooks, and closes. It usually takes about 1.5 seconds. The reader gets `COMMAND_KILL_SECONDS` to
  * stop after it.
  */

@@ -24,6 +24,7 @@ const workers = [
   'run/cap',
   'run/check',
   'run/logcat',
+  'run/tests',
 ]
 
 test('resolves every default worker from the source package root', () => {
@@ -42,6 +43,7 @@ test('resolves every default worker from the source package root', () => {
     {name: 'run/cap', exists: true, path: true},
     {name: 'run/check', exists: true, path: true},
     {name: 'run/logcat', exists: true, path: true},
+    {name: 'run/tests', exists: true, path: true},
   ])
 })
 
@@ -78,6 +80,7 @@ test('resolves every default worker from the built package root', async () => {
     {name: 'run/cap', exists: true, path: true},
     {name: 'run/check', exists: true, path: true},
     {name: 'run/logcat', exists: true, path: true},
+    {name: 'run/tests', exists: true, path: true},
   ])
 })
 

@@ -28,7 +28,7 @@ export default defineConfig({
 
 The `UDID` and `IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
 
-The simulator opens the host's `localhost` directly, so serve the page with `thumbjar serve` and no port forwarding is needed. `thumbjar prepare` and `thumbjar run` are Android only.
+The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja`. `thumbjar prepare` and `thumbjar run` are Android only: `thumbjar run` fails before any device work when the file is in an iOS project.
 
 thumbjar does not set up Xcode, the simulator or Appium for you, and it has no packaged CI workflow for iOS yet.
 

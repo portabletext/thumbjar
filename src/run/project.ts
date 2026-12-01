@@ -1,49 +1,92 @@
-import {resolve} from 'node:path'
+import {existsSync, realpathSync, statSync} from 'node:fs'
+import {relative, resolve} from 'node:path'
 import {createVitest} from 'vitest/node'
-import {pagePort, pageUrl} from '../device/page-url.ts'
 
-// `thumbjar run` starts this as a child, `project.ts <cwd> <config> <project>`, in the environment Vitest's CLI
+// `thumbjar run` starts this as a child, `project.ts <cwd> <config> <file>`, in the environment Vitest's CLI
 // sets before it resolves the config, and caps it at `PAGE_URL_READ_SECONDS`. It works in `cwd`, the run's own,
-// as the later `vitest run` does. Its last stdout line is the JSON
-// `{pageUrl}` the project named `project` in the Vitest config `config` provides as `thumbjar.page`, as
-// `deviceProject` sets it, or `{error}`. Vitest resolves the config and its projects without running global setup
-// or collecting tests, and is closed before the line is written.
+// as the later `vitest run` does, so `config` and `file` are relative to it. Its last stdout line is the JSON
+// {@link Found} of the one device project, as `deviceProject` defines it, whose test files include `file`, or
+// `{error, root?}`, with the root once Vitest resolved it. Vitest resolves the config and its projects without running global setup or collecting tests, and is
+// closed before the line is written.
 
-const [cwd, config, project] = process.argv.slice(2) as [string, string, string]
+/** The device project that includes the file. `page`, `file` and `root` are absolute. */
+type Found = {
+  project: string
+  keyboard: 'ja' | 'en'
+  page: string
+  file: string
+  root: string
+}
+
+const [cwd, config, file] = process.argv.slice(2) as [string, string, string]
 process.chdir(cwd)
-let result: {pageUrl: string} | {error: string}
+let root: string | undefined
+let result: Found | {error: string; root?: string}
 try {
-  result = {pageUrl: await read(config, project)}
+  result = await find(resolve(config), resolve(file))
 } catch (error) {
-  result = {error: error instanceof Error ? error.message : String(error)}
+  result = {
+    error: error instanceof Error ? error.message : String(error),
+    ...(root === undefined ? {} : {root}),
+  }
 }
 // A config or plugin can leave handles open after Vitest closed, so exit once the answer is written.
 process.stdout.write(`${JSON.stringify(result)}\n`, () =>
-  process.exit('pageUrl' in result ? 0 : 1),
+  process.exit('error' in result ? 1 : 0),
 )
 
-async function read(config: string, project: string): Promise<string> {
-  const vitest = await createVitest({config: resolve(config), watch: false})
+async function find(config: string, file: string): Promise<Found> {
+  if (!existsSync(config)) {
+    throw new Error(`no Vitest config at ${config}; pass it with --config`)
+  }
+  const vitest = await createVitest({config, watch: false})
   try {
-    const selected = vitest.projects.find(
-      (candidate) => candidate.name === project,
-    )
-    if (selected === undefined) {
+    // Pages and artifacts belong to the top-level root, even for a project with a root of its own.
+    root = vitest.config.root
+    if (!existsSync(file)) {
+      throw new Error(`no test file at ${file}`)
+    }
+    // Vitest realpaths its root, so a file reached through a symlink is compared by its real path.
+    const real = realpathSync(file)
+    const matches = []
+    for (const project of vitest.projects) {
+      const thumbjar = project.getProvidedContext().thumbjar
+      if (thumbjar?.version !== 2) {
+        continue
+      }
+      const {testFiles} = await project.globTestFiles()
+      if (
+        testFiles.some(
+          (testFile) => existsSync(testFile) && realpathSync(testFile) === real,
+        )
+      ) {
+        matches.push({name: project.name, ...thumbjar})
+      }
+    }
+    const shown = relative(process.cwd(), file)
+    const [match] = matches
+    if (match === undefined) {
       throw new Error(
-        `${config} has no project named ${project}, only ${vitest.projects.map((candidate) => candidate.name).join(', ')}`,
+        `no device project in ${relative(process.cwd(), config)} includes ${shown}`,
       )
     }
-    const thumbjar = selected.getProvidedContext().thumbjar
-    if (
-      thumbjar === undefined ||
-      typeof thumbjar.page !== 'string' ||
-      thumbjar.page === ''
-    ) {
+    if (matches.length > 1) {
       throw new Error(
-        `project ${project} in ${config} provides no thumbjar metadata; define it with deviceProject`,
+        `${shown} is in more than one device project: ${matches.map(({name}) => name).join(', ')}`,
       )
     }
-    return pageUrl(thumbjar.page, pagePort())
+    if (match.device === 'ios') {
+      throw new Error(
+        `${shown} is in the iOS project ${match.name}; thumbjar run drives Android only, see docs/ios.md`,
+      )
+    }
+    const page = resolve(root, match.page)
+    if (!existsSync(page) || !statSync(page).isFile()) {
+      throw new Error(
+        `project ${match.name}'s page ${match.page} is not at ${page}; build it first`,
+      )
+    }
+    return {project: match.name, keyboard: match.keyboard, page, file, root}
   } finally {
     await vitest.close()
   }
