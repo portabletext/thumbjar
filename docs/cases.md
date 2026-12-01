@@ -8,8 +8,6 @@ import {expect, test} from 'vitest'
 
 test('compose and clear', async (context) => {
   const run = await runOnDevice(context, {
-    url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja',
     steps: [
       {type: 'compose', letters: 'kyou', commit: 'none'},
       {type: 'enter'},
@@ -26,11 +24,10 @@ test('compose and clear', async (context) => {
 
 `runOnDevice(context, options)` takes the Vitest context of the test that calls it. That test owns the call's timeout, skip and artifact names. For parameterized tests use `test.for`, which passes the context. `test.each` does not.
 
-The options are these.
+The keyboard and page URL come from the device project's provided context. The options are these.
 
-- `url` is the page to open. A `localhost` port is forwarded to the device with `adb reverse`.
-- `keyboard` is `'ja'` for Gboard's Japanese QWERTY layout or `'en'` for English.
 - `steps` is the list of steps.
+- `page` is an optional page override, resolved relative to the project page URL. Escaping the served directory throws.
 
 Calls drive the device one at a time, in the order they were made. Time spent waiting for earlier calls counts against the calling test's timeout.
 

@@ -8,6 +8,14 @@ export default defineConfig({
     name: 'unit',
     environment: 'node',
     include: ['src/**/*.test.ts', 'android/**/*.test.ts'],
+    provide: {
+      thumbjar: {
+        version: 2,
+        device: 'android',
+        keyboard: 'en',
+        page: 'editor.html',
+      },
+    },
     env: {
       // The fixture suites run thumbjar's setup file, which would append their summaries to a CI job's own.
       GITHUB_STEP_SUMMARY: '',

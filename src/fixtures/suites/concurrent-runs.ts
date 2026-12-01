@@ -8,8 +8,6 @@ globalThis.holdFirstAttempt = new Promise<void>((resolve) => {
 
 test.concurrent('Scenario: Pressing Enter in a concurrent test', async (context) => {
   const run = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'enter'}],
   })
   // The other test's call is made while this one is still on the device.
@@ -21,8 +19,6 @@ test.concurrent('Scenario: Pressing Enter in a concurrent test', async (context)
 
 test.concurrent('Scenario: Pressing Backspace in a concurrent test', async (context) => {
   const run = await runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   })
 

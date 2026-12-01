@@ -6,8 +6,6 @@ test('Scenario: Backspace, Enter and Backspace fail before any input, then on En
   vi.useFakeTimers()
   globalThis.attemptFaults = [{failingBoundary: 1}, {rejectedTap: 3}]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}, {type: 'enter'}, {type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -36,8 +34,6 @@ test('Scenario: Enter fails before the first step on both attempts', async (cont
   vi.useFakeTimers()
   globalThis.attemptFaults = [{failingBoundary: 1}, {failingBoundary: 1}]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -58,8 +54,6 @@ test('Scenario: The page throws after Backspace, ending the call without a retry
   vi.useFakeTimers()
   globalThis.attemptFaults = [{failingBoundary: 2, boundaryError: 'page'}]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -96,8 +90,6 @@ test('Scenario: A step error thrown again before the first step of the retry is 
     {failingBoundary: 1, error: tapFailed},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -122,8 +114,6 @@ test('Scenario: An error thrown by a step in two calls carries only the records 
       {rejectedTap: 3, error: tapFailed},
     ]
     const running = runOnDevice(context, {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'backspace'}, {type: 'enter'}],
     }).catch((error: unknown) => error)
     await vi.runAllTimersAsync()
@@ -152,8 +142,6 @@ test('Scenario: A frozen step error is the cause of the error with the records',
     {rejectedTap: 2, error: tapFailed},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -181,8 +169,6 @@ test('Scenario: A step that throws a string fails with the string and the record
     {rejectedTap: 2, error: 'tap failed'},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -215,8 +201,6 @@ test('Scenario: A step that throws a value whose `toString` throws fails with th
     {rejectedTap: 2, error: unprintable},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -253,8 +237,6 @@ test('Scenario: A step error whose `message` getter throws is the cause of the e
     {rejectedTap: 2, error: unprintable},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -293,8 +275,6 @@ test('Scenario: A step error whose `message` is an object whose `toString` throw
     {rejectedTap: 2, error: unprintable},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -325,8 +305,6 @@ test('Scenario: A step error whose `message` is a Symbol fails with its descript
     {rejectedTap: 2, error: symbolic},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -354,8 +332,6 @@ test('Scenario: A step that throws NaN fails with NaN and the records', async (c
     {rejectedTap: 2, error: Number.NaN},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -382,8 +358,6 @@ test('Scenario: A step that throws a revoked Proxy is retried as a driver fault'
   revoke()
   globalThis.attemptFaults = [{failingBoundary: 1, error: proxy}, {}]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   })
   await vi.runAllTimersAsync()
@@ -409,8 +383,6 @@ test('Scenario: A step that throws a revoked Proxy after input fails with the Pr
     {rejectedTap: 2, error: proxy},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -448,8 +420,6 @@ test('Scenario: An abort reason whose `toString` throws is the error of a call a
   const running = runOnDevice(
     {...context, signal: controller.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'backspace'}],
     },
   ).catch((error: unknown) => error)
@@ -478,8 +448,6 @@ test('Scenario: An abort reason whose `message` is a Symbol is the error of a ca
   const running = runOnDevice(
     {...context, signal: controller.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'backspace'}],
     },
   ).catch((error: unknown) => error)
@@ -509,8 +477,6 @@ test('Scenario: A step whose `toJSON` throws fails with the step error and the r
     {rejectedTap: 2, error: tapFailed},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [step],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -544,8 +510,6 @@ test('Scenario: The page throws after a step whose `toJSON` throws, ending the c
     {failingBoundary: 2, boundaryError: 'page'},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [step],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -581,8 +545,6 @@ test('Scenario: The page throws after a step whose `toJSON` throws only once, an
   }
   globalThis.attemptFaults = [{failingBoundary: 2, boundaryError: 'page'}]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [step],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()

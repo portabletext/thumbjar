@@ -1,19 +1,19 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {beforeEach, expect, test, vi} from 'vitest'
+import {beforeEach, expect, inject, test, vi} from 'vitest'
 import {AdbError, CommandError} from '../../device/adb.ts'
 import {driverRuns, runOnDevice} from '../../driver.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
+  globalThis.gboardDevice.keyboard = inject('thumbjar')?.keyboard ?? 'en'
   vi.useFakeTimers()
 })
 
 test("Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection", async (context) => {
+  const ja = inject('thumbjar')?.keyboard === 'ja'
   globalThis.gboardDevice.blurringTaps = [3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'backspace'},
@@ -43,7 +43,7 @@ test("Scenario: Each step's record holds whether the field has focus, read in th
         textAfter: 'fo',
         selectionAfter: {anchor: 2, focus: 2},
         focusedAfter: true,
-        keys: ['Delete'],
+        keys: [ja ? '削除' : 'Delete'],
         events: [],
       },
       {
@@ -68,12 +68,13 @@ test("Scenario: Each step's record holds whether the field has focus, read in th
 })
 
 test("Scenario: After a step fails, the page's text, selection and focus are read into its record, and the error is the step's", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
   globalThis.gboardDevice.rejectedTaps = [3]
   globalThis.gboardDevice.rejectedTapLands = true
   globalThis.gboardDevice.blurringTaps = [3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'backspace'},
@@ -144,10 +145,11 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
 })
 
 test("Scenario: The page is read into the failed step's record after the attempt timed out, on a clock of its own", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
   globalThis.gboardDevice.hungTaps = [2]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -191,11 +193,12 @@ test("Scenario: The page is read into the failed step's record after the attempt
 })
 
 test("Scenario: A read after the failed step that does not answer leaves its text, selection and focus unread, and the error is the step's", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.hungReads = [3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -251,14 +254,15 @@ test("Scenario: A read after the failed step that does not answer leaves its tex
 })
 
 test("Scenario: A failed step read back before the test's deadline ends the call inconclusive", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.rejectedTaps = [2]
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -308,6 +312,9 @@ test("Scenario: A failed step read back before the test's deadline ends the call
 })
 
 test("Scenario: A failed step whose read back is still running at the test's deadline ends the call inconclusive, and the read is stopped", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.rejectedTaps = [2]
@@ -315,8 +322,6 @@ test("Scenario: A failed step whose read back is still running at the test's dea
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -372,8 +377,6 @@ test("Scenario: The test's deadline during a step that still runs ends the call 
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -412,8 +415,6 @@ test("Scenario: A tap that times out after input, with the state read answered b
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -449,8 +450,6 @@ test("Scenario: A tap that times out after input, with the state read still runn
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -485,8 +484,6 @@ test("Scenario: A pid read that times out, with the state read answered before t
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -520,8 +517,6 @@ test("Scenario: A pid read that times out, with the state read still running at 
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -551,8 +546,6 @@ test("Scenario: A rejected tap after input, with the failure dump done before th
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -584,8 +577,6 @@ test("Scenario: A rejected tap after input, with the failure dump still running 
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -616,8 +607,6 @@ test("Scenario: An exception in the page, with the read of the page done before 
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -651,8 +640,6 @@ test("Scenario: An exception in the page, with the read of the page still runnin
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -692,8 +679,6 @@ test('Scenario: The outcome of a failed attempt is recorded before any diagnosti
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -728,8 +713,6 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -776,8 +759,6 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -822,8 +803,6 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -869,8 +848,6 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -914,8 +891,6 @@ test("Scenario: A timeout before any input, with the state read still running at
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -953,8 +928,6 @@ test("Scenario: A timeout before any input, with the failure dump still running 
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -991,8 +964,6 @@ test("Scenario: A timeout before any input, with the state read answering device
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -1033,8 +1004,6 @@ test("Scenario: A timeout before any input, with the state read answering offlin
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -1071,8 +1040,6 @@ test("Scenario: A rejected tap before any input, with the failure dump still run
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -1100,11 +1067,12 @@ test("Scenario: A rejected tap before any input, with the failure dump still run
 })
 
 test("Scenario: A retry that refuses a Chrome that did not restart still ends the call on the first attempt's step records", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
   globalThis.gboardDevice.rejectedDumpsFrom = [4]
   globalThis.gboardDevice.nextPid = 100
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1139,8 +1107,6 @@ test("Scenario: A retry whose own step fails ends the call on its own step recor
   globalThis.gboardDevice.rejectedDumpsFrom = [4]
   globalThis.gboardDevice.rejectedTaps = [undefined, 2]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1169,8 +1135,6 @@ test("Scenario: A rejected tap before any input, with the failure dump done befo
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   )
@@ -1226,8 +1190,6 @@ test("Scenario: A test deadline that reading adb's lost-device error itself abor
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -1278,8 +1240,6 @@ test('Scenario: A test deadline that reading a pre-input timeout itself aborts e
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
     },
   ).catch((error: unknown) => error)
@@ -1311,8 +1271,6 @@ test('Scenario: A test deadline that reading a pre-input timeout itself aborts e
 
 test('Scenario: No diagnostic read sits between two inputs', async (context) => {
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'backspace', times: 2},
@@ -1354,11 +1312,12 @@ test('Scenario: No diagnostic read sits between two inputs', async (context) => 
 })
 
 test('Scenario: A candidate Gboard offers is tapped', async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
   globalThis.gboardDevice.keyboard = 'ja'
   globalThis.gboardDevice.candidate = '今日'
   const running = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
   await vi.runAllTimersAsync()
@@ -1376,10 +1335,11 @@ test('Scenario: A candidate Gboard offers is tapped', async (context) => {
 })
 
 test('Scenario: A candidate Gboard does not offer fails the step instead of committing with Space', async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
   globalThis.gboardDevice.keyboard = 'ja'
   const running = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'enter'},
@@ -1411,8 +1371,6 @@ test('Scenario: A candidate Gboard does not offer fails the step instead of comm
 
 test("Scenario: '- ' in English text is typed on Gboard's symbol layout, which the step leaves for the letters again", async (context) => {
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', text: '- ', commit: 'none'},
       {type: 'compose', text: 'ab', commit: 'none'},
@@ -1445,8 +1403,6 @@ test("Scenario: '- ' in English text is typed on Gboard's symbol layout, which t
 
 test("Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters", async (context) => {
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', text: ' -', commit: 'none'},
       {type: 'compose', text: 'k', commit: 'none'},
@@ -1477,10 +1433,11 @@ test("Scenario: ' -' in English text is typed in its order, reopening the symbol
 })
 
 test("Scenario: '- ' in Japanese text is typed through the alphabet layout, the numeric pad and its 記号キーボード, which the step leaves for romaji again", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
   globalThis.gboardDevice.keyboard = 'ja'
   const running = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', text: '- ', commit: 'none'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
@@ -1508,10 +1465,11 @@ test("Scenario: '- ' in Japanese text is typed through the alphabet layout, the 
 })
 
 test("Scenario: ' -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
   globalThis.gboardDevice.keyboard = 'ja'
   const running = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', text: ' -', commit: 'none'},
       {type: 'compose', letters: 'k', commit: 'none'},
@@ -1544,10 +1502,11 @@ test("Scenario: ' -' in Japanese text is typed in its order, reopening 記号キ
 })
 
 test("Scenario: '- -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
   globalThis.gboardDevice.keyboard = 'ja'
   const running = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', text: '- -', commit: 'none'},
       {type: 'compose', letters: 'k', commit: 'none'},
@@ -1583,10 +1542,11 @@ test("Scenario: '- -' in Japanese text is typed in its order, reopening 記号�
 })
 
 test("Scenario: '-  ' in Japanese text types both spaces on the numeric pad after the dash, and the step ends on romaji", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
   globalThis.gboardDevice.keyboard = 'ja'
   const running = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'compose', text: '-  ', commit: 'none'},
       {type: 'compose', letters: 'k', commit: 'none'},
@@ -1620,11 +1580,12 @@ test("Scenario: '-  ' in Japanese text types both spaces on the numeric pad afte
 })
 
 test("Scenario: ' ' in Japanese text is tapped on the numeric pad even when the dump after 数字キーボード still shows the alphabet layout", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
   globalThis.gboardDevice.keyboard = 'ja'
   globalThis.gboardDevice.laggingLayoutDump = true
   const running = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', text: ' ', commit: 'none'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
@@ -1649,10 +1610,11 @@ test("Scenario: ' ' in Japanese text is tapped on the numeric pad even when the 
 })
 
 test("Scenario: ' ' in English text is tapped on the symbol layout even when the dump after Symbol keyboard still shows the letters", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
   globalThis.gboardDevice.laggingLayoutDump = true
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', text: ' ', commit: 'none'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()

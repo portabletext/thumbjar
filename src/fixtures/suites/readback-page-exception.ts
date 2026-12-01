@@ -10,8 +10,6 @@ test('Scenario: A page exception in the read of a step that failed before input 
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.pageExceptionReads = [3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'compose', text: '-', commit: 'none'},
@@ -47,8 +45,6 @@ test('Scenario: A page exception in the read of a step that failed on the retry 
   globalThis.gboardDevice.rejectedTaps = [2, 2]
   globalThis.gboardDevice.pageExceptionReads = [undefined, 3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'compose', text: '-', commit: 'none'},
@@ -84,8 +80,6 @@ test('Scenario: A page exception in the read of a step that failed after input e
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.pageExceptionReads = [3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -118,8 +112,6 @@ test('Scenario: Another error in the read of a failed step stays a diagnostic, a
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.lostReads = [3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'compose', text: '-', commit: 'none'},

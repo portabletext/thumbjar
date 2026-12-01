@@ -1,30 +1,30 @@
-import {expect, test, vi} from 'vitest'
+import {expect, inject, test, vi} from 'vitest'
 import {runOnDevice} from '../../driver.ts'
+
+const keyboard = () => inject('thumbjar')?.keyboard ?? 'en'
 
 test('Scenario: Two calls', async (context) => {
   vi.useFakeTimers()
   gboardDevice.reset()
-  const english = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
+  gboardDevice.keyboard = keyboard()
+  const first = runOnDevice(context, {
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
-  expect((await english).text).toEqual('foo\n')
+  expect((await first).text).toEqual('foo\n')
   gboardDevice.reset()
-  gboardDevice.keyboard = 'ja'
-  const japanese = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
+  gboardDevice.keyboard = keyboard()
+  const second = runOnDevice(context, {
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
-  expect((await japanese).text).toEqual('foo\n')
+  expect((await second).text).toEqual('foo\n')
 })
 
 test('Scenario: Two calls retry', async (context) => {
   vi.useFakeTimers()
   gboardDevice.reset()
+  gboardDevice.keyboard = keyboard()
   gboardDevice.recordEvents = true
   gboardDevice.typedOverrides = ['_']
   gboardDevice.adbAnswers = [
@@ -34,8 +34,6 @@ test('Scenario: Two calls retry', async (context) => {
     },
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', text: '-', commit: 'none'}],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])
@@ -45,10 +43,9 @@ test('Scenario: Two calls retry', async (context) => {
 test('Scenario: Caught driver fault', async (context) => {
   vi.useFakeTimers()
   gboardDevice.reset()
+  gboardDevice.keyboard = keyboard()
   gboardDevice.lostReads = [1, 1]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])

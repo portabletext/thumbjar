@@ -45,6 +45,13 @@ afterEach(() => {
   rmSync(directory, {recursive: true, force: true})
 })
 
+const thumbjar = {
+  version: 2 as const,
+  device: 'android' as const,
+  keyboard: 'en' as const,
+  page: 'editor.html',
+}
+
 describe('the global setup', () => {
   test('names the iOS prerequisites when webdriverio is missing', async () => {
     resolvePeer.mockImplementation(() => {
@@ -53,9 +60,7 @@ describe('the global setup', () => {
     await expect(
       globalSetup({
         getProvidedContext: () => ({
-          thumbjarDevice: 'ios',
-          thumbjarPageUrl: 'http://localhost:8765/editor.html',
-          thumbjarPageHint: 'Serve it.',
+          thumbjar: {...thumbjar, device: 'ios'},
         }),
       }),
     ).rejects.toThrow(
@@ -70,9 +75,7 @@ describe('the global setup', () => {
     await expect(
       globalSetup({
         getProvidedContext: () => ({
-          thumbjarDevice: 'ios',
-          thumbjarPageUrl: 'http://localhost:8765/editor.html',
-          thumbjarPageHint: 'Serve it.',
+          thumbjar: {...thumbjar, device: 'ios'},
         }),
       }),
     ).rejects.toThrow(
@@ -128,37 +131,50 @@ describe('the global setup', () => {
   }, 10_000)
 
   test("removes the verdict an earlier run left in the project's out directory", async () => {
-    const out = join(directory, 'out')
+    const root = directory
+    const out = join(root, 'out')
     mkdirSync(out)
     writeFileSync(join(out, 'verdict.json'), '{}')
-    vi.stubEnv('PATH', directory)
+    vi.stubEnv('PATH', root)
 
     await expect(
       globalSetup({
-        config: {env: {THUMBJAR_OUT_DIR: out}},
-        getProvidedContext: () => ({
-          thumbjarPageUrl: 'http://localhost:8765/editor.html',
-          thumbjarPageHint: 'Serve it.',
-        }),
+        config: {root},
+        getProvidedContext: () => ({thumbjar}),
       }),
     ).rejects.toThrow('adb is not on PATH')
     expect(existsSync(join(out, 'verdict.json'))).toEqual(false)
   })
 
+  test("provides the project's out directory under its root, whatever the working directory", async () => {
+    const root = directory
+    vi.stubEnv('PATH', root)
+    const provided: Record<string, unknown> = {}
+
+    await expect(
+      globalSetup({
+        config: {root},
+        getProvidedContext: () => ({thumbjar}),
+        provide: (key, value) => {
+          provided[key] = value
+        },
+      }),
+    ).rejects.toThrow('adb is not on PATH')
+    expect(provided).toEqual({thumbjarOutDir: join(root, 'out')})
+  })
+
   test('warns and goes on when the verdict cannot be removed', async () => {
-    const out = join(directory, 'out')
+    const root = directory
+    const out = join(root, 'out')
     mkdirSync(join(out, 'verdict.json'), {recursive: true})
-    vi.stubEnv('PATH', directory)
+    vi.stubEnv('PATH', root)
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
 
     try {
       await expect(
         globalSetup({
-          config: {env: {THUMBJAR_OUT_DIR: out}},
-          getProvidedContext: () => ({
-            thumbjarPageUrl: 'http://localhost:8765/editor.html',
-            thumbjarPageHint: 'Serve it.',
-          }),
+          config: {root},
+          getProvidedContext: () => ({thumbjar}),
         }),
       ).rejects.toThrow('adb is not on PATH')
       expect(warn.mock.calls).toEqual([
@@ -178,14 +194,28 @@ describe('the global setup', () => {
       'No Android device to type on (adb is not on PATH). Boot an API 36 Play Store emulator and run `thumbjar prepare`, see the thumbjar README.',
     )
   })
+
+  test('throws when thumbjar metadata is missing', async () => {
+    await expect(globalSetup({getProvidedContext: () => ({})})).rejects.toThrow(
+      'The global setup needs `thumbjar` in the provided context; define the project with `deviceProject`.',
+    )
+  })
+
+  test('checks the page at the port THUMBJAR_PAGE_PORT names', async () => {
+    vi.stubEnv('THUMBJAR_PAGE_PORT', '9000')
+    const request = vi.fn().mockResolvedValue({ok: true, status: 200})
+    vi.stubGlobal('fetch', request)
+    fakeAdb(`#!/bin/sh\necho device`)
+    await setup()
+    expect(request.mock.calls[0]?.[0]).toEqual(
+      'http://localhost:9000/editor.html',
+    )
+  })
 })
 
 function setup(): Promise<void> {
   return globalSetup({
-    getProvidedContext: () => ({
-      thumbjarPageUrl: 'http://localhost:8765/editor.html',
-      thumbjarPageHint: 'Serve it.',
-    }),
+    getProvidedContext: () => ({thumbjar}),
   })
 }
 

@@ -64,6 +64,7 @@ jobs:
         with:
           test: tests/${{ matrix.lang }}.test.ts
           keyboard: ${{ matrix.lang }}
+          project: ${{ matrix.lang }}
           working-directory: e2e
           page-dir: page
           artifact-name: device-android-${{ matrix.lang }}-${{ github.run_attempt }}

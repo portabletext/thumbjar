@@ -27,6 +27,7 @@ import {
   SERVER_CLOSE_SECONDS,
 } from './device/budget.ts'
 import {PageExceptionError} from './device/cdp.ts'
+import {checkPage, pagePort, pageUrl} from './device/page-url.ts'
 import {Device} from './device/u2.ts'
 import {
   collectArtifacts,
@@ -51,7 +52,6 @@ import {
   closeChrome,
   dumpFailure,
   MistapError,
-  outDir,
   readDeviceState,
   runInChrome,
   stopChromeForRetry,
@@ -85,7 +85,45 @@ export type {
 const WATCHDOG_SECONDS = ATTEMPT_SECONDS - 15
 
 function resolveRunOptions(options: RunOnDeviceOptions): ResolvedRunOptions {
-  return {url: options.url, keyboard: options.keyboard, steps: options.steps}
+  const thumbjar = inject('thumbjar')
+  if (thumbjar === undefined) {
+    throw new Error(
+      '`runOnDevice` needs `thumbjar` in the provided context; define the project with `deviceProject`.',
+    )
+  }
+  const projectPage = pageUrl(thumbjar.page, pagePort())
+  let url: string
+  if (options.page !== undefined) {
+    // Resolved against a probe directory as well as the project page: an absolute URL cannot keep both
+    // origins, and anything else outside the page's directory (`..` literal or percent-encoded,
+    // backslashes) leaves the probe directory.
+    const probe = new URL(options.page, 'http://probe.invalid/dir/')
+    const resolved = new URL(options.page, projectPage)
+    if (
+      probe.origin !== 'http://probe.invalid' ||
+      resolved.origin !== new URL(projectPage).origin ||
+      !probe.pathname.startsWith('/dir/') ||
+      decodedSegments(probe.pathname).includes('..')
+    ) {
+      throw new Error(
+        `page ${JSON.stringify(options.page)} must be a relative URL inside the project page's directory`,
+      )
+    }
+    url = resolved.href
+  } else {
+    url = projectPage
+  }
+  const out = inject('thumbjarOutDir') ?? process.env.THUMBJAR_OUT_DIR ?? 'out'
+  return {url, keyboard: thumbjar.keyboard, steps: options.steps, out}
+}
+
+/** The path's segments after one percent-decoding, as the page server reads them; undecodable counts as `..`. */
+function decodedSegments(pathname: string): string[] {
+  try {
+    return decodeURIComponent(pathname).split(/[/\\]/)
+  } catch {
+    return ['..']
+  }
 }
 
 /** One `runOnDevice` call and how it ended. */
@@ -233,10 +271,9 @@ function track(run: DriverRun, task: object): RunDetails {
 }
 
 /** Run `work` so each artifact written in it is listed for the call `details` describes. */
-function collectInto<T>(details: RunDetails, work: () => T): T {
-  const directory = outDir()
+function collectInto<T>(details: RunDetails, out: string, work: () => T): T {
   return collectArtifacts(
-    (path) => details.artifacts.add(relative(directory, path)),
+    (path) => details.artifacts.add(relative(out, path)),
     work,
   )
 }
@@ -303,13 +340,16 @@ export async function runOnDevice(
     )
   }
   const resolved = resolveRunOptions(options)
-  if (inject('thumbjarDevice') === 'ios') {
+  if (inject('thumbjar')?.device === 'ios') {
     const {simulatorUnsupportedNote, runOnSimulator} =
       await import('./ios/typing.ts')
     context.signal.throwIfAborted()
     const note = simulatorUnsupportedNote(resolved)
     if (note) {
       context.skip(note)
+    }
+    if (options.page !== undefined) {
+      await checkPage(resolved.url, undefined, context.signal)
     }
     const run: DriverRun = {
       test: context.task.name,
@@ -320,7 +360,7 @@ export async function runOnDevice(
     const pending = previousRun.then(async () => {
       try {
         context.signal.throwIfAborted()
-        const result = await collectInto(details, () =>
+        const result = await collectInto(details, resolved.out, () =>
           runOnSimulator(context, resolved, (taps, records) => {
             run.taps = taps
             if (records.some((record) => record.status !== 'done')) {
@@ -367,6 +407,9 @@ export async function runOnDevice(
   if (note !== undefined) {
     context.skip(note)
   }
+  if (options.page !== undefined) {
+    await checkPage(resolved.url, undefined, context.signal)
+  }
   // Each attempt keeps its own failure, so a step failure of an earlier attempt never describes a later
   // one. A retry that refuses its restarted Chrome ends the call on the first attempt's fault, so the
   // records are the latest attempt's that threw the error the call throws, never merely the latest.
@@ -380,6 +423,7 @@ export async function runOnDevice(
     // conversion error.
     return await drive(
       resolved.keyboard,
+      resolved.out,
       {
         name: context.task.name,
         fails: Boolean(context.task.fails),
@@ -436,6 +480,7 @@ export async function runOnDevice(
  */
 async function drive<T>(
   keyboard: ResolvedRunOptions['keyboard'],
+  out: string,
   test: {name: string; fails: boolean; signal: AbortSignal; task: object},
   attempt: (run: DriverRun) => Attempt<T>,
 ): Promise<T> {
@@ -446,19 +491,20 @@ async function drive<T>(
   }
   const name = `${keyboard}-${slug(test.name)}`
   const details = track(run, test.task)
-  mkdirSync(outDir(), {recursive: true})
+  mkdirSync(out, {recursive: true})
   // Chained before the first await, so a call made while another is waiting still waits for it. The
   // callback runs in the context that queued the call, a step's getter of a `runOnDevice` call for
   // instance, so it sets the call's own inspection and leaves any strict scope before it starts.
   const running = previousRun
     .then(() =>
-      collectInto(details, () =>
+      collectInto(details, out, () =>
         runNotStrict(() =>
           runInspecting(GUARDED_INSPECTION, () =>
             driveAfterPrevious(
               GUARDED_INSPECTION,
               run,
               name,
+              out,
               test.signal,
               attempt(run),
             ),
@@ -488,6 +534,7 @@ async function driveAfterPrevious<T>(
   inspection: Inspection,
   run: DriverRun,
   name: string,
+  out: string,
   testSignal: AbortSignal,
   attempt: Attempt<T>,
 ): Promise<T> {
@@ -608,6 +655,7 @@ async function driveAfterPrevious<T>(
     try {
       result = await strictRetry(
         name,
+        out,
         inspection,
         attempt,
         pageException,
@@ -680,6 +728,7 @@ type TerminalOutcome = {
  */
 async function strictRetry<T>(
   name: string,
+  out: string,
   inspection: Inspection,
   attempt: Attempt<T>,
   pageException: (error: unknown) => PageExceptionError | undefined,
@@ -701,6 +750,7 @@ async function strictRetry<T>(
     try {
       return await timedAttempt(
         number === 1 ? name : `${name}-retry`,
+        out,
         inspection,
         // Only the attempt's own work and the restart run strict. The failure dump and the other diagnostics
         // run once the outcome is recorded, and can only add to it.
@@ -1018,6 +1068,7 @@ function throwIfUnstopped(error: unknown): void {
  */
 async function timedAttempt<T>(
   name: string,
+  out: string,
   inspection: Inspection,
   attempt: Attempt<T>,
   onFailure?: (fault: unknown) => void,
@@ -1040,7 +1091,7 @@ async function timedAttempt<T>(
   } catch (error) {
     onFailure?.(error)
     await withDeadline('failure dump', FAILURE_DUMP_SECONDS, () =>
-      dumpFailure(name, connect),
+      dumpFailure(name, connect, out),
     ).catch((dumpError: unknown) =>
       phase(`failure dump stopped: ${inspection.describe(dumpError)}`),
     )

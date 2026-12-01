@@ -40,17 +40,18 @@ export async function prepareEnglishKeyboard(
             url,
             keyboard: 'en',
             steps: [{type: 'compose', letters: 'hello', commit: 'space'}],
+            out,
           },
           connect,
         )
         if (!isWarm(run.text)) {
           dumped = true
-          await dumpFailure(`en-warmup-${attempt}`, connect)
+          await dumpFailure(`en-warmup-${attempt}`, connect, out)
         }
         return run.text
       } catch (error) {
         if (!dumped) {
-          await dumpFailure(`en-warmup-${attempt}`, connect)
+          await dumpFailure(`en-warmup-${attempt}`, connect, out)
         }
         if (!(error instanceof MistapError)) {
           throw error

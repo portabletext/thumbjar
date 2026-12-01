@@ -41,7 +41,7 @@ Exceptions thrown from `getText` and `getState` reach the driver.
 `runOnDevice` opens the page URL as given and adds nothing to it. The page owns the field's starting text. There are three ways to set it, from simplest to most general.
 
 1. **Type it.** If a user would type the starting text, type it with a `compose` step. No page code is needed.
-2. **The page creates it when it loads.** For content that was already there, such as an open document, create the editor with that value. The case needs no setup step. For a few fixed states, serve one page per state and open it with its own `url`.
+2. **The page creates it when it loads.** For content that was already there, such as an open document, create the editor with that value. The case needs no setup step. For a few fixed states, serve one page per state and open it with the `page` override.
 3. **A page step loads it.** When many cases need different starting states, give the page a loading action and pass each case's state as the step's `args`. See [cases.md](cases.md#starting-from-existing-content).
 
 thumbjar defines no actions of its own, so `load` is just a name your page chooses.

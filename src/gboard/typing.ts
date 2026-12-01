@@ -105,7 +105,7 @@ export type AttemptHooks = {
  */
 export async function runInChrome(
   name: string,
-  {url: pageUrl, keyboard, steps}: ResolvedRunOptions,
+  {url: pageUrl, keyboard, steps, out}: ResolvedRunOptions,
   connect: () => Promise<Device>,
   onStepFailure?: (error: unknown, records: StepRecord[]) => void,
   hooks?: AttemptHooks,
@@ -118,7 +118,7 @@ export async function runInChrome(
     // Serializing runs the steps' getters and `toJSON`, so a failure to write the artifact never replaces
     // the step's error or decides whether it is retried.
     try {
-      writeArtifact(`${outDir()}/${name}.json`, JSON.stringify(result, null, 2))
+      writeArtifact(`${out}/${name}.json`, JSON.stringify(result, null, 2))
     } catch (artifactError) {
       phase(`failure artifact not written: ${describeError(artifactError)}`)
     }
@@ -128,7 +128,7 @@ export async function runInChrome(
   try {
     const device = await openKeyboard(
       name,
-      {url: pageUrl, keyboard},
+      {url: pageUrl, keyboard, out},
       connect,
       result,
       hooks?.previousChrome,
@@ -136,6 +136,7 @@ export async function runInChrome(
     const outcome = await runSteps(device, name, result, steps, {
       records,
       keyboard,
+      out,
       hooks,
       onTaps,
     })
@@ -171,7 +172,7 @@ export async function runInChrome(
     throw error
   }
   result.run = run
-  writeArtifact(`${outDir()}/${name}.json`, JSON.stringify(result, null, 2))
+  writeArtifact(`${out}/${name}.json`, JSON.stringify(result, null, 2))
   phase(
     `ran ${pyRepr(run.text)} steps=${records.map((record) => `${record.type}:${record.status}`).join('/')}`,
   )
@@ -221,7 +222,11 @@ function field(convert: () => string, fallback = UNPRINTABLE_ERROR): string {
 /** Open the page in Chrome, tap its field and wait until Gboard shows the keyboard's layout. */
 export async function openKeyboard(
   name: string,
-  {url: pageUrl, keyboard}: Pick<ResolvedRunOptions, 'url' | 'keyboard'>,
+  {
+    url: pageUrl,
+    keyboard,
+    out,
+  }: Pick<ResolvedRunOptions, 'url' | 'keyboard' | 'out'>,
   connect: () => Promise<Device>,
   result: Record<string, unknown>,
   previousChrome?: string[],
@@ -276,7 +281,7 @@ export async function openKeyboard(
 
   await dismissAnr(device)
   phase(`before field lookup: ${pyRepr(await device.appCurrent())}`)
-  await device.screenshot(`${outDir()}/${name}-loaded`)
+  await device.screenshot(`${out}/${name}-loaded`)
   if ((await device.appCurrent()).package !== CHROME) {
     await openInChrome(url)
     await waitForChrome(device)
@@ -345,20 +350,17 @@ export async function openKeyboard(
     `gboard in a11y tree: ${pyRepr(await device.find({packageName: GBOARD}).exists())}, chrome in a11y tree: ${pyRepr(await device.find({packageName: CHROME}).exists())}`,
   )
   if (!shown) {
-    writeArtifact(`${outDir()}/${name}-ims.txt`, inputMethodDump)
+    writeArtifact(`${out}/${name}-ims.txt`, inputMethodDump)
     throw new Error('Gboard window did not appear')
   }
   phase('keyboard visible')
   // The input method window shows before Gboard has drawn its keys.
   await gboardKeys(device)
 
-  writeArtifact(
-    `${outDir()}/${name}-keyboard.xml`,
-    await device.dumpHierarchy(),
-  )
-  await device.screenshot(`${outDir()}/${name}-keyboard`)
+  writeArtifact(`${out}/${name}-keyboard.xml`, await device.dumpHierarchy())
+  await device.screenshot(`${out}/${name}-keyboard`)
   if (keyboard === 'ja') {
-    await ensureJapanese(device, name)
+    await ensureJapanese(device, name, out)
   }
   const labels = pySorted((await gboardKeys(device)).keys())
   result.gboard_labels = labels
@@ -378,11 +380,13 @@ async function runSteps(
   {
     records,
     keyboard,
+    out,
     hooks,
     onTaps,
   }: {
     records: StepRecord[]
     keyboard: ResolvedRunOptions['keyboard']
+    out: string
     hooks?: AttemptHooks | undefined
     /** Called with the list of steps once the first begins. Each step's keys are added as they are tapped and its events once it is read, so the list holds the steps so far when one throws. */
     onTaps?: ((taps: StepTaps[]) => void) | undefined
@@ -417,6 +421,7 @@ async function runSteps(
         step,
         position,
         keyboard,
+        out,
         hooks,
         entry.keys,
       )
@@ -514,6 +519,7 @@ async function runStep(
   step: Step,
   position: number,
   keyboard: ResolvedRunOptions['keyboard'],
+  out: string,
   hooks: AttemptHooks | undefined,
   sent: string[],
 ): Promise<void> {
@@ -538,17 +544,18 @@ async function runStep(
         keyboard,
         commit: step.commit ?? 'space',
         position,
+        out,
         tap,
       })
     case 'enter':
       await tapRole(device, 'enter', tap)
-      await settle(device, name, position)
+      await settle(device, name, out, position)
       return
     case 'backspace':
       for (let press = 0; press < (step.times ?? 1); press++) {
         await tapRole(device, 'delete', tap)
       }
-      await settle(device, name, position)
+      await settle(device, name, out, position)
       return
   }
 }
@@ -629,6 +636,7 @@ function throwOnSymbolMistap(
 export async function dumpFailure(
   name: string,
   connect: () => Promise<Device>,
+  out: string,
 ): Promise<void> {
   phase('FAILED, dumping screen')
   // `runInChrome` never hands its device back on failure.
@@ -641,8 +649,8 @@ export async function dumpFailure(
     return
   }
   try {
-    writeArtifact(`${outDir()}/${name}-fail.xml`, await device.dumpHierarchy())
-    await device.screenshot(`${outDir()}/${name}-fail`)
+    writeArtifact(`${out}/${name}-fail.xml`, await device.dumpHierarchy())
+    await device.screenshot(`${out}/${name}-fail`)
   } catch (error) {
     throwIfAborted()
     console.warn(`dump failed: ${describeError(error)}`)
@@ -866,14 +874,6 @@ export function keyboardState(keys: Keys): KeyboardState {
     return 'partial'
   }
   return isJapanese(keys.keys()) ? 'japanese-qwerty' : 'other'
-}
-
-/**
- * Where artifacts go: `THUMBJAR_OUT_DIR`, which `deviceProject` sets from its `outDir`, or `out` in the
- * working directory.
- */
-export function outDir(): string {
-  return process.env.THUMBJAR_OUT_DIR ?? 'out'
 }
 
 export async function openInChrome(url: string): Promise<void> {
@@ -1119,6 +1119,7 @@ async function tapKey(
 export async function ensureJapanese(
   device: Device,
   name: string,
+  out: string,
 ): Promise<void> {
   for (let attempt = 0; attempt < 6; attempt++) {
     const keys = await gboardKeys(device)
@@ -1132,7 +1133,7 @@ export async function ensureJapanese(
       return
     }
     writeArtifact(
-      `${outDir()}/${name}-lang-${attempt}.xml`,
+      `${out}/${name}-lang-${attempt}.xml`,
       await device.dumpHierarchy(),
     )
     // Gboard v15 shows a "Japanese is now installed" banner over the keyboard. Its text mentions the
@@ -1188,6 +1189,7 @@ async function compose(
     keyboard,
     commit,
     position,
+    out,
     tap,
   }: {
     letters: string
@@ -1195,6 +1197,7 @@ async function compose(
     keyboard: ResolvedRunOptions['keyboard']
     commit: Commit
     position: number
+    out: string
     tap: (label: string, center: [number, number]) => Promise<void>
   },
 ): Promise<void> {
@@ -1210,11 +1213,11 @@ async function compose(
     }
   }
   phase(`typed ${letters} (${position})`)
-  await device.screenshot(`${outDir()}/${name}-composing${position}`)
+  await device.screenshot(`${out}/${name}-composing${position}`)
   result[`composing${position}`] = await cdpEval('window.__state()')
   if (commit === 'none') {
     result[`picked${position}`] = 'none'
-    await settle(device, name, position)
+    await settle(device, name, out, position)
     return
   }
   const wanted = commit === 'space' ? undefined : commit.candidate
@@ -1246,19 +1249,20 @@ async function compose(
     await tapKey(device, keys.has('スペース') ? 'スペース' : 'Space', tap)
     result[`picked${position}`] = 'space'
   }
-  await settle(device, name, position)
+  await settle(device, name, out, position)
 }
 
 /** Wait for Gboard to settle after a step's last tap, and save the screen. */
 async function settle(
   device: Device,
   name: string,
+  out: string,
   position: number,
 ): Promise<void> {
   // Gboard commits the word and resets its suggestion strip asynchronously, and neither the page nor the
   // accessibility tree signals when it is ready for the next word.
   await sleep(1.5)
-  await device.screenshot(`${outDir()}/${name}-after${position}`)
+  await device.screenshot(`${out}/${name}-after${position}`)
 }
 
 /** A Gboard key that plays the same role on every layout, whatever its label says there. */

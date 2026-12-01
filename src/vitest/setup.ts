@@ -9,7 +9,6 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
-import {outDir} from '../gboard/typing.ts'
 import {summaryLines, tapsBlock, testOutcome} from './summary.ts'
 import {verdictTest, writeVerdict} from './verdict.ts'
 
@@ -42,12 +41,12 @@ afterAll(({}, file) => {
   }))
   // The verdict is a diagnostic, so failing to write it never fails the file.
   try {
-    const platform = inject('thumbjarDevice') === 'ios' ? 'ios' : 'android'
+    const platform = inject('thumbjar')?.device === 'ios' ? 'ios' : 'android'
     // The hook of a setup file runs for the test file itself.
     const {projectName, filepath} = file.file
     const project = projectName ?? ''
     writeVerdict({
-      outDir: outDir(),
+      outDir: inject('thumbjarOutDir') ?? process.env.THUMBJAR_OUT_DIR ?? 'out',
       // Vitest names the file relative to the project's root.
       root: filepath.endsWith(file.name)
         ? filepath.slice(0, filepath.length - file.name.length)
@@ -74,8 +73,7 @@ afterAll(({}, file) => {
     console.warn(`verdict.json not written: ${String(error)}`)
   }
   // A given summaryFile wins; without one, GitHub Actions' job summary, if the run has one.
-  const summaryFile =
-    inject('thumbjarSummaryFile') || process.env.GITHUB_STEP_SUMMARY
+  const summaryFile = process.env.GITHUB_STEP_SUMMARY
   if (summaryFile) {
     appendFileSync(
       summaryFile,

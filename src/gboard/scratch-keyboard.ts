@@ -41,12 +41,14 @@ const LANGUAGE_KEY = /^(次の言語|next language|switch to|globe)/i
 export function openScratchKeyboard(
   pageUrl: string,
   connect: () => Promise<Device>,
+  out: string,
 ): Promise<Device> {
   return openKeyboard(
     NAME,
     {
       url: purposePageUrl(pageUrl, 'dictionary-check'),
       keyboard: 'en',
+      out,
     },
     connect,
     {},
@@ -79,7 +81,7 @@ export function scratchKeyboard(device: Device, out: string): ScratchKeyboard {
     },
     switchToJapanese: async () => {
       await dismissAnr(device)
-      await ensureJapanese(device, NAME)
+      await ensureJapanese(device, NAME, out)
     },
     markCapture: async () => {
       const marker = `thumbjar-prep-switch-${randomUUID()}`

@@ -3,8 +3,6 @@ import {driverRuns, runOnDevice} from '../../driver.ts'
 
 test('Scenario: A call with its options first throws before the device', async () => {
   const options = {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   }
   const call = runOnDevice as unknown as (
@@ -23,8 +21,6 @@ test('Scenario: A call with its options first throws before the device', async (
 test('Scenario: Typing kyou after a driver fault', async (context) => {
   vi.useFakeTimers()
   const typing = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
   await vi.runAllTimersAsync()

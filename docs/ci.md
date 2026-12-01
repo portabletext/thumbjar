@@ -35,9 +35,10 @@ jobs:
         with:
           test: tests/${{ matrix.lang }}.test.ts
           keyboard: ${{ matrix.lang }}
+          project: ${{ matrix.lang }}
 ```
 
-Run the action after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page, the one its `pageUrl` names and the prep warms up, into the page directory. Swap `npm ci` and `npm run build` for your package manager and page build. It enables KVM, runs `thumbjar fetch-u2-jar`, installs the pinned emulator, then runs `thumbjar ci android run` inside [`reactivecircus/android-emulator-runner`](https://github.com/ReactiveCircus/android-emulator-runner) with the same emulator settings as [the manual job](#the-manual-job).
+Run the action after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page, the one its `page` names and the prep warms up, into the page directory. Swap `npm ci` and `npm run build` for your package manager and page build. It enables KVM, runs `thumbjar fetch-u2-jar`, installs the pinned emulator, then runs `thumbjar ci android run` inside [`reactivecircus/android-emulator-runner`](https://github.com/ReactiveCircus/android-emulator-runner) with the same emulator settings as [the manual job](#the-manual-job).
 
 ### Inputs
 
@@ -48,7 +49,7 @@ Run the action after checkout, Node setup, the install that brings in `thumbjar`
 | `working-directory` | `.`                                         | The package that depends on `thumbjar` and holds the Vitest config.                             |
 | `page-dir`          | `dist`                                      | The built page directory, a direct child of `working-directory`. It must hold the project page. |
 | `config`            | `vitest.config.ts`                          | The Vitest config, relative to `working-directory`.                                             |
-| `project`           | `device`                                    | The Vitest project with the device tests.                                                       |
+| `project`           | `device`                                    | The Vitest project with the device tests. Set it to the keyboard name (`en` or `ja`).           |
 | `out-dir`           | `out`                                       | Where the CLI writes its logs, relative to `working-directory`. It is uploaded as an artifact.  |
 | `artifact-name`     | `thumbjar-android-<keyboard>-<run attempt>` | The artifact's name. Give each job its own.                                                     |
 | `api-level`         | `36`                                        | The emulator's Android API level.                                                               |
@@ -66,7 +67,7 @@ The input is trimmed, as the runner trims its inputs, and must then be digits or
 
 thumbjar reads the test file relative to the page directory's parent to work out its time budget, so `page-dir` must sit directly in `working-directory`, next to the tests. A nested one such as `build/web` fails before the emulator starts.
 
-`out-dir` only moves the CLI's own logs. The per-test diagnostics go to `deviceProject`'s `outDir`, so if you change one, set the other to match, or those files miss the artifact.
+`out-dir` only moves the CLI's own logs. The per-test diagnostics go to `{project root}/out`, so if you change `out-dir`, make sure the artifact upload covers both.
 
 ### The retry
 
@@ -132,7 +133,7 @@ jobs:
           heap-size: 512M
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           emulator-boot-timeout: 360
-          script: npx thumbjar run tests/${{ matrix.lang }}.test.ts --keyboard ${{ matrix.lang }} --page-dir dist --config vitest.config.ts --project device
+          script: npx thumbjar run tests/${{ matrix.lang }}.test.ts --keyboard ${{ matrix.lang }} --page-dir dist --config vitest.config.ts --project ${{ matrix.lang }}
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -147,7 +148,7 @@ The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with h
 
 The `google_apis_playstore` image comes with Chrome and Gboard. `thumbjar run` serves the page, prepares the device and runs the file inside the runner's `script`, so the emulator stays up for all of it.
 
-The job summary gets a table of each file's tests, since the setup file writes to `$GITHUB_STEP_SUMMARY` unless `deviceProject` is given another `summaryFile`. See [vitest.md](vitest.md).
+The job summary gets a table of each file's tests, since the setup file writes to `$GITHUB_STEP_SUMMARY`. See [vitest.md](vitest.md).
 
 ## Time budgets
 

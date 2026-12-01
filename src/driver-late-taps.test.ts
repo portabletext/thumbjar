@@ -45,14 +45,10 @@ vi.mock('./gboard/typing.ts', async (importOriginal) => {
   }
 })
 
-const url = 'http://localhost:8765/editor.html'
-
 test(`runOnDevice keeps the taps of the retry when the first attempt reports after it was given up on`, async (context) => {
   vi.useFakeTimers()
   control.attempts = 0
   const running = runOnDevice(context, {
-    url,
-    keyboard: 'en',
     steps: [],
   })
   await vi.advanceTimersByTimeAsync(

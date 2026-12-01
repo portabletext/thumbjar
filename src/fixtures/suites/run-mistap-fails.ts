@@ -8,8 +8,6 @@ for (const typed of ['_', '7']) {
     gboardDevice.recordEvents = true
     gboardDevice.typedOverrides = [typed, typed]
     const typing = runOnDevice(context, {
-      keyboard: 'en',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'compose', text: '-', commit: 'none'}],
     })
     const rejected = typing.catch((error: unknown) => {

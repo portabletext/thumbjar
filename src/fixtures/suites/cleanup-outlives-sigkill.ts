@@ -5,8 +5,6 @@ test.fails('Scenario: Stopping Chrome after typing leaves an adb process that ou
   globalThis.firstAttemptFaults = false
   vi.useFakeTimers()
   const typing = runOnDevice(context, {
-    keyboard: 'ja',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
   })
   await Promise.allSettled([typing, vi.runAllTimersAsync()])
@@ -18,8 +16,6 @@ test.fails('Scenario: Stopping Chrome after typing leaves an adb process that ou
 test('Scenario: The next test types nothing', async (context) => {
   await expect(
     runOnDevice(context, {
-      keyboard: 'ja',
-      url: 'http://localhost:8765/editor.html',
       steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
     }),
   ).rejects.toThrow(

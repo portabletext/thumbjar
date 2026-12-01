@@ -1,46 +1,45 @@
 import {rmSync} from 'node:fs'
 import {createRequire} from 'node:module'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
 import type {TestProject} from 'vitest/node'
 import {adb} from '../device/adb.ts'
 import {
   GLOBAL_SETUP_ADB_SECONDS,
   GLOBAL_SETUP_PAGE_SECONDS,
 } from '../device/budget.ts'
+import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
 
 /**
- * Remove the `verdict.json` an earlier run left in the project's out directory, then fail before any test
+ * Remove the `verdict.json` an earlier run left in the out directory, then fail before any test
  * when there is no device to type on or no page to open.
  *
  * @public
  */
 export default async function setup(
   project: Pick<TestProject, 'getProvidedContext'> & {
-    config?: {env?: Record<string, unknown>}
+    provide?: TestProject['provide']
+    config?: {env?: Record<string, unknown>; root?: string}
   },
 ): Promise<void> {
-  // Each test file merges its tests into the file, so one left from an earlier run would keep its files.
-  // The verdict is a diagnostic, so failing to remove it never fails the run.
-  if (project.config !== undefined) {
-    const outDir = project.config.env?.THUMBJAR_OUT_DIR
-    const verdict = join(
-      typeof outDir === 'string' ? outDir : 'out',
-      'verdict.json',
+  const root = project.config?.root ?? process.cwd()
+  const outDir = join(root, 'out')
+  try {
+    rmSync(join(outDir, 'verdict.json'), {force: true})
+  } catch (error) {
+    console.warn(
+      `${join(outDir, 'verdict.json')} from an earlier run not removed: ${String(error)}`,
     )
-    try {
-      rmSync(verdict, {force: true})
-    } catch (error) {
-      console.warn(
-        `${verdict} from an earlier run not removed: ${String(error)}`,
-      )
-    }
   }
-  const {
-    thumbjarPageUrl: pageUrl,
-    thumbjarPageHint: pageHint,
-    thumbjarDevice,
-  } = project.getProvidedContext()
-  if (thumbjarDevice === 'ios') {
+  // This project's workers write their artifacts here.
+  project.provide?.('thumbjarOutDir', outDir)
+  const context = project.getProvidedContext()
+  const thumbjar = context.thumbjar
+  if (thumbjar === undefined) {
+    throw new Error(
+      'The global setup needs `thumbjar` in the provided context; define the project with `deviceProject`.',
+    )
+  }
+  if (thumbjar.device === 'ios') {
     try {
       createRequire(import.meta.url).resolve('webdriverio')
       const response = await fetch('http://127.0.0.1:4723/status', {
@@ -66,13 +65,8 @@ export default async function setup(
       )
     }
   }
-  const page = await fetch(pageUrl, {
-    signal: AbortSignal.timeout(GLOBAL_SETUP_PAGE_SECONDS * 1000),
-  }).then(
-    (response) => `HTTP ${response.status}`,
-    (error: Error) => error.message,
+  await checkPage(
+    pageUrl(thumbjar.page, pagePort()),
+    `Build the page and serve ${dirname(thumbjar.page)} with \`thumbjar serve\`.`,
   )
-  if (page !== 'HTTP 200') {
-    throw new Error(`No test page at ${pageUrl} (${page}). ${pageHint}`)
-  }
 }

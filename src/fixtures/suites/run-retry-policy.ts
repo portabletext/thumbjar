@@ -13,8 +13,6 @@ beforeEach(() => {
 test('Scenario: A fault before any input is retried once the old Chrome stopped and the new one runs in another process', async (context) => {
   globalThis.gboardDevice.lostReads = [1]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
@@ -56,8 +54,6 @@ test('Scenario: A fault before any input is not retried when the old Chrome stil
   globalThis.gboardDevice.lostReads = [1]
   globalThis.gboardDevice.forceStopStops = false
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -87,8 +83,6 @@ test('Scenario: A fault before any input is not retried when the relaunched Chro
   globalThis.gboardDevice.lostReads = [1]
   globalThis.gboardDevice.nextPid = 100
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -134,8 +128,6 @@ test('Scenario: A fault before any input is not retried when the pid of the old 
     },
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -168,8 +160,6 @@ test('Scenario: A fault before any input is not retried when the pid of the old 
 test('Scenario: A fault after a key tap is inconclusive and never retried, and keeps its error and records', async (context) => {
   globalThis.gboardDevice.lostReads = [4]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [
       {type: 'page', action: 'load', args: 'foo'},
       {type: 'backspace'},
@@ -218,8 +208,6 @@ test('Scenario: A fault after a key tap is inconclusive and never retried, and k
 test('Scenario: A fault right after a Delete tap is inconclusive, since Delete changes the field', async (context) => {
   globalThis.gboardDevice.lostReads = [3]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'backspace'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -255,8 +243,6 @@ test('Scenario: A key tap whose reply was rejected counts as sent input, so its 
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.rejectedTapLands = true
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -287,8 +273,6 @@ test('Scenario: A key tap whose reply was rejected counts as sent input, so its 
 test('Scenario: A key tap the device never answers counts as sent input, so the attempt timing out is never retried', async (context) => {
   globalThis.gboardDevice.hungTaps = [2]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -330,8 +314,6 @@ test("Scenario: An adb call that fails on adb's error for a lost device ends the
     code: 1,
   }
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -371,8 +353,6 @@ test("Scenario: A tap the adb server answers with `FAIL device offline` ends the
   )
   globalThis.gboardDevice.getState = {stdout: 'offline\n', stderr: '', code: 0}
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -414,8 +394,6 @@ test('Scenario: A tap whose socket to the adb server closed is no lost device, a
   )
   globalThis.gboardDevice.getState = {stdout: 'offline\n', stderr: '', code: 0}
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -459,8 +437,6 @@ test("Scenario: The pid read failing on adb's error for a lost device ends the c
     code: 0,
   }
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -496,8 +472,6 @@ test("Scenario: A force-stop that fails on adb's error for a lost device ends th
     },
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -542,8 +516,6 @@ test("Scenario: A force-stop that fails on adb's error for a lost device ends th
     },
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -582,8 +554,6 @@ test("Scenario: adb's lost-device error while uiautomator2 starts ends the call 
   )
   globalThis.gboardDevice.infoErrors = [fault]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -615,8 +585,6 @@ test('Scenario: An ordinary error while uiautomator2 starts is polled again, and
     ),
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
@@ -654,8 +622,6 @@ test("Scenario: adb's lost-device error while the page loads over CDP ends the c
   )
   globalThis.gboardDevice.pageLoadErrors = [fault]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -683,8 +649,6 @@ test("Scenario: adb's lost-device error while the page loads over CDP ends the c
 test('Scenario: An ordinary error while the page loads over CDP is polled again, and the call completes', async (context) => {
   globalThis.gboardDevice.pageLoadErrors = [new Error('socket hang up')]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   })
   await vi.runAllTimersAsync()
@@ -733,8 +697,6 @@ test("Scenario: adb's CLI error for a lost device that a helper recognised is ne
   })
   globalThis.gboardDevice.infoErrors = [fault]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -781,8 +743,6 @@ test("Scenario: The adb server's wrapped `FAIL` for a lost device that a helper 
   )
   globalThis.gboardDevice.infoErrors = [fault]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -818,8 +778,6 @@ test("Scenario: A step whose adb call adb's CLI lost the device on fails with th
     fault,
   )
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -862,8 +820,6 @@ test("Scenario: A step whose adb call the adb server's `FAIL` lost the device on
     fault,
   )
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -908,8 +864,6 @@ test("Scenario: The wait for uiautomator2 passes on a lost device a helper below
     new DeviceLost('adb shell exited with 1: error: device offline', fault),
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -950,8 +904,6 @@ test("Scenario: The wait for the page over CDP passes on a lost device a helper 
     new DeviceLost('adb shell exited with 1: error: device offline', fault),
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -990,8 +942,6 @@ test("Scenario: A `runOnDevice` call a compose step queues is strict for its own
       if (globalThis.gboardDevice.attempt === 1 && queued === undefined) {
         // Read while the attempt runs, so the call is queued from inside it.
         queued = runOnDevice(context, {
-          keyboard: 'en',
-          url: 'http://localhost:8765/editor.html',
           steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
         }).catch((error: unknown) => error)
         // Armed for the queued call, once the outer call's own readiness passed.
@@ -1001,8 +951,6 @@ test("Scenario: A `runOnDevice` call a compose step queues is strict for its own
     },
   }
   const typing = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, step],
   })
   await vi.runAllTimersAsync()
@@ -1055,8 +1003,6 @@ test('Scenario: A pid read that times out and an `adb get-state` that answers of
   ]
   globalThis.gboardDevice.getState = {stdout: 'offline\n', stderr: '', code: 0}
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1083,8 +1029,6 @@ test('Scenario: A pid read that times out while `adb get-state` answers device o
     code: 0,
   }
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1108,8 +1052,6 @@ test('Scenario: A pid read that times out and an `adb get-state` that never answ
   ]
   globalThis.gboardDevice.getState = 'hangs'
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1132,8 +1074,6 @@ test('Scenario: Two timeouts before any input read `adb get-state` once in the c
     {match: /dumpsys input_method/, answer: 'hangs'},
   ]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1183,8 +1123,6 @@ test('Scenario: The state read answers only the failure it was read for, so a la
     }
   }, 35_000)
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1215,8 +1153,6 @@ test('Scenario: A later failure that throws the same error object as the timeout
   globalThis.gboardDevice.rejectedTaps = [1, 2]
   globalThis.gboardDevice.rejectedTapError = fault
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1277,8 +1213,6 @@ test('Scenario: A step that throws the same error on both attempts is unconfirme
     },
   }
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, first, second],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1338,8 +1272,6 @@ test("Scenario: adb's CLI error for a lost device is read once to classify and q
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.rejectedTaps = [2]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1395,8 +1327,6 @@ test("Scenario: The adb server's wrapped `FAIL` for a lost device is read once t
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.rejectedTaps = [2]
   const running = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -1436,8 +1366,6 @@ test('Scenario: a queued call leaves the strict scope before cleanup', async (co
     get letters() {
       if (gboardDevice.attempt === 1 && queued === undefined) {
         queued = runOnDevice(context, {
-          keyboard: 'en',
-          url: 'http://localhost:8765/editor.html',
           steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
         }).catch((error: unknown) => error)
         gboardDevice.adbAnswers = [
@@ -1452,8 +1380,6 @@ test('Scenario: a queued call leaves the strict scope before cleanup', async (co
     },
   }
   const typing = runOnDevice(context, {
-    keyboard: 'en',
-    url: 'http://localhost:8765/editor.html',
     steps: [{type: 'page', action: 'load', args: 'foo'}, step],
   })
   await vi.runAllTimersAsync()

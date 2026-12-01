@@ -1,10 +1,11 @@
 import {resolve} from 'node:path'
 import {createVitest} from 'vitest/node'
+import {pagePort, pageUrl} from '../device/page-url.ts'
 
 // `thumbjar run` starts this as a child, `project.ts <cwd> <config> <project>`, in the environment Vitest's CLI
 // sets before it resolves the config, and caps it at `PAGE_URL_READ_SECONDS`. It works in `cwd`, the run's own,
 // as the later `vitest run` does. Its last stdout line is the JSON
-// `{pageUrl}` the project named `project` in the Vitest config `config` provides as `thumbjarPageUrl`, as
+// `{pageUrl}` the project named `project` in the Vitest config `config` provides as `thumbjar.page`, as
 // `deviceProject` sets it, or `{error}`. Vitest resolves the config and its projects without running global setup
 // or collecting tests, and is closed before the line is written.
 
@@ -32,13 +33,17 @@ async function read(config: string, project: string): Promise<string> {
         `${config} has no project named ${project}, only ${vitest.projects.map((candidate) => candidate.name).join(', ')}`,
       )
     }
-    const pageUrl: unknown = selected.getProvidedContext().thumbjarPageUrl
-    if (typeof pageUrl !== 'string' || pageUrl === '') {
+    const thumbjar = selected.getProvidedContext().thumbjar
+    if (
+      thumbjar === undefined ||
+      typeof thumbjar.page !== 'string' ||
+      thumbjar.page === ''
+    ) {
       throw new Error(
-        `project ${project} in ${config} provides no thumbjarPageUrl; define it with deviceProject`,
+        `project ${project} in ${config} provides no thumbjar metadata; define it with deviceProject`,
       )
     }
-    return pageUrl
+    return pageUrl(thumbjar.page, pagePort())
   } finally {
     await vitest.close()
   }

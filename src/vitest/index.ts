@@ -2,7 +2,6 @@ import {fileURLToPath} from 'node:url'
 import type {TestProjectInlineConfiguration} from 'vitest/config'
 import {DEVICE_TEST_TIMEOUT_SECONDS} from '../device/budget.ts'
 
-// One iOS test, including the first WebDriverAgent launch; no budget derivation yet.
 const IOS_TEST_TIMEOUT_SECONDS = 1200
 
 export {
@@ -16,15 +15,19 @@ export {
 
 declare module 'vitest' {
   /**
-   * Page and summary settings supplied by `deviceProject`.
+   * Device project metadata supplied by `deviceProject`.
    *
    * @public
    */
   export interface ProvidedContext {
-    thumbjarDevice?: 'android' | 'ios'
-    thumbjarPageUrl: string
-    thumbjarPageHint: string
-    thumbjarSummaryFile?: string | undefined
+    thumbjar?: {
+      version: 2
+      device: 'android' | 'ios'
+      keyboard: 'ja' | 'en'
+      page: string
+    }
+    /** The project's `out` directory, which the global setup provides. */
+    thumbjarOutDir?: string
   }
 }
 
@@ -34,23 +37,17 @@ declare module 'vitest' {
  * @public
  */
 export type DeviceProjectOptions = {
-  /** The project's name, `device` unless given. */
-  name?: string
   /** The keyboard backend. Defaults to `android`. */
   device?: 'android' | 'ios'
+  /** `ja` switches Gboard to its Japanese QWERTY layout first, `en` leaves it on English. */
+  keyboard: 'ja' | 'en'
+  /**
+   * The built page, relative to the config's root. thumbjar serves its directory and opens this file.
+   * Global setup fetches it before any test runs.
+   */
+  page: string
   /** The device test files. */
   include: string[]
-  /**
-   * A page URL global setup fetches before any test runs, so a run without the page served fails at
-   * once instead of in every test.
-   */
-  pageUrl: string
-  /** How to build and serve the page, printed when global setup cannot fetch `pageUrl`. */
-  pageHint: string
-  /** Where `runOnDevice` writes its artifacts, relative to the working directory. `out` unless given. */
-  outDir?: string
-  /** A file the setup file appends each test file's outcome counts and a table of its tests to. Defaults to `GITHUB_STEP_SUMMARY`, GitHub Actions' job summary; none is written when neither is set. */
-  summaryFile?: string | undefined
   /** More setup files, run after thumbjar's own. */
   setupFiles?: string[]
 }
@@ -60,12 +57,16 @@ export type DeviceProjectOptions = {
  * time, no Vitest retry (on Android `runOnDevice` retries eligible driver faults once; on iOS it makes one attempt), and a test timeout that
  * covers the driver's worst case.
  *
- * Global setup fails the run before any test when `pageUrl` does not answer, or on Android when `adb` has no device.
+ * Global setup fails the run before any test when the page does not answer, or on Android when `adb` has no device.
  * The iOS backend uses a local Appium XCUITest server on port 4723 and makes one attempt, without a retry.
  * A setup file fails a test file in which an adb process outlived SIGKILL or the page threw while the
  * driver typed, or whose `test.fails` test ended inconclusive, with the device offline, on a driver fault or
- * never completed. It appends each test file's outcome counts and a table of its tests to `summaryFile`, or without it to
+ * never completed. It appends each test file's outcome counts and a table of its tests to
  * `GITHUB_STEP_SUMMARY` when set, so a GitHub Actions run gets them in its job summary.
+ *
+ * The project is named after its keyboard: `ja`, `en`, `ios-ja` or `ios-en`.
+ *
+ * Artifacts go to `out/` under the Vitest root, regardless of the working directory.
  *
  * @example
  * ```ts
@@ -76,9 +77,9 @@ export type DeviceProjectOptions = {
  *   test: {
  *     projects: [
  *       deviceProject({
+ *         keyboard: 'ja',
+ *         page: 'dist/index.html',
  *         include: ['tests/*.test.ts'],
- *         pageUrl: 'http://localhost:8765/editor.html',
- *         pageHint: 'Build and serve the test page first.',
  *       }),
  *     ],
  *   },
@@ -88,15 +89,13 @@ export type DeviceProjectOptions = {
  * @public
  */
 export function deviceProject({
-  name = 'device',
   device = 'android',
+  keyboard,
+  page,
   include,
-  pageUrl,
-  pageHint,
-  outDir = 'out',
-  summaryFile,
   setupFiles = [],
 }: DeviceProjectOptions): TestProjectInlineConfiguration {
+  const name = device === 'ios' ? `ios-${keyboard}` : keyboard
   return {
     test: {
       name,
@@ -110,14 +109,9 @@ export function deviceProject({
         ...setupFiles,
       ],
       provide: {
-        ...(device === 'ios' ? {thumbjarDevice: device} : {}),
-        thumbjarPageUrl: pageUrl,
-        thumbjarPageHint: pageHint,
-        thumbjarSummaryFile: summaryFile,
+        thumbjar: {version: 2, device, keyboard, page},
       },
-      env: {THUMBJAR_OUT_DIR: outDir},
       fileParallelism: false,
-      // On Android the driver retries its own faults once; on iOS it makes one attempt. A failed assertion is a result of the page and never reruns.
       retry: 0,
       testTimeout:
         device === 'ios'
