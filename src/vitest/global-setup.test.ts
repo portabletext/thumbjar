@@ -139,21 +139,21 @@ describe('the global setup', () => {
 
     await expect(
       globalSetup({
-        config: {root},
+        globalConfig: {root},
         getProvidedContext: () => ({thumbjar}),
       }),
     ).rejects.toThrow('adb is not on PATH')
     expect(existsSync(join(out, 'verdict.json'))).toEqual(false)
   })
 
-  test("provides the project's out directory under its root, whatever the working directory", async () => {
+  test('provides the out directory under the Vitest root, whatever the working directory', async () => {
     const root = directory
     vi.stubEnv('PATH', root)
     const provided: Record<string, unknown> = {}
 
     await expect(
       globalSetup({
-        config: {root},
+        globalConfig: {root},
         getProvidedContext: () => ({thumbjar}),
         provide: (key, value) => {
           provided[key] = value
@@ -161,6 +161,29 @@ describe('the global setup', () => {
       }),
     ).rejects.toThrow('adb is not on PATH')
     expect(provided).toEqual({thumbjarOutDir: join(root, 'out')})
+  })
+
+  test('keeps out under the Vitest root when the project has its own root', async () => {
+    const root = directory
+    const out = join(root, 'out')
+    mkdirSync(out)
+    writeFileSync(join(out, 'verdict.json'), '{}')
+    vi.stubEnv('PATH', root)
+    const provided: Record<string, unknown> = {}
+    const project = {
+      config: {root: join(root, 'packages', 'editor')},
+      globalConfig: {root},
+      getProvidedContext: () => ({thumbjar}),
+      provide: (key: string, value: unknown) => {
+        provided[key] = value
+      },
+    }
+
+    await expect(globalSetup(project)).rejects.toThrow('adb is not on PATH')
+    expect({
+      provided,
+      verdictLeft: existsSync(join(out, 'verdict.json')),
+    }).toEqual({provided: {thumbjarOutDir: out}, verdictLeft: false})
   })
 
   test('warns and goes on when the verdict cannot be removed', async () => {
@@ -173,7 +196,7 @@ describe('the global setup', () => {
     try {
       await expect(
         globalSetup({
-          config: {root},
+          globalConfig: {root},
           getProvidedContext: () => ({thumbjar}),
         }),
       ).rejects.toThrow('adb is not on PATH')
