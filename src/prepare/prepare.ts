@@ -9,6 +9,7 @@ import {
 } from 'node:fs'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
+import {bootCompleted} from '../device/boot.ts'
 import {
   ENGLISH_WARMUP_SECONDS,
   ENGLISH_WARMUP_KILL_SECONDS,
@@ -201,25 +202,24 @@ export async function prepare(
         bootSeconds,
         prepDeadlines.prep.killAfter,
         stop.signal,
-        async (signal) => {
-          while (
-            (
-              await adb(
-                ['shell', 'getprop', 'sys.boot_completed'],
-                signal,
-                true,
-              )
-            ).stdout.trim() !== '1'
-          ) {
-            if (!serial) {
+        (signal) =>
+          bootCompleted({
+            read: async () =>
+              (
+                await adb(
+                  ['shell', 'getprop', 'sys.boot_completed'],
+                  signal,
+                  true,
+                )
+              ).stdout,
+            waiting: async () => {
               log('waiting for the device to finish booting')
               serial =
                 (await adb(['get-serialno'], signal, true)).stdout.trim() ||
                 'the device'
-            }
-            await sleep(prepDeadlines.boot.poll, signal)
-          }
-        },
+            },
+            sleep: () => sleep(prepDeadlines.boot.poll, signal),
+          }),
       )
     } catch (error) {
       if (
