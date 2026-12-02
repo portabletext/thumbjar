@@ -14,7 +14,6 @@ import {
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
-import pin from './emulator-pin.json' with {type: 'json'}
 import {
   emulatorPin,
   installEmulator,
@@ -22,6 +21,7 @@ import {
 } from './install-emulator.mjs'
 
 const url = 'https://example.com/emulator.zip'
+const pin = emulatorPin('linux', 'x64')
 const pinnedProperties =
   'Pkg.UserSrc=false\nPkg.Revision=37.2.12\nPkg.Path=emulator\nPkg.Desc=Android Emulator\nPkg.BuildId=16428233'
 
@@ -352,7 +352,7 @@ describe(installEmulator.name, () => {
     const fetches = serve('foo', 'foo', 'foo')
 
     await expect(
-      installEmulator({sdk, retrySeconds: 0, log}),
+      installEmulator({sdk, pinned: pin, retrySeconds: 0, log}),
     ).rejects.toThrowError(
       `emulator archive size 3 bytes, expected ${pin.size}`,
     )
@@ -407,14 +407,20 @@ describe('install-emulator.mjs', () => {
   })
 })
 
-test('`emulator-pin.json` pins emulator 37.2.12 from dl.google.com with its size and sha256', () => {
-  expect(emulatorPin).toEqual({
+test('`emulator-pin.json` pins emulator 37.2.12 for Linux x86_64 from dl.google.com with its size and sha256', () => {
+  expect(emulatorPin('linux', 'x64')).toEqual({
     version: '37.2.12',
     build: '16428233',
     url: 'https://dl.google.com/android/repository/emulator-linux_x64-16428233.zip',
     size: 349654171,
     sha256: 'b08fc43d8608d2955f607f1b287beb525041e730086bdca3af152accac3af9c1',
   })
+})
+
+test('`emulator-pin.json` pins no emulator for other hosts', () => {
+  expect(() => emulatorPin('win32', 'x64')).toThrowError(
+    '`emulator-pin.json` pins no emulator for win32 x64',
+  )
 })
 
 test("the install's timed stages take at most 510 seconds: three downloads of 120, 15 apart, and an unpack of 120", () => {
