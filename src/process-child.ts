@@ -191,6 +191,11 @@ export function runChildProcess(
   })
 }
 
+/**
+ * Signals the group `pid` leads, doing nothing once the group has nothing left to signal. Linux reports that as
+ * ESRCH; macOS reports EPERM when the group is gone or holds only zombies or processes of another session, such as a
+ * guard's group just after the guard SIGKILLed it.
+ */
 export function killGroup(pid: number | undefined, signal: NodeJS.Signals) {
   if (pid === undefined) {
     return
@@ -199,7 +204,11 @@ export function killGroup(pid: number | undefined, signal: NodeJS.Signals) {
     process.kill(-pid, signal)
   } catch (error) {
     if (
-      !(error instanceof Error && 'code' in error && error.code === 'ESRCH')
+      !(
+        error instanceof Error &&
+        'code' in error &&
+        (error.code === 'ESRCH' || error.code === 'EPERM')
+      )
     ) {
       throw error
     }
