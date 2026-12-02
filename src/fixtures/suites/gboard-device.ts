@@ -18,7 +18,8 @@ import {packageNodes, parseXml} from '../../gboard/hierarchy.ts'
 // QWERTY opens the ASCII alphabet layout with `アルファベット入力キーボード`, whose `数字キーボード` opens the
 // numeric pad. The pad's `記号キーボード` opens the rich symbol panel, whose `文字キーボード` leads back to
 // the pad, and its `かな入力キーボード` leads back to romaji. Japanese letters compose, and Space, Enter or
-// the candidate the strip offers commits them. The fake converts no romaji.
+// the candidate the strip offers commits them. The fake converts no romaji. The Japanese layout's
+// `次の言語` leads to the English letters.
 
 type Layout = 'letters' | 'symbols' | 'alphabet' | 'numbers' | 'richSymbols'
 
@@ -142,6 +143,11 @@ const LAYOUT_KEYS: Record<string, Layout> = {
   '記号キーボード': 'richSymbols',
   'かな入力キーボード': 'letters',
   '文字キーボード': 'numbers',
+}
+
+/** The language a tap on each language key opens, on its letters. */
+const LANGUAGE_KEYS: Record<string, 'en' | 'ja'> = {
+  次の言語: 'en',
 }
 
 /** What a tap on a key types, for a key not labelled with what it types. */
@@ -388,6 +394,12 @@ function keyLabel(xCoordinate: number, yCoordinate: number): string {
 function press(xCoordinate: number, yCoordinate: number): void {
   const key = keyAt(xCoordinate, yCoordinate)
   if (key === undefined) {
+    return
+  }
+  const language = LANGUAGE_KEYS[key.label]
+  if (language !== undefined) {
+    device.keyboard = language
+    device.layout = 'letters'
     return
   }
   const opened = LAYOUT_KEYS[key.label]

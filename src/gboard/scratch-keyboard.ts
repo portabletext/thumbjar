@@ -19,9 +19,10 @@ import {
 import {packageNodes} from './hierarchy.ts'
 import {
   dismissAnr,
-  ensureJapanese,
+  ensureLanguage,
   gboardKeys,
   isJapanese,
+  LANGUAGE_KEY,
   openKeyboard,
   roleKey,
 } from './typing.ts'
@@ -30,7 +31,6 @@ const GBOARD = 'com.google.android.inputmethod.latin'
 // The name the check's screen dumps carry in the out directory, `dictionary-keyboard.xml` and the like.
 const NAME = 'dictionary'
 const ADB_SECONDS = 10
-const LANGUAGE_KEY = /^(次の言語|next language|switch to|globe)/i
 
 /**
  * Open `pageUrl` in Chrome and raise Gboard on its field, leaving Gboard on the layout it opened on. The URL
@@ -47,7 +47,6 @@ export function openScratchKeyboard(
     NAME,
     {
       url: purposePageUrl(pageUrl, 'dictionary-check'),
-      keyboard: 'en',
       out,
     },
     connect,
@@ -81,7 +80,7 @@ export function scratchKeyboard(device: Device, out: string): ScratchKeyboard {
     },
     switchToJapanese: async () => {
       await dismissAnr(device)
-      await ensureJapanese(device, NAME, out)
+      await ensureLanguage(device, 'ja', NAME, out)
     },
     markCapture: async () => {
       const marker = `thumbjar-prep-switch-${randomUUID()}`
