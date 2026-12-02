@@ -98,8 +98,85 @@ note() {
   printf '    %s\n' "$(paint 33 "$*")" >&3
   phase "$PHASE"
 }
-finish_screen() {
-  if [ "$PENDING" = 1 ]; then printf '\n' >&3; fi
+
+# The emulator this script started, closed at the end. EMULATOR_LEFT says why a running one is not.
+EMULATOR_PID=''
+EMULATOR_LEFT=''
+RUN_PID=''
+STOPPED_BY=''
+CLEANUP_FAILED=0
+# Waits up to $2 seconds for process $1 to exit; fails if it is still running.
+exited_within() {
+  local tries=$(($2 * 5))
+  while kill -0 "$1" 2>/dev/null; do
+    [ "$tries" -gt 0 ] || return 1
+    tries=$((tries - 1))
+    sleep 0.2
+  done
+}
+# Sends process $1 TERM, then KILL if it is still running after $2 seconds. Fails if it survives that.
+terminate() {
+  kill -TERM "$1" 2>/dev/null
+  exited_within "$1" "$2" && return 0
+  say "pid $1 is still running after TERM; sending KILL"
+  kill -KILL "$1" 2>/dev/null
+  exited_within "$1" 2
+}
+# ✗ for $1, a process this script started (pid $2) that would not stop. The exit status is then nonzero.
+still_running() {
+  CLEANUP_FAILED=1
+  say "$1 (pid $2) is still running"
+  [ "$SCREEN" = 1 ] || return 0
+  clear_pending
+  printf '  %s %-18s%s\n' "$(paint 31 '✗')" "$1" "$(paint 31 "still running (pid $2)")" >&3
+}
+close_emulator() {
+  if [ -n "$EMULATOR_PID" ]; then
+    phase Emulator
+    if kill -0 "$EMULATOR_PID" 2>/dev/null; then
+      say "Closing the emulator (pid $EMULATOR_PID${ANDROID_SERIAL:+, $ANDROID_SERIAL})"
+      # Without a serial (it never showed up on adb) there is no console to ask.
+      if [ -n "${ANDROID_SERIAL:-}" ]; then with_timeout 5 adb -s "$ANDROID_SERIAL" emu kill; fi
+      if ! exited_within "$EMULATOR_PID" 10 && ! terminate "$EMULATOR_PID" 5; then
+        still_running Emulator "$EMULATOR_PID"
+        return
+      fi
+    fi
+    phase_done closed
+  elif [ -n "$EMULATOR_LEFT" ]; then
+    phase Emulator
+    phase_done "left running: $EMULATOR_LEFT"
+  fi
+}
+# The EXIT trap of a demo run; Ctrl-C and TERM end up here too. Stops `thumbjar run` if it is still
+# running, ends the screen, then closes the emulator this script started.
+finish() {
+  local status=$? run_left=''
+  # A no-op handler rather than '' (ignore): children inherit an ignored signal, and with_timeout and
+  # terminate below must still be able to stop them with TERM.
+  trap : INT TERM
+  trap - ERR
+  set +e
+  if [ -n "$RUN_PID" ] && kill -0 "$RUN_PID" 2>/dev/null; then
+    say "Stopping thumbjar run (pid $RUN_PID)"
+    # thumbjar stops its tests and the page server on INT; TERM does the same, in case INT was lost.
+    kill -INT "$RUN_PID"
+    exited_within "$RUN_PID" 20 || terminate "$RUN_PID" 10 || run_left=$RUN_PID
+    show_screen
+  fi
+  if [ -n "$STOPPED_BY" ]; then
+    say "Stopped by $STOPPED_BY."
+    # On a terminal this also clears the ^C and a scenario line the reporter had not finished.
+    if [ "$TTY" = 1 ]; then printf '\r\033[K' >&3; fi
+    PENDING=0
+    printf '  %s %-18s%s\n' "$(paint 31 '✗')" "$PHASE" "$(paint 31 "stopped by $STOPPED_BY")" >&3
+  elif [ "$PENDING" = 1 ]; then
+    clear_pending
+  fi
+  [ -z "$run_left" ] || still_running 'thumbjar run' "$run_left"
+  close_emulator
+  if [ "$status" = 0 ] && [ "$CLEANUP_FAILED" = 1 ]; then status=1; fi
+  exit "$status"
 }
 
 STEP=0
@@ -143,7 +220,7 @@ on_error() {
 }
 trap 'on_error $LINENO' ERR
 
-# Runs a command for at most $1 seconds. macOS has no `timeout`.
+# Runs a command for at most $1 seconds: TERM then, KILL 2 s later. macOS has no `timeout`.
 with_timeout() {
   local seconds=$1
   shift
@@ -152,7 +229,9 @@ with_timeout() {
   # The watcher's output goes to /dev/null: inside $(...) its sleep would otherwise hold the pipe open.
   (
     sleep "$seconds"
-    kill "$pid"
+    kill "$pid" || exit 0
+    sleep 2
+    kill -KILL "$pid"
   ) >/dev/null 2>&1 &
   local watcher=$!
   local status=0
@@ -182,7 +261,9 @@ else
   LOG=$OUT/run.log
   exec 3>&1 >>"$LOG" 2>&1
   SCREEN=1
-  trap finish_screen EXIT
+  trap finish EXIT
+  trap 'STOPPED_BY=Ctrl-C; exit 130' INT
+  trap 'STOPPED_BY=TERM; exit 143' TERM
   case "$PAGE" in
     pte) EDITOR_NAME='Portable Text Editor' ;;
     slate) EDITOR_NAME='Slate' ;;
@@ -466,11 +547,13 @@ find_avd_serial() {
     fi
   done
 }
-EMULATOR_PID=''
 if [ -n "${ANDROID_SERIAL:-}" ]; then
   STATE=$(devices | awk -v s="$ANDROID_SERIAL" '$1 == s { print $2 }' | head -1)
   case "$STATE" in
-    device | offline) ok "using ANDROID_SERIAL=$ANDROID_SERIAL ($STATE)" ;;
+    device | offline)
+      ok "using ANDROID_SERIAL=$ANDROID_SERIAL ($STATE)"
+      EMULATOR_LEFT="ANDROID_SERIAL=$ANDROID_SERIAL was given"
+      ;;
     '')
       blocker "ANDROID_SERIAL=$ANDROID_SERIAL is not connected; \`adb devices\` does not list it." \
         'Check the serial with: adb devices' 'Or unset ANDROID_SERIAL to use or start the thumbjar emulator.'
@@ -486,9 +569,10 @@ else
   if [ -n "$ANDROID_SERIAL" ]; then
     export ANDROID_SERIAL
     ok "reusing the running $AVD emulator $ANDROID_SERIAL"
+    EMULATOR_LEFT='it was already running'
     if [ "$KB" = ja ]; then
       note 'NOTE: for ja a freshly booted emulator is safest (thumbjar waits for this boot'"'"'s dictionary load).'
-      note "If preparation fails on the dictionary, close the emulator window and run again."
+      note "If preparation fails on the dictionary, close that emulator and run again, so it boots fresh."
     fi
   else
     say "Starting the emulator window (log: $OUT/emulator.log)"
@@ -503,6 +587,7 @@ fi
 say "Waiting for Android to boot (up to $BOOT_SECONDS s)"
 START=$(date +%s)
 emulator_died() {
+  EMULATOR_PID=''
   screen_failed 'the emulator exited during boot'
   tell '\n    The emulator exited during boot. Last lines of %s:\n' "$OUT/emulator.log"
   tell '%s\n' "$(tail -20 "$OUT/emulator.log" 2>/dev/null || true)"
@@ -536,7 +621,7 @@ while :; do
   ELAPSED=$(($(date +%s) - START))
   if [ "$ELAPSED" -ge "$BOOT_SECONDS" ]; then
     blocker "Android did not finish booting within $BOOT_SECONDS s (sys.boot_completed never became 1)." \
-      "See $OUT/emulator.log. The emulator is left running; run the same command again to wait more."
+      "See $OUT/emulator.log."
   fi
   sleep 5
 done
@@ -642,6 +727,7 @@ while kill -0 "$RUN_PID" 2>/dev/null; do
   sleep 0.2
 done
 wait "$RUN_PID" || RUN_STATUS=$?
+RUN_PID=''
 keyboard_ready
 show_screen
 if [ "$PHASE" = Keyboard ]; then
@@ -664,7 +750,6 @@ step 'Results'
 say "Verdict:      $OUT/verdict.json"
 say "Screenshots:  $OUT/*.png (final.png is the screen at the end)"
 say "Logs:         $OUT/phases.log, $OUT/vitest.log, $OUT/diagnose.txt"
-say "Emulator:     still running ($ANDROID_SERIAL); close its window when done."
 if [ "$RUN_STATUS" = 0 ]; then
   printf '\nDone: thumbjar run passed.\n'
 else

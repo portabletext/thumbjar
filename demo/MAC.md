@@ -18,7 +18,7 @@ The terminal shows one line per phase (Mac ready, Emulator, Build, Keyboard), th
 4. **Emulator.** Reuses a running emulator of the `thumbjar` AVD. Any other device, such as a phone on USB or an emulator of another AVD, is left alone, with a one-line note. If no `thumbjar` emulator is running, it starts the `thumbjar` AVD in a visible window with a cold boot and `-gpu swiftshader_indirect`, logging to `demo/out/emulator.log`. It then waits up to 360 s for Android to finish booting.
 5. **Build.** Runs `pnpm install` and `pnpm build` for thumbjar at the root. In `demo/` it runs `npm ci` (only when the lockfile changed) and `npm run build`. It copies `page/plain.html` to `page/editor.html` (see below) and fetches the uiautomator2 jar.
 6. **Run.** `thumbjar run tests/<page>.<keyboard>.test.ts` from `demo/`. This serves `demo/page`, prepares Chrome and Gboard on the emulator, then types each scenario on Gboard. Watch the emulator window.
-7. **Results.** Prints where the results are. The emulator stays running; close its window when you are done.
+7. **Results.** Prints where the results are, then closes the emulator if the script started it: also after a failure or Ctrl-C, which first stops `thumbjar run`. An emulator that was already running, or the device in `ANDROID_SERIAL`, is left running, and the last line says so.
 
 `--check` runs steps 1 to 3 without changing anything. It does not run pnpm, only looks for it on `PATH`. It lists everything that is missing and what a real run would install.
 
@@ -26,7 +26,7 @@ The terminal shows one line per phase (Mac ready, Emulator, Build, Keyboard), th
 
 The first run downloads about 2 to 3 GB: the system image (about 1.5 GB), the emulator, platform-tools and the npm packages. Allow 15 to 30 minutes on a good connection, so **do the first run well before the demo**. After that, the boot takes a few minutes and the build under a minute. Preparation took about a minute in thumbjar's Linux CI; on a Mac with `swiftshader_indirect` it has not been timed. The PTE and Slate `en` files have 6 scenarios, the `ja` files 4 and plain `en` 3. **Time the rehearsal.** If the whole run does not fit the 5-minute slot, start it before you present, or run a file with fewer scenarios.
 
-For the demo itself, keep the emulator from the rehearsal running. The script reuses it and skips the boot. For `ja`, a fresh boot is safer (see below).
+The script closes the emulator it started when it finishes, so each run boots a fresh one, and the boot counts toward the run's time.
 
 ## Where the results go
 
@@ -43,7 +43,7 @@ A failing test is a finding about the editor, not a broken setup. The script exi
 
 On `ja`, Gboard downloads its Japanese dictionary on the emulator during preparation. On macOS that download may need a proxy for QUIC (`docs/host.md`). The symptom is preparation failing with a `PREP FAILED` line about the dictionary; `demo/out/ja-dictionary.log` has the details. CI has never run `ja` on a Mac, so **rehearse `ja` on Tuesday**, and keep `en` as the demo's main path if it fails.
 
-thumbjar waits for the dictionary load of the current boot. If you reuse an emulator that has been running for a while, the load line can already be gone from the log. Close the emulator window and run again, so it boots fresh.
+thumbjar waits for the dictionary load of the current boot. The emulator the script starts is always freshly booted. A `thumbjar` emulator that was already running is reused instead, and if it has been running for a while, the load line can already be gone from the log. Close that emulator and run again.
 
 ## Why `page/editor.html`
 
