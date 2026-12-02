@@ -79,7 +79,7 @@ In GitHub Actions, the Android action boots the emulator and runs the file for y
 ## Docs
 
 - [Setting up the page](docs/page.md): `recordInput`, the field and what gets recorded.
-- [Configuring Vitest](docs/vitest.md): `deviceProject`, global setup and the setup file.
+- [Configuring Vitest](docs/vitest.md): `deviceProject`, global setup, the setup file and `runSuite`.
 - [Writing cases](docs/cases.md): `runOnDevice`, steps, `Run` and `StepRecord`, retries.
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
 - [CI on GitHub Actions](docs/ci.md): the `portabletext/thumbjar/android@v2` action and its inputs, the manual emulator job, time budgets and flakes.

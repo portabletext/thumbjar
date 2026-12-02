@@ -53,3 +53,29 @@ thumbjar's setup file, `thumbjar/vitest/setup`, runs after each test file. It fa
 The last rule exists because `test.fails` counts any error as the expected failure. An infrastructure error would otherwise pass as a page bug.
 
 For a failed test, the setup file prints the keys the driver tapped and the events each step recorded. It writes the run's [verdict.json](running.md#verdictjson). It also appends the file's summary to `$GITHUB_STEP_SUMMARY`, when set.
+
+## runSuite
+
+`runSuite` from `thumbjar/testing` runs one test file in a Vitest of its own, without reporters. It returns a `SuiteResult`: the file's outcome, its errors, and each test's state. A test skipped with a note also gets that note.
+
+Use it for self-tests: tests that prove a device test fails, or passes, against a page.
+
+- `root` is the root of the inner Vitest.
+- `file` is the test file to run, relative to `root`.
+- `setupFiles` lists setup files, relative to `root`.
+- `provide` is optional. It sets the inner Vitest's `provide`, for example the `thumbjar` context a device project would give.
+- `testTimeout` is optional. It defaults to 5000 ms.
+
+```ts
+import {runSuite} from 'thumbjar/testing'
+import {expect, test} from 'vitest'
+
+test('the kyou test fails against the broken page', async () => {
+  const result = await runSuite({
+    root: import.meta.dirname,
+    file: 'fixtures/kyou.ts',
+    setupFiles: [],
+  })
+  expect(result.file).toBe('failed')
+})
+```
