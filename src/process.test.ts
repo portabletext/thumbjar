@@ -13,7 +13,7 @@ import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {expect, onTestFinished, test, vi} from 'vitest'
 import {processAlive} from './process.test-support.ts'
-import {entry, execute} from './process.ts'
+import {entry, execute, killGroup} from './process.ts'
 
 const workers = [
   'bin',
@@ -346,4 +346,38 @@ test('gives an unguarded child no stdin by default', async () => {
       {group: false, killAfter: 1, seconds: 10},
     ),
   ).toEqual({status: 0, stdout: 'false', stderr: ''})
+})
+
+// macOS reports EPERM, not ESRCH, for a group with nothing left that can be signalled, such as a guard's group after
+// it SIGKILLed itself, and a finished stage must not turn that into a crash.
+test('finishes a guarded stage when signalling its already-ended group gives EPERM', async () => {
+  const kill = process.kill.bind(process)
+  const signalled: number[] = []
+  const spy = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+    if (pid < 0) {
+      signalled.push(pid)
+      throw Object.assign(new Error('kill EPERM'), {
+        code: 'EPERM',
+        errno: -1,
+        syscall: 'kill',
+      })
+    }
+    return kill(pid, signal)
+  })
+  onTestFinished(() => spy.mockRestore())
+  expect(
+    await execute(process.execPath, ['-e', "process.stdout.write('ok')"], {
+      killAfter: 1,
+      seconds: 10,
+    }),
+  ).toEqual({status: 0, stdout: 'ok', stderr: ''})
+  expect(signalled.length).toBeGreaterThan(0)
+})
+
+test('still throws when signalling a group fails for another reason', () => {
+  const spy = vi.spyOn(process, 'kill').mockImplementation(() => {
+    throw Object.assign(new Error('kill EINVAL'), {code: 'EINVAL'})
+  })
+  onTestFinished(() => spy.mockRestore())
+  expect(() => killGroup(1234, 'SIGKILL')).toThrow('kill EINVAL')
 })
