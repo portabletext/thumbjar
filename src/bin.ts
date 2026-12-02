@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The `thumbjar` command. The library never boots the emulator: run these against one that is booted,
-// apart from `fetch-u2-jar` and the `ci android` commands other than `run`, which need no device.
+// apart from `serve`, `fetch-u2-jar` and the `ci android` commands other than `run`, which need no device.
 
 import {appendFileSync, existsSync, mkdirSync, readFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
@@ -8,34 +8,46 @@ import {parseArgs} from 'node:util'
 import {localhostPort} from './device/page-url.ts'
 
 const USAGE = `Usage:
-  thumbjar fetch-u2-jar
-      Download the uiautomator2 server jar unless the calling package's cache already holds it with its pinned hash,
-      and check its hash before the emulator boots.
-  thumbjar serve <dir> [--port 8765]
-      Serve a built page directory over HTTP, one log line per request.
   thumbjar run <file> [--config vitest.config.ts] [--port 8765]
       Find the one Android device project in the Vitest config that includes <file>, serve its page's directory,
       prepare a booted device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
       Vitest root.
-  thumbjar prepare --keyboard ja|en --page-url <url> [--out-dir out] [--booted <epoch seconds>]
-      Prepare a booted emulator: keep Play Store from updating apps, wait out the post-boot ANR storm,
-      set up Chrome and Gboard, add the Japanese layout for \`--keyboard ja\` and wait until Gboard has
-      loaded its Japanese dictionary, at most 360 seconds after --booted, when the emulator came online,
-      or after the prep started without it, check that <url> answers and reverse its port to the device
-      when it is on localhost.
-  thumbjar ci android run <file> --keyboard ja|en --page-dir <dir> --config <vitest config> --project <name> [--port 8765] [--out-dir out]
-      What the Android GitHub action runs inside the emulator runner: \`thumbjar run\` with the same flags.
-  thumbjar ci android retry [--out-dir out]
-      After a failed \`thumbjar run\` in CI, read <out-dir>/timing.txt and exit 0 when the run should be retried once
-      on a fresh emulator: its emulator never booted, adb lost the device, or Gboard's Japanese setup failed or its dictionary never
-      loaded. It then appends a \`RETRY\` line, so the retry's lines follow it. Exit 1 after any other failure, a test
-      failure included, and after a retry.
-  thumbjar ci android sdk-cache-key --api <level>
-      Read \`sdkmanager --list\` from stdin and print the \`key\` and \`path\` outputs for caching the system image
-      under $ANDROID_HOME, keyed by the revision \`sdkmanager\` would install now. Print nothing when the list has no
-      such image or the SDK already holds one, so the action skips the cache.
-  thumbjar ci android check-emulator --build <id>
-      Exit 1 unless $ANDROID_HOME/emulator/source.properties names emulator build <id>, the one the action pinned.`
+  thumbjar serve <dir> [--port 8765]
+      Serve a built page directory over HTTP, one log line per request.
+
+The other commands, \`fetch-u2-jar\`, \`prepare\` and \`ci android ...\`, are what \`thumbjar run\` and the Android
+GitHub action call internally. They are not for direct use and may change in any release.`
+
+// The internal commands:
+//
+// fetch-u2-jar
+//     Download the uiautomator2 server jar unless the calling package's cache already holds it with its pinned
+//     hash, and check its hash before the emulator boots.
+// prepare --keyboard ja|en --page-url <url> [--out-dir out] [--booted <epoch seconds>]
+//     Prepare a booted emulator: keep Play Store from updating apps, wait out the post-boot ANR storm, set up
+//     Chrome and Gboard, add the Japanese layout for `--keyboard ja` and wait until Gboard has loaded its Japanese
+//     dictionary, at most 360 seconds after --booted, when the emulator came online, or after the prep started
+//     without it, check that <url> answers and reverse its port to the device when it is on localhost.
+// ci android run <file> [--config vitest.config.ts] [--port 8765]
+//     What the Android action runs inside the emulator runner: `thumbjar run`.
+// ci android retry [--config vitest.config.ts]
+//     After a failed run in CI, read timing.txt in the run's out directory and exit 0 when the run should be
+//     retried once on a fresh emulator: its emulator never booted, adb lost the device, or Gboard's Japanese setup
+//     failed or its dictionary never loaded. It then appends a `RETRY` line, so the retry's lines follow it. Exit 1
+//     after any other failure, a test failure included, and after a retry.
+// ci android artifact <file> [--config vitest.config.ts] --api <level> --attempt <n>
+//     Print the `name` and `path` outputs for uploading the run's out directory:
+//     `thumbjar-android-<file>-api<level>-<n>`, with each character an artifact name cannot hold replaced by `-`.
+// ci android sdk-cache-key --api <level>
+//     Read `sdkmanager --list` from stdin and print the `key` and `path` outputs for caching the system image under
+//     $ANDROID_HOME, keyed by the revision `sdkmanager` would install now. Print nothing when the list has no such
+//     image or the SDK already holds one, so the action skips the cache.
+// ci android check-emulator --build <id>
+//     Exit 1 unless $ANDROID_HOME/emulator/source.properties names emulator build <id>, the one the action pinned.
+
+// The port `thumbjar run` serves the page on without --port, which the Android action's runs never pass. Its retry and
+// artifact steps read the config with this port, in the environment those runs read it in.
+const RUN_PORT = '8765'
 
 const [command, ...rest] = process.argv.slice(2)
 
@@ -84,10 +96,13 @@ if (command === 'fetch-u2-jar') {
 } else if (command === 'ci' && rest[0] === 'android' && rest[1] === 'retry') {
   const {values} = parseArgs({
     args: rest.slice(2),
-    options: {'out-dir': {type: 'string', default: 'out'}},
+    options: {config: {type: 'string', default: 'vitest.config.ts'}},
   })
-  const {retryAfter} = await import('./run/retry.ts')
-  const out = resolve(values['out-dir'])
+  const [{retryAfter}, {outDirectory}] = await Promise.all([
+    import('./run/retry.ts'),
+    import('./run/run.ts'),
+  ])
+  const out = await outDirectory(values.config, RUN_PORT)
   // A run whose emulator never booted never started `thumbjar run`, which writes the file.
   const decision = retryAfter(read(join(out, 'timing.txt')))
   if (decision.retry) {
@@ -100,6 +115,36 @@ if (command === 'fetch-u2-jar') {
     )
     process.exitCode = 1
   }
+} else if (
+  command === 'ci' &&
+  rest[0] === 'android' &&
+  rest[1] === 'artifact'
+) {
+  const {values, positionals} = parseArgs({
+    args: rest.slice(2),
+    allowPositionals: true,
+    options: {
+      config: {type: 'string', default: 'vitest.config.ts'},
+      api: {type: 'string'},
+      attempt: {type: 'string'},
+    },
+  })
+  if (
+    positionals.length !== 1 ||
+    values.api === undefined ||
+    !/^\d+$/.test(values.api) ||
+    values.attempt === undefined ||
+    !/^\d+$/.test(values.attempt)
+  ) {
+    usage()
+  }
+  const {outDirectory} = await import('./run/run.ts')
+  const out = await outDirectory(values.config, RUN_PORT)
+  // upload-artifact rejects these in a name.
+  const file = positionals[0]!.replaceAll(/[":<>|*?\r\n\\/]/g, '-')
+  process.stdout.write(
+    `name=thumbjar-android-${file}-api${values.api}-${values.attempt}\npath=${out}\n`,
+  )
 } else if (
   command === 'ci' &&
   rest[0] === 'android' &&
@@ -166,14 +211,8 @@ async function runCommand(args: string[]): Promise<number> {
     args,
     allowPositionals: true,
     options: {
-      'config': {type: 'string', default: 'vitest.config.ts'},
-      'port': {type: 'string', default: '8765'},
-      // Until the Android action stops passing them: the project gives the keyboard, page and project, so these
-      // three are ignored, and `--out-dir` replaces `out` under the Vitest root.
-      'keyboard': {type: 'string'},
-      'page-dir': {type: 'string'},
-      'project': {type: 'string'},
-      'out-dir': {type: 'string'},
+      config: {type: 'string', default: 'vitest.config.ts'},
+      port: {type: 'string', default: RUN_PORT},
     },
   })
   if (
@@ -189,9 +228,6 @@ async function runCommand(args: string[]): Promise<number> {
     file: positionals[0]!,
     config: values.config,
     port: values.port,
-    ...(values['out-dir'] === undefined
-      ? {}
-      : {out: resolve(values['out-dir'])}),
   })
 }
 

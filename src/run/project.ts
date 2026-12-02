@@ -7,7 +7,8 @@ import {createVitest} from 'vitest/node'
 // as the later `vitest run` does, so `config` and `file` are relative to it. Its last stdout line is the JSON
 // {@link Found} of the one device project, as `deviceProject` defines it, whose test files include `file`, or
 // `{error, root?}`, with the root once Vitest resolved it. Vitest resolves the config and its projects without running global setup or collecting tests, and is
-// closed before the line is written.
+// closed before the line is written. Without `file`, it answers `{root}` once Vitest resolved the config, for the
+// Android action's steps that look for the run's `out` directory.
 
 /** The device project that includes the file. `page`, `file` and `root` are absolute. */
 type Found = {
@@ -18,12 +19,19 @@ type Found = {
   root: string
 }
 
-const [cwd, config, file] = process.argv.slice(2) as [string, string, string]
+const [cwd, config, file] = process.argv.slice(2) as [
+  string,
+  string,
+  string | undefined,
+]
 process.chdir(cwd)
 let root: string | undefined
-let result: Found | {error: string; root?: string}
+let result: Found | {root: string} | {error: string; root?: string}
 try {
-  result = await find(resolve(config), resolve(file))
+  result =
+    file === undefined
+      ? {root: await rootOf(resolve(config))}
+      : await find(resolve(config), resolve(file))
 } catch (error) {
   result = {
     error: error instanceof Error ? error.message : String(error),
@@ -35,11 +43,24 @@ process.stdout.write(`${JSON.stringify(result)}\n`, () =>
   process.exit('error' in result ? 1 : 0),
 )
 
-async function find(config: string, file: string): Promise<Found> {
+async function rootOf(config: string): Promise<string> {
+  const vitest = await load(config)
+  try {
+    return vitest.config.root
+  } finally {
+    await vitest.close()
+  }
+}
+
+function load(config: string) {
   if (!existsSync(config)) {
     throw new Error(`no Vitest config at ${config}; pass it with --config`)
   }
-  const vitest = await createVitest({config, watch: false})
+  return createVitest({config, watch: false})
+}
+
+async function find(config: string, file: string): Promise<Found> {
+  const vitest = await load(config)
   try {
     // Pages and artifacts belong to the top-level root, even for a project with a root of its own.
     root = vitest.config.root

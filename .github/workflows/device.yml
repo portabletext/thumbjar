@@ -2,9 +2,9 @@ name: Device tests
 
 # Types on real Gboard in an Android emulator into the pages in `e2e/page`, so thumbjar's own CI
 # shows it both passes a correct page and catches a page with a planted input bug. Each job runs the
-# `android/` action from this checkout, which boots a fresh emulator, prepares it for its row's language with
-# `thumbjar ci android run` and runs that row's test file, once more on a fresh emulator when the first never booted,
-# lost adb or never loaded Gboard's Japanese dictionary.
+# `android/` action from this checkout, which boots a fresh emulator and runs that row's test file in the device
+# project of `e2e/vitest.config.ts` that includes it, once more on a fresh emulator when the first never booted, lost
+# adb or never loaded Gboard's Japanese dictionary.
 # Not a required check.
 
 on:
@@ -63,8 +63,4 @@ jobs:
         uses: ./android
         with:
           test: tests/${{ matrix.lang }}.test.ts
-          keyboard: ${{ matrix.lang }}
-          project: ${{ matrix.lang }}
           working-directory: e2e
-          page-dir: page
-          artifact-name: device-android-${{ matrix.lang }}-${{ github.run_attempt }}

@@ -1,16 +1,8 @@
 # Running tests
 
-The `thumbjar` command prepares a booted emulator and runs device tests on it. It never boots the emulator. Start the emulator yourself first.
+The `thumbjar` command prepares a booted emulator and runs device tests on it. It never boots the emulator. Start the emulator yourself first. In CI, the [Android action](ci.md#the-github-action) boots one and runs `thumbjar run` for you.
 
-## thumbjar fetch-u2-jar
-
-```sh
-npx thumbjar fetch-u2-jar
-```
-
-Downloads the uiautomator2 server jar that the driver installs on the device. You don't need to run it: the driver downloads the jar the first time it is missing. The Android action runs it before the emulator boots. Run it from the package you run Vitest in, so the tests find the cached jar. It needs no device.
-
-The jar goes to `node_modules/.cache/thumbjar/u2.jar` in the nearest directory with a `package.json`. Set `CACHE_DIR` to use `$CACHE_DIR/thumbjar/u2.jar` instead. The command checks the jar's pinned hash and reuses a cached file that matches. It tries three downloads of up to 45 seconds each, 15 seconds apart.
+`thumbjar run` and `thumbjar serve` are the commands for you. The action and `thumbjar run` call the others internally, and they may change in any release.
 
 ## thumbjar run
 
@@ -33,59 +25,21 @@ The project's `page` is resolved against the Vitest root, the config's `root` or
 
 If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status.
 
+### Preparation
+
+Preparation first waits for the device to finish booting, until `getprop sys.boot_completed` prints `1`, and fails after 360 seconds without it. Nothing else touches the device before then. It then attempts to disable Play Store updates, waits out system error dialogs after boot, sets up Chrome and the soft keyboard and checks that the page answers.
+
+For `ja`, it adds Gboard's Japanese QWERTY layout and waits for this boot's dictionary load, at most 360 seconds after the emulator came online. It then switches Gboard to Japanese and checks that typing `kyou` offers conversion candidates.
+
+For `en`, it types `hello` and Space into the page so Chrome and Gboard are past their first use. The page URL gets `thumbjar=english-warmup` added, so your page can tell. A page that saves its input will save `Hello`. It tries up to three times and fails if no attempt gives `Hello`, ignoring case. Each attempt is a line in `en-warmup.jsonl` and, on GitHub Actions, in the step summary.
+
 ## thumbjar serve
 
 ```sh
 npx thumbjar serve dist --port 8765
 ```
 
-Serves a directory over HTTP and logs one line per request. `--port` defaults to `8765`. Use it with `prepare` when you run Vitest yourself.
-
-## thumbjar prepare
-
-```sh
-npx thumbjar prepare --keyboard ja --page-url http://localhost:8765/editor.html
-npx vitest run --project device
-```
-
-Prepares a booted emulator for one keyboard. `run` calls it for you.
-
-- `--keyboard` is `ja` or `en`. It is required.
-- `--page-url` is the page to check. It is required. A `localhost` port is forwarded to the device.
-- `--out-dir` defaults to `out`.
-- `--booted` is the host's epoch seconds when the emulator came online. Without it, the time preparation started is used.
-
-Preparation first waits for the device to finish booting, until `getprop sys.boot_completed` prints `1`, and fails after 360 seconds without it. Nothing else touches the device before then, and the wait counts against the preparation's time limit. It then attempts to disable Play Store updates, waits out system error dialogs after boot, sets up Chrome and the soft keyboard and checks the page URL.
-
-For `ja`, it adds Gboard's Japanese QWERTY layout and waits for this boot's dictionary load, at most 360 seconds after `--booted`. It then switches Gboard to Japanese and checks that typing `kyou` offers conversion candidates.
-
-For `en`, it types `hello` and Space into the page so Chrome and Gboard are past their first use. The page URL gets `thumbjar=english-warmup` added, so your page can tell. A page that saves its input will save `Hello`. It tries up to three times and fails if no attempt gives `Hello`, ignoring case. Each attempt is a line in `en-warmup.jsonl` and, on GitHub Actions, in the step summary.
-
-`prepare` exits with these statuses.
-
-- `0` when the device is ready.
-- `1` when preparation failed, or when an argument cannot be parsed, such as a flag without a value or an unknown flag.
-- `2` when a required flag is missing or a value is invalid.
-- `3` when the Japanese dictionary never loaded.
-- `130`, `129` or `143` on `SIGINT`, `SIGHUP` or `SIGTERM`.
-
-## thumbjar ci android run
-
-```sh
-npx thumbjar ci android run tests/ja.test.ts
-```
-
-What the [Android GitHub action](ci.md#the-github-action) runs inside the emulator runner. It is `thumbjar run` with the same flags, defaults and exit statuses.
-
-## thumbjar ci android retry
-
-```sh
-npx thumbjar ci android retry --out-dir out
-```
-
-Decides, after a failed run in CI, whether to run once more on a fresh emulator. It reads `<out-dir>/timing.txt` and needs no device. `--out-dir` defaults to `out`.
-
-It exits with `0` when the emulator never booted, adb lost the device after boot, or Gboard's Japanese keyboard setup failed or its dictionary never loaded on a device that was still reachable. It then appends a `RETRY` line to `timing.txt`, so the retry's lines follow it. It exits with `1` after any other failure, a test failure included, and when `timing.txt` already holds a `RETRY` line. It prints one line saying why.
+Serves a directory over HTTP and logs one line per request. `--port` defaults to `8765`. Use it when you run Vitest yourself on a device `thumbjar run` prepared earlier, or on the iOS Simulator.
 
 ## Artifacts
 

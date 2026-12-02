@@ -4,9 +4,9 @@ Device tests run on GitHub's `ubuntu-latest` runners with an x86_64 Android emul
 
 ## The GitHub action
 
-The `portabletext/thumbjar/android` action boots the emulator, runs one device test file on it and uploads the diagnostics. It retries once on a fresh emulator when the first one fails as infrastructure. It needs thumbjar 1.1.0 or later installed in `working-directory`.
+The `portabletext/thumbjar/android` action boots the emulator, runs one device test file on it and uploads the diagnostics. It retries once on a fresh emulator when the first one fails as infrastructure. It runs the `thumbjar` installed in `working-directory`, which must be 2.x.
 
-Reference the action as `@v1`. The `v1` tag moves to every 1.x release, so it always matches the latest thumbjar 1.x on npm. Pin an exact release tag such as `@v1.1.0` if you want the action to match a locked thumbjar version.
+Reference the action as `@v2`. The `v2` tag moves to every 2.x release, so it always matches the latest thumbjar 2.x on npm. Pin an exact release tag such as `@v2.0.0` if you want the action to match a locked thumbjar version.
 
 ```yaml
 jobs:
@@ -31,55 +31,53 @@ jobs:
 
       - name: Run on emulator
         timeout-minutes: ${{ matrix.actionMinutes }}
-        uses: portabletext/thumbjar/android@v1
+        uses: portabletext/thumbjar/android@v2
         with:
           test: tests/${{ matrix.lang }}.test.ts
-          keyboard: ${{ matrix.lang }}
-          project: ${{ matrix.lang }}
 ```
 
-Run the action after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page, the one its `page` names and the prep warms up, into the page directory. Swap `npm ci` and `npm run build` for your package manager and page build. It enables KVM, runs `thumbjar fetch-u2-jar`, installs the pinned emulator, then runs `thumbjar ci android run` inside [`reactivecircus/android-emulator-runner`](https://github.com/ReactiveCircus/android-emulator-runner) with the same emulator settings as [the manual job](#the-manual-job).
+Run the action after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page. Swap `npm ci` and `npm run build` for your package manager and page build. The action:
+
+- enables KVM;
+- installs the pinned emulator build after checking its archive's size and SHA-256;
+- caches the system image;
+- boots a fresh emulator and runs `thumbjar run` for `test` inside [`reactivecircus/android-emulator-runner`](https://github.com/ReactiveCircus/android-emulator-runner), with the same emulator settings as [the manual job](#the-manual-job);
+- uploads `out/` under the Vitest root as an artifact.
+
+`thumbjar run` finds the device project in `config` that includes `test` and takes the keyboard and page from it, see [running.md](running.md#thumbjar-run). One action step runs one file. Run several files as a matrix, one job each.
 
 ### Inputs
 
-| Input               | Default                                     |                                                                                                 |
-| ------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| `test`              | required                                    | The device test file, relative to `working-directory`.                                          |
-| `keyboard`          | required                                    | `ja` or `en`.                                                                                   |
-| `working-directory` | `.`                                         | The package that depends on `thumbjar` and holds the Vitest config.                             |
-| `page-dir`          | `dist`                                      | The built page directory, a direct child of `working-directory`. It must hold the project page. |
-| `config`            | `vitest.config.ts`                          | The Vitest config, relative to `working-directory`.                                             |
-| `project`           | `device`                                    | The Vitest project with the device tests. Set it to the keyboard name (`en` or `ja`).           |
-| `out-dir`           | `out`                                       | Where the CLI writes its logs, relative to `working-directory`. It is uploaded as an artifact.  |
-| `artifact-name`     | `thumbjar-android-<keyboard>-<run attempt>` | The artifact's name. Give each job its own.                                                     |
-| `api-level`         | `36`                                        | The emulator's Android API level.                                                               |
-| `emulator-build`    | `16428233`                                  | The emulator build to install. Verified when it is the pinned build, see below.                 |
+| Input               | Default            |                                                                     |
+| ------------------- | ------------------ | ------------------------------------------------------------------- |
+| `test`              | required           | The device test file, relative to `working-directory`.              |
+| `working-directory` | `.`                | The package that depends on `thumbjar` and holds the Vitest config. |
+| `config`            | `vitest.config.ts` | The Vitest config, relative to `working-directory`.                 |
+| `api-level`         | `36`               | The emulator's Android API level.                                   |
+
+The artifact is named `thumbjar-android-<test>-api<api-level>-<run attempt>`, with each `/`, `\`, `"`, `:`, `<`, `>`, `|`, `*`, `?`, carriage return and line feed in `test` replaced by `-`. For `tests/ja.test.ts` on API 36 in the first attempt that is `thumbjar-android-tests-ja.test.ts-api36-1`. Two jobs that run the same file on the same API level in one workflow would upload the same name, which fails the second upload.
 
 ### The pinned emulator
 
-The action pins emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup. `android/emulator-pin.json` pins that build's archive URL, size and SHA-256, and the action's own `install-emulator.mjs` handles it, so it works with an installed thumbjar 1.1.0 or later.
+The action installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup. The build is fixed per thumbjar release.
 
-- **`16428233`, the default.** Before the emulator runner starts, the action streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails the action and leaves the SDK as it was. The runner gets no `emulator-build`. This verifies the archive before it is installed, not what the runner launches: the runner's own `sdkmanager --install emulator` still runs before launch, and on hosted runners it installs into `emulator-2` (run 46129686772), after which the runner launches whatever is in `emulator/`. The runner has no hook that can stop the launch, so the emulator's build is checked with `thumbjar ci android check-emulator` after boot and before any test, failing the run when it is not the pinned build, and again after the runs. The check reads `Pkg.BuildId`, not the bytes.
-- **Another build.** The action passes it to the runner as before, which downloads and unpacks it with no digest check, and logs a warning that the build is not verified. `check-emulator` checks the build after the runs.
-- **Empty.** The runner launches the SDK's emulator, unchecked, and the action logs the same warning.
+Before the emulator runner starts, the action streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails the action and leaves the SDK as it was. This verifies the archive before it is installed, not what the runner launches: the runner's own `sdkmanager --install emulator` still runs before launch, and on hosted runners it installs into `emulator-2` (run 46129686772), after which the runner launches whatever is in `emulator/`. The runner has no hook that can stop the launch, so the action checks the emulator's build after boot and before any test, failing the run when it is not the pinned build, and again after the runs. The check reads `Pkg.BuildId`, not the bytes.
 
-The input is trimmed, as the runner trims its inputs, and must then be digits or empty. The install assumes one writer per SDK. If the job is killed during the swap, `$ANDROID_HOME/emulator` can be missing, with the old emulator left at `$ANDROID_HOME/.thumbjar-emulator-*/previous`: move it back to `$ANDROID_HOME/emulator`, or delete that `.thumbjar-emulator-*` directory and rerun the job to install the pin afresh. The SDK cache holds only the system image, never the emulator.
-
-`thumbjar run` finds the device project that includes `test` in `config` and takes the keyboard and page from it, see [running.md](running.md#thumbjar-run). The action still passes `keyboard`, `page-dir` and `project`, which `run` ignores; it passes `out-dir`, so the CLI's own logs go there, while the per-test diagnostics go to `out/` under the Vitest root. If those differ, make sure the artifact upload covers both.
+The install assumes one writer per SDK. If the job is killed during the swap, `$ANDROID_HOME/emulator` can be missing, with the old emulator left at `$ANDROID_HOME/.thumbjar-emulator-*/previous`: move it back to `$ANDROID_HOME/emulator`, or delete that `.thumbjar-emulator-*` directory and rerun the job to install the pin afresh. The SDK cache holds only the system image, never the emulator.
 
 ### The retry
 
-When the first run fails, `thumbjar ci android retry` reads `timing.txt` and the action runs once more on a fresh emulator only when one of these happened.
+When the first run fails, the action reads its `timing.txt` and runs once more on a fresh emulator only when one of these happened.
 
 - The emulator never booted.
 - adb lost the device after boot.
 - Gboard's Japanese keyboard setup failed, or its dictionary never loaded, on a device that was still reachable.
 
-A test failure on a reachable device is never retried, and a retry is never retried. The action fails when its last run failed. Both runs write to the same `out-dir`, and the artifact is uploaded either way.
+A test failure on a reachable device is never retried, and a retry is never retried. The action fails when its last run failed. Both runs write to the same `out/`, and the artifact is uploaded either way.
 
 ### The step cap
 
-Composite actions take no `timeout-minutes` of their own, so set it on the step that uses the action. It must cover two runs, the first and the retry, plus the jar fetch, the emulator install and the upload. thumbjar's own workflow budgets 62 minutes per run for `ja` with 3 tests and 50 for `en` with 2, so the step gets 143 and 119 minutes: two runs plus 4 for the jar, 9 for the emulator install, 5 for the upload and 1 for the rest. See [time budgets](#time-budgets) for what one run must cover.
+Composite actions take no `timeout-minutes` of their own, so set it on the step that uses the action. It must cover two runs, the first and the retry, plus the jar fetch, the emulator install and the upload. thumbjar's own workflow budgets 62 minutes per run for `ja` with 3 tests and 50 for `en` with 2, so the step gets 143 and 119 minutes: two runs plus 4 for the jar, 9 for the emulator install, 5 for the upload and 1 for the rest. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure. See [time budgets](#time-budgets) for what one run must cover.
 
 ## The manual job
 
@@ -149,8 +147,8 @@ The job summary gets a table of each file's tests, since the setup file writes t
 Every stage of thumbjar has a time bound. Set your step timeouts at or above these bounds, so the CI system never cuts a step off before thumbjar can report why it ended. They are caps, not expected durations.
 
 - One `runOnDevice` call takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier calls counts against it.
-- `thumbjar prepare` takes at most 889 seconds for `ja` and 822 for `en`.
-- `thumbjar fetch-u2-jar` takes at most 165 seconds.
+- Preparing the device takes at most 889 seconds for `ja` and 822 for `en`.
+- The action's fetch of the uiautomator2 jar before boot takes at most 165 seconds.
 - `thumbjar run` finds the file's device project in the Vitest config in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
 - The pinned emulator's install has 510 seconds of timed stages: three downloads of 120 seconds, 15 apart, and an unpack of 120. Checking the unpacked build and the swap have no bound of their own, and only take seconds.
 - The emulator runner waits up to 360 seconds for boot with `emulator-boot-timeout: 360`.
@@ -160,8 +158,9 @@ These bounds assume adb processes exit after SIGKILL. When one does not, no late
 `thumbjar/vitest` exports the bounds for your own budgeting.
 
 - `deviceTestFileSeconds(testCount)` is the longest a test file of `testCount` tests runs, including Vitest startup and global setup.
-- `prepWorstSeconds(keyboard)` is the longest `thumbjar prepare` runs.
-- `FETCH_U2_JAR_WORST_SECONDS` is the longest `thumbjar fetch-u2-jar` runs.
+- `runStepWorstSeconds(keyboard, testCount)` is the longest one `thumbjar run` inside the emulator runner takes, the runner setup and boot wait included.
+- `prepWorstSeconds(keyboard)` is the longest preparing the device takes.
+- `FETCH_U2_JAR_WORST_SECONDS` is the longest the jar fetch takes.
 - `countDeviceTests(source)` counts the tests in a test file's source.
 
 `thumbjar run` uses `countDeviceTests` and `deviceTestFileSeconds` to cap the test stage. `countDeviceTests` counts `test(` and `test.fails(` calls at the start of a line. When that does not match what Vitest collects, for example with `test.for` or tests generated in a loop, declare the total, skipped tests included, and keep a collection test that checks the declaration against the count Vitest collects.
