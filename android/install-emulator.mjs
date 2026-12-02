@@ -1,6 +1,6 @@
 // The Android action's emulator step, run as `node "$GITHUB_ACTION_PATH/install-emulator.mjs"` before the emulator
 // runner. It needs nothing from the installed thumbjar package. `emulator-pin.json` beside it pins the emulator
-// archive's URL, size and SHA-256.
+// build and, for each host it has an archive for, the archive's URL, size and SHA-256.
 //
 // The archive is streamed to a private file, unpacked only once its size and SHA-256 match the pin, and swapped in for
 // `$ANDROID_HOME/emulator`; the runner gets no `emulator-build`. The step writes `build`, the pinned build the action's
@@ -23,15 +23,30 @@ import {Readable, Transform} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {setTimeout as sleep} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
+import pin from './emulator-pin.json' with {type: 'json'}
 
 /**
  * @typedef {{version: string, build: string, url: string, size: number, sha256: string}} EmulatorPin
  */
 
-/** @type {EmulatorPin} */
-export const emulatorPin = JSON.parse(
-  readFileSync(new URL('emulator-pin.json', import.meta.url), 'utf8'),
-)
+/**
+ * The pinned build and its archive for a host, by Node's `process.platform` and `process.arch`.
+ *
+ * @param {string} platform
+ * @param {string} arch
+ * @returns {EmulatorPin}
+ */
+export function emulatorPin(platform, arch) {
+  /** @type {Record<string, {url: string, size: number, sha256: string}>} */
+  const archives = pin.archives
+  const archive = archives[`${platform}-${arch}`]
+  if (archive === undefined) {
+    throw new Error(
+      `\`emulator-pin.json\` pins no emulator for ${platform} ${arch}`,
+    )
+  }
+  return {version: pin.version, build: pin.build, ...archive}
+}
 
 /** One download of the 350 MB archive, its body included. portabletext/editor's install gave curl 120 seconds. */
 const ARCHIVE_ATTEMPT_SECONDS = 120
@@ -64,14 +79,14 @@ export const TIMED_STAGES_SECONDS =
  *
  * @param {object} options
  * @param {string} options.sdk `$ANDROID_HOME`.
- * @param {EmulatorPin} [options.pinned]
+ * @param {EmulatorPin} options.pinned
  * @param {number} [options.retrySeconds]
  * @param {(from: string, to: string) => void} [options.rename] Moves directories in the swap.
  * @param {(line: string) => void} [options.log]
  */
 export async function installEmulator({
   sdk,
-  pinned = emulatorPin,
+  pinned,
   retrySeconds = ARCHIVE_RETRY_SECONDS,
   rename = renameSync,
   log = (line) => process.stdout.write(`${line}\n`),
@@ -242,11 +257,12 @@ async function main() {
   if (!sdk || !outputs) {
     throw new Error('ANDROID_HOME and GITHUB_OUTPUT must be set')
   }
-  await installEmulator({sdk})
+  const pinned = emulatorPin(process.platform, process.arch)
+  await installEmulator({sdk, pinned})
   process.stdout.write(
-    `EMULATOR_INSTALLED: emulator ${emulatorPin.version} build ${emulatorPin.build} in ${join(sdk, 'emulator')}, its archive's size and sha256 checked\n`,
+    `EMULATOR_INSTALLED: emulator ${pinned.version} build ${pinned.build} in ${join(sdk, 'emulator')}, its archive's size and sha256 checked\n`,
   )
-  appendFileSync(outputs, `build=${emulatorPin.build}\n`)
+  appendFileSync(outputs, `build=${pinned.build}\n`)
 }
 
 // import.meta.url has symlinks resolved and argv[1] does not, so a symlinked
