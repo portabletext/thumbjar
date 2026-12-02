@@ -1,6 +1,6 @@
 import {spawn, type ChildProcess} from 'node:child_process'
-import {accessSync, closeSync, constants, openSync, readFileSync} from 'node:fs'
-import {delimiter, join} from 'node:path'
+import {closeSync, openSync, readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {bootCompleted} from '../device/boot.ts'
 import {
@@ -11,6 +11,7 @@ import {
   EMULATOR_SIGNAL_EXIT_SECONDS,
 } from '../device/budget.ts'
 import {Deadline, execute, killGroup, within} from '../process.ts'
+import {androidTool} from './sdk.ts'
 
 /** The AVD `thumbjar run` reuses when one of its emulators is running, and boots when none is. */
 export const AVD = 'thumbjar'
@@ -21,6 +22,8 @@ export type Device = {
   notes: string[]
   /** Why there is no device to run on, before anything was booted. */
   error?: string
+  /** The `adb` the device was chosen with, which the run's stages call too, or none for the one on PATH. */
+  adb?: string
   /** Whether `start` boots the AVD, so the device's boot time is known only after it. */
   boots: boolean
   /**
@@ -57,8 +60,9 @@ type Dependencies = {
 }
 
 /**
- * Chooses the device, in this order: the one `ANDROID_SERIAL` names, which adb must list online; else the first
- * running emulator of the `thumbjar` AVD; else the `thumbjar` AVD, booted by `start`. Other devices are ignored, and
+ * Chooses the device with the Android SDK's `adb` and `emulator`, else those on PATH, in this order: the one
+ * `ANDROID_SERIAL` names, which adb must list online; else the first running emulator of the `thumbjar` AVD; else the
+ * `thumbjar` AVD, booted by `start`. Other devices are ignored, and
  * only an emulator this run booted is ever closed. Without `boot`, for the Android action whose runner boots the one
  * emulator, it chooses nothing and adb uses its default device, as before thumbjar chose one.
  */
@@ -72,8 +76,13 @@ export async function chooseDevice(
     signalExit: EMULATOR_SIGNAL_EXIT_SECONDS,
     ...dependencies.seconds,
   }
-  const kept = (serial: string | undefined, notes: string[]): Device => ({
+  const kept = (
+    serial: string | undefined,
+    notes: string[],
+    adb?: string,
+  ): Device => ({
     notes,
+    ...(adb === undefined ? {} : {adb}),
     boots: false,
     start: () => Promise.resolve({serial}),
     close: () => Promise.resolve(undefined),
@@ -82,34 +91,47 @@ export async function chooseDevice(
     // The Android action's runner owns the one emulator, which adb picks by default.
     return kept(undefined, [])
   }
+  const platform = dependencies.platform ?? process.platform
+  const adbTool = androidTool('adb', platform)
+  if (adbTool.path === undefined) {
+    return {
+      ...kept(undefined, []),
+      error: `\`adb\` is neither in the Android SDK, at ${adbTool.inSdk}, nor on PATH, so thumbjar cannot find or boot a device. Install it with \`sdkmanager platform-tools\`, or set ANDROID_HOME to the Android SDK that has it.`,
+    }
+  }
+  const adb = adbTool.path
   const given = process.env.ANDROID_SERIAL
-  const listed = await devices(options.signal)
+  const listed = await devices(adb, options.signal)
   if (given) {
     const state = listed.find((device) => device.serial === given)?.state
     if (state !== 'device') {
       return {
-        ...kept(given, []),
+        ...kept(given, [], adb),
         error: `ANDROID_SERIAL is ${given}, but \`adb devices\` ${state === undefined ? 'does not list it' : `lists it as ${state}, not device`}. Check the serial with \`adb devices\`, or unset ANDROID_SERIAL to use or boot the ${AVD} emulator.`,
       }
     }
-    return kept(given, [`device: ${given}, from ANDROID_SERIAL`])
+    return kept(given, [`device: ${given}, from ANDROID_SERIAL`], adb)
   }
   const running: string[] = []
   for (const {serial} of listed) {
     if (
       serial.startsWith('emulator-') &&
-      (await avdName(serial, options.signal)) === AVD
+      (await avdName(adb, serial, options.signal)) === AVD
     ) {
       running.push(serial)
     }
   }
   const [first] = running
   if (first !== undefined) {
-    return kept(first, [
-      running.length > 1
-        ? `device: ${running.length} ${AVD} emulators are running (${running.join(', ')}), reusing the first, ${first}`
-        : `device: reusing the running ${AVD} emulator ${first}`,
-    ])
+    return kept(
+      first,
+      [
+        running.length > 1
+          ? `device: ${running.length} ${AVD} emulators are running (${running.join(', ')}), reusing the first, ${first}`
+          : `device: reusing the running ${AVD} emulator ${first}`,
+      ],
+      adb,
+    )
   }
   let child: ChildProcess | undefined
   let exit: Promise<void> | undefined
@@ -118,12 +140,14 @@ export async function chooseDevice(
   const kill = dependencies.kill ?? killGroup
   return {
     notes: [],
+    adb,
     boots: true,
     start: async (out, signal, note) => {
-      const command = onPath('emulator')
+      const emulator = androidTool('emulator', platform)
+      const command = emulator.path
       if (command === undefined) {
         throw new DeviceError(
-          `no device is running and \`emulator\` is not on PATH, so thumbjar cannot boot the ${AVD} AVD. Add the Android SDK's emulator directory to PATH ($ANDROID_HOME/emulator), or start a device yourself and set ANDROID_SERIAL.`,
+          `no device is running and \`emulator\` is neither in the Android SDK, at ${emulator.inSdk}, nor on PATH, so thumbjar cannot boot the ${AVD} AVD. Install the emulator with \`sdkmanager emulator\`, set ANDROID_HOME to the Android SDK that has it, or start a device yourself and set ANDROID_SERIAL.`,
         )
       }
       const avds = await execute(command, ['-list-avds'], {
@@ -143,7 +167,7 @@ export async function chooseDevice(
       }
       // The emulator on console port n is emulator-n on adb, so passing a free port names the one this run owns.
       const taken = new Set(
-        (await devices(signal)).map((device) => device.serial),
+        (await devices(adb, signal)).map((device) => device.serial),
       )
       const port = CONSOLE_PORTS.find((port) => !taken.has(`emulator-${port}`))
       if (port === undefined) {
@@ -191,7 +215,7 @@ export async function chooseDevice(
             const sleep = () =>
               delay(seconds.poll * 1000, undefined, {signal: bounded})
             while (booted === undefined) {
-              for (const device of await devices(bounded)) {
+              for (const device of await devices(adb, bounded)) {
                 if (device.serial === serial && device.state === 'device') {
                   booted = epoch()
                 }
@@ -202,7 +226,8 @@ export async function chooseDevice(
             }
             await bootCompleted({
               read: async () =>
-                (await adb(['-s', serial!, ...BOOT_COMPLETED], bounded)).stdout,
+                (await read(adb, ['-s', serial!, ...BOOT_COMPLETED], bounded))
+                  .stdout,
               waiting: () => {
                 note(`device: waiting for ${serial} to finish booting`)
                 return Promise.resolve()
@@ -302,19 +327,20 @@ function systemImage(dependencies: Dependencies) {
   return `system-images;android-36;google_apis_playstore;${arch === 'arm64' ? 'arm64-v8a' : 'x86_64'}`
 }
 
-function adb(args: string[], signal?: AbortSignal) {
-  return execute('adb', args, {
+function read(adb: string, args: string[], signal: AbortSignal) {
+  return execute(adb, args, {
     seconds: COMMAND_READ_SECONDS,
     killAfter: COMMAND_KILL_SECONDS,
-    ...(signal === undefined ? {} : {signal}),
+    signal,
   })
 }
 
 /** Every device `adb devices` lists, in any state: a booting emulator is `offline`. */
 async function devices(
+  adb: string,
   signal: AbortSignal,
 ): Promise<{serial: string; state: string}[]> {
-  const result = await adb(['devices'], signal)
+  const result = await read(adb, ['devices'], signal)
   return result.stdout
     .split(/\r?\n/)
     .slice(1)
@@ -324,8 +350,8 @@ async function devices(
 }
 
 /** The AVD an emulator runs, from its console, or `undefined` when the console does not say. */
-async function avdName(serial: string, signal: AbortSignal) {
-  const result = await adb(['-s', serial, 'emu', 'avd', 'name'], signal)
+async function avdName(adb: string, serial: string, signal: AbortSignal) {
+  const result = await read(adb, ['-s', serial, 'emu', 'avd', 'name'], signal)
   return result.status === 0
     ? result.stdout.split(/\r?\n/)[0]?.trim()
     : undefined
@@ -338,20 +364,6 @@ function groupAlive(pid: number) {
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
-}
-
-function onPath(name: string) {
-  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
-    if (directory === '') {
-      continue
-    }
-    const candidate = join(directory, name)
-    try {
-      accessSync(candidate, constants.X_OK)
-      return candidate
-    } catch {}
-  }
-  return undefined
 }
 
 function tail(file: string) {

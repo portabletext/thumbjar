@@ -19,6 +19,7 @@ import {
   termination,
   within,
 } from '../process.ts'
+import {withAdb} from './adb-path.ts'
 import {chooseDevice, DeviceError, type Device} from './device.ts'
 
 /**
@@ -134,11 +135,18 @@ async function stages(
     )
   }
   let server: Promise<unknown> | undefined
+  let removeAdb = () => {}
   try {
     opened.device = await (dependencies.chooseDevice ?? chooseDevice)({
       boot: dependencies.boot ?? false,
       signal: stop.signal,
     })
+    if (opened.device.adb !== undefined) {
+      // Every stage calls adb by name, so they run the one the device was chosen with.
+      const adb = withAdb(opened.device.adb, env.PATH)
+      env.PATH = adb.path
+      removeAdb = adb.remove
+    }
     const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
     const discovery = await readConfig([config, file], {
       env,
@@ -365,6 +373,7 @@ async function stages(
   } finally {
     serverStop.abort()
     await server
+    removeAdb()
   }
 }
 

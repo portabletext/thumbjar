@@ -6,8 +6,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
@@ -133,6 +135,8 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
           env: {
             ...process.env,
             PATH: `${bin}:${process.env.PATH}`,
+            // An SDK without tools, so the run finds the fake adb on PATH, not a real SDK's.
+            ANDROID_HOME: directory,
             NODE_PATH: '',
             THUMBJAR_KEYBOARD: undefined,
             THUMBJAR_OUT_DIR: undefined,
@@ -1343,6 +1347,65 @@ describe('thumbjar run on the device it chooses', () => {
     })
   })
 
+  test('leaves PATH as it is when the adb the device was chosen with is the one PATH finds first', async () => {
+    const tools = pathTools()
+    vi.stubEnv('PATH', tools.path)
+    const device = fakeDevice({adb: join(tools.second, 'adb')})
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      device,
+    })
+    expect({status: result.status, paths: [...new Set(device.paths)]}).toEqual({
+      status: 1,
+      paths: [
+        'other',
+        'prepare',
+        'tests',
+        'adb logcat',
+        'adb shell',
+        'adb exec-out',
+      ].map(
+        (stage) =>
+          `${stage} adb=${join(tools.second, 'adb')} helper=${join(tools.first, 'helper')} PATH unchanged`,
+      ),
+    })
+  })
+
+  test('gives every stage the adb the device was chosen with, and changes nothing else PATH finds', async () => {
+    const tools = pathTools()
+    vi.stubEnv('PATH', tools.path)
+    const device = fakeDevice({adb: join(tools.sdk, 'adb')})
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      device,
+    })
+    expect({
+      status: result.status,
+      paths: [...new Set(device.paths)],
+      shims: device.shims.filter(existsSync),
+    }).toEqual({
+      status: 1,
+      paths: [
+        'other',
+        'prepare',
+        'tests',
+        'adb logcat',
+        'adb shell',
+        'adb exec-out',
+      ].map(
+        (stage) =>
+          `${stage} adb=${join(tools.sdk, 'adb')} helper=${join(tools.first, 'helper')} PATH after a directory of adb alone`,
+      ),
+      shims: [],
+    })
+  })
+
   test('closes the emulator it booted after a test failure, keeping the test stage status', async () => {
     const device = fakeDevice()
     const result = await controlledRun({
@@ -1710,6 +1773,8 @@ esac
     const env = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
+      // An SDK without tools, so the run finds the fake adb on PATH, not a real SDK's.
+      ANDROID_HOME: directory,
       NODE_PATH: '',
       THUMBJAR_KEYBOARD: undefined,
       THUMBJAR_OUT_DIR: undefined,
@@ -2152,7 +2217,54 @@ export default () => writeFileSync(new URL('setup-ran', import.meta.url), '')
   }
 }
 
-type FakeDevice = {device: Device; events: string[]}
+type FakeDevice = {
+  device: Device
+  events: string[]
+  /**
+   * Each stage after the choice, when the device names its `adb`: the `adb` and `helper` its PATH finds, and how its
+   * PATH differs from the run's.
+   */
+  paths: string[]
+  /** The directories the stages' PATH had ahead of the run's. */
+  shims: string[]
+}
+
+/**
+ * A PATH whose `first` and `second` directories each hold a `helper`, and only `second` an `adb`, ahead of the
+ * rest of PATH. `sdk` holds another `adb` and `helper`, as an Android SDK's platform-tools would.
+ */
+function pathTools() {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-path-')))
+  onTestFinished(() => rmSync(directory, {recursive: true, force: true}))
+  const [first, second, sdk] = ['first', 'second', 'sdk'].map((name) => {
+    mkdirSync(join(directory, name))
+    return join(directory, name)
+  }) as [string, string, string]
+  for (const file of [
+    join(first, 'helper'),
+    join(second, 'helper'),
+    join(second, 'adb'),
+    join(sdk, 'helper'),
+    join(sdk, 'adb'),
+  ]) {
+    writeFileSync(file, '#!/bin/sh\n')
+    chmodSync(file, 0o755)
+  }
+  return {first, second, sdk, path: `${first}:${second}:${process.env.PATH}`}
+}
+
+/** The file PATH `path` runs for `name`, with its symlinks resolved. */
+function onPath(path: string, name: string) {
+  for (const directory of path.split(':')) {
+    try {
+      const file = realpathSync(join(directory, name))
+      if (statSync(file).isFile()) {
+        return file
+      }
+    } catch {}
+  }
+  return undefined
+}
 
 /**
  * A device as `chooseDevice` gives `thumbjar run`: one it boots, which comes up as `emulator-5556` booted at 1700000000,
@@ -2167,9 +2279,13 @@ function fakeDevice(
     closes?: boolean
     /** Signals the run's own termination handlers receive while the close runs, before it resolves. */
     signalsDuringClose?: ('SIGINT' | 'SIGTERM')[]
+    /** The `adb` the device was chosen with. */
+    adb?: string
   } = {},
 ): FakeDevice {
   const events: string[] = []
+  const paths: string[] = []
+  const shims: string[] = []
   const earlier = new Map(
     (['SIGINT', 'SIGTERM'] as const).map((signal) => [
       signal,
@@ -2180,7 +2296,10 @@ function fakeDevice(
   let booted = false
   return {
     events,
+    paths,
+    shims,
     device: {
+      ...(options.adb === undefined ? {} : {adb: options.adb}),
       notes: boots
         ? []
         : ['device: reusing the running thumbjar emulator emulator-5554'],
@@ -2342,9 +2461,38 @@ async function controlledRun(
         }
         expect(settings.env?.THUMBJAR_PAGE_PORT).toEqual(options.port ?? '8765')
         if (options.device !== undefined) {
+          const stage =
+            args[1] === 'prepare'
+              ? 'prepare'
+              : args[0] === processes.entry('run/tests')
+                ? 'tests'
+                : command === 'adb'
+                  ? `adb ${args[0]}`
+                  : 'other'
           options.device.events.push(
-            `${args[1] === 'prepare' ? 'prepare' : args[0] === processes.entry('run/tests') ? 'tests' : command === 'adb' ? `adb ${args[0]}` : 'other'} ANDROID_SERIAL=${settings.env?.ANDROID_SERIAL ?? ''}`,
+            `${stage} ANDROID_SERIAL=${settings.env?.ANDROID_SERIAL ?? ''}`,
           )
+          if (options.device.device.adb !== undefined) {
+            const path = settings.env?.PATH ?? ''
+            const original = process.env.PATH ?? ''
+            const shim = path.endsWith(`:${original}`)
+              ? path.slice(0, -original.length - 1)
+              : undefined
+            if (shim !== undefined) {
+              options.device.shims.push(shim)
+            }
+            options.device.paths.push(
+              `${stage} adb=${onPath(path, 'adb')} helper=${onPath(path, 'helper')} ${
+                path === original
+                  ? 'PATH unchanged'
+                  : shim !== undefined &&
+                      !shim.includes(':') &&
+                      readdirSync(shim).join() === 'adb'
+                    ? 'PATH after a directory of adb alone'
+                    : `PATH ${path}`
+              }`,
+            )
+          }
         }
         if (args[0] === processes.entry('run/project')) {
           if (interruption?.stopAt === 'page url') {
