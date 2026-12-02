@@ -55,7 +55,7 @@ import type {
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {packageKeys, packageNodes, type PackageNode} from './hierarchy.ts'
 import {LETTERS} from './support.ts'
-import {LAYOUTS, TEXT_SYMBOLS, typeSymbols} from './symbols.ts'
+import {POPUPS, typedOffLetters, typeSymbols} from './symbols.ts'
 
 export {adbLostDevice, type AdbLoss} from '../device/adb.ts'
 
@@ -610,9 +610,7 @@ function throwOnSymbolMistap(
   }
   const pairs = keys.map((label, index) => {
     const key = SPACE_KEYS.includes(label) ? ' ' : label
-    const entry = Object.values(LAYOUTS[keyboard])
-      .flatMap((layout) => Object.entries(layout.keys))
-      .find(([character]) => character === key)?.[1]
+    const entry = POPUPS[keyboard][key]
     return {key, entry, data: beforeinputs[index]!.data}
   })
   if (
@@ -1194,8 +1192,8 @@ export async function ensureLanguage(
 
 /**
  * Tap `letters`, then tap the required candidate, Space, or leave the composition open. A missing
- * candidate fails the step. A `literal` run of `TEXT_SYMBOLS` is typed
- * off the letter layout. Each tap that types goes through `tap`.
+ * candidate fails the step. A `literal` run of characters `typedOffLetters` is typed off the letter layout.
+ * Each tap that types goes through `tap`.
  */
 async function compose(
   device: Device,
@@ -1221,9 +1219,12 @@ async function compose(
 ): Promise<void> {
   // A run of symbols is typed in one trip off the letter layout, so Space between them is the symbol
   // layout's.
-  for (const run of literal ? symbolRuns(letters) : [letters]) {
-    if (literal && TEXT_SYMBOLS.includes(run[0]!)) {
-      await typeSymbols(device, keyboard, run, tap)
+  const symbol = (character: string) => typedOffLetters(keyboard, character)
+  for (const run of literal ? symbolRuns(letters, symbol) : [letters]) {
+    if (literal && symbol(run[0]!)) {
+      await typeSymbols(device, keyboard, run, tap, (xml) =>
+        writeArtifact(`${out}/${name}-symbols-fail.xml`, xml),
+      )
       continue
     }
     for (const key of run) {
@@ -1366,15 +1367,15 @@ export function graphemeOffset(text: string, offset: number): number {
   return clusters
 }
 
-/** `text` split into runs of `TEXT_SYMBOLS` and runs of other characters, in order. */
-function symbolRuns(text: string): string[] {
+/** `text` split into runs of characters `symbol` holds for and runs of other characters, in order. */
+function symbolRuns(
+  text: string,
+  symbol: (character: string) => boolean,
+): string[] {
   const runs: string[] = []
   for (const character of text) {
     const last = runs.at(-1)
-    if (
-      last !== undefined &&
-      TEXT_SYMBOLS.includes(last[0]!) === TEXT_SYMBOLS.includes(character)
-    ) {
+    if (last !== undefined && symbol(last[0]!) === symbol(character)) {
       runs[runs.length - 1] = last + character
     } else {
       runs.push(character)

@@ -35,16 +35,7 @@ export function packageNodes(xml: string, packageName: string): PackageNode[] {
     if (!label) {
       continue
     }
-    const [left, top, right, bottom] = node.attrs
-      .bounds!.replaceAll('][', ',')
-      .replace(/^[[\]]+|[[\]]+$/g, '')
-      .split(',')
-      .map((coordinate) => {
-        if (!/^\s*[+-]?\d+\s*$/.test(coordinate)) {
-          throw new Error(`invalid bounds ${node.attrs.bounds}`)
-        }
-        return Number(coordinate)
-      }) as [number, number, number, number]
+    const [left, top, right, bottom] = nodeBounds(node)
     nodes.push({
       label,
       id: (node.attrs['resource-id'] ?? '').replace(`${packageName}:id/`, ''),
@@ -52,6 +43,20 @@ export function packageNodes(xml: string, packageName: string): PackageNode[] {
     })
   }
   return nodes
+}
+
+/** A node's bounds, left, top, right and bottom. Malformed bounds throw. */
+export function nodeBounds(node: XmlNode): [number, number, number, number] {
+  return node.attrs
+    .bounds!.replaceAll('][', ',')
+    .replace(/^[[\]]+|[[\]]+$/g, '')
+    .split(',')
+    .map((coordinate) => {
+      if (!/^\s*[+-]?\d+\s*$/.test(coordinate)) {
+        throw new Error(`invalid bounds ${node.attrs.bounds}`)
+      }
+      return Number(coordinate)
+    }) as [number, number, number, number]
 }
 
 /** Every element in document order. */

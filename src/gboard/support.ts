@@ -3,7 +3,6 @@
 
 import {pyRepr} from '../device/util.ts'
 import type {ResolvedRunOptions, Step} from '../steps.ts'
-import {TEXT_SYMBOLS} from './symbols.ts'
 
 /**
  * The keys of Gboard's letter page on both layouts, by their lowercase letter. `keyboardState` reads a
@@ -97,14 +96,23 @@ function unsupportedCompose(
   if (
     text !== undefined &&
     keyboard === 'ja' &&
-    [...text].some((character) => !TEXT_SYMBOLS.includes(character))
+    [...text].some((character) => /\p{L}/u.test(character))
   ) {
-    return `Japanese QWERTY composes kana from romaji, so \`text\` drives only ${textSymbols()} on it, pass the romaji as \`letters\``
+    return 'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`'
   }
-  const keyless = [...(letters ?? text)!].find(
-    (character) =>
-      !LETTERS.includes(character) &&
-      (letters !== undefined || !TEXT_SYMBOLS.includes(character)),
+  // A key labelled with a character that is not a letter types it, and which ones Gboard has is read off
+  // its live pages while the step types, so `text` rejects here only what no key types: a letter beyond
+  // a to z and a control character.
+  const control = [...(text ?? '')].find((character) =>
+    /\p{Cc}/u.test(character),
+  )
+  if (control !== undefined) {
+    return `${pyRepr(control)} is a control character, which no Gboard key types`
+  }
+  const keyless = [...(letters ?? text)!].find((character) =>
+    letters === undefined
+      ? /\p{L}/u.test(character) && !LETTERS.includes(character)
+      : !LETTERS.includes(character),
   )
   if (keyless !== undefined && LETTERS.includes(keyless.toLowerCase())) {
     // `tapKey` finds a capital only while Gboard shows capitals, which follows its Shift state, and the
@@ -114,7 +122,7 @@ function unsupportedCompose(
       : `\`letters\` names keys by their lowercase letter, and ${pyRepr(keyless)} depends on Gboard's Shift state, so use ${pyRepr(keyless.toLowerCase())}`
   }
   if (keyless !== undefined && letters === undefined) {
-    return `${pyRepr(keyless)} is no character \`text\` drives on Gboard's English layout, which drives a to z, ${textSymbols()}`
+    return `${pyRepr(keyless)} has no key on Gboard's English letter page, which only maps a to z`
   }
   if (keyless !== undefined) {
     return `${pyRepr(keyless)} has no key on Gboard's letter page, which only maps a to z`
@@ -133,10 +141,4 @@ function unsupportedCompose(
     return "committing with a candidate needs keyboard 'ja', Gboard's English layout shows no conversion candidates"
   }
   return undefined
-}
-
-/** `TEXT_SYMBOLS` as a list in a sentence, the last joined by `and`. */
-function textSymbols(): string {
-  const reprs = TEXT_SYMBOLS.map((symbol) => pyRepr(symbol))
-  return `${reprs.slice(0, -1).join(', ')} and ${reprs.at(-1)}`
 }
