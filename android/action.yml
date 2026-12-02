@@ -72,7 +72,7 @@ runs:
       id: sdk-restore
       if: steps.sdk-key.outputs.key != ''
       continue-on-error: true
-      uses: actions/cache/restore@v6
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ steps.sdk-key.outputs.key }}
         path: ${{ steps.sdk-key.outputs.path }}
@@ -187,7 +187,7 @@ runs:
         && (github.event_name == 'schedule'
           || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
       continue-on-error: true
-      uses: actions/cache/save@v6
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ steps.sdk-key.outputs.key }}
         path: ${{ steps.sdk-key.outputs.path }}
@@ -209,7 +209,7 @@ runs:
 
     - name: Upload the diagnostics
       if: always() && steps.artifact.outcome == 'success'
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: ${{ steps.artifact.outputs.name }}
         path: ${{ steps.artifact.outputs.path }}/
