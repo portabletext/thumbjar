@@ -45,6 +45,8 @@ Preparation first waits for the device to finish booting, until `getprop sys.boo
 
 For `ja`, it adds Gboard's Japanese QWERTY layout and waits for this boot's dictionary load, at most 360 seconds after the emulator came online. It then switches Gboard to Japanese and checks that typing `kyou` offers conversion candidates.
 
+When Gboard logs `Failed to load data [Status::MMAP_FAILURE(4)]` for its dictionary file, the file it downloaded is broken and Gboard fails on it on every boot. When no load follows within 20 seconds, preparation fails then, without waiting out the 360 seconds. Clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin` and run again, so preparation adds the Japanese layout again and Gboard downloads the dictionary afresh.
+
 For `en`, it types `hello` and Space into the page so Chrome and Gboard are past their first use. The page URL gets `thumbjar=english-warmup` added, so your page can tell. A page that saves its input will save `Hello`. It tries up to three times and fails if no attempt gives `Hello`, ignoring case. Each attempt is a line in `en-warmup.jsonl` and, on GitHub Actions, in the step summary.
 
 ## thumbjar serve

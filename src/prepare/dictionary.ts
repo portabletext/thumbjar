@@ -8,8 +8,8 @@
 //   node dist/prepare/dictionary.js wait <outdir> <booted>     wait for the load line until `DICTIONARY_LOAD_SECONDS` after `booted`, host epoch seconds
 //   node dist/prepare/dictionary.js check <outdir> <page url>  switch to Japanese, type `kyou` in the page's field and delete it, never committing
 // Both read `<outdir>/boot-logcat.txt`, and exit non-zero with a `DICTIONARY FAILED:` line when the
-// dictionary is not ready: `wait` exits `NOT_LOADED_STATUS`, 3, when no load line came by its deadline, and
-// every other failure exits 1.
+// dictionary is not ready: `wait` exits `NOT_LOADED_STATUS`, 3, when no load line came by its deadline or
+// Gboard could not map its dictionary file, and every other failure exits 1.
 
 import {readFileSync} from 'node:fs'
 import {adb, adbOutput} from '../device/adb.ts'
@@ -77,7 +77,7 @@ async function wait(out: string, booted: number): Promise<void> {
     },
     booted,
   )
-  if (outcome.kind === 'not-loaded') {
+  if (outcome.kind === 'not-loaded' || outcome.kind === 'broken') {
     throw new NotLoadedError(outcome.reason)
   }
   if (outcome.kind === 'failed') {
