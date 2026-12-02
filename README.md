@@ -14,7 +14,7 @@ Rich text editors break on mobile keyboards in ways desktop tests never see. Gbo
 npm install --save-dev thumbjar vitest
 ```
 
-You need Node 24 or later, the Android SDK with `adb` and `emulator`, and an API 36 Play Store emulator with Chrome and Gboard. See [docs/host.md](docs/host.md) for host setup.
+You need Node 24 or later, the Android SDK with `adb` and `emulator`, and an API 36 Play Store emulator with Chrome and Gboard. On macOS arm64 or Linux x86_64, `npx thumbjar setup` installs the emulator and image and creates the `thumbjar` AVD. See [docs/host.md](docs/host.md) for host setup.
 
 ## A first test
 
@@ -62,7 +62,7 @@ test('kyou converts to 今日', async (context) => {
 })
 ```
 
-Build the page into `dist`, then run the file. `thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file. When no device is running it boots the `thumbjar` AVD and closes it afterwards. See [docs/host.md](docs/host.md) to create it.
+Build the page into `dist`, then run the file. `thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file. When no device is running it boots the `thumbjar` AVD and closes it afterwards. `npx thumbjar setup` creates it, see [docs/host.md](docs/host.md).
 
 ```sh
 npx thumbjar run tests/ja.test.ts

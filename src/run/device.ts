@@ -11,10 +11,8 @@ import {
   EMULATOR_SIGNAL_EXIT_SECONDS,
 } from '../device/budget.ts'
 import {Deadline, execute, killGroup, within} from '../process.ts'
+import {AVD} from '../setup/setup.ts'
 import {androidTool} from './sdk.ts'
-
-/** The AVD `thumbjar run` reuses when one of its emulators is running, and boots when none is. */
-export const AVD = 'thumbjar'
 
 /** The device `thumbjar run` runs on, chosen by `chooseDevice`. */
 export type Device = {
