@@ -62,7 +62,7 @@ test('kyou converts to 今日', async (context) => {
 })
 ```
 
-Build the page into `dist`, boot the emulator, then run the file. `thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file.
+Build the page into `dist`, then run the file. `thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file. When no device is running it boots the `thumbjar` AVD and closes it afterwards. See [docs/host.md](docs/host.md) to create it.
 
 ```sh
 npx thumbjar run tests/ja.test.ts

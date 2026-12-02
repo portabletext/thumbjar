@@ -19,23 +19,74 @@ import {
   termination,
   within,
 } from '../process.ts'
+import {chooseDevice, DeviceError, type Device} from './device.ts'
 
+/**
+ * Runs `file` on the device `chooseDevice` picks. With `boot`, as `thumbjar run` passes it, that boots the `thumbjar`
+ * AVD when no device is running, and the run closes it however it ends. Without it, for the Android action, it runs on
+ * adb's default device as it always did. Returns the test stage's status, or 1 when a stage before it failed, the run
+ * was stopped, even while it closed the emulator, or the emulator it booted could not be closed.
+ */
 export async function run(
   options: {
     file: string
     config: string
     port: string
   },
-  dependencies: {pageUrlSeconds?: number} = {},
+  dependencies: {
+    pageUrlSeconds?: number
+    boot?: boolean
+    chooseDevice?: typeof chooseDevice
+  } = {},
+): Promise<number> {
+  const stop = termination()
+  const opened: {device?: Device; note?: (line: string) => void} = {}
+  let result: {status: number} | {error: unknown}
+  try {
+    try {
+      result = {status: await stages(options, dependencies, stop, opened)}
+    } catch (error) {
+      result = {error}
+    }
+    // Runs after a stop too, so the termination handlers stay in place: a second Ctrl-C does not cut the close short.
+    const closed = await opened.device?.close()
+    if (closed !== undefined) {
+      if (opened.note) {
+        opened.note(closed.line)
+      } else {
+        process.stdout.write(`${closed.line}\n`)
+      }
+    }
+    if ('error' in result) {
+      throw result.error
+    }
+    // A stop that arrived during the close fails the run too, whatever the stages returned.
+    return (closed?.closed === false || stop.signal.aborted) &&
+      result.status === 0
+      ? 1
+      : result.status
+  } finally {
+    stop.dispose()
+  }
+}
+
+async function stages(
+  options: {file: string; config: string; port: string},
+  dependencies: {
+    pageUrlSeconds?: number
+    boot?: boolean
+    chooseDevice?: typeof chooseDevice
+  },
+  stop: ReturnType<typeof termination>,
+  opened: {device?: Device; note?: (line: string) => void},
 ): Promise<number> {
   const {file, config, port} = options
   const env = runEnvironment(port)
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {env, ...options})
-  const stop = termination()
   const serverStop = new AbortController()
   const command = entry('bin')
-  const booted = epoch()
+  let booted = epoch()
   let out = ''
   const timing = (line: string, print = false) => {
     const text = `${line}\n`
@@ -47,10 +98,13 @@ export async function run(
   const begin = (directory: string) => {
     out = directory
     mkdirSync(out, {recursive: true})
-    timing(`BOOTED at ${booted}`, true)
+    opened.note = phase
+    // An emulator the run boots writes `BOOTED` once it is up.
+    if (!opened.device?.boots) {
+      timing(`BOOTED at ${booted}`, true)
+    }
   }
-  const log = (message: string) => {
-    stop.signal.throwIfAborted()
+  const phase = (message: string) => {
     const now = new Date()
     const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
       .map((value) => String(value).padStart(2, '0'))
@@ -58,6 +112,10 @@ export async function run(
     const line = `PHASE ${time} ${message}\n`
     appendFileSync(join(out, 'phases.log'), line)
     process.stdout.write(line)
+  }
+  const log = (message: string) => {
+    stop.signal.throwIfAborted()
+    phase(message)
   }
   const skipped = () => timing(`CHECKED skipped at ${epoch()}`)
   const deviceCheck = async () => {
@@ -77,6 +135,10 @@ export async function run(
   }
   let server: Promise<unknown> | undefined
   try {
+    opened.device = await (dependencies.chooseDevice ?? chooseDevice)({
+      boot: dependencies.boot ?? false,
+      signal: stop.signal,
+    })
     const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
     const discovery = await readConfig([config, file], {
       env,
@@ -110,6 +172,33 @@ export async function run(
     const seconds = cap.stdout.trimEnd()
     if (!/^\d+$/.test(seconds)) {
       await log(`PREP FAILED: read the test stage timeout for ${file}`)
+      skipped()
+      return 1
+    }
+    const device = opened.device
+    for (const note of device.notes) {
+      await log(note)
+    }
+    if (device.error !== undefined) {
+      await log(`PREP FAILED: ${device.error}`)
+      skipped()
+      return 1
+    }
+    try {
+      const started = await device.start(out, stop.signal, phase)
+      if (started.serial !== undefined) {
+        // adb reads it, so every adb call from here on, the prep's and the tests' included, talks to this device.
+        env.ANDROID_SERIAL = started.serial
+      }
+      if (started.booted !== undefined) {
+        booted = started.booted
+        timing(`BOOTED at ${booted}`, true)
+      }
+    } catch (error) {
+      if (!(error instanceof DeviceError) || stop.signal.aborted) {
+        throw error
+      }
+      await log(`PREP FAILED: ${error.message}`)
       skipped()
       return 1
     }
@@ -276,7 +365,6 @@ export async function run(
   } finally {
     serverStop.abort()
     await server
-    stop.dispose()
   }
 }
 

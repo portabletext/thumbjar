@@ -1,6 +1,7 @@
 #!/usr/bin/env node
-// The `thumbjar` command. The library never boots the emulator: run these against one that is booted,
-// apart from `serve`, `fetch-u2-jar` and the `ci android` commands other than `run`, which need no device.
+// The `thumbjar` command. `run` boots the `thumbjar` AVD when no device is running and closes it after; the other
+// device commands run against one that is booted. `serve`, `fetch-u2-jar` and the `ci android` commands other than
+// `run` need no device.
 
 import {appendFileSync, existsSync, mkdirSync, readFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
@@ -10,8 +11,9 @@ import {localhostPort} from './device/page-url.ts'
 const USAGE = `Usage:
   thumbjar run <file> [--config vitest.config.ts] [--port 8765]
       Find the one Android device project in the Vitest config that includes <file>, serve its page's directory,
-      prepare a booted device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
-      Vitest root.
+      prepare the device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
+      Vitest root. The device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
+      that AVD booted for the run and closed when it ends.
   thumbjar serve <dir> [--port 8765]
       Serve a built page directory over HTTP, one log line per request.
 
@@ -29,7 +31,8 @@ GitHub action call internally. They are not for direct use and may change in any
 //     dictionary, at most 360 seconds after --booted, when the emulator came online, or after the prep started
 //     without it, check that <url> answers and reverse its port to the device when it is on localhost.
 // ci android run <file> [--config vitest.config.ts] [--port 8765]
-//     What the Android action runs inside the emulator runner: `thumbjar run`.
+//     What the Android action runs inside the emulator runner: `thumbjar run` on adb's default device, the runner's
+//     emulator, never booting or closing one.
 // ci android retry [--config vitest.config.ts]
 //     After a failed run in CI, read timing.txt in the run's out directory and exit 0 when the run should be
 //     retried once on a fresh emulator: its emulator never booted, adb lost the device, or Gboard's Japanese setup
@@ -65,7 +68,7 @@ if (command === 'fetch-u2-jar') {
   process.argv = [process.argv[0]!, 'serve', positionals[0]!, values.port]
   await import('./prepare/serve.ts')
 } else if (command === 'run') {
-  process.exitCode = await runCommand(rest)
+  process.exitCode = await runCommand(rest, true)
 } else if (command === 'prepare') {
   const {values} = parseArgs({
     args: rest,
@@ -92,7 +95,8 @@ if (command === 'fetch-u2-jar') {
     booted: Number(values.booted ?? Math.floor(Date.now() / 1000)),
   })
 } else if (command === 'ci' && rest[0] === 'android' && rest[1] === 'run') {
-  process.exitCode = await runCommand(rest.slice(2))
+  // The emulator runner boots the one emulator and closes it, so the run never boots one.
+  process.exitCode = await runCommand(rest.slice(2), false)
 } else if (command === 'ci' && rest[0] === 'android' && rest[1] === 'retry') {
   const {values} = parseArgs({
     args: rest.slice(2),
@@ -206,7 +210,7 @@ if (command === 'fetch-u2-jar') {
   usage()
 }
 
-async function runCommand(args: string[]): Promise<number> {
+async function runCommand(args: string[], boot: boolean): Promise<number> {
   const {values, positionals} = parseArgs({
     args,
     allowPositionals: true,
@@ -224,11 +228,14 @@ async function runCommand(args: string[]): Promise<number> {
     usage()
   }
   const {run} = await import('./run/run.ts')
-  return run({
-    file: positionals[0]!,
-    config: values.config,
-    port: values.port,
-  })
+  return run(
+    {
+      file: positionals[0]!,
+      config: values.config,
+      port: values.port,
+    },
+    {boot},
+  )
 }
 
 function read(file: string): string {

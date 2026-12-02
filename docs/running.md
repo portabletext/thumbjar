@@ -1,6 +1,6 @@
 # Running tests
 
-The `thumbjar` command prepares a booted emulator and runs device tests on it. It never boots the emulator. Start the emulator yourself first. In CI, the [Android action](ci.md#the-github-action) boots one and runs `thumbjar run` for you.
+The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` boots the `thumbjar` AVD when no device is running, see [the device](#the-device). In CI, the [Android action](ci.md#the-github-action) boots one and runs `thumbjar run` for you.
 
 `thumbjar run` and `thumbjar serve` are the commands for you. The action and `thumbjar run` call the others internally, and they may change in any release.
 
@@ -23,7 +23,19 @@ The project's `page` is resolved against the Vitest root, the config's `root` or
 
 `run` resolves Vitest from the working directory's package and runs exactly that file in that project through Vitest's Node API, as `vitest run --config <config> --project <project>` would run it. Unlike a file filter on the command line, this never also runs a file whose path starts with the given one.
 
-If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status.
+If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the emulator and could not close it.
+
+### The device
+
+`run` picks the device in this order:
+
+1. `ANDROID_SERIAL`, when set. `adb devices` must list it as `device`, or `run` fails before any device work.
+2. A running emulator of the `thumbjar` AVD. With more than one, the first `adb devices` lists, and `run` says so.
+3. Otherwise `run` boots the `thumbjar` AVD with a window, `-no-snapshot -noaudio -no-boot-anim`, `-gpu swiftshader_indirect` on Apple Silicon, and `-port` set to the first console port from 5554 that `adb devices` does not list. It waits up to 360 seconds for the emulator to come online and finish booting, writes its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is not on `PATH` or the AVD does not exist.
+
+`run` ignores every other device, and never closes a device it did not boot. It closes an emulator it booted when the run ends, whether the tests pass or fail, preparation fails, or you press Ctrl-C or send SIGTERM. It never talks to the emulator's console, which another emulator could hold, and only signals the process group it started, first SIGTERM, then SIGKILL, and checks that it is gone. If it is still running, `run` says so and exits with `1`.
+
+`BOOTED` in `timing.txt` and the 360-second wait for the Japanese dictionary count from when the emulator `run` booted came online, or from the start of the run on a device that was already running.
 
 ### Preparation
 
