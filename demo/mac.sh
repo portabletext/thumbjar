@@ -7,7 +7,11 @@
 #
 # Safe to run again: every step checks first and only does what is missing. It never installs Homebrew
 # packages; it prints the command instead. Written for the bash 3.2 that macOS ships.
+#
+# A demo run shows one line per phase and per scenario; all other output goes to demo/out/run.log.
 set -Eeuo pipefail
+# An interactive CDPATH makes `cd` print the directory, which would end up in REPO below.
+unset CDPATH
 
 usage() {
   sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
@@ -41,6 +45,63 @@ API=36
 IMAGE="system-images;android-$API;google_apis_playstore;arm64-v8a"
 BOOT_SECONDS=360
 
+# The audience's view. A demo run (not --check) keeps the terminal on fd 3 and sends stdout and stderr,
+# so every line below that is not written to fd 3, to $LOG. SCREEN=1 once that is set up.
+SCREEN=0
+TTY=0
+COLOR=0
+LOG=''
+PHASE=''
+PENDING=0
+paint() {
+  if [ "$COLOR" = 1 ]; then printf '\033[%sm%s\033[0m' "$1" "$2"; else printf '%s' "$2"; fi
+}
+# Starts phase $1. On a terminal it shows as "…" until phase_done or screen_failed replaces it.
+phase() {
+  PHASE=$1
+  [ "$SCREEN" = 1 ] && [ "$TTY" = 1 ] || return 0
+  printf '  %s %-18s%s' "$(paint 2 '·')" "$PHASE" "$(paint 2 '…')" >&3
+  PENDING=1
+}
+clear_pending() {
+  [ "$PENDING" = 1 ] || return 0
+  printf '\r\033[K' >&3
+  PENDING=0
+}
+phase_done() {
+  [ "$SCREEN" = 1 ] || return 0
+  clear_pending
+  printf '  %s %-18s%s\n' "$(paint 32 '✓')" "$PHASE" "$1" >&3
+}
+# ✗ for the phase in progress with reason $1, then the end of the log. The caller then explains with
+# `tell`, after this, so the tail does not repeat the explanation.
+screen_failed() {
+  [ "$SCREEN" = 1 ] || return 0
+  clear_pending
+  printf '  %s %-18s%s\n\n' "$(paint 31 '✗')" "$PHASE" "$(paint 31 "$1")" >&3
+  printf '  %s\n' "$(paint 2 "Last lines of $LOG:")" >&3
+  tail -n 30 "$LOG" | sed 's/^/    /' >&3 || true
+  printf '\n' >&3
+}
+# printf to stderr, and on a demo run to the terminal too.
+tell() {
+  # shellcheck disable=SC2059 # the format is the caller's
+  printf "$@" >&2
+  # shellcheck disable=SC2059
+  if [ "$SCREEN" = 1 ]; then printf "$@" >&3; fi
+}
+# A warning the person at the Mac should see: on the terminal too, under the phase in progress.
+note() {
+  say "$@"
+  [ "$SCREEN" = 1 ] || return 0
+  clear_pending
+  printf '    %s\n' "$(paint 33 "$*")" >&3
+  phase "$PHASE"
+}
+finish_screen() {
+  if [ "$PENDING" = 1 ]; then printf '\n' >&3; fi
+}
+
 STEP=0
 STEP_TITLE=''
 step() {
@@ -56,26 +117,28 @@ todo() { printf '    WOULD: %s\n' "$*"; }
 # run lists everything that is missing.
 BLOCKERS=0
 blocker() {
-  printf '    MISSING: %s\n' "$1" >&2
+  screen_failed "$1"
+  tell '    MISSING: %s\n' "$1"
   shift
   local line
   for line in "$@"; do
-    printf '      %s\n' "$line" >&2
+    tell '      %s\n' "$line"
   done
   if [ "$CHECK" = 1 ]; then
     BLOCKERS=$((BLOCKERS + 1))
   else
-    printf '\nStopped at step %d (%s). Fix the above and run the same command again.\n' "$STEP" "$STEP_TITLE" >&2
+    tell '\nStopped at step %d (%s). Fix the above and run the same command again.\n' "$STEP" "$STEP_TITLE"
     exit 1
   fi
 }
 
 on_error() {
-  local status=$?
+  local status=$? command=$BASH_COMMAND
   # With set -E the trap also fires in $(...) subshells; only the main shell reports.
   if [ "$BASH_SUBSHELL" != 0 ]; then exit "$status"; fi
-  printf '\nFAILED at step %d (%s): line %s exited with %d.\n' "$STEP" "$STEP_TITLE" "$1" "$status" >&2
-  printf 'Run the same command again once fixed; finished steps are skipped.\n' >&2
+  screen_failed "\`$command\` exited with $status"
+  tell '\nFAILED at step %d (%s): line %s exited with %d.\n' "$STEP" "$STEP_TITLE" "$1" "$status"
+  tell 'Run the same command again once fixed; finished steps are skipped.\n'
   exit "$status"
 }
 trap 'on_error $LINENO' ERR
@@ -102,8 +165,38 @@ with_timeout() {
 if [ "$CHECK" = 1 ]; then
   printf 'Check only: steps 1-3, nothing is installed or changed.\n'
 else
+  # Keep the emulator log; move the previous run's files aside so this run's output stands alone.
+  mkdir -p "$OUT"
+  PREVIOUS=''
+  for file in "$OUT"/*; do
+    [ -e "$file" ] || continue
+    case "$(basename "$file")" in emulator.log | previous-*) continue ;; esac
+    if [ -z "$PREVIOUS" ]; then
+      PREVIOUS=$OUT/previous-$(date +%Y%m%d-%H%M%S)
+      mkdir -p "$PREVIOUS"
+    fi
+    mv "$file" "$PREVIOUS/"
+  done
+  if [ -t 1 ]; then TTY=1; fi
+  if [ "$TTY" = 1 ] && [ -z "${NO_COLOR+set}" ]; then COLOR=1; fi
+  LOG=$OUT/run.log
+  exec 3>&1 >>"$LOG" 2>&1
+  SCREEN=1
+  trap finish_screen EXIT
+  case "$PAGE" in
+    pte) EDITOR_NAME='Portable Text Editor' ;;
+    slate) EDITOR_NAME='Slate' ;;
+    *) EDITOR_NAME='plain contenteditable' ;;
+  esac
+  case "$KB" in
+    en) KEYBOARD_NAME=English ;;
+    *) KEYBOARD_NAME=Japanese ;;
+  esac
+  printf '%s\n\n' "$(paint 1 "thumbjar · $EDITOR_NAME · $KEYBOARD_NAME Gboard · Android emulator")" >&3
   printf 'Demo: %s page, %s keyboard.\n' "$PAGE" "$KB"
+  [ -z "$PREVIOUS" ] || say "previous run's output moved to $PREVIOUS"
 fi
+phase 'Mac ready'
 
 # ---------------------------------------------------------------------------------------------------
 step 'Preflight: macOS on Apple Silicon, Node 24+, pnpm, Java 17+'
@@ -199,7 +292,8 @@ elif [ -x "$STUDIO_JBR/bin/java" ] && [ "$(java_major "$STUDIO_JBR/bin/java")" -
 fi
 if [ "$JAVA_OK" = 1 ]; then
   export PATH="$JAVA_HOME/bin:$PATH"
-  ok "Java $(java_major "$JAVA_HOME/bin/java") (JAVA_HOME=$JAVA_HOME)"
+  JAVA_MAJOR=$(java_major "$JAVA_HOME/bin/java")
+  ok "Java $JAVA_MAJOR (JAVA_HOME=$JAVA_HOME)"
 elif [ "$JAVA_OK" = 0 ]; then
   blocker 'Java 17 or later is missing (sdkmanager and avdmanager need it).' \
     'brew install --cask temurin@21' \
@@ -218,7 +312,7 @@ say "SDK directory: $SDK"
 
 FREE_GB=$(df -Pk "$HOME" | awk 'NR == 2 { print int($4 / 1024 / 1024) }')
 if [ "$FREE_GB" -lt 15 ]; then
-  say "WARNING: only ${FREE_GB} GB free in $HOME; the image and emulator data need about 15 GB."
+  note "WARNING: only ${FREE_GB} GB free in $HOME; the image and emulator data need about 15 GB."
 fi
 
 # Android Studio's SDK Manager puts the tools in cmdline-tools/latest; Homebrew's cask puts sdkmanager on
@@ -276,13 +370,13 @@ elif [ "$CHECK" = 1 ]; then
   esac
 elif [ "$JAVA_OK" = 1 ] && [ -n "$SDKMANAGER" ]; then
   mkdir -p "$SDK"
-  say 'NOTE: the next command answers "y" to every licence prompt, which accepts the Google Android SDK'
-  say 'licences on your behalf without showing their text. To read and answer them one by one instead,'
-  say "run \"$SDKMANAGER --sdk_root=$SDK --licenses\" yourself before this script."
+  note 'NOTE: the next command answers "y" to every licence prompt, which accepts the Google Android SDK'
+  note 'licences on your behalf without showing their text. To read and answer them one by one instead,'
+  note "run \"$SDKMANAGER --sdk_root=$SDK --licenses\" yourself before this script."
   # `yes || true` because `yes` dies of SIGPIPE when sdkmanager closes the pipe, which pipefail reports.
   { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK" --licenses >/dev/null
   ok 'licences accepted'
-  say "Installing: ${MISSING[*]} (the system image is about 1.5 GB)"
+  note "Installing: ${MISSING[*]} (the system image is about 1.5 GB; full output in run.log)"
   { yes || true; } | "$SDKMANAGER" --sdk_root="$SDK" "${MISSING[@]}"
   missing_packages
   if [ "$MISSING_COUNT" != 0 ]; then
@@ -301,7 +395,7 @@ EMULATOR_VERSION=$(sed -n 's/^Pkg.Revision=//p' "$SDK/emulator/source.properties
 if [ -n "$EMULATOR_VERSION" ]; then
   ok "emulator $EMULATOR_VERSION"
   [ "$EMULATOR_VERSION" != 37.2.13 ] ||
-    say 'WARNING: emulator 37.2.13 crashed in thumbjar'"'"'s CI; if the emulator dies mid-run, that is why.'
+    note 'WARNING: emulator 37.2.13 crashed in thumbjar'"'"'s CI; if the emulator dies mid-run, that is why.'
 fi
 
 # ---------------------------------------------------------------------------------------------------
@@ -329,6 +423,7 @@ elif [ -n "$AVDMANAGER" ]; then
   mv "$config.tmp" "$config"
   ok "created $AVD"
 fi
+phase_done "Java ${JAVA_MAJOR:-?}, Android SDK, emulator ${EMULATOR_VERSION:-?}"
 
 if [ "$CHECK" = 1 ]; then
   if [ "$BLOCKERS" -gt 0 ]; then
@@ -341,9 +436,10 @@ fi
 
 # ---------------------------------------------------------------------------------------------------
 step 'Emulator'
+phase 'Emulator'
 
-mkdir -p "$OUT"
-adb start-server >/dev/null 2>&1 || true
+# 3>&-: programs that outlive this script (the adb server, the emulator) must not hold the terminal's fd 3.
+adb start-server >/dev/null 2>&1 3>&- || true
 
 # "serial state" for everything adb sees, in any state (a booting emulator shows as "offline").
 devices() { adb devices | awk 'NR > 1 && NF >= 2 { print $1, $2 }'; }
@@ -391,15 +487,15 @@ else
     export ANDROID_SERIAL
     ok "reusing the running $AVD emulator $ANDROID_SERIAL"
     if [ "$KB" = ja ]; then
-      say 'NOTE: for ja a freshly booted emulator is safest (thumbjar waits for this boot'"'"'s dictionary load).'
-      say "If preparation fails on the dictionary, close the emulator window and run again."
+      note 'NOTE: for ja a freshly booted emulator is safest (thumbjar waits for this boot'"'"'s dictionary load).'
+      note "If preparation fails on the dictionary, close the emulator window and run again."
     fi
   else
     say "Starting the emulator window (log: $OUT/emulator.log)"
     # Visible window. -no-snapshot: a cold boot every time, as in CI, so Gboard's Japanese dictionary loads
     # in this boot where thumbjar looks for it. -noaudio avoids macOS's microphone prompt.
     nohup emulator -avd "$AVD" -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim \
-      >"$OUT/emulator.log" 2>&1 &
+      >"$OUT/emulator.log" 2>&1 3>&- &
     EMULATOR_PID=$!
   fi
 fi
@@ -407,9 +503,10 @@ fi
 say "Waiting for Android to boot (up to $BOOT_SECONDS s)"
 START=$(date +%s)
 emulator_died() {
-  printf '\n    The emulator exited during boot. Last lines of %s:\n' "$OUT/emulator.log" >&2
-  tail -20 "$OUT/emulator.log" >&2 || true
-  printf '\nStopped at step %d (%s).\n' "$STEP" "$STEP_TITLE" >&2
+  screen_failed 'the emulator exited during boot'
+  tell '\n    The emulator exited during boot. Last lines of %s:\n' "$OUT/emulator.log"
+  tell '%s\n' "$(tail -20 "$OUT/emulator.log" 2>/dev/null || true)"
+  tell '\nStopped at step %d (%s).\n' "$STEP" "$STEP_TITLE"
   exit 1
 }
 boot_timeout() {
@@ -443,14 +540,21 @@ while :; do
   fi
   sleep 5
 done
-ok "$ANDROID_SERIAL booted after $(($(date +%s) - START)) s"
+BOOT_TOOK=$(($(date +%s) - START))
+ok "$ANDROID_SERIAL booted after $BOOT_TOOK s"
 # As in CI (disable-animations), for steadier timing of taps and screenshots.
 for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
   with_timeout 10 adb shell settings put global "$scale" 0 || say "could not set $scale (continuing)"
 done
+if [ -n "$EMULATOR_PID" ]; then
+  phase_done "booted in $BOOT_TOOK s"
+else
+  phase_done "reused $ANDROID_SERIAL"
+fi
 
 # ---------------------------------------------------------------------------------------------------
 step 'Build thumbjar and the demo pages'
+phase 'Build'
 
 cd "$REPO"
 say 'pnpm install (repository root)'
@@ -482,32 +586,77 @@ ok 'page/editor.html is a copy of page/plain.html (for thumbjar run'"'"'s warm-u
 # thumbjar when the local link is missing, which would quietly run different code.
 say 'fetch the uiautomator2 server jar (cached after the first time)'
 node ../bin/thumbjar.js fetch-u2-jar
+phase_done 'thumbjar and the demo pages'
 
 # ---------------------------------------------------------------------------------------------------
 step "Run: $PAGE page, $KB keyboard, on $ANDROID_SERIAL"
 
-# Keep the emulator log; move the previous run's files aside so this run's output stands alone.
-PREVIOUS=''
-for file in "$OUT"/*; do
-  [ -e "$file" ] || continue
-  case "$(basename "$file")" in emulator.log | previous-*) continue ;; esac
-  if [ -z "$PREVIOUS" ]; then
-    PREVIOUS=$OUT/previous-$(date +%Y%m%d-%H%M%S)
-    mkdir -p "$PREVIOUS"
-  fi
-  mv "$file" "$PREVIOUS/"
-done
-[ -z "$PREVIOUS" ] || say "previous run's output moved to $PREVIOUS"
-
+phase 'Keyboard'
 if [ "$KB" = ja ]; then
-  say 'NOTE: Gboard downloads its Japanese dictionary now. On macOS that download may need a proxy for'
-  say 'QUIC (docs/host.md); if preparation fails on the dictionary, see demo/MAC.md.'
+  note 'NOTE: Gboard downloads its Japanese dictionary now. On macOS that download may need a proxy for'
+  note 'QUIC (docs/host.md); if preparation fails on the dictionary, see demo/MAC.md.'
 fi
 say 'Watch the emulator window: thumbjar prepares Chrome and Gboard, then types each scenario.'
 TEST=tests/$PAGE.$KB.test.ts
+# demo/screen-reporter.ts appends the scenario lines to $SCREEN_FILE; thumbjar run itself runs in the
+# background so that this shell can copy them to the terminal as they come.
+SCREEN_FILE=$OUT/screen.txt
+: >"$SCREEN_FILE"
 RUN_STATUS=0
-node ../bin/thumbjar.js run "$TEST" --keyboard "$KB" --page-dir page --config vitest.config.ts \
-  --project device --out-dir out || RUN_STATUS=$?
+DEMO_SCREEN=$SCREEN_FILE DEMO_SCREEN_LIVE=$TTY DEMO_SCREEN_COLOR=$COLOR \
+  node ../bin/thumbjar.js run "$TEST" --keyboard "$KB" --page-dir page --config vitest.config.ts \
+  --project device --out-dir out 3>&- &
+RUN_PID=$!
+# The Keyboard phase is done when thumbjar logs the start of the tests (after Chrome, Gboard and the
+# warm-up). Each pass copies what the reporter wrote since the last one.
+SHOWN=0
+show_screen() {
+  local size
+  size=$(wc -c <"$SCREEN_FILE" | tr -d ' ')
+  if [ "$size" -gt "$SHOWN" ]; then
+    # || true: head may stop tail early with SIGPIPE, which pipefail would report.
+    tail -c +$((SHOWN + 1)) "$SCREEN_FILE" | head -c $((size - SHOWN)) >&3 || true
+    SHOWN=$size
+  fi
+}
+keyboard_fact() {
+  local warm
+  if [ "$KB" = ja ]; then
+    printf 'Chrome open, Gboard in Japanese, dictionary loaded'
+    return
+  fi
+  # From "- English Gboard warm-up, run …, attempt 1: got `Hello` and a trailing space, passed".
+  warm=$(sed -n 's/^- English Gboard warm-up, .*: got `\(.*\)`.*, passed$/\1/p' \
+    "$OUT/en-warmup.log" 2>/dev/null | tail -1 || true)
+  printf 'Chrome open, Gboard in English%s' "${warm:+, warm-up typed \"$warm\"}"
+}
+keyboard_ready() {
+  if [ "$PHASE" = Keyboard ] && grep -q '^PHASE [0-9:]* tests start' "$OUT/phases.log" 2>/dev/null; then
+    phase_done "$(keyboard_fact)"
+    PHASE=Tests
+  fi
+}
+while kill -0 "$RUN_PID" 2>/dev/null; do
+  keyboard_ready
+  show_screen
+  sleep 0.2
+done
+wait "$RUN_PID" || RUN_STATUS=$?
+keyboard_ready
+show_screen
+if [ "$PHASE" = Keyboard ]; then
+  REASON=$(grep -h 'PREP FAILED' "$OUT/phases.log" 2>/dev/null | tail -1 || true)
+  if [ -n "$REASON" ]; then
+    screen_failed "${REASON#*PREP FAILED: }"
+  else
+    screen_failed "thumbjar run exited with $RUN_STATUS before the tests"
+  fi
+  tell 'thumbjar run exited with %d.%s\n' "$RUN_STATUS" "${REASON:+ $REASON}"
+  if [ "$KB" = ja ]; then
+    tell 'If preparation failed on the dictionary, see demo/MAC.md.\n'
+  fi
+  exit "$RUN_STATUS"
+fi
 
 # ---------------------------------------------------------------------------------------------------
 step 'Results'
@@ -522,5 +671,10 @@ else
   REASON=$(grep -h 'PREP FAILED' "$OUT/phases.log" 2>/dev/null | tail -1 || true)
   printf '\nthumbjar run exited with %d.%s\n' "$RUN_STATUS" "${REASON:+ $REASON}" >&2
   printf 'Test failures are findings, not script errors: verdict.json says which scenario diverged.\n' >&2
+  if [ "$SCREEN" = 1 ] && ! grep -q '✗' "$SCREEN_FILE"; then
+    # No ✗ line explains the exit: Vitest did not start or finish, or something after it failed.
+    screen_failed "thumbjar run exited with $RUN_STATUS"
+    tell 'thumbjar run exited with %d.%s\n' "$RUN_STATUS" "${REASON:+ $REASON}"
+  fi
   exit "$RUN_STATUS"
 fi

@@ -10,7 +10,7 @@ Needs an Apple Silicon Mac. Run it from a native (not Rosetta) terminal, from an
 
 ## What it does
 
-Each step prints a numbered heading. Every step checks before it acts, so running the script again skips what is already done.
+The terminal shows one line per phase (Mac ready, Emulator, Build, Keyboard), then one line per scenario: what is typed on Gboard and what the editor ended up holding, then a summary. Everything else, the numbered steps below included, goes to `demo/out/run.log`. Colour and the in-place progress lines appear only on a terminal, and colour not when `NO_COLOR` is set. Every step checks before it acts, so running the script again skips what is already done.
 
 1. **Preflight.** Checks for macOS on arm64, Node 24 or later, pnpm and Java 17 or later (`sdkmanager` needs Java). The Java it checks becomes `JAVA_HOME` for the rest of the run; if `JAVA_HOME` points at an older Java than the one on `PATH`, it stops and says how to fix it. It never installs Homebrew packages. If something is missing it prints the `brew` command and stops.
 2. **Android SDK.** Uses `$ANDROID_HOME`, or `~/Library/Android/sdk` when that is unset. It needs the SDK command-line tools, from Android Studio's SDK Manager or `brew install --cask android-commandlinetools`. It installs only what is missing of `platform-tools`, `emulator` and `system-images;android-36;google_apis_playstore;arm64-v8a`. **This step accepts Google's Android SDK licences for you** (`yes | sdkmanager --licenses`), without showing their text. To read and answer them yourself, run `sdkmanager --licenses` first.
@@ -34,6 +34,7 @@ All in `demo/out/`. The previous run's files are moved to `demo/out/previous-<ti
 
 - `verdict.json`: the outcome of each scenario, and the first step that diverged.
 - `*.png`: screenshots of the keyboard and of failures. `final.png` is the screen at the end.
+- `run.log`: the script's full output, builds, preparation and Vitest's own report included.
 - `phases.log`, `vitest.log`, `diagnose.txt`: what preparation and the tests did. `diagnose.txt` records the Chrome and Gboard versions.
 
 A failing test is a finding about the editor, not a broken setup. The script exits non-zero and points to `verdict.json`.
@@ -50,7 +51,7 @@ thumbjar 1.x `run` always prepares against `http://localhost:8765/editor.html`: 
 
 ## If something fails
 
-The script prints `Stopped at step N` or `FAILED at step N` and the reason. Fix that and run the same command again; finished steps are skipped. Useful checks:
+The failing phase turns into a ✗ line, followed by the last 30 lines of `demo/out/run.log` and then `Stopped at step N` or `FAILED at step N` and the reason. Fix that and run the same command again; finished steps are skipped. Useful checks:
 
 - `adb devices` lists the emulator as `device`.
 - To use a different device on purpose, set `ANDROID_SERIAL=<serial>`. The script then uses exactly that device, and stops if `adb devices` does not list it as `device` (or `offline` while it boots). The script changes its animation settings and thumbjar sets up Chrome and Gboard on it.
