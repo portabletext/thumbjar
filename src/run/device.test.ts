@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {join, relative} from 'node:path'
 import {afterEach, describe, expect, test, vi} from 'vitest'
 import {processAlive} from '../process.test-support.ts'
 import {chooseDevice, type Device} from './device.ts'
@@ -38,9 +38,17 @@ type Emulator = {
 type Fixture = {
   /** `adb devices` before the run boots anything: serial, state and, for an emulator, its AVD. */
   devices?: {serial: string; state: string; avd?: string}[]
-  /** The AVDs `emulator -list-avds` lists, or `false` for no `emulator` on PATH. */
+  /** The AVDs `emulator -list-avds` lists, or `false` for no `emulator` at all. */
   avds?: string[] | false
+  /** `false` for no `adb` at all. */
+  adb?: false
   emulator?: Emulator
+  /**
+   * Where the Android SDK holding the fake `adb` and `emulator` is, instead of PATH: `ANDROID_HOME` or
+   * `ANDROID_SDK_ROOT` names it, or neither is set and it is in the home directory's default for that platform. A
+   * failing `adb` and `emulator` stand on PATH then, which log as `PATH adb` and `PATH emulator`.
+   */
+  sdk?: 'ANDROID_HOME' | 'ANDROID_SDK_ROOT' | 'darwin' | 'linux'
 }
 
 const cleanups: (() => void)[] = []
@@ -52,7 +60,7 @@ afterEach(() => {
 })
 
 /**
- * Fake `adb` and `emulator` on PATH. adb answers from `state.json`, which the fake emulator updates once it is up:
+ * Fake `adb` and `emulator` on PATH, or in the SDK `sdk` gives. Without `sdk`, ANDROID_HOME names an empty SDK. adb answers from `state.json`, which the fake emulator updates once it is up:
  * its serial is `emulator-5556`, offline for a moment, then `device`. Every call goes to `calls.log`.
  */
 function fixture(given: Fixture) {
@@ -63,14 +71,28 @@ function fixture(given: Fixture) {
   const out = join(directory, 'out')
   mkdirSync(bin)
   mkdirSync(out)
+  const home = join(directory, 'home')
+  const sdk =
+    given.sdk === 'darwin'
+      ? join(home, 'Library', 'Android', 'sdk')
+      : given.sdk === 'linux'
+        ? join(home, 'Android', 'Sdk')
+        : join(directory, 'sdk')
+  const tools =
+    given.sdk === undefined
+      ? {adb: bin, emulator: bin}
+      : {adb: join(sdk, 'platform-tools'), emulator: join(sdk, 'emulator')}
+  mkdirSync(tools.adb, {recursive: true})
+  mkdirSync(tools.emulator, {recursive: true})
   const state = join(directory, 'state.json')
   const calls = join(directory, 'calls.log')
   const pids = join(directory, 'pids')
   writeFileSync(state, JSON.stringify({devices: given.devices ?? []}))
   writeFileSync(calls, '')
-  writeFileSync(
-    join(bin, 'adb'),
-    `#!${process.execPath}
+  if (given.adb !== false) {
+    writeFileSync(
+      join(tools.adb, 'adb'),
+      `#!${process.execPath}
 const fs=require('node:fs')
 const args=process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(calls)},'adb '+args.join(' ')+'\\n')
@@ -95,12 +117,13 @@ if(args[0]==='-s'&&args.slice(2).join(' ')==='shell getprop sys.boot_completed')
 }
 process.exit(1)
 `,
-  )
-  chmodSync(join(bin, 'adb'), 0o755)
+    )
+    chmodSync(join(tools.adb, 'adb'), 0o755)
+  }
   if (given.avds !== false) {
     const emulator = given.emulator ?? {}
     writeFileSync(
-      join(bin, 'emulator'),
+      join(tools.emulator, 'emulator'),
       `#!${process.execPath}
 const fs=require('node:fs')
 const args=process.argv.slice(2)
@@ -118,9 +141,30 @@ setTimeout(()=>write(s=>{s.devices.find(d=>d.serial===serial).state='device'}),3
 setInterval(()=>{},1000)
 `,
     )
-    chmodSync(join(bin, 'emulator'), 0o755)
+    chmodSync(join(tools.emulator, 'emulator'), 0o755)
+  }
+  if (given.sdk !== undefined) {
+    for (const name of ['adb', 'emulator']) {
+      writeFileSync(
+        join(bin, name),
+        `#!${process.execPath}
+require('node:fs').appendFileSync(${JSON.stringify(calls)},'PATH ${name} '+process.argv.slice(2).join(' ')+'\\n')
+process.exit(1)
+`,
+      )
+      chmodSync(join(bin, name), 0o755)
+    }
   }
   vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+  vi.stubEnv('HOME', home)
+  vi.stubEnv(
+    'ANDROID_HOME',
+    given.sdk === undefined || given.sdk === 'ANDROID_HOME' ? sdk : undefined,
+  )
+  vi.stubEnv(
+    'ANDROID_SDK_ROOT',
+    given.sdk === 'ANDROID_SDK_ROOT' ? sdk : undefined,
+  )
   vi.stubEnv('ANDROID_SERIAL', undefined)
   const spawned = () =>
     existsSync(pids)
@@ -136,6 +180,7 @@ setInterval(()=>{},1000)
   })
   return {
     out,
+    sdk,
     spawned,
     serials: () =>
       (
@@ -149,6 +194,14 @@ setInterval(()=>{},1000)
         .split('\n')
         .filter((line) => line !== ''),
   }
+}
+
+/** PATH without any directory that holds `name`. */
+function withoutTool(name: string) {
+  return process.env
+    .PATH!.split(':')
+    .filter((directory) => !existsSync(join(directory, name)))
+    .join(':')
 }
 
 function choose(
@@ -502,21 +555,81 @@ describe('chooseDevice', () => {
     })
   })
 
-  test('fails naming `emulator` when it is not on PATH', async () => {
-    const {out} = fixture({avds: false})
-    vi.stubEnv(
-      'PATH',
-      process.env
-        .PATH!.split(':')
-        .filter((directory) => !existsSync(join(directory, 'emulator')))
-        .join(':'),
-    )
+  test('boots with the emulator and adb of the Android SDK at ANDROID_HOME, ahead of those on PATH', async () => {
+    const {out, calls} = fixture({avds: ['thumbjar'], sdk: 'ANDROID_HOME'})
+    const device = await choose()
+    expect({
+      error: device.error,
+      serial: (await startAndClose(device, out)).started.serial,
+      calls: [...new Set(calls())],
+    }).toEqual({
+      error: undefined,
+      serial: 'emulator-5554',
+      calls: [
+        'adb devices',
+        'emulator -list-avds',
+        'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim',
+        'adb -s emulator-5554 shell getprop sys.boot_completed',
+      ],
+    })
+  })
+
+  test('gives the stages the absolute path of the SDK adb when ANDROID_HOME is relative', async () => {
+    const {sdk} = fixture({avds: ['thumbjar'], sdk: 'ANDROID_HOME'})
+    vi.stubEnv('ANDROID_HOME', relative(process.cwd(), sdk))
+    const device = await choose()
+    expect({error: device.error, adb: device.adb}).toEqual({
+      error: undefined,
+      adb: join(sdk, 'platform-tools', 'adb'),
+    })
+  })
+
+  test('passes over a directory named like the SDK tool to the one on PATH', async () => {
+    const {sdk, calls} = fixture({avds: ['thumbjar']})
+    mkdirSync(join(sdk, 'platform-tools', 'adb'), {recursive: true})
+    const device = await choose()
+    expect({error: device.error, calls: calls()}).toEqual({
+      error: undefined,
+      calls: ['adb devices'],
+    })
+  })
+
+  test.each([
+    {sdk: 'ANDROID_SDK_ROOT', platform: 'linux'},
+    {sdk: 'darwin', platform: 'darwin'},
+    {sdk: 'linux', platform: 'linux'},
+  ] as const)(
+    'finds the Android SDK $sdk on $platform, as thumbjar setup does',
+    async ({sdk, platform}) => {
+      const {out, calls} = fixture({avds: ['Pixel_8_API_35'], sdk})
+      const device = await choose({}, {platform, arch: 'arm64'})
+      await expect(
+        device.start(out, new AbortController().signal, () => {}),
+      ).rejects.toThrow('there is no thumbjar AVD to boot')
+      expect(calls()).toEqual(['adb devices', 'emulator -list-avds'])
+    },
+  )
+
+  test('fails naming the SDK and PATH when `emulator` is in neither', async () => {
+    const {out, sdk} = fixture({avds: false})
+    vi.stubEnv('PATH', withoutTool('emulator'))
     const device = await choose()
     await expect(
       device.start(out, new AbortController().signal, () => {}),
     ).rejects.toThrow(
-      "no device is running and `emulator` is not on PATH, so thumbjar cannot boot the thumbjar AVD. Add the Android SDK's emulator directory to PATH ($ANDROID_HOME/emulator), or start a device yourself and set ANDROID_SERIAL.",
+      `no device is running and \`emulator\` is neither in the Android SDK, at ${join(sdk, 'emulator', 'emulator')}, nor on PATH, so thumbjar cannot boot the thumbjar AVD. Install the emulator with \`sdkmanager emulator\`, set ANDROID_HOME to the Android SDK that has it, or start a device yourself and set ANDROID_SERIAL.`,
     )
+  })
+
+  test('fails naming the SDK and PATH when `adb` is in neither, and boots nothing', async () => {
+    const {sdk, calls} = fixture({avds: ['thumbjar'], adb: false})
+    vi.stubEnv('PATH', withoutTool('adb'))
+    const device = await choose()
+    expect({error: device.error, boots: device.boots, calls: calls()}).toEqual({
+      error: `\`adb\` is neither in the Android SDK, at ${join(sdk, 'platform-tools', 'adb')}, nor on PATH, so thumbjar cannot find or boot a device. Install it with \`sdkmanager platform-tools\`, or set ANDROID_HOME to the Android SDK that has it.`,
+      boots: false,
+      calls: [],
+    })
   })
 
   test('fails with the emulator log when the emulator exits before it booted', async () => {

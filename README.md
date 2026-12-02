@@ -14,7 +14,7 @@ Rich text editors break on mobile keyboards in ways desktop tests never see. Gbo
 npm install --save-dev thumbjar vitest
 ```
 
-You need Node 24 or later, the Android SDK with `adb` and `emulator` on your `PATH`, and an API 36 Play Store emulator with Chrome and Gboard. See [docs/host.md](docs/host.md) for host setup.
+You need Node 24 or later, the Android SDK with `adb` and `emulator`, and an API 36 Play Store emulator with Chrome and Gboard. See [docs/host.md](docs/host.md) for host setup.
 
 ## A first test
 

@@ -5,7 +5,7 @@ thumbjar runs on Linux and macOS. It needs no GNU coreutils.
 ## What to install
 
 - Node 24 or later.
-- The Android SDK, with `adb` and `emulator` on your `PATH`.
+- The Android SDK, with its `platform-tools` (`adb`) and `emulator` packages. `thumbjar run` finds them in the SDK at `ANDROID_HOME` or `ANDROID_SDK_ROOT`, by default `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, else on your `PATH`. The other commands, such as `thumbjar prepare`, call `adb` from your `PATH`.
 - An API 36 Play Store system image. Play Store images come with Chrome and Gboard.
 
 `thumbjar run` boots the `thumbjar` AVD when no device is running, and closes it when the run ends. Create the AVD once from the API 36 Play Store image, for example on Apple Silicon:

@@ -31,7 +31,9 @@ If preparation fails, `run` exits with `1`. Otherwise it exits with the test sta
 
 1. `ANDROID_SERIAL`, when set. `adb devices` must list it as `device`, or `run` fails before any device work.
 2. A running emulator of the `thumbjar` AVD. With more than one, the first `adb devices` lists, and `run` says so.
-3. Otherwise `run` boots the `thumbjar` AVD with a window, `-no-snapshot -noaudio -no-boot-anim`, `-gpu swiftshader_indirect` on Apple Silicon, and `-port` set to the first console port from 5554 that `adb devices` does not list. It waits up to 360 seconds for the emulator to come online and finish booting, writes its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is not on `PATH` or the AVD does not exist.
+3. Otherwise `run` boots the `thumbjar` AVD with a window, `-no-snapshot -noaudio -no-boot-anim`, `-gpu swiftshader_indirect` on Apple Silicon, and `-port` set to the first console port from 5554 that `adb devices` does not list. It waits up to 360 seconds for the emulator to come online and finish booting, writes its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is in neither the Android SDK nor `PATH`, or the AVD does not exist.
+
+`run` uses the `adb` and `emulator` of the Android SDK at `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, and those on `PATH` only when the SDK has none. Every stage of the run, the preparation and the tests included, uses the same `adb`. Without `adb` in either place, `run` fails before any device work.
 
 `run` ignores every other device, and never closes a device it did not boot. It closes an emulator it booted when the run ends, whether the tests pass or fail, preparation fails, or you press Ctrl-C or send SIGTERM. It never talks to the emulator's console, which another emulator could hold, and only signals the process group it started, first SIGTERM, then SIGKILL, and checks that it is gone. If it is still running, `run` says so and exits with `1`.
 
