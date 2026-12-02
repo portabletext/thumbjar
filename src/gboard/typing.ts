@@ -219,14 +219,18 @@ function field(convert: () => string, fallback = UNPRINTABLE_ERROR): string {
   }
 }
 
-/** Open the page in Chrome, tap its field and wait until Gboard shows the keyboard's layout. */
+/**
+ * Open the page in Chrome, tap its field and wait until Gboard shows a layout. With `keyboard`, switch
+ * Gboard to that language's layout, and without it leave Gboard on the layout it opened on.
+ */
 export async function openKeyboard(
   name: string,
   {
     url: pageUrl,
     keyboard,
     out,
-  }: Pick<ResolvedRunOptions, 'url' | 'keyboard' | 'out'>,
+  }: Pick<ResolvedRunOptions, 'url' | 'out'> &
+    Partial<Pick<ResolvedRunOptions, 'keyboard'>>,
   connect: () => Promise<Device>,
   result: Record<string, unknown>,
   previousChrome?: string[],
@@ -359,10 +363,11 @@ export async function openKeyboard(
 
   writeArtifact(`${out}/${name}-keyboard.xml`, await device.dumpHierarchy())
   await device.screenshot(`${out}/${name}-keyboard`)
-  if (keyboard === 'ja') {
-    await ensureJapanese(device, name, out)
-  }
-  const labels = pySorted((await gboardKeys(device)).keys())
+  const keys =
+    keyboard === undefined
+      ? await gboardKeys(device)
+      : await ensureLanguage(device, keyboard, name, out)
+  const labels = pySorted(keys.keys())
   result.gboard_labels = labels
   phase(
     `keys found: ${labels.length} labels, sample ${pyRepr(labels.slice(0, 40))}`,
@@ -1078,7 +1083,7 @@ export async function gboardKeys(device: Device): Promise<Keys> {
   return keys
 }
 
-/** Wait until Gboard shows `wanted` after a tap that switches its layout. `ensureJapanese` checks the result. */
+/** Wait until Gboard shows `wanted` after a tap that switches its layout. `ensureLanguage` checks the result. */
 async function waitForKeyboardState(
   device: Device,
   wanted: KeyboardState,
@@ -1115,31 +1120,41 @@ async function tapKey(
   )
 }
 
-/** Gboard opens on English. Tap its language key until the Japanese layout shows. */
-export async function ensureJapanese(
+/** Gboard's key to its next language, by the English and Japanese labels its layouts give it. */
+export const LANGUAGE_KEY = /^(次の言語|next language|switch to|globe)/i
+
+const LANGUAGE_NAMES = {en: 'English', ja: 'Japanese'} as const
+
+/**
+ * Tap Gboard's language key until it shows `keyboard`'s layout, and return that layout's keys. Gboard
+ * opens on the language it showed last, so a run can find the other one's layout left by an earlier run.
+ */
+export async function ensureLanguage(
   device: Device,
+  keyboard: ResolvedRunOptions['keyboard'],
   name: string,
   out: string,
-): Promise<void> {
+): Promise<Keys> {
+  const language = LANGUAGE_NAMES[keyboard]
   for (let attempt = 0; attempt < 6; attempt++) {
     const keys = await gboardKeys(device)
-    if (isJapanese(keys.keys())) {
-      if (!keys.has('k') && !keys.has('K')) {
-        throw new Error(
-          `japanese layout is not romaji QWERTY, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
-        )
-      }
-      phase(`japanese layout active after ${attempt} switches`)
-      return
-    }
-    writeArtifact(
-      `${out}/${name}-lang-${attempt}.xml`,
-      await device.dumpHierarchy(),
-    )
     // Gboard v15 shows a "Japanese is now installed" banner over the keyboard. Its text mentions the
     // globe key, so close it first and only ever tap the language key itself.
     const banner = [...keys.keys()].filter((label) =>
       label.toLowerCase().startsWith('close the new language'),
+    )
+    if (!banner.length && isJapanese(keys.keys()) === (keyboard === 'ja')) {
+      if (keyboard === 'ja' && !keys.has('k') && !keys.has('K')) {
+        throw new Error(
+          `japanese layout is not romaji QWERTY, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
+        )
+      }
+      phase(`${language.toLowerCase()} layout active after ${attempt} switches`)
+      return keys
+    }
+    writeArtifact(
+      `${out}/${name}-lang-${attempt}.xml`,
+      await device.dumpHierarchy(),
     )
     if (banner.length) {
       phase('closing the new language banner')
@@ -1148,10 +1163,10 @@ export async function ensureJapanese(
       continue
     }
     const languageKeys = [...keys.keys()].filter((label) =>
-      /^(next language|switch to|globe)/i.test(label),
+      LANGUAGE_KEY.test(label),
     )
     phase(
-      `not japanese yet, language keys ${pyRepr(languageKeys)}, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
+      `not ${language.toLowerCase()} yet, language keys ${pyRepr(languageKeys)}, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
     )
     if (languageKeys.length) {
       await device.click(...keys.get(languageKeys[0]!)!)
@@ -1169,9 +1184,12 @@ export async function ensureJapanese(
         0.3,
       )
     }
-    await waitForKeyboardState(device, 'japanese-qwerty')
+    await waitForKeyboardState(
+      device,
+      keyboard === 'ja' ? 'japanese-qwerty' : 'other',
+    )
   }
-  throw new Error('could not switch Gboard to Japanese')
+  throw new Error(`could not switch Gboard to ${language}`)
 }
 
 /**

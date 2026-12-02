@@ -144,21 +144,24 @@ describe(openScratchKeyboard.name, () => {
     },
   )
 
-  test('leaves Gboard on the layout it opened on', async () => {
-    fake.foreground = 'com.android.chrome'
-    fake.opened = () => loadScratchPage()
-    const device = fakeDevice({dumps: [GBOARD_KEYS.englishWithLanguageKey]})
+  test.each(['englishWithLanguageKey', 'japanese'] as const)(
+    'leaves Gboard on the layout it opened on, %s',
+    async (layout) => {
+      fake.foreground = 'com.android.chrome'
+      fake.opened = () => loadScratchPage()
+      const device = fakeDevice({dumps: [GBOARD_KEYS[layout]]})
 
-    await openScratchKeyboard(
-      'https://example.test/textarea.html',
-      () => Promise.resolve(device.device),
-      process.env.THUMBJAR_OUT_DIR!,
-    )
+      await openScratchKeyboard(
+        'https://example.test/textarea.html',
+        () => Promise.resolve(device.device),
+        process.env.THUMBJAR_OUT_DIR!,
+      )
 
-    expect(fake.timeline.filter((entry) => entry.startsWith('tap'))).toEqual([
-      'tap 110,60',
-    ])
-  })
+      expect(fake.timeline.filter((entry) => entry.startsWith('tap'))).toEqual([
+        'tap 110,60',
+      ])
+    },
+  )
 })
 
 describe(scratchKeyboard.name, () => {

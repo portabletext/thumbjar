@@ -1934,6 +1934,27 @@ describe('the taps a failed test prints', () => {
   }, 60_000)
 })
 
+test('an English run switches Gboard off the Japanese layout an earlier run left', async () => {
+  expect(
+    await runSuite({
+      root,
+      file: 'src/fixtures/suites/english-after-japanese.ts',
+      setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+      testTimeout: 15_000,
+      provide: EN_CONTEXT,
+    }),
+  ).toEqual({
+    file: 'passed',
+    errors: [],
+    tests: [
+      {
+        name: 'Scenario: An English run types on the English layout when Gboard opens on Japanese from an earlier run',
+        state: 'passed',
+      },
+    ],
+  })
+}, 30_000)
+
 test('classified mistaps under runOnDevice', async () => {
   expect(
     await runSuite({
