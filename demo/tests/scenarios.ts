@@ -187,7 +187,9 @@ export function defineScenarios(
     )
   }
   for (const scenario of scenarios) {
-    test(`Scenario: ${editor}: ${scenario.name}`, async (context) => {
+    // `meta.screen` is for demo/screen-reporter.ts, the one-line-per-scenario view of demo/mac.sh.
+    const meta = {screen: {name: scenario.name, steps: scenario.steps}}
+    test(`Scenario: ${editor}: ${scenario.name}`, {meta}, async (context) => {
       const url = new URL(`http://localhost:8765/${editor}.html`)
       if (scenario.seed) {
         url.searchParams.set('seed', scenario.seed)
@@ -214,6 +216,9 @@ export function defineScenarios(
           error: error instanceof Error ? error.message : String(error),
         })
         throw error
+      }
+      if (context.task.meta.screen) {
+        context.task.meta.screen.text = run.text
       }
       const nested = nestedCompositions(run)
       writeResult({
