@@ -4,14 +4,7 @@ import {DEVICE_TEST_TIMEOUT_SECONDS} from '../device/budget.ts'
 
 const IOS_TEST_TIMEOUT_SECONDS = 1200
 
-export {
-  countDeviceTests,
-  deviceTestFileSeconds,
-  EMULATOR_BOOT_SECONDS,
-  FETCH_U2_JAR_WORST_SECONDS,
-  prepWorstSeconds,
-  runStepWorstSeconds,
-} from '../device/budget.ts'
+export {countDeviceTests, runStepWorstSeconds} from '../device/budget.ts'
 
 declare module 'vitest' {
   /**

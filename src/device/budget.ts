@@ -103,7 +103,7 @@ export const VITEST_STARTUP_SECONDS = 60
  * Cutting the run off earlier would stop Vitest before its last test times out and before thumbjar's setup
  * file can name a driver fault.
  *
- * @public
+ * @internal
  */
 export function deviceTestFileSeconds(testCount: number): number {
   return (
@@ -164,7 +164,7 @@ export const ENGLISH_WARMUP_KILL_SECONDS = 10
  * `DICTIONARY_LOAD_SECONDS` after the emulator came online, which the stages before it already cover, or
  * with one last read when they ran past it.
  *
- * @public
+ * @internal
  */
 export function prepWorstSeconds(keyboard: 'ja' | 'en'): number {
   const english =
@@ -237,7 +237,7 @@ export const U2_JAR_RETRY_SECONDS = 15
 /**
  * The longest `thumbjar fetch-u2-jar` runs: every download times out, with the waits between them.
  *
- * @public
+ * @internal
  */
 export const FETCH_U2_JAR_WORST_SECONDS =
   U2_JAR_ATTEMPTS * U2_JAR_ATTEMPT_SECONDS +
@@ -280,7 +280,7 @@ export const RUNNER_SETUP_SECONDS = 30
  * for each of the nine `execute` calls, an upper bound because the diagnostics share one deadline. A step cap below
  * this lets the CI system cut the step off before thumbjar can report why it ended.
  *
- * @internal
+ * @public
  */
 export function runStepWorstSeconds(
   keyboard: 'ja' | 'en',

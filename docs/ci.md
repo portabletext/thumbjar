@@ -157,13 +157,10 @@ These bounds assume adb processes exit after SIGKILL. When one does not, no late
 
 `thumbjar/vitest` exports the bounds for your own budgeting.
 
-- `deviceTestFileSeconds(testCount)` is the longest a test file of `testCount` tests runs, including Vitest startup and global setup.
 - `runStepWorstSeconds(keyboard, testCount)` is the longest one `thumbjar run` inside the emulator runner takes, the runner setup and boot wait included.
-- `prepWorstSeconds(keyboard)` is the longest preparing the device takes.
-- `FETCH_U2_JAR_WORST_SECONDS` is the longest the jar fetch takes.
 - `countDeviceTests(source)` counts the tests in a test file's source.
 
-`thumbjar run` uses `countDeviceTests` and `deviceTestFileSeconds` to cap the test stage. `countDeviceTests` counts `test(` and `test.fails(` calls at the start of a line. When that does not match what Vitest collects, for example with `test.for` or tests generated in a loop, declare the total, skipped tests included, and keep a collection test that checks the declaration against the count Vitest collects.
+`thumbjar run` counts the file's tests with `countDeviceTests` to cap the test stage. `countDeviceTests` counts `test(` and `test.fails(` calls at the start of a line. When that does not match what Vitest collects, for example with `test.for` or tests generated in a loop, declare the total, skipped tests included, and keep a collection test that checks the declaration against the count Vitest collects.
 
 ```ts
 // thumbjar-test-count: 13
