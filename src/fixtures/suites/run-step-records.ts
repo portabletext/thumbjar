@@ -1356,7 +1356,7 @@ test('Scenario: A candidate Gboard does not offer fails the step instead of comm
     ),
   }).toEqual({
     message: expect.stringMatching(
-      /^Gboard did not offer the candidate '今日' in step 1, candidates \[.*'きょう'.*\]\nSteps:\n {2}1\. compose: failed \(Error: Gboard did not offer the candidate '今日' in step 1, .*\), textAfter 'kyou', keys k y o u\n {2}2\. enter: skipped \(step 1 failed\), textAfter None, keys none$/,
+      /^Gboard did not offer the candidate '今日' in step 1 with 'kyou' composing, candidates \[.*'きょう'.*\]\nSteps:\n {2}1\. compose: failed \(Error: Gboard did not offer the candidate '今日' in step 1 with 'kyou' composing, .*\), textAfter 'kyou', keys k y o u\n {2}2\. enter: skipped \(step 1 failed\), textAfter None, keys none$/,
     ),
     run: {
       test: 'Scenario: A candidate Gboard does not offer fails the step instead of committing with Space',
