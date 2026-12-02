@@ -16,13 +16,12 @@ function version(name: string): string {
   return pkg.version
 }
 
-// Builds `src/slate.html`, `src/pte.html` and `src/plain.html` into `page/`, which `thumbjar serve` serves.
+// Builds `src/pte.html` into `page/`, which `thumbjar run` serves.
 export default defineConfig({
   root: src,
   base: './',
   plugins: [react()],
   define: {
-    __SLATE_REACT_VERSION__: JSON.stringify(version('slate-react')),
     __PTE_VERSION__: JSON.stringify(version('@portabletext/editor')),
   },
   build: {
@@ -31,11 +30,7 @@ export default defineConfig({
     sourcemap: true,
     minify: false,
     rollupOptions: {
-      input: {
-        slate: `${src}/slate.html`,
-        pte: `${src}/pte.html`,
-        plain: `${src}/plain.html`,
-      },
+      input: {pte: `${src}/pte.html`},
     },
   },
 })

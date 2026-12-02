@@ -3,24 +3,22 @@ import {deviceProject} from 'thumbjar/vitest'
 import {defineConfig} from 'vitest/config'
 
 /**
- * The Slate vs PTE comparison, run by `.github/workflows/demo.yml` from this directory with
- * `thumbjar run`. `slate.html`, `pte.html` and `plain.html` are built into `page/` by `npm run build`.
+ * The PTE demo, run from this directory with `npx thumbjar run tests/pte.<keyboard>.test.ts`.
+ * `npm run build` builds `src/pte.html` into `page/`, which `thumbjar run` serves.
  */
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   test: {
-    reporters:
-      process.env.GITHUB_ACTIONS === 'true'
-        ? ['default', 'github-actions']
-        : ['default'],
     projects: [
       deviceProject({
-        include: ['tests/*.test.ts'],
-        outDir: fileURLToPath(new URL('out', import.meta.url)),
-        pageUrl: 'http://localhost:8765/slate.html',
-        summaryFile: process.env.GITHUB_STEP_SUMMARY,
-        pageHint:
-          'Run `npm run build` in `demo/` and serve `demo/page` with `thumbjar serve`.',
+        keyboard: 'en',
+        page: 'page/pte.html',
+        include: ['tests/pte.en.test.ts'],
+      }),
+      deviceProject({
+        keyboard: 'ja',
+        page: 'page/pte.html',
+        include: ['tests/pte.ja.test.ts'],
       }),
     ],
   },

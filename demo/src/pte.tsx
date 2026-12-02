@@ -1,13 +1,15 @@
-// A minimal Portable Text Editor, wired to `recordInput` the way portabletext/editor's own Android page
-// (packages/editor/android/page/editor.tsx on `next`) does, with a `strong` decorator rendered as
-// `<strong>`.
+// A minimal Portable Text Editor with Markdown shortcuts (`# ` heading, `- ` bullet list, `**bold**`),
+// wired to `recordInput` the way portabletext/editor's own Android page
+// (packages/editor/android/page/editor.tsx on `next`) does. `getState` returns the editor value, which the
+// scenarios read block styles, list items and marks from (`value.ts`).
 import {
+  defineAnnotation,
   defineDecorator,
   defineSchema,
+  defineTextBlock,
   EditorProvider,
   PortableTextEditable,
   useEditor,
-  type RenderPlaceholderFunction,
 } from '@portabletext/editor'
 import {NodePlugin} from '@portabletext/editor/plugins'
 import {
@@ -15,21 +17,51 @@ import {
   getTextBlockText,
   isTextBlock,
 } from '@portabletext/editor/utils'
+import {MarkdownShortcutsPlugin} from '@portabletext/plugin-markdown-shortcuts'
 import {useEffect} from 'react'
 import {createRoot} from 'react-dom/client'
 import {recordInput} from 'thumbjar/page'
 import {big, fontSize, heading} from './big.ts'
-import {caretOffset, initialRuns, locate, settle} from './seed.ts'
+import {caretOffset, initialRuns, locate, MARK_DEFS, settle} from './seed.ts'
 
 const schemaDefinition = defineSchema({
-  styles: [{name: 'normal'}],
+  styles: [{name: 'normal'}, {name: 'h1'}],
+  lists: [{name: 'bullet'}],
   decorators: [{name: 'strong'}],
+  annotations: [{name: 'link', fields: [{name: 'href', type: 'string'}]}],
 })
 
 const nodes = [
+  defineTextBlock({
+    type: 'block',
+    render: ({attributes, children, node}) =>
+      node.style === 'h1' ? (
+        <h1 {...attributes} style={{margin: 0}}>
+          {children}
+        </h1>
+      ) : node.listItem === 'bullet' ? (
+        <div
+          {...attributes}
+          style={{display: 'list-item', marginLeft: '1.5em'}}
+        >
+          {children}
+        </div>
+      ) : (
+        <div {...attributes}>{children}</div>
+      ),
+  }),
   defineDecorator({
     type: 'strong',
     render: ({children}) => <strong>{children}</strong>,
+  }),
+  // Styled as a link rather than an `<a>`, so a tap on it never follows it.
+  defineAnnotation({
+    type: 'link',
+    render: ({children}) => (
+      <span style={{color: '#06c', textDecoration: 'underline'}}>
+        {children}
+      </span>
+    ),
   }),
 ]
 
@@ -37,29 +69,19 @@ const nodes = [
 let keyCount = 0
 const keyGenerator = () => `k${keyCount++}`
 
-// `placeholder=1` passes `renderPlaceholder` exactly as portabletext/editor's playground does
-// (apps/playground/src/editor.tsx), so its `Type something` span renders in the empty block.
-// `initial=none` starts the editor without `initialValue`, as the playground's editors start with an
-// undefined value, instead of with one empty block.
-const params = new URLSearchParams(location.search)
-const placeholder = params.get('placeholder') === '1'
-const noInitialValue = params.get('initial') === 'none'
-
-const renderPlaceholder: RenderPlaceholderFunction = () => (
-  <span className="text-gray-400 dark:text-gray-500">Type something</span>
-)
-
 const initialValue = [
   {
     _type: 'block',
     _key: keyGenerator(),
     style: 'normal',
-    markDefs: [],
-    children: initialRuns().map(({text, bold}) => ({
+    markDefs: MARK_DEFS.filter((def) =>
+      initialRuns().some((run) => run.marks.includes(def._key)),
+    ),
+    children: initialRuns().map(({text, marks}) => ({
       _type: 'span',
       _key: keyGenerator(),
       text,
-      marks: bold ? ['strong'] : [],
+      marks,
     })),
   },
 ]
@@ -88,7 +110,8 @@ function Probe() {
           if (!first || !isTextBlock(snapshot.context, first)) {
             throw new Error('No first text block')
           }
-          // `backward` lands an offset on a span boundary at the end of the earlier span, as the Slate page does.
+          // `backward` lands an offset on a span boundary at the end of the earlier span: offset 9 of the link seed
+          // sits at the end of the link.
           const point = blockOffsetToSpanSelectionPoint({
             snapshot,
             blockOffset: {path: [{_key: first._key}], offset},
@@ -160,18 +183,27 @@ function Probe() {
 function App() {
   return (
     <EditorProvider
-      initialConfig={
-        noInitialValue
-          ? {schemaDefinition, keyGenerator}
-          : {schemaDefinition, initialValue, keyGenerator}
-      }
+      initialConfig={{schemaDefinition, initialValue, keyGenerator}}
     >
       <NodePlugin nodes={nodes} />
+      <MarkdownShortcutsPlugin
+        boldDecorator={({context}) =>
+          context.schema.decorators.find((d) => d.name === 'strong')?.name
+        }
+        defaultStyle={({context}) =>
+          context.schema.styles.find((s) => s.name === 'normal')?.name
+        }
+        headingStyle={({context, props}) =>
+          context.schema.styles.find((s) => s.name === `h${props.level}`)?.name
+        }
+        unorderedList={({context}) =>
+          context.schema.lists.find((l) => l.name === 'bullet')?.name
+        }
+      />
       <Probe />
-      {big ? <h1 style={{fontSize: 28}}>{heading('pte')}</h1> : null}
+      {big ? <h1 style={{fontSize: 28}}>{heading()}</h1> : null}
       <PortableTextEditable
         style={{border: '1px solid #888', minHeight: '3em', fontSize}}
-        {...(placeholder ? {renderPlaceholder} : {})}
       />
     </EditorProvider>
   )

@@ -1,27 +1,40 @@
-/** One run of text in the first block, bold or not. */
-export type Run = {text: string; bold: boolean}
+import type {Seed} from './value.ts'
+
+/** One run of text in the first block, with the marks of `MARK_DEFS` or `strong`. */
+export type Run = {text: string; marks: string[]}
+
+/** The first block's annotations: the `link` seed links `docs`. */
+export const MARK_DEFS = [
+  {_type: 'link', _key: 'docs', href: 'https://www.portabletext.org/'},
+]
+
+const SEEDS: Record<Seed, Run[]> = {
+  x: [{text: 'x', marks: []}],
+  word: [{text: 'helloworld', marks: []}],
+  bold: [
+    {text: 'plain ', marks: []},
+    {text: 'bold', marks: ['strong']},
+    {text: ' plain', marks: []},
+  ],
+  link: [
+    {text: 'Read ', marks: []},
+    {text: 'docs', marks: ['docs']},
+  ],
+}
 
 /**
- * The first block's runs from the page's search params. `seed` wins over `prefix`, which thumbjar always
- * sets: `seed=bold` gives `plain ` + bold `bold` + ` plain`, `seed=word` gives `helloworld`.
+ * The first block's runs from the page's `seed` search param, which the scenarios set through
+ * `runOnDevice`'s `page` option. Without it the block is empty.
  */
 export function initialRuns(): Run[] {
-  const params = new URLSearchParams(location.search)
-  const seed = params.get('seed')
-  if (seed === 'bold') {
-    return [
-      {text: 'plain ', bold: false},
-      {text: 'bold', bold: true},
-      {text: ' plain', bold: false},
-    ]
+  const seed = new URLSearchParams(location.search).get('seed')
+  if (seed === null) {
+    return [{text: '', marks: []}]
   }
-  if (seed === 'word') {
-    return [{text: 'helloworld', bold: false}]
-  }
-  if (seed !== null) {
+  if (!(seed in SEEDS)) {
     throw new Error(`Unknown seed: ${seed}`)
   }
-  return [{text: params.get('prefix') ?? '', bold: false}]
+  return SEEDS[seed as Seed]
 }
 
 /**
