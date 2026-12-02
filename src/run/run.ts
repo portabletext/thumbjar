@@ -239,6 +239,7 @@ async function stages(
         out,
         '--booted',
         String(booted),
+        ...(device.reused ? ['--reused'] : []),
       ],
       {
         killAfter: PREP_KILL_SECONDS,

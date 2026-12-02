@@ -247,12 +247,14 @@ describe('chooseDevice', () => {
       error: device.error,
       notes: device.notes,
       boots: device.boots,
+      reused: device.reused,
       ...(await startAndClose(device, out)),
       calls: calls(),
     }).toEqual({
       error: undefined,
       notes: ['device: R5CT1234, from ANDROID_SERIAL'],
       boots: false,
+      reused: false,
       started: {serial: 'R5CT1234'},
       progress: [],
       closed: undefined,
@@ -282,7 +284,7 @@ describe('chooseDevice', () => {
     })
   })
 
-  test('reuses a running emulator of the thumbjar AVD, ignoring other devices, and never closes it', async () => {
+  test('reuses a running emulator of the thumbjar AVD, ignoring other devices, marks it reused and never closes it', async () => {
     const {out, calls} = fixture({
       devices: [
         {serial: 'R5CT1234', state: 'device'},
@@ -295,11 +297,13 @@ describe('chooseDevice', () => {
     expect({
       notes: device.notes,
       boots: device.boots,
+      reused: device.reused,
       ...(await startAndClose(device, out)),
       calls: calls(),
     }).toEqual({
       notes: ['device: reusing the running thumbjar emulator emulator-5558'],
       boots: false,
+      reused: true,
       started: {serial: 'emulator-5558'},
       progress: [],
       closed: undefined,

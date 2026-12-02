@@ -54,6 +54,49 @@ export function openScratchKeyboard(
   )
 }
 
+/**
+ * Open `pageUrl` in Chrome, raise Gboard on its field and switch it to Japanese, for the dictionary reload
+ * after Gboard was force-stopped. The URL carries its own `thumbjar` search parameter, as the check's does.
+ */
+export function raiseJapaneseKeyboard(
+  pageUrl: string,
+  connect: () => Promise<Device>,
+  out: string,
+): Promise<Device> {
+  return openKeyboard(
+    'dictionary-reload',
+    {
+      url: purposePageUrl(pageUrl, 'dictionary-reload'),
+      keyboard: 'ja',
+      out,
+    },
+    connect,
+    {},
+  )
+}
+
+const GBOARD_IME = `${GBOARD}/com.android.inputmethod.latin.LatinIME`
+
+/**
+ * Enable and select Gboard as the input method, then check Android names it as selected. Android drops a
+ * force-stopped input method's selection and may pick another enabled one in its place.
+ */
+export async function selectGboard(): Promise<void> {
+  await adb(['shell', 'ime', 'enable', GBOARD_IME], ADB_SECONDS)
+  await adb(['shell', 'ime', 'set', GBOARD_IME], ADB_SECONDS)
+  const selected = (
+    await adb(
+      ['shell', 'settings', 'get', 'secure', 'default_input_method'],
+      ADB_SECONDS,
+    )
+  ).trim()
+  if (selected !== GBOARD_IME) {
+    throw new Error(
+      `Gboard is not the selected keyboard after \`ime set ${GBOARD_IME}\`: Android selects ${pyRepr(selected)}`,
+    )
+  }
+}
+
 /** The `ScratchKeyboard` over `device`, the capture in `out` and the page's `window.__state`. */
 export function scratchKeyboard(device: Device, out: string): ScratchKeyboard {
   return {

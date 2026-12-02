@@ -148,11 +148,21 @@ export function captureFault(
     const oldest = earliest(capture.segments[first]!) - capture.header!.btime
     return `the main buffer had dropped ${stats.total - stats.now} of its ${stats.total} lines by the capture's first dump, so the capture may lack lines from boot on, its oldest kept line is from ${oldest.toFixed(1)}s after boot, so a load before then would not show`
   }
-  const segments = capture.segments
-    .slice(first)
-    .filter((segment) => segment.length > 0)
-  const read = new Set(segments[0]!.map((line) => line.text))
-  for (const segment of segments.slice(1)) {
+  return continuityFault(capture.segments.slice(first), now)
+}
+
+/**
+ * Why `segments`, the first of them a whole run of `main`'s lines, may lack a line logged after the first one
+ * began, or `undefined` when each restarted reader began on a line the capture already held and the last
+ * reader still wrote up to `now`, device time.
+ */
+function continuityFault(
+  segments: CaptureLine[][],
+  now: number,
+): string | undefined {
+  const held = segments.filter((segment) => segment.length > 0)
+  const read = new Set(held[0]!.map((line) => line.text))
+  for (const segment of held.slice(1)) {
     // A restarted reader dumps the buffer again from its oldest line, and the buffer holds an unbroken run
     // of lines, so when the capture already holds that oldest line nothing was lost in between.
     if (!read.has(segment[0]!.text)) {
@@ -162,11 +172,66 @@ export function captureFault(
       read.add(line.text)
     }
   }
-  const last = latest(segments.flat())
+  const last = latest(held.flat())
   if (now - last > CAPTURE_STALE_SECONDS) {
     return `the capture's last line is from ${(now - last).toFixed(0)}s ago, so its reader stopped`
   }
   return undefined
+}
+
+/**
+ * This boot's lines from the line with `marker` on, in each reader that holds it: every reader dumps `main`
+ * again from its oldest line, so it replays lines from before the marker, and only the lines after its own
+ * copy of the marker were logged after it, however close their timestamps. A reader that does not hold the
+ * marker contributes nothing: one that started before the marker was logged ended before it, and one that
+ * started after found it rotated out, so none of its lines can be shown to come after it. `segments` is
+ * `undefined` when no reader holds the marker, and `lost` counts readers after the first that holds it whose
+ * lines do not.
+ */
+function segmentsFrom(
+  capture: Capture,
+  bootId: string,
+  marker: string,
+): {segments: CaptureLine[][]; lost: number} | undefined {
+  if (capture.header === undefined || capture.header.bootId !== bootId) {
+    return undefined
+  }
+  const btime = capture.header.btime
+  const segments: CaptureLine[][] = []
+  let lost = 0
+  for (const segment of capture.segments) {
+    const start = segment.findIndex((line) => line.text.includes(marker))
+    if (start !== -1) {
+      segments.push(segment.slice(start).filter((line) => line.time >= btime))
+    } else if (segments.length > 0 && segment.length > 0) {
+      lost++
+    }
+  }
+  return segments.length === 0 ? undefined : {segments, lost}
+}
+
+/**
+ * Why the capture may lack a line logged after the line with `marker`, or `undefined` when it holds the
+ * marker and every line after it up to `now`, device time. Lines logd dropped before the marker do not matter.
+ */
+export function faultFrom(
+  capture: Capture,
+  bootId: string,
+  marker: string,
+  now: number,
+): string | undefined {
+  const header = headerFault(capture, bootId)
+  if (header !== undefined) {
+    return header
+  }
+  const from = segmentsFrom(capture, bootId, marker)
+  if (from === undefined) {
+    return 'the line thumbjar logged before it restarted Gboard never reached the capture, so it cannot show what Gboard logged after the restart'
+  }
+  if (from.lost > 0) {
+    return 'a reader restarted on a main buffer that no longer held the line thumbjar logged before it restarted Gboard, so none of its lines can be shown to come after the restart'
+  }
+  return continuityFault(from.segments, now)
 }
 
 // A capture holds a hundred thousand lines and more, too many to spread into `Math.max`.
@@ -197,13 +262,21 @@ export function bootLines(capture: Capture, bootId: string): CaptureLine[] {
   return capture.segments.flat().filter((line) => line.time >= btime)
 }
 
-/** This boot's lines that tell how Gboard's Japanese dictionary and its keyboard switches got on, each once. */
+/**
+ * This boot's lines that tell how Gboard's Japanese dictionary and its keyboard switches got on, each once,
+ * only those from the line with `from` on when given.
+ */
 export function dictionaryLines(
   capture: Capture,
   bootId: string,
+  from?: string,
 ): CaptureLine[] {
   const seen = new Set<string>()
-  return bootLines(capture, bootId).filter((line) => {
+  const lines =
+    from === undefined
+      ? bootLines(capture, bootId)
+      : (segmentsFrom(capture, bootId, from)?.segments.flat() ?? [])
+  return lines.filter((line) => {
     if (
       seen.has(line.text) ||
       !(
@@ -219,14 +292,16 @@ export function dictionaryLines(
 }
 
 /**
- * The prep's failure when the load line never came. Its first line leads with that, then names the Gboard
- * version, a fallback engine and cancelled dictionary downloads the boot logged, and why the capture may
- * also lack the line. The lines seen follow.
+ * The prep's failure when the load line never came, on this boot or, when `restarted`, after thumbjar
+ * restarted Gboard. Its first line leads with that, then names the Gboard version, a fallback engine and
+ * cancelled dictionary downloads among `lines`, and why the capture may also lack the line. The lines seen
+ * follow.
  */
 export function notLoadedMessage(
   gboardVersion: string,
   lines: CaptureLine[],
   captureFault: string | undefined,
+  restarted = false,
 ): string {
   const fallback = lines.some((line) =>
     line.text.includes('Fallback to minimal engine'),
@@ -242,8 +317,11 @@ export function notLoadedMessage(
         ]
       : []),
   ]
+  const lead = restarted
+    ? `Gboard's Japanese dictionary did not load after thumbjar restarted Gboard on this running emulator: Gboard ${gboardVersion} logged no \`data_loader.cc\` \`New data is loaded\` line for a \`mozcdata-<version>.data\` file after the restart, within ${DICTIONARY_LOAD_SECONDS}s of the run's start.`
+    : `Gboard's Japanese dictionary never loaded on this boot: Gboard ${gboardVersion} logged no \`data_loader.cc\` \`New data is loaded\` line for a \`mozcdata-<version>.data\` file within ${DICTIONARY_LOAD_SECONDS}s of boot.`
   return [
-    `Gboard's Japanese dictionary never loaded on this boot: Gboard ${gboardVersion} logged no \`data_loader.cc\` \`New data is loaded\` line for a \`mozcdata-<version>.data\` file within ${DICTIONARY_LOAD_SECONDS}s of boot.${logged.length === 0 ? '' : ` It ${logged.join(', and ')}.`}${captureFault === undefined ? '' : ` The capture may also lack the line: ${captureFault}.`}`,
+    `${lead}${logged.length === 0 ? '' : ` It ${logged.join(', and ')}.`}${captureFault === undefined ? '' : ` The capture may also lack the line: ${captureFault}.`}`,
     'Dictionary lines seen:',
     ...(lines.length === 0
       ? ['(none)']
@@ -272,11 +350,11 @@ export type WaitOutcome =
   | {kind: 'not-loaded'; captureFault: string | undefined}
 
 /**
- * Whether this boot's capture shows the dictionary loaded by `cutoff`, device time. A capture of another
- * boot or without a header fails at once. A dictionary file Gboard could not map is broken once
- * `MMAP_GRACE_SECONDS` to `now`, device time, passed with no load, or at the deadline, so a load Gboard
- * retries wins. Past the deadline the load is missing, with the reason a capture that could have missed the
- * line gives.
+ * Whether this boot's capture shows the dictionary loaded by `cutoff`, device time, counting only lines
+ * logged after the line with `after` when given. A capture of another boot or without a header fails at
+ * once. A dictionary file Gboard could not map is broken once `MMAP_GRACE_SECONDS` to `now`, device time,
+ * passed with no load, or at the deadline, so a load Gboard retries wins. Past the deadline the load is
+ * missing, with the reason a capture that could have missed the line gives.
  */
 export function waitOutcome(
   capture: Capture,
@@ -285,22 +363,31 @@ export function waitOutcome(
     now,
     deadlinePassed,
     cutoff = Infinity,
-  }: {bootId: string; now: number; deadlinePassed: boolean; cutoff?: number},
+    after,
+  }: {
+    bootId: string
+    now: number
+    deadlinePassed: boolean
+    cutoff?: number
+    after?: string
+  },
 ): WaitOutcome {
   const header = headerFault(capture, bootId)
   if (header !== undefined) {
     return {kind: 'capture-fault', reason: header}
   }
-  const line = bootLines(capture, bootId).find(
+  const lines =
+    after === undefined
+      ? bootLines(capture, bootId)
+      : (segmentsFrom(capture, bootId, after)?.segments.flat() ?? [])
+  const line = lines.find(
     (candidate) =>
       candidate.time <= cutoff && isDictionaryLoadLine(candidate.text),
   )
   if (line !== undefined) {
     return {kind: 'loaded', line}
   }
-  const broken = bootLines(capture, bootId).find((candidate) =>
-    isMmapFailureLine(candidate.text),
-  )
+  const broken = lines.find((candidate) => isMmapFailureLine(candidate.text))
   if (
     broken !== undefined &&
     (deadlinePassed || now - broken.time >= MMAP_GRACE_SECONDS)
@@ -310,7 +397,13 @@ export function waitOutcome(
   if (!deadlinePassed) {
     return {kind: 'waiting'}
   }
-  return {kind: 'not-loaded', captureFault: captureFault(capture, bootId, now)}
+  return {
+    kind: 'not-loaded',
+    captureFault:
+      after === undefined
+        ? captureFault(capture, bootId, now)
+        : faultFrom(capture, bootId, after, now),
+  }
 }
 
 /** What the dictionary wait reads: the boot capture, the device's boot id, clock and Gboard version, and the host's clock. */
@@ -335,15 +428,69 @@ export type WaitSource = {
  * dictionary file Gboard could not map, with no load in the 20 seconds after, is `broken`, which no longer
  * wait mends. A load that never came is `not-loaded`, so the prep can exit with its own status for both.
  */
-export async function waitForDictionary(
+export function waitForDictionary(
   source: WaitSource,
   booted: number,
-): Promise<
+): Promise<WaitResult> {
+  return readUntilLoaded(source, booted, undefined)
+}
+
+export type WaitResult =
   | {kind: 'loaded'; line: CaptureLine}
   | {kind: 'not-loaded'; reason: string}
   | {kind: 'broken'; reason: string}
   | {kind: 'failed'; reason: string}
-> {
+
+/** What the reload does to Gboard. `src/prepare/dictionary.ts` implements it over adb, uiautomator2 and CDP. */
+export type GboardRestart = {
+  /** Log a line of its own to `main` and return the text it holds, a marker no other line holds. */
+  markCapture(): Promise<string>
+  /** `am force-stop` Gboard, ending its process and the dictionary it holds. */
+  forceStop(): Promise<void>
+  /**
+   * Enable and select Gboard as the input method, and check Android took it. Android drops a force-stopped
+   * input method's selection and may pick another enabled one, voice typing on a Play image.
+   */
+  selectGboard(): Promise<void>
+  /** Raise Gboard on a page's field and switch it to Japanese, so Android starts it again and it loads its dictionary. */
+  raise(): Promise<void>
+}
+
+/**
+ * On an emulator thumbjar found running, restart Gboard and wait as `waitForDictionary` does, for a load
+ * logged after the restart. The boot's own load line may have left logd's buffer long before, and Gboard
+ * reports its dictionary nowhere else adb can read without root, so the proof is a load Gboard logs now.
+ * The marker goes to the log before the force-stop, so a load line after it is the new Gboard's, and a
+ * capture that dropped lines before the marker still shows it. Gboard is selected again after the
+ * force-stop, and once more on the way out of a reload that did not load.
+ */
+export async function reloadDictionary(
+  restart: GboardRestart,
+  source: WaitSource,
+  booted: number,
+): Promise<WaitResult> {
+  const marker = await restart.markCapture()
+  let outcome: WaitResult | undefined
+  try {
+    await restart.forceStop()
+    await restart.selectGboard()
+    await restart.raise()
+    outcome = await readUntilLoaded(source, booted, marker)
+    return outcome
+  } finally {
+    // Once Gboard was stopped, a reload that did not end in a load still leaves Gboard selected when it can,
+    // so later runs on this emulator keep a keyboard to type on.
+    if (outcome?.kind !== 'loaded') {
+      await restart.selectGboard().catch(() => {})
+    }
+  }
+}
+
+async function readUntilLoaded(
+  source: WaitSource,
+  booted: number,
+  marker: string | undefined,
+): Promise<WaitResult> {
   const deadline = booted + DICTIONARY_LOAD_SECONDS
   // The capture's lines carry device time and `booted` host time, so the deadline is moved onto the device's
   // clock once. The device reads its clock as a whole second at some host time between `hostBefore` and
@@ -373,6 +520,7 @@ export async function waitForDictionary(
         now: await source.deviceTime(),
         deadlinePassed,
         cutoff,
+        ...(marker === undefined ? {} : {after: marker}),
       })
       if (outcome.kind === 'loaded') {
         return outcome
@@ -391,8 +539,9 @@ export async function waitForDictionary(
           kind: 'not-loaded',
           reason: notLoadedMessage(
             await source.gboardVersion(),
-            dictionaryLines(capture, source.bootId),
+            dictionaryLines(capture, source.bootId, marker),
             outcome.captureFault,
+            marker !== undefined,
           ),
         }
       }
@@ -407,14 +556,15 @@ export async function waitForDictionary(
 
 /**
  * Whether this boot's capture holds the line with `marker`, and the first `RELOADED` line after the first
- * change to Japanese after that line, within one reader's lines. logd hands a reader `main`'s lines in the
- * order it took them, so only such a line was logged after the switch the marker precedes, however close
- * their timestamps.
+ * `event` line after that line, within one reader's lines. logd hands a reader `main`'s lines in the order
+ * it took them, so only such a line was logged after the event the marker precedes, however close their
+ * timestamps.
  */
 function reloadedAfter(
   capture: Capture,
   bootId: string,
   marker: string,
+  event: (line: string) => boolean,
 ): {marked: boolean; reloaded: CaptureLine | undefined} {
   const found: {marked: boolean; reloaded: CaptureLine | undefined} = {
     marked: false,
@@ -431,7 +581,7 @@ function reloadedAfter(
     }
     found.marked = true
     const switched = segment.findIndex(
-      (line, index) => index > start && isJapaneseEntryLine(line.text),
+      (line, index) => index > start && event(line.text),
     )
     if (switched === -1) {
       continue
@@ -470,7 +620,7 @@ export type Confirmation = {
   switch: 'to-japanese' | 'away-and-back'
   /** The marker logged to `main` immediately before the switch that brought Japanese. */
   marker: string
-  /** Whether the marker reached the capture. */
+  /** Whether the marker, or after the reload the restart's marker, reached the capture. */
   marked: boolean
   reloaded: CaptureLine | undefined
   labels: string[]
@@ -487,11 +637,14 @@ const STRIP_READS = 20
  * Switch Gboard to Japanese so it creates a Mozc session on the loaded dictionary, read `RELOADED` after
  * that switch, then type `kyou` in the scratch field, read the strip and delete the composition. A Japanese
  * keyboard that is already showing may hold a session created before the load, so it is switched away and
- * back.
+ * back. After the reload, `restart` is the marker logged before Gboard was restarted, and the `RELOADED`
+ * line read is the first after the restarted Gboard's load: that Gboard may have rebuilt its session on
+ * the load before the check began, and then logs no `RELOADED` for the switch.
  */
 export async function confirmDictionary(
   keyboard: ScratchKeyboard,
   bootId: string,
+  restart?: string,
 ): Promise<Confirmation> {
   let switchKind: Confirmation['switch'] = 'to-japanese'
   if (await keyboard.isJapanese()) {
@@ -502,16 +655,20 @@ export async function confirmDictionary(
   // switch's own.
   const marker = await keyboard.markCapture()
   await keyboard.switchToJapanese()
-  let found = reloadedAfter(await keyboard.capture(), bootId, marker)
+  const reloaded = (capture: Capture) =>
+    restart === undefined
+      ? reloadedAfter(capture, bootId, marker, isJapaneseEntryLine)
+      : reloadedAfter(capture, bootId, restart, isDictionaryLoadLine)
+  let found = reloaded(await keyboard.capture())
   for (
     let read = 1;
     read < RELOADED_READS && found.reloaded === undefined;
     read++
   ) {
     await keyboard.sleep(0.5)
-    found = reloadedAfter(await keyboard.capture(), bootId, marker)
+    found = reloaded(await keyboard.capture())
   }
-  const {marked, reloaded} = found
+  const {marked} = found
   const idle = await keyboard.dump()
   await keyboard.typeKyou()
   let labels: string[] = []
@@ -529,13 +686,14 @@ export async function confirmDictionary(
     switch: switchKind,
     marker,
     marked,
-    reloaded,
+    reloaded: found.reloaded,
     labels,
     text: field.text,
     open,
     failure: confirmationFailure({
       marked,
-      reloaded,
+      reloaded: found.reloaded,
+      restarted: restart !== undefined,
       labels,
       text: field.text,
       open,
@@ -569,17 +727,20 @@ export function composing(events: Array<{type: string}>): boolean {
 
 /**
  * Why the check after the dictionary load failed, or `undefined` when Gboard rebuilt its Mozc session on
- * the switch, offered a kanji conversion and left the field empty with no composition open.
+ * the switch, or after the reload on the restarted Gboard's load, offered a kanji conversion and left the
+ * field empty with no composition open.
  */
 function confirmationFailure({
   marked,
   reloaded,
+  restarted,
   labels,
   text,
   open,
 }: {
   marked: boolean
   reloaded: CaptureLine | undefined
+  restarted: boolean
   labels: string[]
   text: string | null
   open: boolean
@@ -587,11 +748,15 @@ function confirmationFailure({
   const problems: string[] = []
   if (!marked) {
     problems.push(
-      'the line marking the switch never reached the capture, so it cannot show what followed the switch',
+      restarted
+        ? 'the line thumbjar logged before it restarted Gboard never reached the capture, so it cannot show what Gboard logged after the restart'
+        : 'the line marking the switch never reached the capture, so it cannot show what followed the switch',
     )
   } else if (reloaded === undefined) {
     problems.push(
-      'no `Mozc engine reload status: RELOADED` line followed the switch to Japanese',
+      restarted
+        ? 'no `Mozc engine reload status: RELOADED` line followed the dictionary load after thumbjar restarted Gboard'
+        : 'no `Mozc engine reload status: RELOADED` line followed the switch to Japanese',
     )
   }
   if (kanjiCandidates(labels).length === 0) {

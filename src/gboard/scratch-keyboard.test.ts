@@ -6,7 +6,11 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {recordInput} from '../page.ts'
-import {openScratchKeyboard, scratchKeyboard} from './scratch-keyboard.ts'
+import {
+  openScratchKeyboard,
+  scratchKeyboard,
+  selectGboard,
+} from './scratch-keyboard.ts'
 
 const fake = vi.hoisted(() => ({
   window: undefined as (Window & typeof globalThis) | undefined,
@@ -17,6 +21,8 @@ const fake = vi.hoisted(() => ({
   opened: (_opens: number) => {},
   opens: 0,
   inputShown: true,
+  defaultIme: '',
+  imeCalls: [] as string[],
 }))
 
 vi.mock(import('../device/adb.ts'), async (importOriginal) => ({
@@ -30,6 +36,15 @@ vi.mock(import('../device/adb.ts'), async (importOriginal) => ({
     }
     if (args.includes('input_method')) {
       return Promise.resolve(fake.inputShown ? 'mInputShown=true' : '')
+    }
+    if (args[1] === 'ime') {
+      fake.imeCalls.push(args.slice(1).join(' '))
+      if (args[2] === 'set') {
+        fake.defaultIme = args[3]!
+      }
+    }
+    if (args.includes('default_input_method')) {
+      return Promise.resolve(`${fake.defaultIme}\n`)
     }
     if (args[1] === 'log') {
       fake.timeline.push(`mark ${args.at(-1)}`)
@@ -67,6 +82,8 @@ beforeEach(() => {
   fake.opens = 0
   fake.opened = () => {}
   fake.inputShown = true
+  fake.defaultIme = ''
+  fake.imeCalls = []
   vi.stubEnv(
     'THUMBJAR_OUT_DIR',
     mkdtempSync(join(tmpdir(), 'thumbjar-scratch-')),
@@ -238,6 +255,39 @@ describe(scratchKeyboard.name, () => {
         (entry) => entry.startsWith('tap') || entry.startsWith('mark'),
       ),
     ).toEqual([`mark ${marker}`, 'tap Next language'])
+  })
+})
+
+describe(selectGboard.name, () => {
+  const GBOARD_IME =
+    'com.google.android.inputmethod.latin/com.android.inputmethod.latin.LatinIME'
+
+  test('enables and selects Gboard when the force-stop left another keyboard selected, and checks it took', async () => {
+    fake.defaultIme =
+      'com.google.android.tts/com.google.android.apps.speech.tts.googletts.settings.asr.voiceime.VoiceInputMethodService'
+
+    await selectGboard()
+
+    expect({calls: fake.imeCalls, selected: fake.defaultIme}).toEqual({
+      calls: [`ime enable ${GBOARD_IME}`, `ime set ${GBOARD_IME}`],
+      selected: GBOARD_IME,
+    })
+  })
+
+  test('fails when Android still names another keyboard after the selection', async () => {
+    const adbImplementation = vi.mocked(adb).getMockImplementation()!
+    vi.mocked(adb).mockImplementation((args, timeout) =>
+      args.includes('default_input_method')
+        ? Promise.resolve('com.example.other/.Ime\n')
+        : adbImplementation(args, timeout),
+    )
+    try {
+      await expect(selectGboard()).rejects.toThrow(
+        `Gboard is not the selected keyboard after \`ime set ${GBOARD_IME}\`: Android selects 'com.example.other/.Ime'`,
+      )
+    } finally {
+      vi.mocked(adb).mockImplementation(adbImplementation)
+    }
   })
 })
 

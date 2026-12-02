@@ -30,11 +30,13 @@ GitHub action call internally. They are not for direct use and may change in any
 // fetch-u2-jar
 //     Download the uiautomator2 server jar unless the calling package's cache already holds it with its pinned
 //     hash, and check its hash before the emulator boots.
-// prepare --keyboard ja|en --page-url <url> [--out-dir out] [--booted <epoch seconds>]
+// prepare --keyboard ja|en --page-url <url> [--out-dir out] [--booted <epoch seconds>] [--reused]
 //     Prepare a booted emulator: keep Play Store from updating apps, wait out the post-boot ANR storm, set up
 //     Chrome and Gboard, add the Japanese layout for `--keyboard ja` and wait until Gboard has loaded its Japanese
 //     dictionary, at most 360 seconds after --booted, when the emulator came online, or after the prep started
-//     without it, check that <url> answers and reverse its port to the device when it is on localhost.
+//     without it, check that <url> answers and reverse its port to the device when it is on localhost. With
+//     --reused, for an emulator that was already running with Japanese set up, it restarts Gboard and waits for
+//     the load that restart logs, since the boot's own may have left the log long ago.
 // ci android run <file> [--config vitest.config.ts] [--port 8765]
 //     What the Android action runs inside the emulator runner: `thumbjar run` on adb's default device, the runner's
 //     emulator, never booting or closing one.
@@ -93,6 +95,7 @@ if (command === 'fetch-u2-jar') {
       'page-url': {type: 'string'},
       'out-dir': {type: 'string', default: 'out'},
       'booted': {type: 'string'},
+      'reused': {type: 'boolean'},
     },
   })
   if (
@@ -109,6 +112,7 @@ if (command === 'fetch-u2-jar') {
     port: localhostPort(values['page-url']) ?? '',
     out: resolve(values['out-dir']),
     booted: Number(values.booted ?? Math.floor(Date.now() / 1000)),
+    ...(values.reused ? {reused: true} : {}),
   })
 } else if (command === 'ci' && rest[0] === 'android' && rest[1] === 'run') {
   // The emulator runner boots the one emulator and closes it, so the run never boots one.
