@@ -8,13 +8,37 @@ thumbjar runs on Linux and macOS. It needs no GNU coreutils.
 - The Android SDK, with `adb` and `emulator` on your `PATH`.
 - An API 36 Play Store system image. Play Store images come with Chrome and Gboard.
 
-`thumbjar run` boots the `thumbjar` AVD when no device is running, and closes it when the run ends. Create the AVD once from the API 36 Play Store image, for example on Apple Silicon:
+`thumbjar run` boots the `thumbjar` AVD when no device is running, and closes it when the run ends. On macOS arm64 and Linux x86_64, [`thumbjar setup`](#thumbjar-setup) installs the emulator and image and creates the AVD. On another host, create it once yourself from the API 36 Play Store image, for example:
 
 ```sh
-avdmanager create avd --name thumbjar --package "system-images;android-36;google_apis_playstore;arm64-v8a" --device pixel_6
+avdmanager create avd --name thumbjar --package "system-images;android-36;google_apis_playstore;x86_64" --device pixel_6
 ```
 
-On x86_64, use the `x86_64` image instead. To run on a device you started yourself, set `ANDROID_SERIAL` to its serial, or name its AVD `thumbjar`. See [running.md](running.md#the-device).
+Use the image for your CPU, `arm64-v8a` or `x86_64`. To run on a device you started yourself, set `ANDROID_SERIAL` to its serial, or name its AVD `thumbjar`. See [running.md](running.md#the-device).
+
+## thumbjar setup
+
+```sh
+npx thumbjar setup
+npx thumbjar setup --api 35
+```
+
+On macOS on Apple Silicon (arm64) and Linux x86_64, `thumbjar setup` installs what the emulator needs into the Android SDK and creates the `thumbjar` AVD. It fails on any other host.
+
+First it checks for what it does not install, and lists everything missing with the command that installs it:
+
+- Java 17 or later, which `sdkmanager` and `avdmanager` need. It runs the Java in `JAVA_HOME`, or else `java` on your `PATH`.
+- The Android SDK command-line tools, `sdkmanager` and `avdmanager`, from `cmdline-tools/latest/bin` in the SDK, or else from your `PATH` when they belong to that SDK. `avdmanager` finds system images only in its own SDK, so setup fails when the ones on your `PATH` belong to another. Homebrew's `android-commandlinetools` keeps its SDK in `$(brew --prefix)/share/android-commandlinetools`: to use it, set `ANDROID_HOME` to that directory.
+
+The SDK is `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux. Then it installs, in this order:
+
+1. With `sdkmanager`: `platform-tools` and the Play Store system image for the API level (`--api`, 36 by default) and your CPU, `system-images;android-36;google_apis_playstore;arm64-v8a` on a Mac and `…;x86_64` on Linux. `sdkmanager` asks you to accept any licence you have not yet accepted. The image is about 1.5 GB.
+2. Emulator 37.2.12, build `16428233`, the build the [Android action](ci.md#the-pinned-emulator) pins, once its archive's size and SHA-256 match the pin. It replaces any other emulator build in the SDK, and setup registers it with the SDK as `emulator` 37.2.12 so `avdmanager` can create AVDs on it. A later `sdkmanager --install emulator` sees a newer emulator and replaces it; run setup again to put the pinned build back.
+3. The `thumbjar` AVD: the `pixel_6` profile on that image, with 4096 MB of RAM, 4 cores and a 512 MB heap, as in CI. It reads `ANDROID_AVD_HOME`, else `~/.android/avd`.
+
+Last, it checks that `adb` and `emulator` are on your `PATH`, and when one is not, prints the line that puts the SDK's `platform-tools` or `emulator` directory on it.
+
+Each item already in place prints `✓` and is left as it is, so running it again changes nothing. An existing `thumbjar` AVD on another image is not changed: setup fails and tells you to delete it with `avdmanager delete avd --name thumbjar` and run setup again.
 
 ## Linux
 
