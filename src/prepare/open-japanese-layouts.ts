@@ -42,3 +42,19 @@ export async function openJapaneseLayouts(
     )
   }
 }
+
+/**
+ * Whether Gboard's enabled subtypes in `dumpsys input_method` output hold 日本語（QWERTY） and no other
+ * Japanese layout, the state Japanese setup leaves.
+ */
+export function japaneseQwertyOnly(dumpsys: string): boolean {
+  const japanese = new Set(
+    Array.from(
+      dumpsys.matchAll(
+        /ImeSubtypeListItem\{mImeName=Gboard mSubtypeName=(日本語.*?) mSubtypeIndex=/gu,
+      ),
+      (match) => match[1],
+    ),
+  )
+  return japanese.size === 1 && japanese.has('日本語（QWERTY）')
+}
