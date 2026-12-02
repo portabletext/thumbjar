@@ -573,7 +573,7 @@ ${vitestConfig([deviceProject('en', 'tests/en.test.ts', {page: 'dist/development
     ).toEqual({
       status: 0,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
         'run/tests vitest.config.ts en android/tests/en.test.ts',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
@@ -1228,7 +1228,7 @@ describe('thumbjar run with a device check that never completes', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
         'run/tests vitest.android.config.ts en android/tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
@@ -1257,7 +1257,7 @@ describe('thumbjar run with a device check that never completes', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
         'run/tests vitest.android.config.ts en android/tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
@@ -1527,7 +1527,7 @@ describe('thumbjar run on the device it chooses', () => {
     })
   })
 
-  test('reuses a running emulator, writing BOOTED at the start as before, and leaves it running', async () => {
+  test('reuses a running emulator, writing BOOTED at the start as before, tells the prep it reused it, and leaves it running', async () => {
     const device = fakeDevice({boots: false})
     const result = await controlledRun({
       file: 'android/tests/en.test.ts',
@@ -1544,7 +1544,7 @@ describe('thumbjar run on the device it chooses', () => {
       timing: result.timing,
     }).toEqual({
       status: 0,
-      prep: 'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+      prep: 'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
       events: [
         'start',
         'prepare ANDROID_SERIAL=emulator-5554',
@@ -1840,7 +1840,7 @@ exec ${shellString(process.execPath)} ${shellString(main)} "$@"
             .split('\n')
             .map((call) =>
               call
-                .replace(/ --booted \d+$/, ' --booted BOOTED')
+                .replace(/ --booted \d+( --reused)?$/, ' --booted BOOTED$1')
                 .replaceAll(`${directory}/`, ''),
             )
         : [],
@@ -2305,6 +2305,7 @@ function fakeDevice(
         : ['device: reusing the running thumbjar emulator emulator-5554'],
       ...(options.error === undefined ? {} : {error: options.error}),
       boots,
+      reused: !boots,
       start: (out, signal, note) => {
         signal.throwIfAborted()
         events.push('start')
@@ -2568,7 +2569,10 @@ async function controlledRun(
               .slice(1)
               .join(' ')
               .replace(out, 'android/out')
-              .replace(/ --booted (?!1700000000$)\d+$/, ' --booted BOOTED')}`,
+              .replace(
+                / --booted (?!1700000000( --reused)?$)\d+( --reused)?$/,
+                ' --booted BOOTED$2',
+              )}`,
           )
           if (options.prepFailure !== undefined) {
             appendFileSync(

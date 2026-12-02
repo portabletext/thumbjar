@@ -25,6 +25,11 @@ export type Device = {
   /** Whether `start` boots the AVD, so the device's boot time is known only after it. */
   boots: boolean
   /**
+   * Whether the device is a `thumbjar` emulator that was already running, which an earlier run may have prepared
+   * long ago, so its boot's log lines may be gone.
+   */
+  reused: boolean
+  /**
    * Boots the AVD when `boots`, writing its output to `emulator.log` in `out`, and resolves once Android finished
    * booting with the serial to give adb and when the emulator came online, in epoch seconds. Rejects with a
    * `DeviceError` when it cannot. Without `boots` it resolves at once with the serial chosen, or none for adb's own
@@ -78,10 +83,12 @@ export async function chooseDevice(
     serial: string | undefined,
     notes: string[],
     adb?: string,
+    reused = false,
   ): Device => ({
     notes,
     ...(adb === undefined ? {} : {adb}),
     boots: false,
+    reused,
     start: () => Promise.resolve({serial}),
     close: () => Promise.resolve(undefined),
   })
@@ -129,6 +136,7 @@ export async function chooseDevice(
           : `device: reusing the running ${AVD} emulator ${first}`,
       ],
       adb,
+      true,
     )
   }
   let child: ChildProcess | undefined
@@ -140,6 +148,7 @@ export async function chooseDevice(
     notes: [],
     adb,
     boots: true,
+    reused: false,
     start: async (out, signal, note) => {
       const emulator = androidTool('emulator', platform)
       const command = emulator.path

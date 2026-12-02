@@ -1,0 +1,60 @@
+CAPTURE boot_id=5b0e2f7c-81d4-4c3a-a6e9-2f4d7c1b9e30 btime=1796255340
+CAPTURE_SEGMENT seed
+--------- beginning of main
+         1796256120.381  3687  3687 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():149 entry: en-US, source: GLOBE_KEY
+         1796256120.381  3687  3687 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():163 switchSubtype(en-US)
+         1796256120.383  3687  3687 I GoogleInputMethodService: GoogleInputMethodService.onCurrentInputMethodEntryChanged():2285 onCurrentInputMethodEntryChanged(): imeDefsChanged=true, entryLanguageVariantChanged=true, keyboardContextChanged=true
+         1796256120.384  3687  3687 I KeyboardModeManager: KeyboardModeManager.onCurrentInputMethodEntryChanged():1400 Reload data for context change
+         1796256215.902  6380  6380 I thumbjar: thumbjar-prep-restart-0f6c2d1e-9a4b-4e57-b3c8-71d2e5a9f046
+         1796256216.331  6406  6449 E native  : E0000 00:00:1796256216.331373    6449 mozcjni.cc:114] j_data_file_path is null.  Fallback to minimal engine.
+         1796256216.356  6406  6406 I GoogleInputMethodService: GoogleInputMethodService.onCurrentInputMethodEntryChanged():2285 onCurrentInputMethodEntryChanged(): imeDefsChanged=true, entryLanguageVariantChanged=true, keyboardContextChanged=true
+         1796256216.359  6406  6406 I KeyboardModeManager: KeyboardModeManager.onCurrentInputMethodEntryChanged():1400 Reload data for context change
+         1796256216.392  6406  6437 I DownloadManager: DownloadManager.downloadInternal():412 Download for __MOZCPACK_mozcmain_ja_JP scheduled with params DownloadParams{allowMetered=true, requireCharging=false, foreground=true, immediately=true, priority=0}
+         1796256216.392  6406  6437 I DownloadManager: DownloadManager.startDownload():495 start download of __MOZCPACK_mozcmain_ja_JP
+         1796256216.392  6406  6437 I DownloadManager: DownloadManager.downloadInternal():412 Download for __MOZCPACK_mozcspellchecker_ja_JP scheduled with params DownloadParams{allowMetered=false, requireCharging=false, foreground=false, immediately=false, priority=0}
+         1796256216.425  6406  6406 I DownloadManager: DownloadManager.startDownload():495 start download of __MOZCPACK_mozcspellchecker_ja_JP
+         1796256217.410  6406  6490 I DownloadManager: DownloadManager$3.onProgress():514 Downloading __MOZCPACK_mozcmain_ja_JP with size 24136268
+         1796256217.499  6406  6490 I DownloadManager: DownloadManager$3.onProgress():514 Downloading __MOZCPACK_mozcspellchecker_ja_JP with size 5099185
+         1796256218.052  6406  6406 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():149 entry: ja-JP, source: GLOBE_KEY
+         1796256218.052  6406  6406 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():163 switchSubtype(ja-JP)
+         1796256218.063  6406  6406 I GoogleInputMethodService: GoogleInputMethodService.onCurrentInputMethodEntryChanged():2285 onCurrentInputMethodEntryChanged(): imeDefsChanged=true, entryLanguageVariantChanged=true, keyboardContextChanged=true
+         1796256218.067  6406  6406 I KeyboardModeManager: KeyboardModeManager.onCurrentInputMethodEntryChanged():1400 Reload data for context change
+         1796256224.246  6406  6456 I DownloadManager: DownloadManager$3.onProgress():514 Downloading __MOZCPACK_mozcspellchecker_ja_JP with size 8422761
+         1796256224.247  6406  6456 I DownloadManager: DownloadManager$3.onProgress():514 Downloading __MOZCPACK_mozcmain_ja_JP with size 28083484
+         1796256224.303  6406  6456 E MDD     : LogUtil.e():137 FileGroupManager downloadFileGroup __MOZCPACK_mozcmain_ja_JP com.google.android.inputmethod.latin can't finish!
+         1796256224.304  6406  6456 E DownloadManager: DownloadManager.startDownload():531 error downloading __MOZCPACK_mozcmain_ja_JP
+         1796256224.304  6406  6456 E DownloadManager: mxs: Failed to download file group __MOZCPACK_mozcmain_ja_JP
+         1796256224.304  6406  6456 I DownloadManager: DownloadManager.startDownload():542 Retry download filegroup __MOZCPACK_mozcmain_ja_JP 1/3
+         1796256224.304  6406  6456 I DownloadManager: DownloadManager.startDownload():495 start download of __MOZCPACK_mozcmain_ja_JP
+         1796256224.304  6406  6456 E MDD     : mxs: Failed to download file group __MOZCPACK_mozcmain_ja_JP
+         1796256224.304  6406  6456 E MDD     : LogUtil.e():137 FileGroupManager downloadFileGroup __MOZCPACK_mozcspellchecker_ja_JP com.google.android.inputmethod.latin can't finish!
+         1796256224.305  6406  6456 E DownloadManager: DownloadManager.startDownload():531 error downloading __MOZCPACK_mozcspellchecker_ja_JP
+         1796256224.305  6406  6456 E DownloadManager: mxs: Failed to download file group __MOZCPACK_mozcspellchecker_ja_JP
+         1796256224.305  6406  6456 I DownloadManager: DownloadManager.startDownload():542 Retry download filegroup __MOZCPACK_mozcspellchecker_ja_JP 1/3
+         1796256224.305  6406  6456 I DownloadManager: DownloadManager.startDownload():495 start download of __MOZCPACK_mozcspellchecker_ja_JP
+         1796256224.305  6406  6456 E MDD     : mxs: Failed to download file group __MOZCPACK_mozcspellchecker_ja_JP
+         1796256224.659  6406  6490 I DownloadManager: DownloadManager$3.onProgress():514 Downloading __MOZCPACK_mozcmain_ja_JP with size 31693313
+         1796256225.056  6406  6490 I DownloadManager: DownloadManager$4.onSuccess():564 download for __MOZCPACK_mozcmain_ja_JP is finished with files # mxp@642b3713
+         1796256225.056  6406  6449 I native  : I0000 00:00:1796256225.056262    6449 data_loader.cc:89] New request is registered: id=3983773701106910051 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796110422724/mozcdata-24.20241006.9.data
+         1796256225.057  6406  6531 I native  : I0000 00:00:1796256225.057167    6531 data_loader.cc:186] Building a new module: id=3983773701106910051 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796110422724/mozcdata-24.20241006.9.data
+         1796256225.061  6406  6531 I native  : I0000 00:00:1796256225.061224    6531 data_loader.cc:121] New data is loaded: id=3983773701106910051 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796110422724/mozcdata-24.20241006.9.data
+         1796256231.539  6406  6461 I DownloadManager: DownloadManager$3.onProgress():514 Downloading __MOZCPACK_mozcspellchecker_ja_JP with size 23638103
+         1796256231.552  6406  6461 E MDD     : LogUtil.e():137 FileGroupManager downloadFileGroup __MOZCPACK_mozcspellchecker_ja_JP com.google.android.inputmethod.latin can't finish!
+         1796256231.553  6406  6461 E DownloadManager: DownloadManager.startDownload():531 error downloading __MOZCPACK_mozcspellchecker_ja_JP
+         1796256231.553  6406  6461 E DownloadManager: mxs: Failed to download file group __MOZCPACK_mozcspellchecker_ja_JP
+         1796256231.553  6406  6461 I DownloadManager: DownloadManager.startDownload():542 Retry download filegroup __MOZCPACK_mozcspellchecker_ja_JP 2/3
+         1796256231.553  6406  6461 I DownloadManager: DownloadManager.startDownload():495 start download of __MOZCPACK_mozcspellchecker_ja_JP
+         1796256231.553  6406  6461 E MDD     : mxs: Failed to download file group __MOZCPACK_mozcspellchecker_ja_JP
+         1796256231.869  6406  6490 I DownloadManager: DownloadManager$3.onProgress():514 Downloading __MOZCPACK_mozcspellchecker_ja_JP with size 27519669
+         1796256232.053  6406  6461 I DownloadManager: DownloadManager$4.onSuccess():564 download for __MOZCPACK_mozcspellchecker_ja_JP is finished with files # mxp@d3c36948
+         1796256232.910  6406  6449 I SessionExecutor: SessionExecutor$ExecutorMainCallback.ensureSession():515 Mozc engine reload status: RELOADED
+         1796256233.540  6631  6631 I thumbjar: thumbjar-check-3e8a1f20-5c7d-4b96-8e14-a0f9d2c6b851
+         1796256233.612  6406  6406 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():149 entry: en-US, source: GLOBE_KEY
+         1796256233.612  6406  6406 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():163 switchSubtype(en-US)
+         1796256233.623  6406  6406 I GoogleInputMethodService: GoogleInputMethodService.onCurrentInputMethodEntryChanged():2285 onCurrentInputMethodEntryChanged(): imeDefsChanged=true, entryLanguageVariantChanged=true, keyboardContextChanged=true
+         1796256233.627  6406  6406 I KeyboardModeManager: KeyboardModeManager.onCurrentInputMethodEntryChanged():1400 Reload data for context change
+         1796256234.029  6406  6406 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():149 entry: ja-JP, source: GLOBE_KEY
+         1796256234.030  6406  6406 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():163 switchSubtype(ja-JP)
+         1796256234.033  6406  6406 I GoogleInputMethodService: GoogleInputMethodService.onCurrentInputMethodEntryChanged():2285 onCurrentInputMethodEntryChanged(): imeDefsChanged=true, entryLanguageVariantChanged=true, keyboardContextChanged=true
+         1796256234.034  6406  6406 I KeyboardModeManager: KeyboardModeManager.onCurrentInputMethodEntryChanged():1400 Reload data for context change
+CAPTURE_STATS main total=34492/34492 now=7601/7601

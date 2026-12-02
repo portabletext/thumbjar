@@ -21,7 +21,7 @@ describe('dictionary.ts', () => {
     expect({status: result.status, stderr: result.stderr}).toEqual({
       status: 1,
       stderr:
-        'DICTIONARY FAILED: usage: node dist/prepare/dictionary.js wait <outdir> <booted> | check <outdir> <page url>\n',
+        'DICTIONARY FAILED: usage: node dist/prepare/dictionary.js wait <outdir> <booted> | reload <outdir> <booted> <page url> | check <outdir> <page url> [marker]\n',
     })
   })
 })

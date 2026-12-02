@@ -516,6 +516,99 @@ describe('prepare.sh', () => {
     })
   })
 
+  test('on an emulator it did not boot whose Japanese this setup just added, waits for the dictionary the new layout downloads, as on a fresh boot, without restarting Gboard', async () => {
+    expect(
+      await prepare({keyboard: 'ja', playStore: 'disabled', reused: true}),
+    ).toEqual({
+      status: 0,
+      calls: [
+        'adb shell getprop sys.boot_completed',
+        'adb shell cat /proc/sys/kernel/random/boot_id',
+        'adb shell echo $(date +%s) $(cat /proc/uptime)',
+        'adb logcat -G 16M -b main',
+        'adb logcat -d -v epoch -b main',
+        'adb logcat -S -b main',
+        'adb shell settings put global hide_error_dialogs 1',
+        'adb shell pm disable-user --user 0 com.android.vending',
+        'adb shell pm list packages -d com.android.vending',
+        ...SETTLE_AND_DIAGNOSE,
+        ...DEVICE_SETTINGS,
+        'node setup-ja.js out',
+        'node dictionary.js wait out 1793515010',
+        'node dictionary.js check out http://localhost:8765/editor.html',
+        ...SERVE,
+      ],
+      phases: [
+        'boot capture',
+        'self-update block: disabling com.android.vending succeeded, pm list packages -d lists it',
+        'settle start',
+        'settle done after 0s quiet=30',
+        'diagnose start',
+        'chrome flags',
+        'soft keyboard',
+        'japanese setup',
+        'japanese setup rc=0',
+        'japanese dictionary wait',
+        'japanese dictionary wait rc=0',
+        'japanese dictionary check',
+        'japanese dictionary check rc=0',
+        'logcat',
+        'http ok',
+      ],
+      captureHeader:
+        'CAPTURE boot_id=62cd1ade-9b02-4723-ba9e-2749dda3d074 btime=1793514968',
+    })
+  })
+
+  test('on an emulator it did not boot whose Japanese an earlier run set up, reloads Gboard’s dictionary in place of the boot wait, then checks it, and logs that it restarted Gboard', async () => {
+    expect(
+      await prepare({
+        keyboard: 'ja',
+        playStore: 'disabled',
+        reused: true,
+        setup: 'already set up',
+      }),
+    ).toEqual({
+      status: 0,
+      calls: [
+        'adb shell getprop sys.boot_completed',
+        'adb shell cat /proc/sys/kernel/random/boot_id',
+        'adb shell echo $(date +%s) $(cat /proc/uptime)',
+        'adb logcat -G 16M -b main',
+        'adb logcat -d -v epoch -b main',
+        'adb logcat -S -b main',
+        'adb shell settings put global hide_error_dialogs 1',
+        'adb shell pm disable-user --user 0 com.android.vending',
+        'adb shell pm list packages -d com.android.vending',
+        ...SETTLE_AND_DIAGNOSE,
+        ...DEVICE_SETTINGS,
+        'node setup-ja.js out',
+        'node dictionary.js reload out 1793515010 http://localhost:8765/editor.html',
+        'node dictionary.js check out http://localhost:8765/editor.html thumbjar-prep-restart-1',
+        ...SERVE,
+      ],
+      phases: [
+        'boot capture',
+        'self-update block: disabling com.android.vending succeeded, pm list packages -d lists it',
+        'settle start',
+        'settle done after 0s quiet=30',
+        'diagnose start',
+        'chrome flags',
+        'soft keyboard',
+        'japanese setup',
+        'japanese setup rc=0',
+        'japanese dictionary reload: restarting Gboard on this running emulator',
+        'japanese dictionary wait rc=0',
+        'japanese dictionary check',
+        'japanese dictionary check rc=0',
+        'logcat',
+        'http ok',
+      ],
+      captureHeader:
+        'CAPTURE boot_id=62cd1ade-9b02-4723-ba9e-2749dda3d074 btime=1793514968',
+    })
+  })
+
   test('fails the prep with the wait’s own reason, leading with the dictionary that never loaded, exits 3 for it, and neither checks it nor serves the page', async () => {
     expect(
       await prepare({
@@ -924,8 +1017,11 @@ type PrepareOptions = {
     | 'capture fault'
     | 'exits 3 without reason'
     | 'check fails'
-  setup?: 'exits 3'
+  /** `already set up`: the setup found Japanese an earlier run had added, and logged so. */
+  setup?: 'exits 3' | 'already set up'
   reverseList?: 'exits 3'
+  /** Whether `thumbjar run` reused an emulator it found running rather than one booted for the run. */
+  reused?: boolean
   /** When `getprop sys.boot_completed` first prints `1`, from the first read unless given; `hangs` never answers. */
   boot?: 'after 3 reads' | 'never' | 'hangs'
   /** What an earlier prep left in `out/ja-dictionary.log`, written before this prep runs. */
@@ -979,7 +1075,7 @@ esac
     `#!/usr/bin/env bash
 echo "node $(basename "$1") \${*:2}" >> ${calls}
 case "$(basename "$1") $2" in
-  "setup-ja.js out") ${options.setup === 'exits 3' ? 'exit 3' : ''} ;;
+  "setup-ja.js out") ${options.setup === 'exits 3' ? 'exit 3' : options.setup === 'already set up' ? "echo 'JA_SETUP already set up'" : ''} ;;
   "dictionary.js wait")
   ${dictionaryWaitAnswer(options.dictionary)}
   ;;
@@ -1414,7 +1510,16 @@ async function controlledPrepare(
           if (args[0] === 'setup-ja.js' && settings.setup === 'exits 3') {
             status = 3
           }
-          if (args[0] === 'dictionary.js' && args[1] === 'wait') {
+          if (
+            args[0] === 'setup-ja.js' &&
+            settings.setup === 'already set up'
+          ) {
+            stdout = 'JA_SETUP already set up\n'
+          }
+          if (
+            args[0] === 'dictionary.js' &&
+            (args[1] === 'wait' || args[1] === 'reload')
+          ) {
             if (settings.dictionary === 'never') {
               status = 3
               stderr = `DICTIONARY FAILED: ${NEVER_LOADED}\nDictionary lines seen:\n1793515060.365  1756  4711 E native  : Fallback to minimal engine.\n`
@@ -1424,7 +1529,7 @@ async function controlledPrepare(
             } else if (settings.dictionary === 'exits 3 without reason') {
               status = 3
             } else {
-              stdout = 'DICTIONARY loaded 120.1s after boot\n'
+              stdout = `${args[1] === 'reload' ? 'DICTIONARY restart marker thumbjar-prep-restart-1\n' : ''}DICTIONARY loaded 120.1s after boot\n`
             }
           }
           if (
@@ -1473,6 +1578,7 @@ async function controlledPrepare(
           : 'http://localhost:8765/editor.html',
         port: http ? '' : '8765',
         booted: 1793515010,
+        ...(settings.reused ? {reused: true} : {}),
       },
       {
         node: 'node',

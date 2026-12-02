@@ -102,6 +102,8 @@ export async function prepare(
     pageUrl: string
     port: string
     booted: number
+    /** Whether the device is an emulator `thumbjar run` found running, whose boot's log lines may be gone. */
+    reused?: boolean
   },
   dependencies: {
     node?: string
@@ -113,8 +115,8 @@ export async function prepare(
     deadline?: number
   } = {},
 ): Promise<number> {
-  const {keyboard, out, pageUrl, port, booted} = options
-  const env = deviceEnvironment(options)
+  const {keyboard, out, pageUrl, port, booted, reused = false} = options
+  const env = deviceEnvironment({keyboard, out, pageUrl, port, booted})
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {...options, env})
   mkdirSync(out, {recursive: true})
@@ -490,6 +492,7 @@ export async function prepare(
         )
         if (keyboard === 'ja') {
           log('japanese setup')
+          const setupStart = read(join(out, 'ja-setup.log')).length
           const setup = await node(
             dependencies.setup ?? entry('prepare/setup-ja'),
             [out],
@@ -508,23 +511,42 @@ export async function prepare(
               prepDeadlines.dictionaryLoad -
               Math.floor(Date.now() / 1000),
           )
-          log('japanese dictionary wait')
+          // On an emulator an earlier run set up, the boot's load line may have left logd's buffer long before
+          // this run, so the prep restarts Gboard and waits for the load the restart logs. A layout this setup
+          // just added downloads its dictionary now, logging a load the wait sees, and a restart would kill
+          // the download.
+          const reload =
+            reused &&
+            read(join(out, 'ja-setup.log'))
+              .subarray(setupStart)
+              .toString()
+              .split('\n')
+              .includes('JA_SETUP already set up')
+          log(
+            reload
+              ? 'japanese dictionary reload: restarting Gboard on this running emulator'
+              : 'japanese dictionary wait',
+          )
           const earlier = read(join(out, 'ja-dictionary.log')).length
           const wait = await node(
             dependencies.dictionary ?? entry('prepare/dictionary'),
-            ['wait', out, String(booted)],
+            reload
+              ? ['reload', out, String(booted), pageUrl]
+              : ['wait', out, String(booted)],
             waitSeconds + prepDeadlines.dictionaryWait.seconds,
             prepDeadlines.dictionaryWait.killAfter,
             'ja-dictionary.log',
             signal,
           )
           log(`japanese dictionary wait rc=${wait.status}`)
+          const waitLog = read(join(out, 'ja-dictionary.log'))
+            .subarray(earlier)
+            .toString()
+            .split('\n')
           if (wait.status !== 0) {
-            const reason = read(join(out, 'ja-dictionary.log'))
-              .subarray(earlier)
-              .toString()
-              .split('\n')
-              .find((line) => line.startsWith('DICTIONARY FAILED: '))
+            const reason = waitLog.find((line) =>
+              line.startsWith('DICTIONARY FAILED: '),
+            )
             if (!reason) {
               return fail(
                 'japanese dictionary wait gave no reason, see ja-dictionary.log',
@@ -538,7 +560,15 @@ export async function prepare(
           log('japanese dictionary check')
           const check = await node(
             dependencies.dictionary ?? entry('prepare/dictionary'),
-            ['check', out, pageUrl],
+            // After the reload, the check reads Gboard's session from the restart on, by the reload's own marker.
+            [
+              'check',
+              out,
+              pageUrl,
+              ...waitLog
+                .filter((line) => line.startsWith('DICTIONARY restart marker '))
+                .map((line) => line.slice('DICTIONARY restart marker '.length)),
+            ],
             prepDeadlines.dictionaryCheck.seconds,
             prepDeadlines.dictionaryCheck.killAfter,
             'ja-dictionary.log',

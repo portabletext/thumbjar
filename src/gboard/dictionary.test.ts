@@ -5,6 +5,7 @@ import {
   dictionaryLines,
   notLoadedMessage,
   parseCapture,
+  reloadDictionary,
   waitForDictionary,
   waitOutcome,
   type Capture,
@@ -313,6 +314,275 @@ describe(waitForDictionary.name, () => {
   })
 })
 
+describe(reloadDictionary.name, () => {
+  // An emulator an earlier run booted and loaded the dictionary on, `run` reusing it 1793454600, host time.
+  // logd had dropped the boot's load line by the capture's first dump, as on the reused emulator that
+  // waited 360 seconds for it.
+  const RUN_START = 1793454600
+  const RESTART_MARKER =
+    'thumbjar-prep-restart-0b6a3e2c-1d4f-4a8e-9c7b-5e2d1f0a3b4c'
+  const markerLine = `         ${RUN_START + 29}.400  4242  4242 I thumbjar: ${RESTART_MARKER}`
+  const loadAt = (seconds: number) =>
+    LOAD_LINE.replace('1793453688.106', `${RUN_START + seconds}.106`)
+      .replaceAll('1793453688', `${RUN_START + seconds}`)
+      .replaceAll('  1749  ', '  6120  ')
+  const rotated = (lines: string[]) =>
+    [
+      `CAPTURE boot_id=${BOOT_ID} btime=1793453503`,
+      'CAPTURE_SEGMENT seed',
+      '--------- beginning of main',
+      `         ${RUN_START - 300}.000  1253  1485 D SatelliteController: iisInCarrierRoamingNbIotNtn: satellite is disabled`,
+      'CAPTURE_STATS main total=2654321/34394 now=548812/7361',
+      `CAPTURE_SEGMENT start ${RUN_START + 2}`,
+      '--------- beginning of main',
+      `         ${RUN_START - 300}.000  1253  1485 D SatelliteController: iisInCarrierRoamingNbIotNtn: satellite is disabled`,
+      ...lines,
+    ].join('\n')
+
+  function fakeRestart(actions: string[]) {
+    return {
+      markCapture: () => {
+        actions.push('mark')
+        return Promise.resolve(RESTART_MARKER)
+      },
+      forceStop: () => {
+        actions.push('force-stop gboard')
+        return Promise.resolve()
+      },
+      selectGboard: () => {
+        actions.push('select gboard')
+        return Promise.resolve()
+      },
+      raise: () => {
+        actions.push('raise gboard')
+        return Promise.resolve()
+      },
+    }
+  }
+
+  test('restarts Gboard and takes the load it logs after the restart, seconds later, though the capture lost the load from boot', async () => {
+    const actions: string[] = []
+    const source = fakeWaitSource({
+      start: RUN_START + 28,
+      loadsAt: RUN_START + 32,
+      capture: rotated([markerLine, loadAt(32)]),
+    })
+
+    expect({
+      outcome: await reloadDictionary(
+        fakeRestart(actions),
+        source.source,
+        RUN_START,
+      ),
+      actions,
+      readsUntil: source.hostTime() - RUN_START,
+    }).toEqual({
+      outcome: {
+        kind: 'loaded',
+        line: {time: RUN_START + 32.106, text: loadAt(32)},
+      },
+      actions: ['mark', 'force-stop gboard', 'select gboard', 'raise gboard'],
+      readsUntil: 32,
+    })
+  })
+
+  test('takes no load logged before the restart, and names the restart when none came after it by the deadline', async () => {
+    const source = fakeWaitSource({
+      start: RUN_START + 28,
+      loadsAt: Infinity,
+      capture: rotated([loadAt(10), markerLine]),
+    })
+
+    const outcome = await reloadDictionary(
+      fakeRestart([]),
+      source.source,
+      RUN_START,
+    )
+
+    expect({
+      kind: outcome.kind,
+      reason:
+        outcome.kind === 'not-loaded'
+          ? outcome.reason.split('\n')[0]
+          : undefined,
+      readsUntil: source.hostTime() - RUN_START,
+    }).toEqual({
+      kind: 'not-loaded',
+      reason:
+        "Gboard's Japanese dictionary did not load after thumbjar restarted Gboard on this running emulator: Gboard 15.1.08.726012951-preload-x86_64 logged no `data_loader.cc` `New data is loaded` line for a `mozcdata-<version>.data` file after the restart, within 360s of the run's start. The capture may also lack the line: the capture's last line is from 331s ago, so its reader stopped.",
+      readsUntil: 360,
+    })
+  })
+
+  test('selects Gboard again on its way out when no load came after the restart, so later runs keep a usable keyboard', async () => {
+    const actions: string[] = []
+    const source = fakeWaitSource({
+      start: RUN_START + 28,
+      loadsAt: Infinity,
+      capture: rotated([markerLine]),
+    })
+
+    const outcome = await reloadDictionary(
+      fakeRestart(actions),
+      source.source,
+      RUN_START,
+    )
+
+    expect({kind: outcome.kind, actions}).toEqual({
+      kind: 'not-loaded',
+      actions: [
+        'mark',
+        'force-stop gboard',
+        'select gboard',
+        'raise gboard',
+        'select gboard',
+      ],
+    })
+  })
+
+  test('still tries to select Gboard when raising it fails after the force-stop, and fails with the raise', async () => {
+    const actions: string[] = []
+    const source = fakeWaitSource({
+      start: RUN_START + 28,
+      loadsAt: Infinity,
+      capture: rotated([markerLine]),
+    })
+    const restart = {
+      ...fakeRestart(actions),
+      raise: () => {
+        actions.push('raise gboard')
+        return Promise.reject(new Error('no IME window after the tap'))
+      },
+    }
+
+    await expect(
+      reloadDictionary(restart, source.source, RUN_START),
+    ).rejects.toThrow('no IME window after the tap')
+    expect(actions).toEqual([
+      'mark',
+      'force-stop gboard',
+      'select gboard',
+      'raise gboard',
+      'select gboard',
+    ])
+  })
+
+  test('names a marker that never reached the capture, so nothing after the restart can be read', async () => {
+    const source = fakeWaitSource({
+      start: RUN_START + 28,
+      loadsAt: Infinity,
+      capture: rotated([loadAt(10)]),
+    })
+
+    const outcome = await reloadDictionary(
+      fakeRestart([]),
+      source.source,
+      RUN_START,
+    )
+
+    expect(
+      outcome.kind === 'not-loaded' ? outcome.reason.split('\n') : outcome,
+    ).toEqual([
+      "Gboard's Japanese dictionary did not load after thumbjar restarted Gboard on this running emulator: Gboard 15.1.08.726012951-preload-x86_64 logged no `data_loader.cc` `New data is loaded` line for a `mozcdata-<version>.data` file after the restart, within 360s of the run's start. The capture may also lack the line: the line thumbjar logged before it restarted Gboard never reached the capture, so it cannot show what Gboard logged after the restart.",
+      'Dictionary lines seen:',
+      '(none)',
+    ])
+  })
+
+  test('fails 20 seconds after the restart logged a dictionary file Gboard could not map and no load followed', async () => {
+    const failure = mmapFailure
+      .split('\n')
+      .find((line) => line.includes('MMAP_FAILURE'))!
+      .replace('1796246545.559', `${RUN_START + 32}.559`)
+    const source = fakeWaitSource({
+      start: RUN_START + 28,
+      loadsAt: RUN_START + 32,
+      capture: rotated([markerLine, failure]),
+    })
+
+    const outcome = await reloadDictionary(
+      fakeRestart([]),
+      source.source,
+      RUN_START,
+    )
+
+    expect({
+      kind: outcome.kind,
+      reason:
+        outcome.kind === 'broken' ? outcome.reason.split('\n')[0] : undefined,
+      readsUntil: source.hostTime() - RUN_START,
+    }).toEqual({kind: 'broken', reason: MMAP_REASON, readsUntil: 54})
+  })
+})
+
+describe('the reload on a capture whose readers replay the main buffer', () => {
+  // Each reader dumps `main` again from its oldest line, so a reader started after the restart replays the
+  // load from before it. Only lines after a reader's own copy of the marker count.
+  const BTIME = 1793453503
+  const MARKER_TEXT =
+    'thumbjar-prep-restart-7d1e2f3a-4b5c-4d6e-8f70-112233445566'
+  const marker = `         1793454629.400  4242  4242 I thumbjar: ${MARKER_TEXT}`
+  const loadAt = (time: number) =>
+    LOAD_LINE.replace('1793453688.106', `${time}.106`).replaceAll(
+      '1793453688',
+      `${time}`,
+    )
+  const oldLoad = loadAt(1793454610)
+  const newLoad = loadAt(1793454632)
+  const later = `         1793454640.000  1253  1485 D SatelliteController: iisInCarrierRoamingNbIotNtn: satellite is disabled`
+  const segments = (...readers: string[][]) =>
+    parseCapture(
+      [
+        `CAPTURE boot_id=${BOOT_ID} btime=${BTIME}`,
+        ...readers.flatMap((lines, index) => [
+          index === 0
+            ? 'CAPTURE_SEGMENT seed'
+            : `CAPTURE_SEGMENT start ${1793454600 + index}`,
+          '--------- beginning of main',
+          ...lines,
+        ]),
+      ].join('\n'),
+    )
+  const outcome = (capture: Capture, deadlinePassed: boolean) =>
+    waitOutcome(capture, {
+      bootId: BOOT_ID,
+      now: 1793454650,
+      deadlinePassed,
+      after: MARKER_TEXT,
+    })
+
+  test('takes no load from two readers that both replay the load before the marker', () => {
+    const capture = segments([oldLoad, marker, later], [oldLoad, marker, later])
+
+    expect([outcome(capture, false), outcome(capture, true)]).toEqual([
+      {kind: 'waiting'},
+      {kind: 'not-loaded', captureFault: undefined},
+    ])
+  })
+
+  test('takes a load after the marker in the second reader, past the load it replays from before the marker', () => {
+    expect(
+      outcome(
+        segments([oldLoad, marker], [oldLoad, marker, newLoad, later]),
+        false,
+      ),
+    ).toEqual({kind: 'loaded', line: {time: 1793454632.106, text: newLoad}})
+  })
+
+  test('takes nothing from a reader whose dump no longer holds the marker, and names it as a gap', () => {
+    const capture = segments([oldLoad, marker], [newLoad, later])
+
+    expect([outcome(capture, false), outcome(capture, true)]).toEqual([
+      {kind: 'waiting'},
+      {
+        kind: 'not-loaded',
+        captureFault:
+          'a reader restarted on a main buffer that no longer held the line thumbjar logged before it restarted Gboard, so none of its lines can be shown to come after the restart',
+      },
+    ])
+  })
+})
+
 describe('the dictionary wait on a sampled device clock', () => {
   // `adb shell date +%s` gives a whole device second, read between two host readings, `booted` 1000.
   test.each([
@@ -535,6 +805,131 @@ describe(confirmDictionary.name, () => {
     })
   })
 })
+
+// The capture of a check that followed a reload on a reused emulator, its lines from `ja-dictionary.log`
+// on the device: the restarted Gboard loaded and logged `RELOADED` before the check began, and logged no
+// `RELOADED` for the check's own switch. The header, the logd statistics and the two markers are made up.
+const RELOAD_BOOT_ID = '5b0e2f7c-81d4-4c3a-a6e9-2f4d7c1b9e30'
+const reloadCapture = fixture('boot-logcat-reload.txt')
+const RESTART_MARKER =
+  'thumbjar-prep-restart-0f6c2d1e-9a4b-4e57-b3c8-71d2e5a9f046'
+const CHECK_MARKER = 'thumbjar-check-3e8a1f20-5c7d-4b96-8e14-a0f9d2c6b851'
+const DEVICE_RELOADED = reloadCapture
+  .split('\n')
+  .find((line) => line.includes('RELOADED'))!
+
+describe('the check after the reload', () => {
+  test('passes on the device’s capture, whose restarted Gboard logged `RELOADED` after its load and before the check', async () => {
+    const confirmation = await confirmDictionary(
+      checkKeyboard(reloadCapture),
+      RELOAD_BOOT_ID,
+      RESTART_MARKER,
+    )
+
+    expect({
+      marked: confirmation.marked,
+      reloaded: confirmation.reloaded,
+      failure: confirmation.failure,
+    }).toEqual({
+      marked: true,
+      reloaded: {time: 1796256232.91, text: DEVICE_RELOADED},
+      failure: undefined,
+    })
+  })
+
+  test('fails when no `RELOADED` followed the restarted Gboard’s load, even with a kanji candidate', async () => {
+    const confirmation = await confirmDictionary(
+      checkKeyboard(reloadCapture.replace(`${DEVICE_RELOADED}\n`, '')),
+      RELOAD_BOOT_ID,
+      RESTART_MARKER,
+    )
+
+    expect({
+      marked: confirmation.marked,
+      reloaded: confirmation.reloaded,
+      failure: confirmation.failure,
+    }).toEqual({
+      marked: true,
+      reloaded: undefined,
+      failure:
+        'no `Mozc engine reload status: RELOADED` line followed the dictionary load after thumbjar restarted Gboard',
+    })
+  })
+
+  test('fails a `RELOADED` from before the restarted Gboard’s load, the minimal engine’s', async () => {
+    const load = reloadCapture
+      .split('\n')
+      .find((line) => line.includes('data_loader.cc:121'))!
+    const confirmation = await confirmDictionary(
+      checkKeyboard(
+        reloadCapture
+          .replace(`${DEVICE_RELOADED}\n`, '')
+          .replace(load, `${DEVICE_RELOADED}\n${load}`),
+      ),
+      RELOAD_BOOT_ID,
+      RESTART_MARKER,
+    )
+
+    expect(confirmation.reloaded).toBeUndefined()
+  })
+
+  test('fails when only an earlier run’s restart, still in the buffer, was followed by its load and `RELOADED`', async () => {
+    const lines = reloadCapture.replace(`${DEVICE_RELOADED}\n`, '').split('\n')
+    const marker = lines.findIndex((line) => line.includes(RESTART_MARKER))
+    const earlierRun = [
+      lines[marker]!.replace(RESTART_MARKER, 'thumbjar-prep-restart-earlier'),
+      lines.find((line) => line.includes('data_loader.cc:121'))!,
+      DEVICE_RELOADED,
+    ].map((line) => line.replace('17962562', '17962560'))
+    lines.splice(marker, 0, ...earlierRun)
+
+    const confirmation = await confirmDictionary(
+      checkKeyboard(lines.join('\n')),
+      RELOAD_BOOT_ID,
+      RESTART_MARKER,
+    )
+
+    expect(confirmation.reloaded).toBeUndefined()
+  })
+
+  test('still fails the same capture by the boot rule, which wants `RELOADED` after the check’s own switch', async () => {
+    const confirmation = await confirmDictionary(
+      checkKeyboard(reloadCapture),
+      RELOAD_BOOT_ID,
+    )
+
+    expect(confirmation.failure).toEqual(
+      'no `Mozc engine reload status: RELOADED` line followed the switch to Japanese',
+    )
+  })
+})
+
+/** The check's keyboard on a Japanese Gboard whose capture is `text` throughout, and whose strip offers kanji for kyou. */
+function checkKeyboard(text: string): ScratchKeyboard {
+  let typed = false
+  return {
+    isJapanese: () => Promise.resolve(true),
+    leaveJapanese: () => Promise.resolve(),
+    switchToJapanese: () => Promise.resolve(),
+    markCapture: () => Promise.resolve(CHECK_MARKER),
+    capture: () => Promise.resolve(parseCapture(text)),
+    dump: () =>
+      Promise.resolve(
+        fixture(typed ? 'ja-strip-kanji.xml' : 'ja-keyboard.xml'),
+      ),
+    typeKyou: () => {
+      typed = true
+      return Promise.resolve()
+    },
+    deleteComposition: () => Promise.resolve(),
+    field: () =>
+      Promise.resolve({
+        text: '',
+        events: [{type: 'compositionstart'}, {type: 'compositionend'}],
+      }),
+    sleep: () => Promise.resolve(),
+  }
+}
 
 function fixture(name: string): string {
   return readFileSync(new URL(`../fixtures/${name}`, import.meta.url), 'utf8')
