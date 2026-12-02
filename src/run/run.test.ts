@@ -26,6 +26,7 @@ import {
 } from '../device/budget.ts'
 import {processAlive} from '../process.test-support.ts'
 import * as processes from '../process.ts'
+import {DeviceError, type Device} from './device.ts'
 import {run} from './run.ts'
 
 vi.mock('node:child_process', async (importOriginal) => ({
@@ -104,6 +105,8 @@ registerHooks({load(url,context,next){if(url.endsWith('/bin.ts') && ['serve','pr
         join(bin, 'adb'),
         `#!${process.execPath}
 const fs=require('node:fs')
+if(process.argv.slice(2).join(' ')==='devices'){console.log('List of devices attached\\nemulator-5554\\tdevice');process.exit(0)}
+if(process.argv.slice(2).join(' ')==='-s emulator-5554 emu avd name'){console.log('thumbjar');process.exit(0)}
 if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON.stringify(pids)},'logcat '+process.pid+' '+process.ppid+'\\n');setInterval(()=>{},1000)}
 `,
       )
@@ -573,6 +576,7 @@ ${vitestConfig([deviceProject('en', 'tests/en.test.ts', {page: 'dist/development
         'adb exec-out screencap -p',
       ],
       phases: [
+        'device: reusing the running thumbjar emulator emulator-5554',
         'http server',
         `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
         'tests rc=0',
@@ -1228,6 +1232,7 @@ describe('thumbjar run with a device check that never completes', () => {
         'adb exec-out screencap -p',
       ],
       phases: [
+        'device: reusing the running thumbjar emulator emulator-5554',
         'http server',
         `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
         'tests rc=1',
@@ -1256,6 +1261,7 @@ describe('thumbjar run with a device check that never completes', () => {
         'adb exec-out screencap -p',
       ],
       phases: [
+        'device: reusing the running thumbjar emulator emulator-5554',
         'http server',
         `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
         'tests rc=1',
@@ -1291,6 +1297,247 @@ test('logs a missing consumer Vitest and completes the failed-stage diagnostics'
     timing: ['BOOTED', 'CHECKED device', 'DONE'],
     reason: "Unable to start Vitest: Cannot find module 'vitest/node'",
     diagnostics: true,
+  })
+})
+
+describe('thumbjar run on the device it chooses', () => {
+  const PREPARE_BOOTED =
+    'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
+
+  test('boots the emulator after reading the config, writes BOOTED and passes --booted at its boot, runs every stage on its serial, and closes it after a pass', async () => {
+    const device = fakeDevice()
+    expect(
+      await controlledRun({
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device,
+      }),
+    ).toEqual({
+      status: 0,
+      calls: [
+        PREPARE_BOOTED,
+        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'adb logcat -d -b crash',
+        'adb shell dumpsys activity exit-info com.android.chrome',
+        'adb exec-out screencap -p',
+      ],
+      events: [
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'tests ANDROID_SERIAL=emulator-5556',
+        'adb logcat ANDROID_SERIAL=emulator-5556',
+        'adb shell ANDROID_SERIAL=emulator-5556',
+        'adb exec-out ANDROID_SERIAL=emulator-5556',
+        'close',
+      ],
+      phases: [
+        'device: emulator-5556 booted in 20s',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      timing: ['BOOTED at 1700000000', 'CHECKED skipped', 'DONE'],
+    })
+  })
+
+  test('closes the emulator it booted after a test failure, keeping the test stage status', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      device,
+    })
+    expect({
+      status: result.status,
+      events: result.events!.at(-1),
+      closed: result.phases.at(-1),
+    }).toEqual({
+      status: 1,
+      events: 'close',
+      closed: 'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+    })
+  })
+
+  test('closes the emulator it booted after a failed prep', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 1,
+      tests: 0,
+      getState: 'device',
+      device,
+    })
+    expect({status: result.status, events: result.events}).toEqual({
+      status: 1,
+      events: ['start', 'prepare ANDROID_SERIAL=emulator-5556', 'close'],
+    })
+  })
+
+  test('closes the emulator it booted when SIGINT stops the tests', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device,
+      },
+      {stopAt: 'tests', signal: 'SIGINT'},
+    )
+    expect({
+      status: result.status,
+      events: result.events,
+      closed: result.phases.at(-1),
+      timing: result.timing,
+    }).toEqual({
+      status: 1,
+      events: [
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'tests ANDROID_SERIAL=emulator-5556',
+        'close',
+      ],
+      closed: 'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      timing: ['BOOTED at 1700000000'],
+    })
+  }, 15_000)
+
+  test('closes the emulator it booted when SIGTERM stops the tests', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device,
+      },
+      {stopAt: 'tests', signal: 'SIGTERM'},
+    )
+    expect({status: result.status, last: result.events!.at(-1)}).toEqual({
+      status: 1,
+      last: 'close',
+    })
+  }, 15_000)
+
+  test.each([[['SIGINT']], [['SIGINT', 'SIGINT']], [['SIGTERM']]] as const)(
+    'exits nonzero after passing tests when %j arrives while it closes the emulator it booted, and completes the close',
+    async (signals) => {
+      const device = fakeDevice({signalsDuringClose: [...signals]})
+      const result = await controlledRun({
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device,
+      })
+      expect({
+        status: result.status,
+        last: result.events!.at(-1),
+        closed: result.phases.at(-1),
+      }).toEqual({
+        status: 1,
+        last: 'close',
+        closed: 'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      })
+    },
+  )
+
+  test('exits nonzero after passing tests when the emulator it booted survives the close, and says so', async () => {
+    const device = fakeDevice({closes: false})
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device,
+    })
+    expect({status: result.status, last: result.phases.at(-1)}).toEqual({
+      status: 1,
+      last: 'DEVICE NOT CLOSED: the thumbjar emulator emulator-5556 (pid 42) is still running',
+    })
+  })
+
+  test('reuses a running emulator, writing BOOTED at the start as before, and leaves it running', async () => {
+    const device = fakeDevice({boots: false})
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device,
+    })
+    expect({
+      status: result.status,
+      prep: result.calls[0],
+      events: result.events,
+      phases: result.phases,
+      timing: result.timing,
+    }).toEqual({
+      status: 0,
+      prep: 'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+      events: [
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5554',
+        'tests ANDROID_SERIAL=emulator-5554',
+        'adb logcat ANDROID_SERIAL=emulator-5554',
+        'adb shell ANDROID_SERIAL=emulator-5554',
+        'adb exec-out ANDROID_SERIAL=emulator-5554',
+        'close',
+      ],
+      phases: [
+        'device: reusing the running thumbjar emulator emulator-5554',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+      ],
+      timing: ['BOOTED', 'CHECKED skipped', 'DONE'],
+    })
+  })
+
+  test('fails before any device work, naming what is missing, when there is nothing to run on', async () => {
+    const missing = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({startError: 'there is no thumbjar AVD to boot'}),
+    })
+    const serial = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({
+        boots: false,
+        error: 'ANDROID_SERIAL is foo, but `adb devices` does not list it',
+      }),
+    })
+    expect([missing, serial]).toEqual([
+      {
+        status: 1,
+        calls: [],
+        events: ['start', 'close'],
+        phases: ['PREP FAILED: there is no thumbjar AVD to boot'],
+        timing: ['CHECKED skipped'],
+      },
+      {
+        status: 1,
+        calls: [],
+        events: ['close'],
+        phases: [
+          'device: reusing the running thumbjar emulator emulator-5554',
+          'PREP FAILED: ANDROID_SERIAL is foo, but `adb devices` does not list it',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped'],
+      },
+    ])
   })
 })
 
@@ -1444,6 +1691,9 @@ esac
       `#!/usr/bin/env bash
 case "$*" in
   "logcat -v time") exit 0 ;;
+  # \`thumbjar run\` finds a running emulator of the thumbjar AVD and reuses it.
+  devices) printf 'List of devices attached\nemulator-5554\tdevice\n' ;;
+  "-s emulator-5554 emu avd name") printf 'thumbjar\r\nOK\r\n' ;;
   get-state)
     echo "adb $*" >> ${calls}
     echo '* daemon not running; starting now at tcp:5037' >&2
@@ -1902,6 +2152,79 @@ export default () => writeFileSync(new URL('setup-ran', import.meta.url), '')
   }
 }
 
+type FakeDevice = {device: Device; events: string[]}
+
+/**
+ * A device as `chooseDevice` gives `thumbjar run`: one it boots, which comes up as `emulator-5556` booted at 1700000000,
+ * or one already running. Its start, close and every stage after it go to `events`, in order.
+ */
+function fakeDevice(
+  options: {
+    boots?: boolean
+    error?: string
+    startError?: string
+    /** The close's verdict, `true` unless given. */
+    closes?: boolean
+    /** Signals the run's own termination handlers receive while the close runs, before it resolves. */
+    signalsDuringClose?: ('SIGINT' | 'SIGTERM')[]
+  } = {},
+): FakeDevice {
+  const events: string[] = []
+  const earlier = new Map(
+    (['SIGINT', 'SIGTERM'] as const).map((signal) => [
+      signal,
+      new Set(process.listeners(signal)),
+    ]),
+  )
+  const boots = options.boots ?? true
+  let booted = false
+  return {
+    events,
+    device: {
+      notes: boots
+        ? []
+        : ['device: reusing the running thumbjar emulator emulator-5554'],
+      ...(options.error === undefined ? {} : {error: options.error}),
+      boots,
+      start: (out, signal, note) => {
+        signal.throwIfAborted()
+        events.push('start')
+        if (options.startError !== undefined) {
+          return Promise.reject(new DeviceError(options.startError))
+        }
+        if (!boots) {
+          return Promise.resolve({serial: 'emulator-5554'})
+        }
+        expect(existsSync(out)).toEqual(true)
+        booted = true
+        note('device: emulator-5556 booted in 20s')
+        return Promise.resolve({serial: 'emulator-5556', booted: 1700000000})
+      },
+      close: async () => {
+        events.push('close')
+        if (!booted) {
+          return undefined
+        }
+        for (const signal of options.signalsDuringClose ?? []) {
+          const handlers = process
+            .listeners(signal)
+            .filter((handler) => !earlier.get(signal)!.has(handler))
+          expect(handlers.length).toEqual(1)
+          handlers[0]!.call(process, signal)
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        const closed = options.closes ?? true
+        return {
+          closed,
+          line: closed
+            ? 'device: closed the thumbjar emulator emulator-5556 (pid 42)'
+            : 'DEVICE NOT CLOSED: the thumbjar emulator emulator-5556 (pid 42) is still running',
+        }
+      },
+    },
+  }
+}
+
 async function controlledRun(
   options: Parameters<typeof runOnDevice>[0] & {
     /** Where the run writes its diagnostics, relative to the working directory. */
@@ -1912,6 +2235,8 @@ async function controlledRun(
     files?: Record<string, string>
     /** Work in a symlink to the run's directory, and pass the config and file as absolute paths through it. */
     throughSymlink?: boolean
+    /** The device the run chooses, as `thumbjar run` would with `boot`, instead of adb's default device. */
+    device?: FakeDevice
   },
   interruption?: {
     stopAt: 'tests' | 'device check log' | 'page url'
@@ -2016,6 +2341,11 @@ async function controlledRun(
           expect(settings.env?.[name]).toEqual(undefined)
         }
         expect(settings.env?.THUMBJAR_PAGE_PORT).toEqual(options.port ?? '8765')
+        if (options.device !== undefined) {
+          options.device.events.push(
+            `${args[1] === 'prepare' ? 'prepare' : args[0] === processes.entry('run/tests') ? 'tests' : command === 'adb' ? `adb ${args[0]}` : 'other'} ANDROID_SERIAL=${settings.env?.ANDROID_SERIAL ?? ''}`,
+          )
+        }
         if (args[0] === processes.entry('run/project')) {
           if (interruption?.stopAt === 'page url') {
             settings.signal?.addEventListener(
@@ -2090,7 +2420,7 @@ async function controlledRun(
               .slice(1)
               .join(' ')
               .replace(out, 'android/out')
-              .replace(/ --booted \d+$/, ' --booted BOOTED')}`,
+              .replace(/ --booted (?!1700000000$)\d+$/, ' --booted BOOTED')}`,
           )
           if (options.prepFailure !== undefined) {
             appendFileSync(
@@ -2167,9 +2497,20 @@ async function controlledRun(
           : 'vitest.android.config.ts',
         port: options.port ?? '8765',
       },
-      options.pageUrlSeconds === undefined
-        ? {}
-        : {pageUrlSeconds: options.pageUrlSeconds},
+      {
+        ...(options.pageUrlSeconds === undefined
+          ? {}
+          : {pageUrlSeconds: options.pageUrlSeconds}),
+        ...(options.device === undefined
+          ? {}
+          : {
+              boot: true,
+              chooseDevice: (settings) => {
+                expect(settings.boot).toEqual(true)
+                return Promise.resolve(options.device!.device)
+              },
+            }),
+      },
     )
     if (interruption !== undefined) {
       await Promise.race([
@@ -2219,6 +2560,13 @@ async function controlledRun(
           }
         : {}),
       calls,
+      ...(options.device === undefined
+        ? {}
+        : {
+            events: options.device.events.filter(
+              (event) => !event.startsWith('other'),
+            ),
+          }),
       phases: (existsSync(join(out, 'phases.log'))
         ? readFileSync(join(out, 'phases.log'), 'utf8')
         : ''
@@ -2233,7 +2581,9 @@ async function controlledRun(
       timing: readFileSync(join(out, 'timing.txt'), 'utf8')
         .trimEnd()
         .split('\n')
-        .map((line) => line.replace(/ at \d+$/, '')),
+        .map((line) =>
+          line === 'BOOTED at 1700000000' ? line : line.replace(/ at \d+$/, ''),
+        ),
     }
   } finally {
     const handlers = process

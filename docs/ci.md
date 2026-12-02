@@ -123,6 +123,7 @@ jobs:
           ram-size: 4096M
           cores: 4
           heap-size: 512M
+          avd-name: thumbjar
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           emulator-boot-timeout: 360
           script: npx thumbjar run tests/${{ matrix.lang }}.test.ts
@@ -136,7 +137,7 @@ jobs:
 
 The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with hardware acceleration. Set `runMinutes` to one run's cap, as described below.
 
-`emulator-build: 16428233` pins emulator 37.2.12. Emulator 37.2.13 crashes during guest process cleanup.
+`avd-name: thumbjar` names the runner's emulator so `thumbjar run` uses it instead of booting its own; setting `ANDROID_SERIAL` does the same. `emulator-build: 16428233` pins emulator 37.2.12. Emulator 37.2.13 crashes during guest process cleanup.
 
 The `google_apis_playstore` image comes with Chrome and Gboard. `thumbjar run` finds the file's device project, serves its page, prepares the device and runs the file inside the runner's `script`, so the emulator stays up for all of it. The driver downloads the uiautomator2 jar on first use. Each file in its own job needs one device project per keyboard, see [vitest.md](vitest.md).
 

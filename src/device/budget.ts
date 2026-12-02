@@ -268,6 +268,12 @@ export function countDeviceTests(source: string): number {
 export const EMULATOR_BOOT_SECONDS = 360
 
 /**
+ * How long the process group of an emulator `thumbjar run` booted gets to exit after SIGTERM, then again after SIGKILL.
+ * A cold boot with `-no-snapshot` saves no snapshot on the way out.
+ */
+export const EMULATOR_SIGNAL_EXIT_SECONDS = 10
+
+/**
  * Runner setup took 6 to 10 seconds before "Starting emulator." across 12 recent Android IME jobs.
  * Thirty seconds leaves margin before the boot wait.
  */

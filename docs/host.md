@@ -8,7 +8,13 @@ thumbjar runs on Linux and macOS. It needs no GNU coreutils.
 - The Android SDK, with `adb` and `emulator` on your `PATH`.
 - An API 36 Play Store system image. Play Store images come with Chrome and Gboard.
 
-thumbjar prepares a booted device but never boots one. Create and start the emulator yourself.
+`thumbjar run` boots the `thumbjar` AVD when no device is running, and closes it when the run ends. Create the AVD once from the API 36 Play Store image, for example on Apple Silicon:
+
+```sh
+avdmanager create avd --name thumbjar --package "system-images;android-36;google_apis_playstore;arm64-v8a" --device pixel_6
+```
+
+On x86_64, use the `x86_64` image instead. To run on a device you started yourself, set `ANDROID_SERIAL` to its serial, or name its AVD `thumbjar`. See [running.md](running.md#the-device).
 
 ## Linux
 
@@ -16,7 +22,7 @@ On Linux x86_64, use an x86_64 emulator image. The emulator needs KVM. See [ci.m
 
 ## macOS
 
-On Apple Silicon, use an ARM64 image and start the emulator with `-gpu swiftshader_indirect`.
+On Apple Silicon, use an ARM64 image. `thumbjar run` starts the emulator with `-gpu swiftshader_indirect` there; pass it yourself when you start one.
 
 Gboard's language download may need a proxy for QUIC on macOS.
 
