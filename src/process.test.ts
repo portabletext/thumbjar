@@ -321,3 +321,29 @@ function openDescriptors(pid: number) {
     return []
   }
 }
+
+test('writes stdin text to an unguarded child and closes its stdin', async () => {
+  expect(
+    await execute(
+      process.execPath,
+      [
+        '-e',
+        "process.stdin.on('data', (chunk) => process.stdout.write('got ' + chunk)).on('end', () => process.stdout.write('end'))",
+      ],
+      {group: false, killAfter: 1, seconds: 10, stdin: {text: 'no\n'}},
+    ),
+  ).toEqual({status: 0, stdout: 'got no\nend', stderr: ''})
+})
+
+test('gives an unguarded child no stdin by default', async () => {
+  expect(
+    await execute(
+      process.execPath,
+      [
+        '-e',
+        "process.stdout.write(String(require('node:fs').fstatSync(0).isFIFO()))",
+      ],
+      {group: false, killAfter: 1, seconds: 10},
+    ),
+  ).toEqual({status: 0, stdout: 'false', stderr: ''})
+})

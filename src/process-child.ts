@@ -24,6 +24,8 @@ export type ChildOptions = {
   detached?: boolean
   groupPid?: number
   output?: 'pipe' | 'inherit' | number
+  /** The child's stdin: none by default, this process's own, or the text, then end of input. */
+  stdin?: 'inherit' | {text: string}
   collect?: boolean
   stdout?: Output
   stderr?: Output
@@ -41,13 +43,24 @@ export function runChildProcess(
   options.signal?.throwIfAborted()
   return new Promise((resolve, reject) => {
     const output = options.output ?? 'pipe'
+    const input =
+      options.stdin === undefined
+        ? 'ignore'
+        : options.stdin === 'inherit'
+          ? 'inherit'
+          : 'pipe'
     const child = spawn(command, args, {
       detached: options.detached ?? false,
       ...(options.env === undefined ? {} : {env: options.env}),
       stdio: options.ipc
-        ? ['ignore', output, output, 'ipc']
-        : ['ignore', output, output],
+        ? [input, output, output, 'ipc']
+        : [input, output, output],
     })
+    if (typeof options.stdin === 'object') {
+      // A child that exits without reading its input closes the pipe, which is not this process's error.
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(options.stdin.text)
+    }
     const stdout: Buffer[] = []
     const stderr: Buffer[] = []
     child.stdout?.on('data', (chunk: Buffer) => {

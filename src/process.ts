@@ -19,6 +19,8 @@ export async function execute(
     merge?: boolean
     killAfter: number
     signal?: AbortSignal
+    /** The child's stdin, for an unguarded child only: see `ChildOptions`. */
+    stdin?: 'inherit' | {text: string}
     stdout?: Output
     stderr?: Output
   },
@@ -80,6 +82,7 @@ export async function execute(
                 ? {}
                 : {seconds: options.seconds}),
               ...(options.signal === undefined ? {} : {signal: options.signal}),
+              ...(options.stdin === undefined ? {} : {stdin: options.stdin}),
             }),
         ...(options.env === undefined ? {} : {env: options.env}),
         killAfter: options.killAfter,
