@@ -2,76 +2,47 @@ name: thumbjar Android
 description: Run a thumbjar device test file on real Gboard in an Android emulator, retrying once on a fresh emulator when the first one fails as infrastructure.
 
 # Run after checkout, Node setup, the install that brings in `thumbjar` and the build of the page under test. The
-# emulator runner owns the emulator, so a second boot needs a second runner step: `thumbjar ci android retry` decides
-# from `timing.txt` whether the first run failed as infrastructure, and only then does the second step run.
+# device project in `config` that includes `test` gives the keyboard and the page, and the run writes to `out/` under
+# the Vitest root. The emulator runner owns the emulator, so a second boot needs a second runner step: `thumbjar ci
+# android retry` decides from that run's `timing.txt` whether the first run failed as infrastructure, and only then
+# does the second step run.
 #
 # Composite steps take no `timeout-minutes`: put it on the step that uses this action, covering two runs.
 #
 # The system image comes from the actions cache when a run on the default branch saved it, keyed by the revision
 # `sdkmanager` would install now, so the runner's install finds it current. A failed lookup or restore installs as on
-# a miss, and a failed save only skips the cache. After the runs, `thumbjar ci android check-emulator` fails the action
-# unless the SDK's emulator, the one the runner launched, is the pinned `emulator-build`.
+# a miss, and a failed save only skips the cache.
 #
-# When `emulator-build` is the build `emulator-pin.json` pins, `install-emulator.mjs` installs it once its archive's
-# size and SHA-256 match, and the runner gets no `emulator-build`. That verifies the archive before it is installed,
-# not what the runner launches: the runner's own `sdkmanager --install emulator` still runs first. Any other build, or
-# none, goes to the runner unverified, with a warning. The script is part of the action, not the npm package, so it
-# works with a locked thumbjar 1.1.0 or later.
+# `install-emulator.mjs` installs the emulator build `emulator-pin.json` pins once its archive's size and SHA-256
+# match, and the runner is given no `emulator-build`. That verifies the archive before it is installed, not what the
+# runner launches: the runner's own `sdkmanager --install emulator` still runs first. So `thumbjar ci android
+# check-emulator` checks the launched emulator's build before any test, and again after the runs.
 
 inputs:
   test:
     description: The device test file, relative to `working-directory`.
     required: true
-  keyboard:
-    description: The keyboard to prepare, `ja` or `en`.
-    required: true
   working-directory:
     description: The package to run in, the one that depends on `thumbjar` and holds the Vitest config.
     default: .
-  page-dir:
-    description: The built page directory `thumbjar serve` serves, relative to `working-directory`.
-    default: dist
   config:
     description: The Vitest config, relative to `working-directory`.
     default: vitest.config.ts
-  project:
-    description: The Vitest project with the device tests.
-    default: device
-  out-dir:
-    description: Where thumbjar writes its diagnostics, relative to `working-directory`. Uploaded as an artifact.
-    default: out
-  artifact-name:
-    description: The artifact's name, `thumbjar-android-<keyboard>-<run attempt>` unless given. Give each job its own.
-    default: ""
   api-level:
     description: The emulator's Android API level.
     default: "36"
-  emulator-build:
-    description: >-
-      The emulator build to install. The default, the build thumbjar pins, is installed only once its archive's size
-      and SHA-256 match the pin. Any other build, or empty for the SDK's emulator, is installed by the emulator runner
-      unverified, with a warning.
-    # Emulator 37.2.12, as in portabletext/editor: 37.2.13 crashes during guest process cleanup. `emulator-pin.json`
-    # pins its archive.
-    default: "16428233"
 
 runs:
   using: composite
   steps:
-    # The emulator runner puts api-level into sh -c and emulator-build into a curl command line, so both must be
-    # plain numbers before it sees them.
+    # The emulator runner puts api-level into sh -c, so it must be a plain number before it sees it.
     - name: Check the inputs
       shell: bash
       env:
         THUMBJAR_API_LEVEL: ${{ inputs.api-level }}
-        THUMBJAR_EMULATOR_BUILD: ${{ inputs.emulator-build }}
       run: |
         if ! [[ "$THUMBJAR_API_LEVEL" =~ ^[0-9]+$ ]]; then
           echo "::error::api-level must be a number"
-          exit 1
-        fi
-        if [[ -n "$THUMBJAR_EMULATOR_BUILD" && ! "$THUMBJAR_EMULATOR_BUILD" =~ ^[0-9]+$ ]]; then
-          echo "::error::emulator-build must be a number or empty"
           exit 1
         fi
 
@@ -119,14 +90,11 @@ runs:
     # This verifies the archive before it is installed. The runner's own `sdkmanager --install emulator` still runs
     # before launch: on hosted CI run 46129686772 it found the pinned emulator in `emulator/` and printed
     # `Installing in ".../emulator-2" instead.`, but nothing stops it replacing `emulator/`, and the runner launches
-    # whatever is there. The runner has no hook that fails closed before launch, so for the pinned build the emulator's
-    # build is checked after boot and before any test, and again after the runs. That check is the 1.1.0 CLI's, so
-    # thumbjar 1.1.0 or later has it.
+    # whatever is there. The runner has no hook that fails closed before launch, so the emulator's build is checked
+    # after boot and before any test, and again after the runs.
     - name: Install the pinned emulator
       id: emulator
       shell: bash
-      env:
-        EMULATOR_BUILD: ${{ inputs.emulator-build }}
       run: node "$GITHUB_ACTION_PATH/install-emulator.mjs"
 
     - name: Run on emulator
@@ -134,18 +102,13 @@ runs:
       continue-on-error: true
       env:
         THUMBJAR_TEST: ${{ inputs.test }}
-        THUMBJAR_KEYBOARD: ${{ inputs.keyboard }}
-        THUMBJAR_PAGE_DIR: ${{ inputs.page-dir }}
         THUMBJAR_CONFIG: ${{ inputs.config }}
-        THUMBJAR_PROJECT: ${{ inputs.project }}
-        THUMBJAR_OUT_DIR: ${{ inputs.out-dir }}
-        THUMBJAR_PINNED_BUILD: ${{ steps.emulator.outputs.pinned-build }}
+        THUMBJAR_PINNED_BUILD: ${{ steps.emulator.outputs.build }}
       uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
       with:
         api-level: ${{ inputs.api-level }}
         target: google_apis_playstore
         arch: x86_64
-        emulator-build: ${{ steps.emulator.outputs.runner-build }}
         profile: pixel_6
         disable-animations: true
         ram-size: 4096M
@@ -155,11 +118,12 @@ runs:
         emulator-boot-timeout: 360
         working-directory: ${{ inputs.working-directory }}
         script: |
-          if [ -n "$THUMBJAR_PINNED_BUILD" ]; then npx --no thumbjar ci android check-emulator --build "$THUMBJAR_PINNED_BUILD"; fi
-          npx --no thumbjar ci android run "$THUMBJAR_TEST" --keyboard "$THUMBJAR_KEYBOARD" --page-dir "$THUMBJAR_PAGE_DIR" --config "$THUMBJAR_CONFIG" --project "$THUMBJAR_PROJECT" --out-dir "$THUMBJAR_OUT_DIR"
+          npx --no thumbjar ci android check-emulator --build "$THUMBJAR_PINNED_BUILD"
+          npx --no thumbjar ci android run "$THUMBJAR_TEST" --config "$THUMBJAR_CONFIG"
 
     # The emulator sometimes never comes online, adb loses it after boot, or Gboard's Japanese setup fails or its dictionary never loads
     # on that boot. Exits 0 to retry once on a fresh emulator then, never after a test failure on a reachable device.
+    # It resolves the config as the run did to find the run's `timing.txt` in `out/` under the Vitest root.
     # A run stopped by the pin check never wrote `BOOTED`, so the pin is checked again first and its failure is never
     # retried as a boot failure.
     - name: Decide the retry
@@ -167,13 +131,13 @@ runs:
       if: steps.run1.outcome == 'failure'
       continue-on-error: true
       env:
-        THUMBJAR_OUT_DIR: ${{ inputs.out-dir }}
-        THUMBJAR_PINNED_BUILD: ${{ steps.emulator.outputs.pinned-build }}
+        THUMBJAR_CONFIG: ${{ inputs.config }}
+        THUMBJAR_PINNED_BUILD: ${{ steps.emulator.outputs.build }}
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       run: |
-        if [ -n "$THUMBJAR_PINNED_BUILD" ]; then npx --no thumbjar ci android check-emulator --build "$THUMBJAR_PINNED_BUILD"; fi
-        npx --no thumbjar ci android retry --out-dir "$THUMBJAR_OUT_DIR"
+        npx --no thumbjar ci android check-emulator --build "$THUMBJAR_PINNED_BUILD"
+        npx --no thumbjar ci android retry --config "$THUMBJAR_CONFIG"
 
     - name: Run on emulator (retry)
       id: run2
@@ -181,18 +145,13 @@ runs:
       continue-on-error: true
       env:
         THUMBJAR_TEST: ${{ inputs.test }}
-        THUMBJAR_KEYBOARD: ${{ inputs.keyboard }}
-        THUMBJAR_PAGE_DIR: ${{ inputs.page-dir }}
         THUMBJAR_CONFIG: ${{ inputs.config }}
-        THUMBJAR_PROJECT: ${{ inputs.project }}
-        THUMBJAR_OUT_DIR: ${{ inputs.out-dir }}
-        THUMBJAR_PINNED_BUILD: ${{ steps.emulator.outputs.pinned-build }}
+        THUMBJAR_PINNED_BUILD: ${{ steps.emulator.outputs.build }}
       uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
       with:
         api-level: ${{ inputs.api-level }}
         target: google_apis_playstore
         arch: x86_64
-        emulator-build: ${{ steps.emulator.outputs.runner-build }}
         profile: pixel_6
         disable-animations: true
         ram-size: 4096M
@@ -202,16 +161,14 @@ runs:
         emulator-boot-timeout: 360
         working-directory: ${{ inputs.working-directory }}
         script: |
-          if [ -n "$THUMBJAR_PINNED_BUILD" ]; then npx --no thumbjar ci android check-emulator --build "$THUMBJAR_PINNED_BUILD"; fi
-          npx --no thumbjar ci android run "$THUMBJAR_TEST" --keyboard "$THUMBJAR_KEYBOARD" --page-dir "$THUMBJAR_PAGE_DIR" --config "$THUMBJAR_CONFIG" --project "$THUMBJAR_PROJECT" --out-dir "$THUMBJAR_OUT_DIR"
+          npx --no thumbjar ci android check-emulator --build "$THUMBJAR_PINNED_BUILD"
+          npx --no thumbjar ci android run "$THUMBJAR_TEST" --config "$THUMBJAR_CONFIG"
 
-    # For another build, the runner downloads `emulator-build` and unpacks it over the latest emulator in
-    # `$ANDROID_HOME/emulator`, which it launches. A failed download or unpack would leave the latest, which may be the
-    # build that crashes. For the pinned build, this checks that the SDK's emulator still reports the pinned build after
-    # the runs. It reads `source.properties`, so it checks the build ID, not the bytes.
+    # Checks that the SDK's emulator still reports the pinned build after the runs. It reads `source.properties`, so it
+    # checks the build ID, not the bytes.
     - name: Check the pinned emulator
       id: emulator-check
-      if: always() && steps.emulator.outputs.build != '' && steps.run1.outcome != 'skipped'
+      if: always() && steps.run1.outcome != 'skipped'
       env:
         THUMBJAR_EMULATOR_BUILD: ${{ steps.emulator.outputs.build }}
       shell: bash
@@ -226,7 +183,7 @@ runs:
       if: >-
         always() && steps.sdk-key.outputs.key != '' && steps.sdk-restore.outputs.cache-hit != 'true'
         && (steps.run1.outcome == 'success' || steps.run2.outcome == 'success')
-        && (steps.emulator.outputs.build == '' || steps.emulator-check.outcome == 'success')
+        && steps.emulator-check.outcome == 'success'
         && (github.event_name == 'schedule'
           || github.ref == format('refs/heads/{0}', github.event.repository.default_branch))
       continue-on-error: true
@@ -235,12 +192,27 @@ runs:
         key: ${{ steps.sdk-key.outputs.key }}
         path: ${{ steps.sdk-key.outputs.path }}
 
+    # `thumbjar-android-<test>-api<api-level>-<run attempt>`, and `out/` under the Vitest root, found by resolving the
+    # config as the runs did. Runs whenever the emulator step ran, so a run cut off before it wrote anything still
+    # uploads what there is.
+    - name: Name the diagnostics
+      id: artifact
+      if: always() && steps.run1.outcome != 'skipped'
+      env:
+        THUMBJAR_TEST: ${{ inputs.test }}
+        THUMBJAR_CONFIG: ${{ inputs.config }}
+        THUMBJAR_API_LEVEL: ${{ inputs.api-level }}
+        THUMBJAR_RUN_ATTEMPT: ${{ github.run_attempt }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      run: npx --no thumbjar ci android artifact "$THUMBJAR_TEST" --config "$THUMBJAR_CONFIG" --api "$THUMBJAR_API_LEVEL" --attempt "$THUMBJAR_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+
     - name: Upload the diagnostics
-      if: always()
+      if: always() && steps.artifact.outcome == 'success'
       uses: actions/upload-artifact@v7
       with:
-        name: ${{ inputs.artifact-name || format('thumbjar-android-{0}-{1}', inputs.keyboard, github.run_attempt) }}
-        path: ${{ inputs.working-directory }}/${{ inputs.out-dir }}/
+        name: ${{ steps.artifact.outputs.name }}
+        path: ${{ steps.artifact.outputs.path }}/
 
     # The run steps continue on error so the retry can follow. This fails the action when the last run failed.
     - name: Result

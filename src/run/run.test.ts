@@ -554,8 +554,16 @@ ${vitestConfig([deviceProject('en', 'tests/en.test.ts', {page: 'dist/development
     }).toEqual({status: 1, served: 'android/dist', serverStopped: true})
   })
 
-  test('reads vitest.config.ts unless given --config, and ignores the flags the Android action still passes', () => {
-    const expected = {
+  test('reads vitest.config.ts unless given --config', () => {
+    expect(
+      runOnDevice({
+        file: 'android/tests/en.test.ts',
+        configFile: 'vitest.config.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+      }),
+    ).toEqual({
       status: 0,
       calls: [
         'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
@@ -570,18 +578,7 @@ ${vitestConfig([deviceProject('en', 'tests/en.test.ts', {page: 'dist/development
         'tests rc=0',
       ],
       timing: ['BOOTED', 'CHECKED skipped', 'DONE'],
-    }
-    const options = {
-      file: 'android/tests/en.test.ts',
-      configFile: 'vitest.config.ts',
-      prep: 0,
-      tests: 0,
-      getState: 'device',
-    } as const
-    expect([
-      runOnDevice(options),
-      runOnDevice({...options, legacy: true}),
-    ]).toEqual([expected, expected])
+    })
   }, 60_000)
 
   test('reads `adb get-state` once the failed test stage ended, and leaves a reachable device unmarked', async () => {
@@ -675,6 +672,363 @@ ${vitestConfig([deviceProject('en', 'tests/en.test.ts', {page: 'dist/development
       },
     ])
   })
+})
+
+describe('the Android action', () => {
+  test('takes only test, working-directory, config and api-level', () => {
+    expect(actionInputs()).toEqual({
+      'test': undefined,
+      'working-directory': '.',
+      'config': 'vitest.config.ts',
+      'api-level': '36',
+    })
+  })
+
+  test("runs the file in its device project, with the project's keyboard and page, and uploads out under the Vitest root", () => {
+    expect([
+      runOnDevice({
+        file: 'android/tests/ja.test.ts',
+        action: true,
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+      }),
+      runOnDevice({
+        file: 'android/tests/en.test.ts',
+        configFile: 'vitest.config.ts',
+        action: true,
+        prep: 0,
+        tests: 1,
+        getState: 'device',
+      }),
+    ]).toEqual([
+      {
+        status: 0,
+        steps: {run1: 0, retry: undefined, run2: undefined, artifact: 0},
+        outputs: [
+          'name=thumbjar-android-android-tests-ja.test.ts-api36-1',
+          'path=<dir>/android/out',
+        ],
+        calls: [
+          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.android.config.ts ja android/tests/ja.test.ts',
+          'adb logcat -d -b crash',
+          'adb shell dumpsys activity exit-info com.android.chrome',
+          'adb exec-out screencap -p',
+        ],
+        phases: [
+          'http server',
+          `tests start, android/tests/ja.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+          'tests rc=0',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped', 'DONE'],
+      },
+      {
+        // A test failure on a reachable device is not retried.
+        status: 1,
+        steps: {run1: 1, retry: 1, run2: undefined, artifact: 0},
+        outputs: [
+          'name=thumbjar-android-android-tests-en.test.ts-api36-1',
+          'path=<dir>/android/out',
+        ],
+        calls: [
+          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.config.ts en android/tests/en.test.ts',
+          'adb get-state',
+          'adb logcat -d -b crash',
+          'adb shell dumpsys activity exit-info com.android.chrome',
+          'adb exec-out screencap -p',
+        ],
+        phases: [
+          'http server',
+          `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+          'tests rc=1',
+          'device check: device',
+        ],
+        timing: ['BOOTED', 'CHECKED device', 'DONE'],
+      },
+    ])
+  }, 120_000)
+
+  test('uploads the diagnostics whatever the runs ended with, and retries only when the retry step decided to', () => {
+    // The step whose `name` is this, with its one-line `if`.
+    const condition = (name: string) => {
+      const lines = readFileSync(ACTION, 'utf8').split('\n')
+      const start = lines.indexOf(`    - name: ${name}`)
+      expect(start).not.toEqual(-1)
+      const end = lines.findIndex(
+        (line, index) => index > start && !line.startsWith('      '),
+      )
+      return lines
+        .slice(start + 1, end)
+        .map((line) => /^ {6}if: (.*)$/.exec(line)?.[1])
+        .find((value) => value !== undefined)
+    }
+    const naming = condition('Name the diagnostics')
+    const upload = condition('Upload the diagnostics')
+    expect({naming, upload}).toEqual({
+      naming: "always() && steps.run1.outcome != 'skipped'",
+      upload: expect.stringMatching(/^always\(\) && /),
+    })
+    // Apart from naming's check that the action got as far as the first run, neither reads how a run or the
+    // retry decision ended, so a failed run's diagnostics are uploaded too.
+    expect(upload).not.toMatch(/steps\.(run1|run2|retry)\./)
+    expect(upload).toContain("steps.artifact.outcome == 'success'")
+    expect(condition('Run on emulator (retry)')).toEqual(
+      "steps.retry.outcome == 'success'",
+    )
+  })
+
+  test('reads the first run from out under the Vitest root to retry once on a fresh emulator, and both runs write there', () => {
+    expect(
+      runOnDevice({
+        file: 'android/tests/ja.test.ts',
+        action: true,
+        prep: 3,
+        prepFailure: NEVER_LOADED,
+        tests: 0,
+        getState: 'device',
+      }),
+    ).toEqual({
+      status: 1,
+      steps: {run1: 1, retry: 0, run2: 1, artifact: 0},
+      outputs: [
+        'name=thumbjar-android-android-tests-ja.test.ts-api36-1',
+        'path=<dir>/android/out',
+      ],
+      calls: [
+        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'adb get-state',
+        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'adb get-state',
+      ],
+      phases: [
+        'http server',
+        `PREP FAILED: ${NEVER_LOADED}`,
+        'device check: device',
+        'http server',
+        `PREP FAILED: ${NEVER_LOADED}`,
+        'device check: device',
+      ],
+      timing: [
+        'BOOTED',
+        `PREP FAILED: ${NEVER_LOADED}`,
+        'PREP DICTIONARY_NOT_LOADED',
+        'CHECKED device',
+        'RETRY',
+        'BOOTED',
+        `PREP FAILED: ${NEVER_LOADED}`,
+        'PREP DICTIONARY_NOT_LOADED',
+        'CHECKED device',
+      ],
+    })
+  }, 120_000)
+
+  test('names the artifact after the test file, API level and run attempt, with no character upload-artifact rejects', () => {
+    const artifact = (args: string[], cwd = tmpdir()) =>
+      childProcesses.spawnSync(
+        process.execPath,
+        [
+          fileURLToPath(new URL('../bin.ts', import.meta.url)),
+          'ci',
+          'android',
+          'artifact',
+          ...args,
+        ],
+        {cwd, encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL'},
+      )
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), 'thumbjar-artifact-')),
+    )
+    try {
+      expect(
+        [
+          artifact(
+            ['tests/ja.test.ts', '--api', '36', '--attempt', '1'],
+            directory,
+          ),
+          artifact(
+            [
+              'e2e\\tests/"a:b<c>d|e*f?g\r\nh".test.ts',
+              '--config',
+              'missing.config.ts',
+              '--api',
+              '34',
+              '--attempt',
+              '2',
+            ],
+            directory,
+          ),
+          artifact(['tests/ja.test.ts', '--api', '36']),
+          artifact(['tests/ja.test.ts', '--api', 'x36', '--attempt', '1']),
+        ].map(({status, stdout}) => ({
+          status,
+          stdout: stdout.replaceAll(directory, '<dir>'),
+        })),
+      ).toEqual([
+        // No config resolves, so out is under the working directory, where `thumbjar run` writes it then too.
+        {
+          status: 0,
+          stdout:
+            'name=thumbjar-android-tests-ja.test.ts-api36-1\npath=<dir>/out\n',
+        },
+        {
+          status: 0,
+          stdout:
+            'name=thumbjar-android-e2e-tests--a-b-c-d-e-f-g--h-.test.ts-api34-2\npath=<dir>/out\n',
+        },
+        {status: 2, stdout: ''},
+        {status: 2, stdout: ''},
+      ])
+    } finally {
+      rmSync(directory, {recursive: true, force: true})
+    }
+  }, 60_000)
+
+  test('finds the out directory the run wrote for retry and artifact, from a config that reads the run environment', () => {
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), 'thumbjar-run-env-')),
+    )
+    try {
+      writeFileSync(join(directory, 'package.json'), '{"type":"module"}')
+      writeFileSync(join(directory, 'test.test.ts'), '')
+      mkdirSync(join(directory, 'android'))
+      // The root moves under android/ only in the environment the run gives the config.
+      writeFileSync(
+        join(directory, 'vitest.config.ts'),
+        `export default {
+  root: process.env.THUMBJAR_PAGE_PORT
+    ? new URL('./android', import.meta.url).pathname
+    : new URL('.', import.meta.url).pathname,
+  test: {include: ['nothing/**/*.test.ts']},
+}
+`,
+      )
+      const env = {...process.env}
+      delete env.THUMBJAR_PAGE_PORT
+      const thumbjar = (...args: string[]) => {
+        const result = childProcesses.spawnSync(
+          process.execPath,
+          [
+            fileURLToPath(new URL('../bin.ts', import.meta.url)),
+            'ci',
+            'android',
+            ...args,
+          ],
+          {
+            cwd: directory,
+            env,
+            encoding: 'utf8',
+            timeout: 30_000,
+            killSignal: 'SIGKILL',
+          },
+        )
+        return {
+          status: result.status,
+          stdout: result.stdout.replaceAll(directory, '<dir>'),
+        }
+      }
+      const timing = (out: string) =>
+        existsSync(join(directory, out, 'timing.txt'))
+          ? readFileSync(join(directory, out, 'timing.txt'), 'utf8')
+              .trimEnd()
+              .split('\n')
+              .map((line) => line.replace(/ at \d+$/, ''))
+          : undefined
+      expect({
+        run: thumbjar('run', 'test.test.ts').status,
+        // The run booted and failed on its config, so it is not retried.
+        retry: thumbjar('retry'),
+        artifact: thumbjar(
+          'artifact',
+          'test.test.ts',
+          '--api',
+          '36',
+          '--attempt',
+          '1',
+        ),
+        timing: [timing('android/out'), timing('out')],
+      }).toEqual({
+        run: 1,
+        retry: {
+          status: 1,
+          stdout:
+            'NO_RETRY: the run failed on a reachable device, or was already a retry\n',
+        },
+        artifact: {
+          status: 0,
+          stdout:
+            'name=thumbjar-android-test.test.ts-api36-1\npath=<dir>/android/out\n',
+        },
+        timing: [['BOOTED', 'CHECKED skipped'], undefined],
+      })
+    } finally {
+      rmSync(directory, {recursive: true, force: true})
+    }
+  }, 120_000)
+
+  test('rejects the flags the project now gives, and an out directory for the retry', () => {
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), 'thumbjar-flags-')),
+    )
+    try {
+      deviceTree(directory)
+      const thumbjar = (...args: string[]) => {
+        const result = childProcesses.spawnSync(
+          process.execPath,
+          [fileURLToPath(new URL('../bin.ts', import.meta.url)), ...args],
+          // A flag taken for a run's would start the run, so the bound ends it.
+          {
+            cwd: directory,
+            encoding: 'utf8',
+            timeout: 20_000,
+            killSignal: 'SIGKILL',
+          },
+        )
+        return {
+          status: result.status,
+          unknown: /Unknown option '([^']+)'/.exec(result.stderr)?.[1],
+        }
+      }
+      const file = 'android/tests/en.test.ts'
+      const config = ['--config', 'vitest.android.config.ts']
+      expect({
+        results: [
+          thumbjar('ci', 'android', 'run', file, ...config, '--keyboard', 'en'),
+          thumbjar(
+            'ci',
+            'android',
+            'run',
+            file,
+            ...config,
+            '--page-dir',
+            'dist',
+          ),
+          thumbjar('ci', 'android', 'run', file, ...config, '--project', 'en'),
+          thumbjar('ci', 'android', 'run', file, ...config, '--out-dir', 'out'),
+          thumbjar('run', file, ...config, '--keyboard', 'en'),
+          thumbjar('ci', 'android', 'retry', ...config, '--out-dir', 'out'),
+        ],
+        // Rejected before any run began.
+        wrote: [
+          existsSync(join(directory, 'out')),
+          existsSync(join(directory, 'android/out')),
+        ],
+      }).toEqual({
+        results: [
+          {status: 1, unknown: '--keyboard'},
+          {status: 1, unknown: '--page-dir'},
+          {status: 1, unknown: '--project'},
+          {status: 1, unknown: '--out-dir'},
+          {status: 1, unknown: '--keyboard'},
+          {status: 1, unknown: '--out-dir'},
+        ],
+        wrote: [false, false],
+      })
+    } finally {
+      rmSync(directory, {recursive: true, force: true})
+    }
+  }, 60_000)
 })
 
 describe('thumbjar run when the test stage cap cannot be read', () => {
@@ -1042,8 +1396,8 @@ function runOnDevice(options: {
   config?: string
   /** The config file's name; `vitest.config.ts` is passed as no `--config` at all. */
   configFile?: string
-  /** Pass the flags the current Android action passes, which the project now gives. */
-  legacy?: boolean
+  /** Run the Android action's own steps, as GitHub runs them, rather than `thumbjar run`. */
+  action?: boolean
   /** The page URL read's deadline, `PAGE_URL_READ_SECONDS` unless given. */
   pageUrlSeconds?: number
   /** The lines an earlier boot's run left in `phases.log`, as the retry finds them. */
@@ -1102,48 +1456,61 @@ esac
     chmodSync(join(bin, 'commands.sh'), 0o755)
     chmodSync(join(bin, 'adb'), 0o755)
 
-    const result = childProcesses.spawnSync(
-      process.execPath,
-      [
-        runBootstrap(directory, options),
-        'run',
-        options.file,
-        ...(configFile === 'vitest.config.ts' ? [] : ['--config', configFile]),
-        ...(options.legacy
-          ? [
-              '--keyboard',
-              'ja',
-              '--page-dir',
-              'elsewhere',
-              '--project',
-              'device',
-              '--out-dir',
-              'android/out',
-            ]
-          : []),
-      ],
-      {
-        cwd: directory,
-        encoding: 'utf8',
-        env: {
-          ...process.env,
-          PATH: `${bin}:${process.env.PATH}`,
-          NODE_PATH: '',
-          THUMBJAR_KEYBOARD: undefined,
-          THUMBJAR_OUT_DIR: undefined,
-          THUMBJAR_PAGE_URL: undefined,
-          THUMBJAR_PAGE_PORT: undefined,
-          THUMBJAR_BOOTED: undefined,
-          NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${join(directory, 'hooks.mjs')}`,
-        },
-      },
-    )
+    const main = runBootstrap(directory, options)
+    const env = {
+      ...process.env,
+      PATH: `${bin}:${process.env.PATH}`,
+      NODE_PATH: '',
+      THUMBJAR_KEYBOARD: undefined,
+      THUMBJAR_OUT_DIR: undefined,
+      THUMBJAR_PAGE_URL: undefined,
+      THUMBJAR_PAGE_PORT: undefined,
+      THUMBJAR_BOOTED: undefined,
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${join(directory, 'hooks.mjs')}`,
+    }
+    let status: number | null
+    let action: ReturnType<typeof runAction> | undefined
+    if (options.action) {
+      // What `npx --no thumbjar` runs in a package that depends on thumbjar.
+      writeFileSync(
+        join(bin, 'npx'),
+        `#!/usr/bin/env bash
+[ "$1 $2" = '--no thumbjar' ] || exit 127
+shift 2
+exec ${shellString(process.execPath)} ${shellString(main)} "$@"
+`,
+      )
+      chmodSync(join(bin, 'npx'), 0o755)
+      action = runAction(directory, env, {
+        test: options.file,
+        ...(configFile === 'vitest.config.ts' ? {} : {config: configFile}),
+      })
+      status = action.steps.run2 ?? action.steps.run1
+    } else {
+      status = childProcesses.spawnSync(
+        process.execPath,
+        [
+          main,
+          'run',
+          options.file,
+          ...(configFile === 'vitest.config.ts'
+            ? []
+            : ['--config', configFile]),
+        ],
+        {cwd: directory, encoding: 'utf8', env},
+      ).status
+    }
     const out = join(directory, 'android/out')
-    const booted = /^BOOTED at (\d+)$/m.exec(
-      readFileSync(join(out, 'timing.txt'), 'utf8'),
-    )?.[1]
     return {
-      status: result.status,
+      status,
+      ...(action === undefined
+        ? {}
+        : {
+            steps: action.steps,
+            outputs: action.outputs.map((line) =>
+              line.replaceAll(directory, '<dir>'),
+            ),
+          }),
       ...(options.missingVitest
         ? {
             vitestReason: readFileSync(join(out, 'vitest.log'), 'utf8').split(
@@ -1158,7 +1525,7 @@ esac
             .split('\n')
             .map((call) =>
               call
-                .replace(` --booted ${booted}`, ' --booted BOOTED')
+                .replace(/ --booted \d+$/, ' --booted BOOTED')
                 .replaceAll(`${directory}/`, ''),
             )
         : [],
@@ -1295,6 +1662,164 @@ registerHooks({load(url,context,next){
 `,
   )
   return main
+}
+
+// What `emulator-pin.json` pins, which the action's emulator step gives the checks.
+const PINNED_BUILD = '16428233'
+
+const ACTION = fileURLToPath(
+  new URL('../../android/action.yml', import.meta.url),
+)
+
+/** The action's inputs and their defaults, from `android/action.yml`. */
+function actionInputs(): Record<string, string | undefined> {
+  const lines = readFileSync(ACTION, 'utf8').split('\n')
+  const inputs: Record<string, string | undefined> = {}
+  let name: string | undefined
+  for (const line of lines.slice(lines.indexOf('inputs:') + 1)) {
+    if (/^\S/.test(line)) {
+      break
+    }
+    const input = /^ {2}([\w-]+):$/.exec(line)?.[1]
+    if (input !== undefined) {
+      name = input
+      inputs[name] = undefined
+    }
+    const value = /^ {4}default: "?([^"]*)"?$/.exec(line)?.[1]
+    if (name !== undefined && value !== undefined) {
+      inputs[name] = value
+    }
+  }
+  return inputs
+}
+
+/**
+ * The step of `android/action.yml` with this `id`: its `env`, `with` and its `run` or `script`, with the
+ * expressions it uses filled in from `inputs`, run attempt 1 and the pinned emulator build.
+ */
+function actionStep(id: string, inputs: Record<string, string | undefined>) {
+  const lines = readFileSync(ACTION, 'utf8').split('\n')
+  const at = lines.indexOf(`      id: ${id}`)
+  expect(at).not.toEqual(-1)
+  const start = lines.findLastIndex(
+    (line, index) => index < at && line.startsWith('    - '),
+  )
+  const end = lines.findIndex(
+    (line, index) => index > at && (line.startsWith('    - ') || line === ''),
+  )
+  const step = lines.slice(start, end === -1 ? undefined : end)
+  const fill = (text: string) =>
+    text.replaceAll(/\$\{\{ (.*?) \}\}/g, (_match, expression: string) => {
+      const input = /^inputs\.([\w-]+)$/.exec(expression)?.[1]
+      if (input !== undefined) {
+        expect(Object.keys(inputs)).toContain(input)
+        return inputs[input] ?? ''
+      }
+      if (expression === 'github.run_attempt') {
+        return '1'
+      }
+      if (expression === 'steps.emulator.outputs.build') {
+        return PINNED_BUILD
+      }
+      throw new Error(`unexpected expression in step ${id}: ${expression}`)
+    })
+  const mapping = (key: string, indent: string) => {
+    const from = step.indexOf(`${indent}${key}:`)
+    const entries: Record<string, string> = {}
+    for (const line of from === -1 ? [] : step.slice(from + 1)) {
+      const entry = new RegExp(`^${indent}  ([\\w-]+): (.*)$`).exec(line)
+      if (entry === null) {
+        break
+      }
+      entries[entry[1]!] = entry[2]!
+    }
+    return entries
+  }
+  const command = step.findIndex((line) => /^ +(run|script): /.test(line))
+  const [, indent, key, value] = /^( +)(run|script): (.*)$/.exec(
+    step[command]!,
+  )!
+  const body =
+    value === '|'
+      ? step
+          .slice(command + 1)
+          .filter((line) => line.startsWith(`${indent!}  `))
+          .map((line) => line.slice(indent!.length + 2))
+          .join('\n')
+      : value!
+  return {
+    env: Object.fromEntries(
+      Object.entries(mapping('env', '      ')).map(([name, text]) => [
+        name,
+        fill(text),
+      ]),
+    ),
+    with: mapping('with', '      '),
+    shell: key === 'script' ? ('runner' as const) : ('bash' as const),
+    script: fill(body),
+  }
+}
+
+/**
+ * Runs the action's steps in `cwd` the way GitHub and the emulator runner do: the first run, the retry decision
+ * after a failed run, the retry when it decides to, then the step that names the artifact and finds its directory.
+ */
+function runAction(
+  cwd: string,
+  env: NodeJS.ProcessEnv,
+  given: {test: string; config?: string},
+) {
+  const inputs: Record<string, string | undefined> = {
+    ...actionInputs(),
+    ...given,
+  }
+  const outputs = join(cwd, 'github-output')
+  writeFileSync(outputs, '')
+  // The SDK whose emulator the runs check is the pinned one.
+  const sdk = join(cwd, 'sdk')
+  mkdirSync(join(sdk, 'emulator'), {recursive: true})
+  writeFileSync(
+    join(sdk, 'emulator/source.properties'),
+    `Pkg.BuildId=${PINNED_BUILD}\n`,
+  )
+  const step = (id: string) => {
+    const {env: stepEnv, shell, script} = actionStep(id, inputs)
+    const settings = {
+      cwd: join(cwd, inputs['working-directory'] ?? '.'),
+      env: {...env, ...stepEnv, ANDROID_HOME: sdk, GITHUB_OUTPUT: outputs},
+      stdio: 'ignore' as const,
+      // spawnSync blocks Vitest's own test timeout.
+      timeout: 60_000,
+      killSignal: 'SIGKILL' as const,
+    }
+    if (shell === 'bash') {
+      return childProcesses.spawnSync(
+        'bash',
+        ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
+        settings,
+      ).status
+    }
+    // The emulator runner runs each line of its script on its own, and stops at the first that fails.
+    for (const line of script.split('\n').filter((line) => line.trim())) {
+      const status = childProcesses.spawnSync(
+        'sh',
+        ['-c', line],
+        settings,
+      ).status
+      if (status !== 0) {
+        return status
+      }
+    }
+    return 0
+  }
+  const run1 = step('run1')
+  const retry = run1 === 0 ? undefined : step('retry')
+  const run2 = retry === 0 ? step('run2') : undefined
+  const artifact = step('artifact')
+  return {
+    steps: {run1, retry, run2, artifact},
+    outputs: readFileSync(outputs, 'utf8').trimEnd().split('\n'),
+  }
 }
 
 function shellString(text: string) {

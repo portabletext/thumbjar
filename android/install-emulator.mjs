@@ -1,13 +1,10 @@
 // The Android action's emulator step, run as `node "$GITHUB_ACTION_PATH/install-emulator.mjs"` before the emulator
-// runner. It needs nothing from the installed thumbjar package, so an action from the moving `v1` tag works with
-// any thumbjar 1.x that a project has locked. `emulator-pin.json` beside it pins the emulator archive's URL, size
-// and SHA-256.
+// runner. It needs nothing from the installed thumbjar package. `emulator-pin.json` beside it pins the emulator
+// archive's URL, size and SHA-256.
 //
-// `EMULATOR_BUILD` is the action's `emulator-build` input. When it is the pinned build, the archive is streamed to a
-// private file, unpacked only once its size and SHA-256 match the pin, and swapped in for `$ANDROID_HOME/emulator`;
-// the runner then gets no `emulator-build`. Any other build, or none, goes to the runner as before, unchecked, with
-// a warning. The step writes `build`, the trimmed input, `runner-build`, the runner's `emulator-build`, and `pinned-build`, set only when the
-// pinned build was installed, to `$GITHUB_OUTPUT`.
+// The archive is streamed to a private file, unpacked only once its size and SHA-256 match the pin, and swapped in for
+// `$ANDROID_HOME/emulator`; the runner gets no `emulator-build`. The step writes `build`, the pinned build the action's
+// emulator checks compare against, to `$GITHUB_OUTPUT`.
 
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
@@ -57,34 +54,6 @@ export const TIMED_STAGES_SECONDS =
   ARCHIVE_ATTEMPTS * ARCHIVE_ATTEMPT_SECONDS +
   (ARCHIVE_ATTEMPTS - 1) * ARCHIVE_RETRY_SECONDS +
   UNPACK_SECONDS
-
-/**
- * What the step does with `build`, the `emulator-build` input: install the pin, or hand `build` to the runner
- * unchecked with a warning. Throws unless `build` is digits or empty.
- *
- * @param {string} build
- * @param {EmulatorPin} [pinned]
- * @returns {{install: true, runnerBuild: '', pinnedBuild: string} | {install: false, runnerBuild: string, pinnedBuild: '', warning: string}}
- */
-export function emulatorPlan(build, pinned = emulatorPin) {
-  if (!/^\d*$/.test(build)) {
-    throw new Error(
-      `emulator-build must be an emulator build ID, digits only, or empty, not ${JSON.stringify(build)}`,
-    )
-  }
-  if (build === pinned.build) {
-    return {install: true, runnerBuild: '', pinnedBuild: pinned.build}
-  }
-  return {
-    install: false,
-    runnerBuild: build,
-    pinnedBuild: '',
-    warning:
-      build === ''
-        ? `emulator-build is empty, so the emulator runner launches the SDK's emulator, which thumbjar does not verify. Set it to ${pinned.build}, thumbjar's pinned emulator ${pinned.version}, to have its archive's size and SHA-256 checked.`
-        : `emulator-build ${build} is not thumbjar's pinned build, so the emulator runner downloads and unpacks it unverified. Set it to ${pinned.build}, thumbjar's pinned emulator ${pinned.version}, to have its archive's size and SHA-256 checked.`,
-  }
-}
 
 /**
  * Download the pinned archive, check its size and SHA-256, unpack it next to `$ANDROID_HOME/emulator` and only then
@@ -273,21 +242,11 @@ async function main() {
   if (!sdk || !outputs) {
     throw new Error('ANDROID_HOME and GITHUB_OUTPUT must be set')
   }
-  // Trimmed as the runner's `core.getInput` trims its inputs.
-  const build = (process.env.EMULATOR_BUILD ?? '').trim()
-  const plan = emulatorPlan(build)
-  if (plan.install) {
-    await installEmulator({sdk})
-    process.stdout.write(
-      `EMULATOR_INSTALLED: emulator ${emulatorPin.version} build ${emulatorPin.build} in ${join(sdk, 'emulator')}, its archive's size and sha256 checked\n`,
-    )
-  } else {
-    process.stdout.write(`::warning::${plan.warning}\n`)
-  }
-  appendFileSync(
-    outputs,
-    `build=${build}\nrunner-build=${plan.runnerBuild}\npinned-build=${plan.pinnedBuild}\n`,
+  await installEmulator({sdk})
+  process.stdout.write(
+    `EMULATOR_INSTALLED: emulator ${emulatorPin.version} build ${emulatorPin.build} in ${join(sdk, 'emulator')}, its archive's size and sha256 checked\n`,
   )
+  appendFileSync(outputs, `build=${emulatorPin.build}\n`)
 }
 
 // import.meta.url has symlinks resolved and argv[1] does not, so a symlinked

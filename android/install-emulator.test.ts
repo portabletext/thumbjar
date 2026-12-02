@@ -17,7 +17,6 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import pin from './emulator-pin.json' with {type: 'json'}
 import {
   emulatorPin,
-  emulatorPlan,
   installEmulator,
   TIMED_STAGES_SECONDS,
 } from './install-emulator.mjs'
@@ -361,104 +360,50 @@ describe(installEmulator.name, () => {
   })
 })
 
-describe(emulatorPlan.name, () => {
-  test('installs the pinned build itself and gives the runner no build', () => {
-    expect(emulatorPlan('16428233')).toEqual({
-      install: true,
-      runnerBuild: '',
-      pinnedBuild: '16428233',
-    })
-  })
-
-  test('passes another build to the runner unverified, with a warning', () => {
-    expect(emulatorPlan('16740729')).toEqual({
-      install: false,
-      runnerBuild: '16740729',
-      pinnedBuild: '',
-      warning:
-        "emulator-build 16740729 is not thumbjar's pinned build, so the emulator runner downloads and unpacks it unverified. Set it to 16428233, thumbjar's pinned emulator 37.2.12, to have its archive's size and SHA-256 checked.",
-    })
-  })
-
-  test("leaves an empty build to the runner's SDK emulator, with a warning", () => {
-    expect(emulatorPlan('')).toEqual({
-      install: false,
-      runnerBuild: '',
-      pinnedBuild: '',
-      warning:
-        "emulator-build is empty, so the emulator runner launches the SDK's emulator, which thumbjar does not verify. Set it to 16428233, thumbjar's pinned emulator 37.2.12, to have its archive's size and SHA-256 checked.",
-    })
-  })
-
-  test('rejects a build that is not digits', () => {
-    expect(() => emulatorPlan('1642; rm -rf /')).toThrowError(
-      'emulator-build must be an emulator build ID, digits only, or empty, not "1642; rm -rf /"',
-    )
-  })
-})
-
 describe('install-emulator.mjs', () => {
   const script = join(import.meta.dirname, 'install-emulator.mjs')
 
-  function runScript(build: string, path = script) {
+  // An SDK that does not exist fails before any download, once `main` has started the install.
+  function runScript(
+    path = script,
+    env: Record<string, string> = {ANDROID_HOME: join(directory, 'missing')},
+  ) {
     const outputs = join(directory, 'outputs')
     writeFileSync(outputs, '')
     const result = spawnSync(process.execPath, [path], {
       env: {
         PATH: process.env.PATH,
-        ANDROID_HOME: sdk,
         GITHUB_OUTPUT: outputs,
-        EMULATOR_BUILD: build,
+        ...env,
       },
       encoding: 'utf8',
     })
     return {
       status: result.status,
-      stdout: result.stdout,
+      error: /^::error::Error: /m.exec(result.stdout)?.[0],
       outputs: readFileSync(outputs, 'utf8'),
     }
   }
 
-  test('hands another build to the runner with a warning and installs nothing', () => {
-    expect({...runScript('16740729'), sdk: readdirSync(sdk)}).toEqual({
-      status: 0,
-      stdout: `::warning::${(emulatorPlan('16740729') as {warning: string}).warning}\n`,
-      outputs: 'build=16740729\nrunner-build=16740729\npinned-build=\n',
-      sdk: [],
+  test('fails without an SDK, writing no outputs', () => {
+    expect(runScript(script, {})).toEqual({
+      status: 1,
+      error: '::error::Error: ',
+      outputs: '',
     })
   })
 
-  test('trims the build as the runner does', () => {
-    expect([runScript('  16740729 \n'), runScript(' \t ')]).toEqual([
-      {
-        status: 0,
-        stdout: `::warning::${(emulatorPlan('16740729') as {warning: string}).warning}\n`,
-        outputs: 'build=16740729\nrunner-build=16740729\npinned-build=\n',
-      },
-      {
-        status: 0,
-        stdout: `::warning::${(emulatorPlan('') as {warning: string}).warning}\n`,
-        outputs: 'build=\nrunner-build=\npinned-build=\n',
-      },
-    ])
-  })
-
-  test('runs when reached through a symlinked action path', () => {
+  test('starts the install of the pin when reached through a symlinked action path, and writes no outputs when it fails', () => {
     const linked = join(directory, 'action')
     symlinkSync(import.meta.dirname, linked)
 
-    expect(runScript('16740729', join(linked, 'install-emulator.mjs'))).toEqual(
-      runScript('16740729'),
-    )
-  })
-
-  test('fails on a build that is not digits, writing no outputs', () => {
-    expect(runScript(' 1642 8233 ')).toEqual({
-      status: 1,
-      stdout:
-        '::error::Error: emulator-build must be an emulator build ID, digits only, or empty, not "1642 8233"\n',
-      outputs: '',
-    })
+    expect([
+      runScript(),
+      runScript(join(linked, 'install-emulator.mjs')),
+    ]).toEqual([
+      {status: 1, error: '::error::Error: ', outputs: ''},
+      {status: 1, error: '::error::Error: ', outputs: ''},
+    ])
   })
 })
 

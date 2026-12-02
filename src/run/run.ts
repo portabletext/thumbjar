@@ -25,18 +25,11 @@ export async function run(
     file: string
     config: string
     port: string
-    /** Where the run's own diagnostics go, `out` under the Vitest root unless given. */
-    out?: string
   },
   dependencies: {pageUrlSeconds?: number} = {},
 ): Promise<number> {
   const {file, config, port} = options
-  const env = {
-    ...process.env,
-    THUMBJAR_RUN_CAP: entry('run/cap'),
-    THUMBJAR_RUN_CHECK: entry('run/check'),
-    THUMBJAR_PAGE_PORT: port,
-  }
+  const env = runEnvironment(port)
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {env, ...options})
   const stop = termination()
@@ -84,33 +77,14 @@ export async function run(
   }
   let server: Promise<unknown> | undefined
   try {
-    if (options.out !== undefined) {
-      begin(options.out)
-    }
     const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
-    const discovery = await execute(
-      process.execPath,
-      [entry('run/project'), process.cwd(), config, file],
-      {
-        // Vitest's CLI sets these before it resolves the config, so a config that branches on them selects here
-        // what the test stage runs. Only the reader gets them.
-        env: {
-          ...env,
-          NODE_ENV: process.env.NODE_ENV ?? 'test',
-          VITEST: 'true',
-          TEST: 'true',
-        },
-        seconds: pageUrlSeconds,
-        killAfter: COMMAND_KILL_SECONDS,
-        signal: stop.signal,
-        stderr: (chunk) => process.stderr.write(chunk),
-      },
-    )
+    const discovery = await readConfig([config, file], {
+      env,
+      seconds: pageUrlSeconds,
+      signal: stop.signal,
+    })
     const found = projectAnswer(discovery.stdout)
-    if (out === '') {
-      // Vitest's default root when it never resolved the config.
-      begin(join(found.root ?? process.cwd(), 'out'))
-    }
+    begin(outOf(found.root))
     if (!('page' in found)) {
       await log(
         `PREP FAILED: find the device project of ${file} in ${config}: ${
@@ -294,7 +268,7 @@ export async function run(
     if (stop.signal.aborted) {
       if (out === '') {
         // Stopped before Vitest resolved its root, which defaults to the working directory.
-        begin(join(process.cwd(), 'out'))
+        begin(outOf(undefined))
       }
       return 1
     }
@@ -304,6 +278,72 @@ export async function run(
     await server
     stop.dispose()
   }
+}
+
+/**
+ * The directory `thumbjar run` with this config writes to, `out` under the Vitest root, for the Android action's
+ * steps that read the run's `timing.txt` and upload its diagnostics. Resolves the config as the run on `port` does,
+ * in the same environment, so a config that does not resolve gives the working directory's `out`, where the run then
+ * writes too.
+ */
+export async function outDirectory(
+  config: string,
+  port: string,
+): Promise<string> {
+  const stop = termination()
+  try {
+    const read = await readConfig([config], {
+      env: runEnvironment(port),
+      seconds: PAGE_URL_READ_SECONDS,
+      signal: stop.signal,
+    })
+    return outOf(projectAnswer(read.stdout).root)
+  } finally {
+    stop.dispose()
+  }
+}
+
+/**
+ * The environment `thumbjar run` on `port` gives its children, the config reader among them, so the steps that look
+ * for its `out` read the config as it did.
+ */
+function runEnvironment(port: string): NodeJS.ProcessEnv {
+  return {
+    ...process.env,
+    THUMBJAR_RUN_CAP: entry('run/cap'),
+    THUMBJAR_RUN_CHECK: entry('run/check'),
+    THUMBJAR_PAGE_PORT: port,
+  }
+}
+
+/** The Vitest config reader, `run/project`, on `args`: the config, then the file to find the project of, if any. */
+function readConfig(
+  args: string[],
+  options: {env: NodeJS.ProcessEnv; seconds: number; signal: AbortSignal},
+) {
+  return executeChild(
+    process.execPath,
+    [entry('run/project'), process.cwd(), ...args],
+    {
+      // Vitest's CLI sets these before it resolves the config, so a config that branches on them selects here
+      // what the test stage runs. Only the reader gets them.
+      env: {
+        ...options.env,
+        NODE_ENV: process.env.NODE_ENV ?? 'test',
+        VITEST: 'true',
+        TEST: 'true',
+      },
+      seconds: options.seconds,
+      killAfter: COMMAND_KILL_SECONDS,
+      signal: options.signal,
+      stderr: (chunk) => process.stderr.write(chunk),
+    },
+  )
+}
+
+/** `out` under the Vitest root, or under the working directory, Vitest's default root, when it never resolved one. */
+function outOf(root: string | undefined) {
+  return join(root ?? process.cwd(), 'out')
 }
 
 function epoch() {
@@ -342,8 +382,9 @@ function projectAnswer(stdout: string): Answer {
           root,
         }
       }
-      if (typeof fields.error === 'string') {
-        return {error: fields.error, ...(root === undefined ? {} : {root})}
+      return {
+        ...(typeof fields.error === 'string' ? {error: fields.error} : {}),
+        ...(root === undefined ? {} : {root}),
       }
     }
   } catch {}
