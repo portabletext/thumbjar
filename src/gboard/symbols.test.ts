@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {expect, test} from 'vitest'
 import {packageNodes} from './hierarchy.ts'
-import {LAYOUTS} from './symbols.ts'
+import {LAYOUTS, TEXT_SYMBOLS} from './symbols.ts'
 
 test('recorded held keys supply every popup character in the layout table', () => {
   const labels: Record<string, string> = {
@@ -24,5 +24,26 @@ test('recorded held keys supply every popup character in the layout table', () =
         .map((node) => labels[node.label] ?? node.label),
     ).toEqual(LAYOUTS[keyboard][layout]!.keys['-']!.popup)
     expect(LAYOUTS[keyboard][layout]!.keys['-']!.label).toEqual(label)
+  }
+})
+
+test("'#' and '*' are typed on the symbol layouts by the labels their recorded dumps show, with no popup recorded", () => {
+  expect(TEXT_SYMBOLS).toEqual(['-', ' ', '#', '*'])
+  for (const [keyboard, layout, fixture] of [
+    ['en', 'symbols', 'en-symbols.xml'],
+    ['ja', 'richSymbols', 'ja-rich-symbols.xml'],
+  ] as const) {
+    const labels = packageNodes(
+      readFileSync(new URL(`../fixtures/${fixture}`, import.meta.url), 'utf8'),
+      'com.google.android.inputmethod.latin',
+    ).map((node) => node.label)
+    const keys = LAYOUTS[keyboard][layout]!.keys
+    expect({'#': keys['#'], '*': keys['*']}).toEqual({
+      '#': {label: '#'},
+      '*': {label: '*'},
+    })
+    for (const {label} of Object.values(keys)) {
+      expect(labels).toContain(label)
+    }
   }
 })

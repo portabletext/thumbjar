@@ -99,7 +99,7 @@ function unsupportedCompose(
     keyboard === 'ja' &&
     [...text].some((character) => !TEXT_SYMBOLS.includes(character))
   ) {
-    return `Japanese QWERTY composes kana from romaji, so \`text\` drives only ${TEXT_SYMBOLS.map((symbol) => pyRepr(symbol)).join(' and ')} on it, pass the romaji as \`letters\``
+    return `Japanese QWERTY composes kana from romaji, so \`text\` drives only ${textSymbols()} on it, pass the romaji as \`letters\``
   }
   const keyless = [...(letters ?? text)!].find(
     (character) =>
@@ -114,7 +114,7 @@ function unsupportedCompose(
       : `\`letters\` names keys by their lowercase letter, and ${pyRepr(keyless)} depends on Gboard's Shift state, so use ${pyRepr(keyless.toLowerCase())}`
   }
   if (keyless !== undefined && letters === undefined) {
-    return `${pyRepr(keyless)} is no character \`text\` drives on Gboard's English layout, which drives a to z, ${TEXT_SYMBOLS.map((symbol) => pyRepr(symbol)).join(' and ')}`
+    return `${pyRepr(keyless)} is no character \`text\` drives on Gboard's English layout, which drives a to z, ${textSymbols()}`
   }
   if (keyless !== undefined) {
     return `${pyRepr(keyless)} has no key on Gboard's letter page, which only maps a to z`
@@ -133,4 +133,10 @@ function unsupportedCompose(
     return "committing with a candidate needs keyboard 'ja', Gboard's English layout shows no conversion candidates"
   }
   return undefined
+}
+
+/** `TEXT_SYMBOLS` as a list in a sentence, the last joined by `and`. */
+function textSymbols(): string {
+  const reprs = TEXT_SYMBOLS.map((symbol) => pyRepr(symbol))
+  return `${reprs.slice(0, -1).join(', ')} and ${reprs.at(-1)}`
 }

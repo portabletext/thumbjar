@@ -47,7 +47,7 @@ describe(unsupportedReason.name, () => {
       en: undefined,
       enCapital:
         "'F' needs Gboard's Shift state, which `runOnDevice` does not drive",
-      ja: "Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
+      ja: "Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
     })
   })
 
@@ -71,10 +71,10 @@ describe(unsupportedReason.name, () => {
     })
   })
 
-  test("`text` drives '-' and ' ' on both keyboards, English letters on English only, and `letters` stays a to z", () => {
+  test("`text` drives '-', ' ', '#' and '*' on both keyboards, English letters on English only, and `letters` stays a to z", () => {
     expect({
-      en: unsupportedReason({type: 'compose', text: 'foo- bar'}, 'en'),
-      ja: unsupportedReason({type: 'compose', text: '- '}, 'ja'),
+      en: unsupportedReason({type: 'compose', text: '# foo- **bar**'}, 'en'),
+      ja: unsupportedReason({type: 'compose', text: '# - **'}, 'ja'),
       enOther: unsupportedReason({type: 'compose', text: 'foo!'}, 'en'),
       jaLetters: unsupportedReason({type: 'compose', text: '-a'}, 'ja'),
       letters: unsupportedReason({type: 'compose', letters: '- '}, 'en'),
@@ -82,9 +82,9 @@ describe(unsupportedReason.name, () => {
       en: undefined,
       ja: undefined,
       enOther:
-        "'!' is no character `text` drives on Gboard's English layout, which drives a to z, '-' and ' '",
+        "'!' is no character `text` drives on Gboard's English layout, which drives a to z, '-', ' ', '#' and '*'",
       jaLetters:
-        "Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
+        "Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
       letters: "'-' has no key on Gboard's letter page, which only maps a to z",
     })
   })
