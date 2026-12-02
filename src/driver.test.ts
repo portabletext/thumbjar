@@ -1042,6 +1042,15 @@ describe('the step records of a `runOnDevice` call', () => {
           name: "Scenario: ' ' in English text is tapped on the symbol layout even when the dump after Symbol keyboard still shows the letters",
           state: 'passed',
         },
+        {
+          name: "Scenario: '# **' in English text is typed on Gboard's symbol layout, which '#' and '*' keep and Space leaves for the letters",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: '# **' in Japanese text is typed on 記号キーボード, which '#' and '*' keep, with the space on the numeric pad",
+          state: 'skipped',
+          note: 'needs ja',
+        },
       ],
     })
   }, 60_000)
@@ -1188,7 +1197,7 @@ describe('the step records of a `runOnDevice` call', () => {
         {
           name: 'Scenario: No diagnostic read sits between two inputs',
           state: 'skipped',
-          note: "Gboard cannot drive step 3 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
+          note: "Gboard cannot drive step 3 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
         },
         {
           name: 'Scenario: A candidate Gboard offers is tapped',
@@ -1201,12 +1210,12 @@ describe('the step records of a `runOnDevice` call', () => {
         {
           name: "Scenario: '- ' in English text is typed on Gboard's symbol layout, which the step leaves for the letters again",
           state: 'skipped',
-          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
+          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
         },
         {
           name: "Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters",
           state: 'skipped',
-          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-' and ' ' on it, pass the romaji as `letters`",
+          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
         },
         {
           name: "Scenario: '- ' in Japanese text is typed through the alphabet layout, the numeric pad and its 記号キーボード, which the step leaves for romaji again",
@@ -1232,6 +1241,15 @@ describe('the step records of a `runOnDevice` call', () => {
           name: "Scenario: ' ' in English text is tapped on the symbol layout even when the dump after Symbol keyboard still shows the letters",
           state: 'skipped',
           note: 'needs en',
+        },
+        {
+          name: "Scenario: '# **' in English text is typed on Gboard's symbol layout, which '#' and '*' keep and Space leaves for the letters",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: '# **' in Japanese text is typed on 記号キーボード, which '#' and '*' keep, with the space on the numeric pad",
+          state: 'passed',
         },
       ],
     })
