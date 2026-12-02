@@ -1,7 +1,16 @@
 {
   "version": "37.2.12",
   "build": "16428233",
-  "url": "https://dl.google.com/android/repository/emulator-linux_x64-16428233.zip",
-  "size": 349654171,
-  "sha256": "b08fc43d8608d2955f607f1b287beb525041e730086bdca3af152accac3af9c1"
+  "archives": {
+    "linux-x64": {
+      "url": "https://dl.google.com/android/repository/emulator-linux_x64-16428233.zip",
+      "size": 349654171,
+      "sha256": "b08fc43d8608d2955f607f1b287beb525041e730086bdca3af152accac3af9c1"
+    },
+    "darwin-arm64": {
+      "url": "https://dl.google.com/android/repository/emulator-darwin_aarch64-16428233.zip",
+      "size": 416112708,
+      "sha256": "f4c4a142bda54fcec064bdb32b51f19e25bae0a45ad019197ef968bf7a48979b"
+    }
+  }
 }

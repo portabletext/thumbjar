@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The `thumbjar` command. `run` boots the `thumbjar` AVD when no device is running and closes it after; the other
-// device commands run against one that is booted. `serve`, `fetch-u2-jar` and the `ci android` commands other than
-// `run` need no device.
+// device commands run against one that is booted. `setup`, `serve`, `fetch-u2-jar` and the `ci android` commands
+// other than `run` need no device.
 
 import {appendFileSync, existsSync, mkdirSync, readFileSync} from 'node:fs'
 import {join, resolve} from 'node:path'
@@ -14,6 +14,11 @@ const USAGE = `Usage:
       prepare the device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
       Vitest root. The device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
       that AVD booted for the run and closed when it ends.
+  thumbjar setup [--api 36]
+      Check for Java 17+ and the Android SDK command-line tools, install the pinned emulator, platform-tools
+      and the API <api> Play Store system image for this host's CPU, and create the thumbjar AVD that thumbjar run
+      boots, then check adb and emulator are on PATH. Anything already in place is left as it is. Runs on macOS arm64
+      and Linux x86_64.
   thumbjar serve <dir> [--port 8765]
       Serve a built page directory over HTTP, one log line per request.
 
@@ -67,6 +72,17 @@ if (command === 'fetch-u2-jar') {
   }
   process.argv = [process.argv[0]!, 'serve', positionals[0]!, values.port]
   await import('./prepare/serve.ts')
+} else if (command === 'setup') {
+  const {values, positionals} = parseArgs({
+    args: rest,
+    allowPositionals: true,
+    options: {api: {type: 'string', default: '36'}},
+  })
+  if (positionals.length !== 0 || !/^\d+$/.test(values.api)) {
+    usage()
+  }
+  const {setup} = await import('./setup/setup.ts')
+  process.exitCode = await setup({api: values.api})
 } else if (command === 'run') {
   process.exitCode = await runCommand(rest, true)
 } else if (command === 'prepare') {
