@@ -17,6 +17,14 @@ const GBOARD = 'com.google.android.inputmethod.latin'
 /** How long the capture may go without a line before it counts as stopped. A booted Android logs every few seconds. */
 const CAPTURE_STALE_SECONDS = 60
 
+/**
+ * How long a dictionary file Gboard could not map may go without a load before it counts as broken. In the
+ * recorded broken boots Gboard requested, failed and finished the dictionary's re-download within 3 seconds
+ * and never loaded after it, so a retry that does load comes within seconds. 20 seconds, ten reads, leaves
+ * room for that and costs a file that stays broken 20 seconds, not the 360 the wait would take.
+ */
+const MMAP_GRACE_SECONDS = 20
+
 export type CaptureLine = {time: number; text: string}
 
 export type Capture = {
@@ -73,6 +81,15 @@ function isDictionaryLoadLine(line: string): boolean {
   return (
     line.includes('data_loader.cc') &&
     line.includes('New data is loaded') &&
+    /file_path=\S*\/mozcdata-[^/\s]+\.data\b/.test(line)
+  )
+}
+
+/** Gboard's log line for a Japanese dictionary file it found but could not map into memory, a broken file. */
+function isMmapFailureLine(line: string): boolean {
+  return (
+    line.includes('data_loader.cc') &&
+    line.includes('MMAP_FAILURE') &&
     /file_path=\S*\/mozcdata-[^/\s]+\.data\b/.test(line)
   )
 }
@@ -234,16 +251,32 @@ export function notLoadedMessage(
   ].join('\n')
 }
 
+/**
+ * The prep's failure when Gboard could not map its dictionary file. Gboard keeps the file it downloaded and
+ * fails on it on every boot, so only clearing its data, which drops the file and the Japanese layout, ends it.
+ */
+export function brokenMessage(line: CaptureLine): string {
+  const file =
+    /\/(mozcdata-[^/\s]+\.data)\b/.exec(line.text)?.[1] ?? 'its dictionary file'
+  return [
+    `Gboard's Japanese dictionary file is broken: Gboard could not map \`${file}\` into memory, it logged \`data_loader.cc\` \`Failed to load data [Status::MMAP_FAILURE(4)]\`, so it types Japanese without the dictionary and never offers kanji. Gboard keeps the broken file and fails on it again on every boot. Clear Gboard's data with \`adb shell pm clear ${GBOARD}\`, then run again, so thumbjar sets up the Japanese keyboard again and Gboard downloads the dictionary afresh.`,
+    `Failure line: ${line.text.trim()}`,
+  ].join('\n')
+}
+
 export type WaitOutcome =
   | {kind: 'loaded'; line: CaptureLine}
+  | {kind: 'broken'; line: CaptureLine}
   | {kind: 'waiting'}
   | {kind: 'capture-fault'; reason: string}
   | {kind: 'not-loaded'; captureFault: string | undefined}
 
 /**
  * Whether this boot's capture shows the dictionary loaded by `cutoff`, device time. A capture of another
- * boot or without a header fails at once. Past the deadline the load is missing, with the reason a capture
- * that could have missed the line gives.
+ * boot or without a header fails at once. A dictionary file Gboard could not map is broken once
+ * `MMAP_GRACE_SECONDS` to `now`, device time, passed with no load, or at the deadline, so a load Gboard
+ * retries wins. Past the deadline the load is missing, with the reason a capture that could have missed the
+ * line gives.
  */
 export function waitOutcome(
   capture: Capture,
@@ -264,6 +297,15 @@ export function waitOutcome(
   )
   if (line !== undefined) {
     return {kind: 'loaded', line}
+  }
+  const broken = bootLines(capture, bootId).find((candidate) =>
+    isMmapFailureLine(candidate.text),
+  )
+  if (
+    broken !== undefined &&
+    (deadlinePassed || now - broken.time >= MMAP_GRACE_SECONDS)
+  ) {
+    return {kind: 'broken', line: broken}
   }
   if (!deadlinePassed) {
     return {kind: 'waiting'}
@@ -290,7 +332,8 @@ export type WaitSource = {
  * `DICTIONARY_LOAD_SECONDS` after `booted`, the host time the emulator came online. Every load logged by
  * then counts, however late a read first sees it, and a load up to the adb round trip plus 1 second later
  * can count too (see the cutoff below). A capture of another boot or without a header fails at once. A
- * load that never came is `not-loaded`, apart from that failure, so the prep can exit with its own status.
+ * dictionary file Gboard could not map, with no load in the 20 seconds after, is `broken`, which no longer
+ * wait mends. A load that never came is `not-loaded`, so the prep can exit with its own status for both.
  */
 export async function waitForDictionary(
   source: WaitSource,
@@ -298,6 +341,7 @@ export async function waitForDictionary(
 ): Promise<
   | {kind: 'loaded'; line: CaptureLine}
   | {kind: 'not-loaded'; reason: string}
+  | {kind: 'broken'; reason: string}
   | {kind: 'failed'; reason: string}
 > {
   const deadline = booted + DICTIONARY_LOAD_SECONDS
@@ -317,7 +361,12 @@ export async function waitForDictionary(
     const text = await source.readCapture()
     // The capture grows to tens of MB, so parse it only for its header, once the load could be in it, and
     // for the verdict.
-    if (read === 0 || text.includes('New data is loaded') || deadlinePassed) {
+    if (
+      read === 0 ||
+      text.includes('New data is loaded') ||
+      text.includes('MMAP_FAILURE') ||
+      deadlinePassed
+    ) {
       const capture = parseCapture(text)
       const outcome = waitOutcome(capture, {
         bootId: source.bootId,
@@ -327,6 +376,9 @@ export async function waitForDictionary(
       })
       if (outcome.kind === 'loaded') {
         return outcome
+      }
+      if (outcome.kind === 'broken') {
+        return {kind: 'broken', reason: brokenMessage(outcome.line)}
       }
       if (outcome.kind === 'capture-fault') {
         return {

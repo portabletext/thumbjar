@@ -1,0 +1,20 @@
+CAPTURE boot_id=7c1e9a52-3b4d-4f6a-9e21-0d8c5b7a4f13 btime=1796246500
+CAPTURE_SEGMENT seed
+--------- beginning of main
+         1796246545.441  1482  1482 I GoogleInputMethodService: GoogleInputMethodService.onCurrentInputMethodEntryChanged():2285 onCurrentInputMethodEntryChanged(): imeDefsChanged=true, entryLanguageVariantChanged=true, keyboardContextChanged=true
+         1796246545.442  1482  2086 E native  : E0000 00:00:1796246545.442778    2086 mozcjni.cc:114] j_data_file_path is null.  Fallback to minimal engine.
+         1796246545.450  1482  1482 I KeyboardModeManager: KeyboardModeManager.onCurrentInputMethodEntryChanged():1400 Reload data for context change
+         1796246545.559  1482  2086 I native  : I0000 00:00:1796246545.559605    2086 data_loader.cc:89] New request is registered: id=7914389971512248985 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796240768028/mozcdata-24.20241006.9.data
+         1796246545.559  1482  2134 I native  : I0000 00:00:1796246545.559802    2134 data_loader.cc:186] Building a new module: id=7914389971512248985 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796240768028/mozcdata-24.20241006.9.data
+         1796246545.559  1482  2134 E native  : E0000 00:00:1796246545.559851    2134 data_loader.cc:142] Failed to load data [Status::MMAP_FAILURE(4)] id=7914389971512248985 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796240768028/mozcdata-24.20241006.9.data
+         1796246545.559  1482  2134 E native  : E0000 00:00:1796246545.559856    2134 data_loader.cc:108] Failed to load data: id=7914389971512248985 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796240768028/mozcdata-24.20241006.9.data
+         1796246545.608  1482  1983 I DownloadManager: DownloadManager.downloadInternal():412 Download for __MOZCPACK_mozcmain_ja_JP scheduled with params DownloadParams{allowMetered=false, requireCharging=false, foreground=false, immediately=false, priority=0}
+         1796246545.618  1482  1983 I DownloadManager: DownloadManager.downloadInternal():412 Download for __MOZCPACK_mozcspellchecker_ja_JP scheduled with params DownloadParams{allowMetered=false, requireCharging=false, foreground=false, immediately=false, priority=0}
+         1796246545.926  1482  1482 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():149 entry: en-US, source: UNSPECIFIED
+         1796246545.926  1482  1482 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():163 switchSubtype(en-US)
+         1796246546.038  1482  1482 I GoogleInputMethodService: GoogleInputMethodService.onCurrentInputMethodEntryChanged():2285 onCurrentInputMethodEntryChanged(): imeDefsChanged=false, entryLanguageVariantChanged=false, keyboardContextChanged=true
+         1796246547.862  1482  1482 I DownloadManager: DownloadManager.startDownload():495 start download of __MOZCPACK_mozcmain_ja_JP
+         1796246547.862  1482  1482 I DownloadManager: DownloadManager.startDownload():495 start download of __MOZCPACK_mozcspellchecker_ja_JP
+         1796246547.875  1482  2167 I DownloadManager: DownloadManager$4.onSuccess():564 download for __MOZCPACK_mozcmain_ja_JP is finished with files # mxp@f5b15e7f
+         1796246547.876  1482  2167 I DownloadManager: DownloadManager$4.onSuccess():564 download for __MOZCPACK_mozcspellchecker_ja_JP is finished with files # mxp@d049b90b
+CAPTURE_STATS main total=1/1 now=1/1

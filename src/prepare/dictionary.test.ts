@@ -27,6 +27,21 @@ describe('dictionary.ts', () => {
 })
 
 describe('dictionary.ts wait', () => {
+  test('exits 3 at once for a boot whose Gboard could not map its dictionary file, with the cause and the fix, so CI retries on a fresh emulator', () => {
+    expect(
+      waitOnDevice({
+        deviceBootId: '7c1e9a52-3b4d-4f6a-9e21-0d8c5b7a4f13',
+        capture: 'boot-logcat-mmap-failure.txt',
+        booted: 1796246510,
+        deviceTime: 1796246550,
+      }),
+    ).toEqual({
+      status: 3,
+      reason:
+        "DICTIONARY FAILED: Gboard's Japanese dictionary file is broken: Gboard could not map `mozcdata-24.20241006.9.data` into memory, it logged `data_loader.cc` `Failed to load data [Status::MMAP_FAILURE(4)]`, so it types Japanese without the dictionary and never offers kanji. Gboard keeps the broken file and fails on it again on every boot. Clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin`, then run again, so thumbjar sets up the Japanese keyboard again and Gboard downloads the dictionary afresh.",
+    })
+  })
+
   test('exits 3 for the recorded boot whose Gboard never loaded the dictionary, with the reason `prepare.sh` quotes', () => {
     expect(
       waitOnDevice({deviceBootId: '62cd1ade-9b02-4723-ba9e-2749dda3d074'}),
@@ -49,11 +64,22 @@ describe('dictionary.ts wait', () => {
 })
 
 /**
- * Runs `dictionary.ts wait` on the capture of a real CI boot whose Gboard never loaded the dictionary, long
- * past its deadline, against a fake `adb` that answers with `deviceBootId`, the capture's last device time
- * and the boot's Gboard version. Returns the exit status and the first line on stderr.
+ * Runs `dictionary.ts wait` on `capture`, by default the capture of a real CI boot whose Gboard never loaded
+ * the dictionary, long past its deadline, against a fake `adb` that answers with `deviceBootId`, the device
+ * time `deviceTime`, the capture's last unless given, and the boot's Gboard version. `booted` is when the
+ * emulator came online, host time. Returns the exit status and the first line on stderr.
  */
-function waitOnDevice({deviceBootId}: {deviceBootId: string}) {
+function waitOnDevice({
+  deviceBootId,
+  capture = 'boot-logcat-never-loaded.txt',
+  booted = 1000000000,
+  deviceTime = 1793515368,
+}: {
+  deviceBootId: string
+  capture?: string
+  booted?: number
+  deviceTime?: number
+}) {
   const directory = mkdtempSync(join(tmpdir(), 'thumbjar-dictionary-'))
   try {
     const bin = join(directory, 'bin')
@@ -61,9 +87,7 @@ function waitOnDevice({deviceBootId}: {deviceBootId: string}) {
     mkdirSync(bin)
     mkdirSync(out)
     copyFileSync(
-      fileURLToPath(
-        new URL('../fixtures/boot-logcat-never-loaded.txt', import.meta.url),
-      ),
+      fileURLToPath(new URL(`../fixtures/${capture}`, import.meta.url)),
       join(out, 'boot-logcat.txt'),
     )
     writeFileSync(
@@ -71,7 +95,7 @@ function waitOnDevice({deviceBootId}: {deviceBootId: string}) {
       `#!/usr/bin/env bash
 case "$*" in
   "shell cat /proc/sys/kernel/random/boot_id") echo ${deviceBootId} ;;
-  "shell date +%s") echo 1793515368 ;;
+  "shell date +%s") echo ${deviceTime} ;;
   "shell dumpsys package com.google.android.inputmethod.latin") echo '    versionName=15.1.08.726012951-preload-x86_64' ;;
   *) exit 1 ;;
 esac
@@ -80,10 +104,12 @@ esac
     chmodSync(join(bin, 'adb'), 0o755)
     const result = spawnSync(
       process.execPath,
-      [cli, 'wait', out, '1000000000'],
+      [cli, 'wait', out, String(booted)],
       {
         encoding: 'utf8',
         env: {...process.env, PATH: `${bin}:${process.env.PATH}`},
+        // A wait that missed the failure would poll until its deadline, minutes from now.
+        timeout: 30_000,
       },
     )
     return {status: result.status, reason: result.stderr.split('\n')[0]}

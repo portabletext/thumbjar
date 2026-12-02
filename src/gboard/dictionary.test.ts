@@ -25,6 +25,12 @@ const MARKER = 'thumbjar-prep-switch-0b6a3e2c-1d4f-4a8e-9c7b-5e2d1f0a3b4c'
 // of each reader, every dictionary line and the capture's last line.
 const NEVER_LOADED_BOOT_ID = '62cd1ade-9b02-4723-ba9e-2749dda3d074'
 const neverLoaded = fixture('boot-logcat-never-loaded.txt')
+// Every Japanese dictionary line of a boot whose Gboard could not map the dictionary it had downloaded, as
+// `ja-dictionary.log` kept them. That log keeps no header or logd statistics, so those are made up.
+const MMAP_BOOT_ID = '7c1e9a52-3b4d-4f6a-9e21-0d8c5b7a4f13'
+const mmapFailure = fixture('boot-logcat-mmap-failure.txt')
+const MMAP_REASON =
+  "Gboard's Japanese dictionary file is broken: Gboard could not map `mozcdata-24.20241006.9.data` into memory, it logged `data_loader.cc` `Failed to load data [Status::MMAP_FAILURE(4)]`, so it types Japanese without the dictionary and never offers kanji. Gboard keeps the broken file and fails on it again on every boot. Clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin`, then run again, so thumbjar sets up the Japanese keyboard again and Gboard downloads the dictionary afresh."
 const KANJI_STRIP = [
   '今日。コンゲツ ノ コン，イマ。ニチヨウビ ノ ニチ，ヒ',
   '今日',
@@ -99,6 +105,43 @@ describe(waitOutcome.name, () => {
         deadlinePassed: false,
       }),
     ).toEqual({kind: 'waiting'})
+  })
+
+  test('reports a dictionary file Gboard could not map once 20 seconds passed with no load after it, long before the deadline', () => {
+    const failure = mmapFailure
+      .split('\n')
+      .find((line) => line.includes('MMAP_FAILURE'))!
+
+    expect(
+      waitOutcome(parseCapture(mmapFailure), {
+        bootId: MMAP_BOOT_ID,
+        now: 1796246566,
+        deadlinePassed: false,
+      }),
+    ).toEqual({
+      kind: 'broken',
+      line: {time: 1796246545.559, text: failure},
+    })
+  })
+
+  test('keeps waiting within 20 seconds of a dictionary file Gboard could not map, so a load Gboard retries can still win', () => {
+    expect(
+      waitOutcome(parseCapture(mmapFailure), {
+        bootId: MMAP_BOOT_ID,
+        now: 1796246565,
+        deadlinePassed: false,
+      }),
+    ).toEqual({kind: 'waiting'})
+  })
+
+  test('reports a dictionary file Gboard could not map at the deadline, however recent the failure', () => {
+    expect(
+      waitOutcome(parseCapture(mmapFailure), {
+        bootId: MMAP_BOOT_ID,
+        now: 1796246546,
+        deadlinePassed: true,
+      }).kind,
+    ).toBe('broken')
   })
 
   test('reports the recorded boot that never loaded as a missing load once the deadline passed, with its dropped lines as context', () => {
@@ -212,6 +255,46 @@ describe(waitForDictionary.name, () => {
     expect(await waitForDictionary(source.source, booted)).toEqual({
       kind: 'loaded',
       line: {time: booted + 320.106, text: load},
+    })
+  })
+
+  test('fails 20 seconds after Gboard could not map its dictionary file when no load followed, naming the file and how to fix it', async () => {
+    const booted = 1796246510
+    const source = fakeWaitSource({
+      start: booted + 40,
+      loadsAt: booted + 40,
+      capture: mmapFailure,
+      bootId: MMAP_BOOT_ID,
+    })
+
+    const outcome = await waitForDictionary(source.source, booted)
+
+    expect({
+      kind: outcome.kind,
+      reason:
+        outcome.kind === 'broken' ? outcome.reason.split('\n')[0] : undefined,
+      readsUntil: source.hostTime() - booted,
+    }).toEqual({kind: 'broken', reason: MMAP_REASON, readsUntil: 56})
+  })
+
+  test('takes a load Gboard logs on a later read after it could not map its dictionary file', async () => {
+    const booted = 1796246510
+    const load = LOAD_LINE.replace('1793453688.106', '1796246552.106')
+      .replaceAll('1793453688', '1796246552')
+      .replace('  1749  ', '  1482  ')
+    const source = fakeWaitSource({
+      start: booted + 40,
+      loadsAt: booted + 42,
+      capture: `${mmapFailure.trimEnd()}\n${load}`,
+      bootId: MMAP_BOOT_ID,
+    })
+
+    expect({
+      outcome: await waitForDictionary(source.source, booted),
+      readsUntil: source.hostTime() - booted,
+    }).toEqual({
+      outcome: {kind: 'loaded', line: {time: 1796246552.106, text: load}},
+      readsUntil: 42,
     })
   })
 
@@ -522,7 +605,7 @@ async function waitOnSampledClock({
   deviceSecond: number
   hostAfter: number
   load: number
-}): Promise<'loaded' | 'not-loaded' | 'failed'> {
+}): Promise<'loaded' | 'not-loaded' | 'broken' | 'failed'> {
   const hostReads = [hostBefore, hostAfter]
   const line = `         ${load.toFixed(3)}  1749  5830 I native  : I0000 data_loader.cc:121] New data is loaded: file_path=/data/user/0/com.google.android.inputmethod.latin/files/mozcdata-24.20241006.9.data`
   const outcome = await waitForDictionary(
