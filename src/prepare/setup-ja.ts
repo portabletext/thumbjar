@@ -8,7 +8,11 @@ import {writeFileSync} from 'node:fs'
 import {adbOutput, adbPassthrough} from '../device/adb.ts'
 import {Device, type UiObject} from '../device/u2.ts'
 import {pySorted, sleep} from '../device/util.ts'
-import {openJapaneseLayouts, TWELVE} from './open-japanese-layouts.ts'
+import {
+  japaneseQwertyOnly,
+  openJapaneseLayouts,
+  TWELVE,
+} from './open-japanese-layouts.ts'
 
 const GBOARD = 'com.google.android.inputmethod.latin'
 const out = process.argv[2]!
@@ -20,6 +24,14 @@ const QWERTY = '^QWERTY$'
 const HANDWRITING = '^(Handwriting|手書き)$'
 
 async function main(): Promise<void> {
+  // An emulator an earlier run set up keeps its layouts. Gboard's Add keyboard screen then leaves the
+  // already added QWERTY tile out, so the layouts step would fail. Leave such an emulator alone.
+  if (
+    japaneseQwertyOnly(await adbOutput(['shell', 'dumpsys', 'input_method']))
+  ) {
+    log('JA_SETUP already set up')
+    return
+  }
   const device = await Device.connect()
   await adbPassthrough([
     'shell',
