@@ -11,18 +11,21 @@ import {packageNodes, type PackageNode} from './hierarchy.ts'
 const GBOARD = 'com.google.android.inputmethod.latin'
 
 /** The characters `text` types off the letter layout, on both keyboards. */
-export const TEXT_SYMBOLS = ['-', ' ']
+export const TEXT_SYMBOLS = ['-', ' ', '#', '*']
 
 /**
  * Gboard's layouts without letters on each keyboard, from the recorded dumps: the characters each types,
  * by its key's label, and the key that leads to each layout next to it. `letters` is the letter layout the
- * step starts and ends on. English opens its symbol layout with `Symbol keyboard`, which has `Dash` and
- * `Space`, and `Letter keyboard` closes it. Japanese QWERTY reaches the numeric pad, which has `スペース`,
- * through the ASCII alphabet layout, whose own keys type nothing here. The pad's `記号キーボード` opens the
- * rich symbol panel, which has `ダッシュ`, the panel's `文字キーボード` leads back to the pad, and the pad's
- * `かな入力キーボード` leads back to romaji. A key with a `to` opens that layout when tapped, as English
- * `Space` does: Gboard returns to the letters by itself after it (the fail dump of a device run shows the
- * letter layout and the page text `- `). Every other key keeps its layout.
+ * step starts and ends on. English opens its symbol layout with `Symbol keyboard`, which has `Dash`, `#`,
+ * `*` and `Space`, and `Letter keyboard` closes it. Japanese QWERTY reaches the numeric pad, which has
+ * `スペース`, through the ASCII alphabet layout, whose own keys type nothing here. The pad's `記号キーボード`
+ * opens the rich symbol panel, which has `ダッシュ`, `#` and `*`, the panel's `文字キーボード` leads back to
+ * the pad, and the pad's `かな入力キーボード` leads back to romaji. A key with a `to` opens that layout when
+ * tapped, as English `Space` does: Gboard returns to the letters by itself after it (the fail dump of a
+ * device run shows the letter layout and the page text `- `). Every other key keeps its layout. No dump
+ * shows the layout after a tap on `#` or `*`, so they keep it as `Dash` does, and a layout that did change
+ * fails the next key's lookup as a driver fault instead of mistyping. Only `Dash` has a held dump, so only
+ * its popup is recorded.
  */
 export const LAYOUTS: Record<
   ResolvedRunOptions['keyboard'],
@@ -40,6 +43,8 @@ export const LAYOUTS: Record<
       keys: {
         '-': {label: 'Dash', popup: ['—', '_', '–', '·']},
         ' ': {label: 'Space', to: 'letters'},
+        '#': {label: '#'},
+        '*': {label: '*'},
       },
       next: {letters: 'Letter keyboard'},
     },
@@ -52,7 +57,11 @@ export const LAYOUTS: Record<
       next: {richSymbols: '記号キーボード', letters: 'かな入力キーボード'},
     },
     richSymbols: {
-      keys: {'-': {label: 'ダッシュ', popup: ['・', '–', '_', '—']}},
+      keys: {
+        '-': {label: 'ダッシュ', popup: ['・', '–', '_', '—']},
+        '#': {label: '#'},
+        '*': {label: '*'},
+      },
       next: {pad: '文字キーボード'},
     },
   },

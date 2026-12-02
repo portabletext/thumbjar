@@ -34,7 +34,7 @@ Calls drive the device one at a time, in the order they were made. Time spent wa
 ## Steps
 
 - `{type: 'compose', letters, commit?}` taps letter keys. `letters` names keys by their lowercase letter `a` to `z`, on either layout. Gboard decides whether a key types a capital. On Japanese, pass romaji such as `kyou`.
-- `{type: 'compose', text, commit?}` types text. On English it drives `a` to `z`, `-` and space. On Japanese it drives only `-` and space.
+- `{type: 'compose', text, commit?}` types text. On English it drives `a` to `z`, `-`, `#`, `*` and space. On Japanese it drives only `-`, `#`, `*` and space. That covers Markdown shortcuts such as `# `, and `**bold**` on English.
 - `{type: 'enter'}` taps the action key.
 - `{type: 'backspace', times?}` taps Delete, once by default.
 - `{type: 'page', action, args?}` awaits a page action.

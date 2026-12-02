@@ -1631,6 +1631,83 @@ test("Scenario: ' ' in English text is tapped on the symbol layout even when the
   })
 })
 
+test("Scenario: '# **' in English text is typed on Gboard's symbol layout, which '#' and '*' keep and Space leaves for the letters", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  const running = runOnDevice(context, {
+    steps: [
+      {type: 'compose', text: '# **', commit: 'none'},
+      {type: 'compose', text: 'k', commit: 'none'},
+    ],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    steps: run.steps.map((record) => record.status),
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    text: '# **k',
+    steps: ['done', 'done'],
+    taps: [
+      'tap field',
+      'tap Symbol keyboard',
+      'tap #',
+      'tap Space',
+      'tap Symbol keyboard',
+      'tap *',
+      'tap *',
+      'tap Letter keyboard',
+      'tap K',
+    ],
+  })
+})
+
+test("Scenario: '# **' in Japanese text is typed on 記号キーボード, which '#' and '*' keep, with the space on the numeric pad", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
+  globalThis.gboardDevice.keyboard = 'ja'
+  const running = runOnDevice(context, {
+    steps: [
+      {type: 'compose', text: '# **', commit: 'none'},
+      {type: 'compose', letters: 'k', commit: 'none'},
+    ],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    steps: run.steps.map((record) => record.status),
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    text: '# **k',
+    steps: ['done', 'done'],
+    taps: [
+      'tap field',
+      'tap アルファベット入力キーボード',
+      'tap 数字キーボード',
+      'tap 記号キーボード',
+      'tap #',
+      'tap 文字キーボード',
+      'tap スペース',
+      'tap 記号キーボード',
+      'tap *',
+      'tap *',
+      'tap 文字キーボード',
+      'tap かな入力キーボード',
+      'tap k',
+    ],
+  })
+})
+
 function artifactRecords(name: string): unknown {
   return JSON.parse(
     readFileSync(join(process.env.THUMBJAR_OUT_DIR!, `${name}.json`), 'utf8'),
