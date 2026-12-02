@@ -47,7 +47,7 @@ describe(unsupportedReason.name, () => {
       en: undefined,
       enCapital:
         "'F' needs Gboard's Shift state, which `runOnDevice` does not drive",
-      ja: "Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
+      ja: 'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
     })
   })
 
@@ -71,20 +71,32 @@ describe(unsupportedReason.name, () => {
     })
   })
 
-  test("`text` drives '-', ' ', '#' and '*' on both keyboards, English letters on English only, and `letters` stays a to z", () => {
+  test("`text` leaves which non-letter has a key to Gboard's live pages, drives English letters on English only, and `letters` stays a to z", () => {
     expect({
-      en: unsupportedReason({type: 'compose', text: '# foo- **bar**'}, 'en'),
-      ja: unsupportedReason({type: 'compose', text: '# - **'}, 'ja'),
-      enOther: unsupportedReason({type: 'compose', text: 'foo!'}, 'en'),
+      en: unsupportedReason(
+        {type: 'compose', text: 'foo- bar # **bold** (x)! 1@$&_+/\'":;?,.'},
+        'en',
+      ),
+      ja: unsupportedReason(
+        {type: 'compose', text: '- #*@ (1.) !?~|\\[]{}<>“”‘’・¡¿€£¢©®™℃'},
+        'ja',
+      ),
+      jaBottomRow: unsupportedReason({type: 'compose', text: '°§†‡‥…‰'}, 'ja'),
+      enNoRecordedKey: unsupportedReason({type: 'compose', text: 'foo€'}, 'en'),
+      enLetter: unsupportedReason({type: 'compose', text: 'café'}, 'en'),
+      control: unsupportedReason({type: 'compose', text: 'a\nb'}, 'en'),
       jaLetters: unsupportedReason({type: 'compose', text: '-a'}, 'ja'),
       letters: unsupportedReason({type: 'compose', letters: '- '}, 'en'),
     }).toEqual({
       en: undefined,
       ja: undefined,
-      enOther:
-        "'!' is no character `text` drives on Gboard's English layout, which drives a to z, '-', ' ', '#' and '*'",
+      jaBottomRow: undefined,
+      enNoRecordedKey: undefined,
+      enLetter:
+        "'é' has no key on Gboard's English letter page, which only maps a to z",
+      control: "'\\n' is a control character, which no Gboard key types",
       jaLetters:
-        "Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
+        'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
       letters: "'-' has no key on Gboard's letter page, which only maps a to z",
     })
   })

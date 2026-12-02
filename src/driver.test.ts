@@ -858,7 +858,7 @@ describe('the retry of a `runOnDevice` call', () => {
 })
 
 describe('the step records of a `runOnDevice` call', () => {
-  test("hold the field's focus, read the page back into a failed step, fail a candidate Gboard does not offer, and type '- ' on the symbol layouts", async () => {
+  test("hold the field's focus, read the page back into a failed step, fail a candidate Gboard does not offer, and type symbols on the symbol layouts", async () => {
     expect(
       await runSuite({
         root,
@@ -1043,11 +1043,29 @@ describe('the step records of a `runOnDevice` call', () => {
           state: 'passed',
         },
         {
-          name: "Scenario: '# **' in English text is typed on Gboard's symbol layout, which '#' and '*' keep and Space leaves for the letters",
+          name: "Scenario: '# **bold** (x)!' in English text types each symbol on the symbol layout, reopening it after Space returns Gboard to the letters",
           state: 'passed',
         },
         {
-          name: "Scenario: '# **' in Japanese text is typed on 記号キーボード, which '#' and '*' keep, with the space on the numeric pad",
+          name: 'Scenario: A symbol key after which Gboard returns to the letters by itself is read off the next dump, and the symbol layout reopened for the next symbol',
+          state: 'passed',
+        },
+        {
+          name: "Scenario: '#*@ (1)' in Japanese text is typed on the numeric pad and 記号キーボード's panel, each character on the nearest that has its key, and the step ends on romaji",
+          state: 'skipped',
+          note: 'needs ja',
+        },
+        {
+          name: "Scenario: '#*@ (1)°§1' in Japanese text scrolls the 記号キーボード panel's grid to show a key it cuts off before tapping it, its bottom row and then its top row",
+          state: 'skipped',
+          note: 'needs ja',
+        },
+        {
+          name: "Scenario: A character no page of Gboard's English layout has a key for fails the step once the live dumps show no key for it, and Gboard is taken back to the letters",
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A Japanese step that fails on the 記号キーボード panel takes Gboard back to romaji, so the next call composes on it',
           state: 'skipped',
           note: 'needs ja',
         },
@@ -1055,7 +1073,7 @@ describe('the step records of a `runOnDevice` call', () => {
     })
   }, 60_000)
 
-  test("run under ja: fail a candidate Gboard does not offer, and type '- ' on the Japanese symbol layouts", async () => {
+  test('run under ja: fail a candidate Gboard does not offer, and type symbols on the Japanese symbol layouts', async () => {
     expect(
       await runSuite({
         root,
@@ -1197,7 +1215,7 @@ describe('the step records of a `runOnDevice` call', () => {
         {
           name: 'Scenario: No diagnostic read sits between two inputs',
           state: 'skipped',
-          note: "Gboard cannot drive step 3 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
+          note: 'Gboard cannot drive step 3 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
         },
         {
           name: 'Scenario: A candidate Gboard offers is tapped',
@@ -1210,12 +1228,12 @@ describe('the step records of a `runOnDevice` call', () => {
         {
           name: "Scenario: '- ' in English text is typed on Gboard's symbol layout, which the step leaves for the letters again",
           state: 'skipped',
-          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
+          note: 'Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
         },
         {
           name: "Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters",
           state: 'skipped',
-          note: "Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives only '-', ' ', '#' and '*' on it, pass the romaji as `letters`",
+          note: 'Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
         },
         {
           name: "Scenario: '- ' in Japanese text is typed through the alphabet layout, the numeric pad and its 記号キーボード, which the step leaves for romaji again",
@@ -1243,12 +1261,30 @@ describe('the step records of a `runOnDevice` call', () => {
           note: 'needs en',
         },
         {
-          name: "Scenario: '# **' in English text is typed on Gboard's symbol layout, which '#' and '*' keep and Space leaves for the letters",
+          name: "Scenario: '# **bold** (x)!' in English text types each symbol on the symbol layout, reopening it after Space returns Gboard to the letters",
           state: 'skipped',
           note: 'needs en',
         },
         {
-          name: "Scenario: '# **' in Japanese text is typed on 記号キーボード, which '#' and '*' keep, with the space on the numeric pad",
+          name: 'Scenario: A symbol key after which Gboard returns to the letters by itself is read off the next dump, and the symbol layout reopened for the next symbol',
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: '#*@ (1)' in Japanese text is typed on the numeric pad and 記号キーボード's panel, each character on the nearest that has its key, and the step ends on romaji",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: '#*@ (1)°§1' in Japanese text scrolls the 記号キーボード panel's grid to show a key it cuts off before tapping it, its bottom row and then its top row",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: A character no page of Gboard's English layout has a key for fails the step once the live dumps show no key for it, and Gboard is taken back to the letters",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: 'Scenario: A Japanese step that fails on the 記号キーボード panel takes Gboard back to romaji, so the next call composes on it',
           state: 'passed',
         },
       ],
@@ -1368,7 +1404,8 @@ describe('a page exception in the read of a failed step', () => {
             {keys: 0, events: 0},
             {keys: 0, events: 0},
           ],
-          artifacts: name.includes('retry') ? 6 : 3,
+          // Each attempt whose `-` failed adds the dump `typeSymbols` read last, `-symbols-fail.xml`.
+          artifacts: name.includes('retry') ? 8 : 4,
         })),
         {
           project: '',
@@ -1402,7 +1439,7 @@ describe('a page exception in the read of a failed step', () => {
             {keys: 0, events: 0},
             {keys: 1, events: 0},
           ],
-          artifacts: 5,
+          artifacts: 6,
         },
       ],
     })

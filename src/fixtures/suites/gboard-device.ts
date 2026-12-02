@@ -19,7 +19,11 @@ import {packageNodes, parseXml} from '../../gboard/hierarchy.ts'
 // numeric pad. The pad's `記号キーボード` opens the rich symbol panel, whose `文字キーボード` leads back to
 // the pad, and its `かな入力キーボード` leads back to romaji. Japanese letters compose, and Space, Enter or
 // the candidate the strip offers commits them. The fake converts no romaji. The Japanese layout's
-// `次の言語` leads to the English letters.
+// `次の言語` leads to the English letters. The panel's key grid scrolls: its recorded dump cuts the last
+// row off at the grid's bottom edge, and a swipe on the grid moves its rows up to that row's full height,
+// and shows each key cut to the grid as uiautomator does. The panel has tabs. It opens on 一般 until a key
+// on it has typed, and on 履歴 after that, as a device run's fail dump shows. 履歴 shows that recorded
+// dump, with its keys `@`, `*` and `#`. A tab no dump was recorded of shows no keys.
 
 type Layout = 'letters' | 'symbols' | 'alphabet' | 'numbers' | 'richSymbols'
 
@@ -64,6 +68,14 @@ const device = vi.hoisted(() => {
     forceStopStops: true,
     /** Whether the dump right after a layout key's tap is still the previous layout's, once per tap. */
     laggingLayoutDump: false,
+    /** Keys after which Gboard returns to the letters by itself, beyond the recorded English Space. */
+    returningKeys: [] as string[],
+    /** How far the panel's grid is scrolled down, in pixels. Opening the panel scrolls it to the top. */
+    panelScroll: 0,
+    /** The panel's tab shown, by its label. */
+    panelTab: '一般',
+    /** Whether a key on the panel has typed, after which the panel opens on 履歴. */
+    panelTyped: false,
     /** The layout the next dump shows instead of the current one, `undefined` when it is not lagging. */
     staleLayout: undefined as Layout | undefined,
     attempt: 0,
@@ -127,6 +139,7 @@ const dumps = {
     alphabet: fixture('ja-alphabet.xml'),
     numbers: fixture('ja-numbers.xml'),
     richSymbols: fixture('ja-rich-symbols.xml'),
+    richSymbolsHistory: fixture('ja-rich-symbols-history.xml'),
   },
 }
 const kanaStrip = fixture('ja-strip-kana.xml')
@@ -152,8 +165,14 @@ const LANGUAGE_KEYS: Record<string, 'en' | 'ja'> = {
 
 /** What a tap on a key types, for a key not labelled with what it types. */
 const TYPED: Record<string, string> = {
-  Dash: '-',
-  ダッシュ: '-',
+  'Dash': '-',
+  'Left parenthesis': '(',
+  'Right parenthesis': ')',
+  'Exclamation': '!',
+  'Apostrophe': "'",
+  'ダッシュ': '-',
+  '右かっこ': ')',
+  '節記号': '§',
 }
 
 vi.mock(import('node:child_process'), async (importOriginal) => ({
@@ -256,7 +275,10 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
           )
         : Promise.resolve()
     },
-    swipe: async () => {},
+    swipe: (fromX: number, fromY: number, toX: number, toY: number) => {
+      swipe(fromX, fromY, toX, toY)
+      return Promise.resolve()
+    },
     close: async () => {},
     find: () => ({
       exists: () => Promise.resolve(false),
@@ -347,7 +369,99 @@ function currentDump(layout: Layout = device.layout): string {
     }
     return device.candidate === undefined ? kanaStrip : kanjiStrip
   }
-  return dumps.ja[layout]
+  if (layout !== 'richSymbols') {
+    return dumps.ja[layout]
+  }
+  if (device.panelTab === '履歴') {
+    return dumps.ja.richSymbolsHistory
+  }
+  return device.panelTab === '一般'
+    ? scrolledPanel()
+    : emptyTab(device.panelTab)
+}
+
+/** The panel's tabs, as its recorded dumps label them. */
+const PANEL_TABS = ['履歴', '一般', '括弧', '矢印', '数学', '数字', '図形']
+
+/** The panel on a tab no dump was recorded of: `tab` selected and no key in its grid. */
+function emptyTab(tab: string): string {
+  return dumps.ja.richSymbols.replace(/<node [^>]*>/g, (tag) => {
+    const label = /content-desc="([^"]*)"/.exec(tag)?.[1] ?? ''
+    if (PANEL_TABS.includes(label)) {
+      return tag.replace(
+        /selected="[^"]*"/,
+        `selected="${label === tab ? 'true' : 'false'}"`,
+      )
+    }
+    const [left, top, right, bottom] = (
+      /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(tag) ?? []
+    )
+      .slice(1)
+      .map(Number) as [number, number, number, number]
+    return left !== 0 || right !== 1080
+      ? top >= PANEL.top && bottom <= PANEL.bottom
+        ? tag.replace(`package="${GBOARD}"`, 'package="scrolled.out"')
+        : tag
+      : tag
+  })
+}
+
+/** The panel's grid, its recorded rows' height, and how far it scrolls. */
+const PANEL = {top: 1308, bottom: 2136, row: 118, rows: 8}
+
+/**
+ * The panel's dump with its grid scrolled down by `panelScroll`: each node inside the grid moves up, its
+ * recorded bottom row at its full height, cut to the grid. A node out of the grid has no bounds on screen,
+ * so it leaves Gboard's package, as uiautomator leaves it out of a dump.
+ */
+function scrolledPanel(): string {
+  return dumps.ja.richSymbols.replace(
+    /<node [^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*>/g,
+    (tag, ...coordinates: string[]) => {
+      const [left, top, right, bottom] = coordinates
+        .slice(0, 4)
+        .map(Number) as [number, number, number, number]
+      if (
+        (left === 0 && right === 1080) ||
+        top < PANEL.top ||
+        bottom > PANEL.bottom
+      ) {
+        return tag
+      }
+      const full = top + PANEL.row > PANEL.bottom ? top + PANEL.row : bottom
+      const shownTop = Math.max(PANEL.top, top - device.panelScroll)
+      const shownBottom = Math.min(PANEL.bottom, full - device.panelScroll)
+      if (shownBottom <= shownTop) {
+        return tag
+          .replace(`package="${GBOARD}"`, 'package="scrolled.out"')
+          .replace(/bounds="[^"]*"/, 'bounds="[0,0][0,0]"')
+      }
+      return tag.replace(
+        /bounds="[^"]*"/,
+        `bounds="[${left},${shownTop}][${right},${shownBottom}]"`,
+      )
+    },
+  )
+}
+
+/** A swipe on the panel's grid scrolls it by the distance the finger moved, within its rows. */
+function swipe(fromX: number, fromY: number, toX: number, toY: number): void {
+  device.calls.push(`swipe ${toY < fromY ? 'up' : 'down'}`)
+  if (
+    device.keyboard !== 'ja' ||
+    device.layout !== 'richSymbols' ||
+    fromY < PANEL.top ||
+    fromY >= PANEL.bottom ||
+    fromX !== toX ||
+    device.panelTab !== '一般'
+  ) {
+    return
+  }
+  const most = PANEL.rows * PANEL.row - (PANEL.bottom - PANEL.top)
+  device.panelScroll = Math.min(
+    most,
+    Math.max(0, device.panelScroll + fromY - toY),
+  )
 }
 
 /** The device hits the key whose bounds contain a tap, so a tap off a key's center still lands on a key. */
@@ -406,6 +520,13 @@ function press(xCoordinate: number, yCoordinate: number): void {
   if (opened !== undefined) {
     device.staleLayout = device.laggingLayoutDump ? device.layout : undefined
     device.layout = opened
+    device.panelScroll = 0
+    device.panelTab = device.panelTyped ? '履歴' : '一般'
+    return
+  }
+  if (device.layout === 'richSymbols' && PANEL_TABS.includes(key.label)) {
+    device.panelTab = key.label
+    device.panelScroll = 0
     return
   }
   if (key.id === 'key_pos_del') {
@@ -455,6 +576,12 @@ function press(xCoordinate: number, yCoordinate: number): void {
     return
   }
   device.text += device.layout === 'letters' ? typed.toLowerCase() : typed
+  if (device.layout === 'richSymbols') {
+    device.panelTyped = true
+  }
+  if (device.returningKeys.includes(key.label)) {
+    device.layout = 'letters'
+  }
 }
 
 const HANGS = Symbol('hangs')

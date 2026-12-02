@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {beforeEach, expect, inject, test, vi} from 'vitest'
 import {AdbError, CommandError} from '../../device/adb.ts'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runOnDevice, slug} from '../../driver.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -1533,6 +1533,7 @@ test("Scenario: '- -' in Japanese text is typed in its order, reopening 記号�
       'tap 文字キーボード',
       'tap スペース',
       'tap 記号キーボード',
+      'tap 一般',
       'tap ダッシュ',
       'tap 文字キーボード',
       'tap かな入力キーボード',
@@ -1631,28 +1632,25 @@ test("Scenario: ' ' in English text is tapped on the symbol layout even when the
   })
 })
 
-test("Scenario: '# **' in English text is typed on Gboard's symbol layout, which '#' and '*' keep and Space leaves for the letters", async (context) => {
+test("Scenario: '# **bold** (x)!' in English text types each symbol on the symbol layout, reopening it after Space returns Gboard to the letters", async (context) => {
   if (inject('thumbjar')?.keyboard !== 'en') {
     return context.skip('needs en')
   }
   const running = runOnDevice(context, {
-    steps: [
-      {type: 'compose', text: '# **', commit: 'none'},
-      {type: 'compose', text: 'k', commit: 'none'},
-    ],
+    steps: [{type: 'compose', text: '# **bold** (x)!', commit: 'none'}],
   })
   await vi.runAllTimersAsync()
   const run = await running
 
   expect({
     text: run.text,
-    steps: run.steps.map((record) => record.status),
+    keys: run.steps[0]!.keys,
     taps: globalThis.gboardDevice.calls.filter((call) =>
       call.startsWith('tap'),
     ),
   }).toEqual({
-    text: '# **k',
-    steps: ['done', 'done'],
+    text: '# **bold** (x)!',
+    keys: [...'# **BOLD** (X)!'],
     taps: [
       'tap field',
       'tap Symbol keyboard',
@@ -1662,20 +1660,65 @@ test("Scenario: '# **' in English text is typed on Gboard's symbol layout, which
       'tap *',
       'tap *',
       'tap Letter keyboard',
-      'tap K',
+      'tap B',
+      'tap O',
+      'tap L',
+      'tap D',
+      'tap Symbol keyboard',
+      'tap *',
+      'tap *',
+      'tap Space',
+      'tap Symbol keyboard',
+      'tap Left parenthesis',
+      'tap Letter keyboard',
+      'tap X',
+      'tap Symbol keyboard',
+      'tap Right parenthesis',
+      'tap Exclamation',
+      'tap Letter keyboard',
     ],
   })
 })
 
-test("Scenario: '# **' in Japanese text is typed on 記号キーボード, which '#' and '*' keep, with the space on the numeric pad", async (context) => {
+test('Scenario: A symbol key after which Gboard returns to the letters by itself is read off the next dump, and the symbol layout reopened for the next symbol', async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  globalThis.gboardDevice.returningKeys = ['Apostrophe']
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: "'!x", commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    text: "'!x",
+    taps: [
+      'tap field',
+      'tap Symbol keyboard',
+      'tap Apostrophe',
+      'tap Symbol keyboard',
+      'tap Exclamation',
+      'tap Letter keyboard',
+      'tap X',
+    ],
+  })
+})
+
+test("Scenario: '#*@ (1)' in Japanese text is typed on the numeric pad and 記号キーボード's panel, each character on the nearest that has its key, and the step ends on romaji", async (context) => {
   if (inject('thumbjar')?.keyboard !== 'ja') {
     return context.skip('needs ja')
   }
   globalThis.gboardDevice.keyboard = 'ja'
   const running = runOnDevice(context, {
     steps: [
-      {type: 'compose', text: '# **', commit: 'none'},
-      {type: 'compose', letters: 'k', commit: 'none'},
+      {type: 'compose', text: '#*@ (1)', commit: 'none'},
+      {type: 'enter'},
     ],
   })
   await vi.runAllTimersAsync()
@@ -1683,28 +1726,155 @@ test("Scenario: '# **' in Japanese text is typed on 記号キーボード, which
 
   expect({
     text: run.text,
-    steps: run.steps.map((record) => record.status),
     taps: globalThis.gboardDevice.calls.filter((call) =>
       call.startsWith('tap'),
     ),
   }).toEqual({
-    text: '# **k',
-    steps: ['done', 'done'],
+    text: '#*@ (1)\n',
     taps: [
       'tap field',
       'tap アルファベット入力キーボード',
       'tap 数字キーボード',
       'tap 記号キーボード',
       'tap #',
+      'tap *',
+      'tap @',
       'tap 文字キーボード',
       'tap スペース',
+      'tap (',
+      'tap 1',
       'tap 記号キーボード',
-      'tap *',
-      'tap *',
+      'tap 一般',
+      'tap 右かっこ',
       'tap 文字キーボード',
       'tap かな入力キーボード',
-      'tap k',
+      'tap Enter',
     ],
+  })
+})
+
+test("Scenario: '#*@ (1)°§1' in Japanese text scrolls the 記号キーボード panel's grid to show a key it cuts off before tapping it, its bottom row and then its top row", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
+  globalThis.gboardDevice.keyboard = 'ja'
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: '#*@ (1)°§1', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    calls: globalThis.gboardDevice.calls.filter(
+      (call) => call.startsWith('tap') || call.startsWith('swipe'),
+    ),
+  }).toEqual({
+    text: '#*@ (1)°§1',
+    calls: [
+      'tap field',
+      'tap アルファベット入力キーボード',
+      'tap 数字キーボード',
+      'tap 記号キーボード',
+      'tap #',
+      'tap *',
+      'tap @',
+      'tap 文字キーボード',
+      'tap スペース',
+      'tap (',
+      'tap 1',
+      'tap 記号キーボード',
+      'tap 一般',
+      'tap 右かっこ',
+      'swipe up',
+      'tap °',
+      'tap 節記号',
+      'swipe down',
+      'tap 1',
+      'tap 文字キーボード',
+      'tap かな入力キーボード',
+    ],
+  })
+})
+
+test("Scenario: A character no page of Gboard's English layout has a key for fails the step once the live dumps show no key for it, and Gboard is taken back to the letters", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'a€', commit: 'none'}],
+  }).catch((error: unknown) => error)
+  await vi.runAllTimersAsync()
+  const error = (await running) as Error
+
+  expect({
+    message: error.message.split('\n')[0],
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    message: "no Gboard layout has a key for '€', read: ['letters', 'symbols']",
+    taps: ['tap field', 'tap A', 'tap Symbol keyboard', 'tap Letter keyboard'],
+  })
+})
+
+test('Scenario: A Japanese step that fails on the 記号キーボード panel takes Gboard back to romaji, so the next call composes on it', async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'ja') {
+    return context.skip('needs ja')
+  }
+  globalThis.gboardDevice.keyboard = 'ja'
+  // The panel's 円記号 may type `¥` or `￥`, so no key types `¥`, and every page and tab is read for it.
+  const failing = runOnDevice(context, {
+    steps: [{type: 'compose', text: '(¥', commit: 'none'}],
+  }).catch((error: unknown) => error)
+  await vi.runAllTimersAsync()
+  const error = (await failing) as Error
+  const failedCalls = globalThis.gboardDevice.calls.length
+  const next = runOnDevice(context, {
+    steps: [{type: 'compose', letters: 'kyou', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await next
+
+  expect({
+    message: error.message.split('\n')[0],
+    layoutAfterFailure: globalThis.gboardDevice.layout,
+    failingTaps: globalThis.gboardDevice.calls
+      .slice(0, failedCalls)
+      .filter((call) => call.startsWith('tap')),
+    symbolsFailDump: readFileSync(
+      join(
+        process.env.THUMBJAR_OUT_DIR!,
+        `ja-${slug(context.task.name)}-symbols-fail.xml`,
+      ),
+      'utf8',
+    ).includes('content-desc="文字キーボード"'),
+    text: run.text,
+    nextTaps: globalThis.gboardDevice.calls
+      .slice(failedCalls)
+      .filter((call) => call.startsWith('tap')),
+  }).toEqual({
+    message:
+      "no Gboard layout has a key for '¥', read: ['letters', 'alphabet', 'pad', 'richSymbols']",
+    layoutAfterFailure: 'letters',
+    failingTaps: [
+      'tap field',
+      'tap アルファベット入力キーボード',
+      'tap 数字キーボード',
+      'tap (',
+      'tap 記号キーボード',
+      'tap 履歴',
+      'tap 括弧',
+      'tap 矢印',
+      'tap 数学',
+      'tap 数字',
+      'tap 図形',
+      'tap 文字キーボード',
+      'tap かな入力キーボード',
+    ],
+    symbolsFailDump: true,
+    text: 'kyou',
+    nextTaps: ['tap field', 'tap k', 'tap y', 'tap o', 'tap u'],
   })
 })
 

@@ -52,6 +52,16 @@ test('Scenario: Composing kyou', async (context) => {
   }).toEqual({text: 'きょう', nested: 0, compositionstartPerStep: [1]})
 })
 
+// `°` and `§` are on the bottom row of the 記号キーボード panel, which its grid cuts off until it is scrolled.
+test('Scenario: Typing symbols as text, from the number pad and the 記号キーボード panel', async (context) => {
+  const run = await runOnDevice(context, {
+    steps: [{type: 'compose', text: '#*@ (1)°§', commit: 'none'}],
+  })
+
+  // Chrome keeps a space typed into a plain `contenteditable` as a non-breaking one until text follows it.
+  expect(run.text?.replaceAll('\u00a0', ' ')).toEqual('#*@ (1)°§')
+})
+
 // The planted bug: `beforeinput.html` appends every `beforeinput` `data` to its own text,
 // which drifts from what Gboard composes. The composition is left open, so no candidate is required and
 // the call cannot end on a missing one: only the assertion can fail, which `test.fails` expects.
