@@ -1231,9 +1231,13 @@ async function compose(
       await tapKey(device, key, tap)
     }
   }
-  phase(`typed ${letters} (${position})`)
   await device.screenshot(`${out}/${name}-composing${position}`)
-  result[`composing${position}`] = await cdpEval('window.__state()')
+  const composing = await cdpEval('window.__state()')
+  result[`composing${position}`] = composing
+  // The field's text once the letters are in, which the error for a missing candidate names. It tells a
+  // letter tap that landed on another key from Gboard changing the composition after the letters.
+  const composed = pageText(composing)
+  phase(`typed ${letters} (${position}), field ${pyRepr(composed)}`)
   if (commit === 'none') {
     result[`picked${position}`] = 'none'
     await settle(device, name, out, position)
@@ -1260,7 +1264,7 @@ async function compose(
     result[`picked${position}`] = wanted
   } else if (wanted !== undefined) {
     throw new Error(
-      `Gboard did not offer the candidate ${pyRepr(wanted)} in step ${position}, candidates ${pyRepr(result[`candidates${position}`])}`,
+      `Gboard did not offer the candidate ${pyRepr(wanted)} in step ${position} with ${pyRepr(composed)} composing, candidates ${pyRepr(result[`candidates${position}`])}`,
     )
   } else {
     keys = await gboardKeys(device)
@@ -1269,6 +1273,16 @@ async function compose(
     result[`picked${position}`] = 'space'
   }
   await settle(device, name, out, position)
+}
+
+/** The text of a `window.__state()` reply, `null` for a reply without one. */
+function pageText(state: unknown): string | null {
+  return state !== null &&
+    typeof state === 'object' &&
+    'text' in state &&
+    typeof state.text === 'string'
+    ? state.text
+    : null
 }
 
 /** Wait for Gboard to settle after a step's last tap, and save the screen. */
