@@ -417,6 +417,16 @@ test('`emulator-pin.json` pins emulator 37.2.12 for Linux x86_64 from dl.google.
   })
 })
 
+test('`emulator-pin.json` pins the same emulator for macOS arm64 from dl.google.com with its size and sha256', () => {
+  expect(emulatorPin('darwin', 'arm64')).toEqual({
+    version: '37.2.12',
+    build: '16428233',
+    url: 'https://dl.google.com/android/repository/emulator-darwin_aarch64-16428233.zip',
+    size: 416112708,
+    sha256: 'f4c4a142bda54fcec064bdb32b51f19e25bae0a45ad019197ef968bf7a48979b',
+  })
+})
+
 test('`emulator-pin.json` pins no emulator for other hosts', () => {
   expect(() => emulatorPin('win32', 'x64')).toThrowError(
     '`emulator-pin.json` pins no emulator for win32 x64',
