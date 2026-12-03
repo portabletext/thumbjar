@@ -1763,6 +1763,12 @@ describe('thumbjar run on the device it chooses', () => {
   })
 })
 
+const ESCAPE = String.fromCharCode(27)
+// Every escape sequence the terminal's checklist and Vitest's reporter write, for the tests that read the words.
+const ANSI = new RegExp(`${ESCAPE}\\[[\\d;]*m`, 'g')
+// Any cursor move or erase, which the checklist must never write: it only ever appends.
+const CURSOR = new RegExp(`${ESCAPE}\\[[\\d;]*[ABCDEFGHJKSTf]`, 'g')
+
 describe('thumbjar run in a terminal', () => {
   // The kind of output `thumbjar prepare` passes through: the diagnose dump, adb's own lines, its PHASE lines.
   const PREP_OUTPUT = {
@@ -1790,10 +1796,16 @@ describe('thumbjar run in a terminal', () => {
     }).toEqual({
       status: 0,
       printed: [
-        'device: emulator-5556 booted in 20s',
-        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
-        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u2713 emulator-5556 booted     20s',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
+        '  \u2713 closed the thumbjar emulator emulator-5556 (pid 42)',
+        '  logs in android/out/',
       ],
       // Unchanged: every PHASE line still goes to the file.
       phases: [
@@ -1804,6 +1816,137 @@ describe('thumbjar run in a terminal', () => {
         'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
       prepareLog: `${PREP_OUTPUT.stdout}${PREP_OUTPUT.stderr}`,
+    })
+  })
+
+  test('colours the checklist: red for what failed, green for what did not, dim for a duration or a path', async () => {
+    // What a terminal that takes colour gives `styleText`; a reader with NO_COLOR gets the same words with none.
+    vi.stubEnv('FORCE_COLOR', '1')
+    vi.stubEnv('NO_COLOR', undefined)
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      prepOutput: PREP_OUTPUT,
+      device: fakeDevice(),
+      tty: true,
+    })
+    const lines = result.bytes!.stdout.split('\n')
+    expect({
+      // The failures, in red, before anything else: a run that broke must read as broken.
+      red: lines.filter((line) => line.includes(`${ESCAPE}[31m`)),
+      green: lines.filter((line) => line.includes(`${ESCAPE}[32m`)),
+      dim: lines.filter((line) => line.includes(`${ESCAPE}[2m`)),
+    }).toEqual({
+      red: [
+        `  ${ESCAPE}[31m\u2717${ESCAPE}[39m ${ESCAPE}[31mtests rc=1${ESCAPE}[39m`,
+        `  ${ESCAPE}[31m\u2717${ESCAPE}[39m ${ESCAPE}[31mdevice check: lost${ESCAPE}[39m`,
+      ],
+      green: [
+        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m emulator-5556 booted     ${ESCAPE}[2m20s${ESCAPE}[22m`,
+        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m device prepared for en   ${ESCAPE}[2m0s${ESCAPE}[22m`,
+        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m closed the thumbjar emulator emulator-5556 (pid 42)`,
+      ],
+      dim: [
+        `${ESCAPE}[1mthumbjar${ESCAPE}[22m  android/tests/en.test.ts ${ESCAPE}[2m\u00b7${ESCAPE}[22m en keyboard`,
+        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m emulator-5556 booted     ${ESCAPE}[2m20s${ESCAPE}[22m`,
+        `  ${ESCAPE}[36m\u25b8${ESCAPE}[39m preparing device for en  ${ESCAPE}[2mandroid/out/prepare.log${ESCAPE}[22m`,
+        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m device prepared for en   ${ESCAPE}[2m0s${ESCAPE}[22m`,
+        `  ${ESCAPE}[36m\u25b8${ESCAPE}[39m running tests            ${ESCAPE}[2mandroid/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s${ESCAPE}[22m`,
+        `  ${ESCAPE}[2mlogs in android/out/${ESCAPE}[22m`,
+      ],
+    })
+  })
+
+  test('writes no cursor move or erase, so a line printed while a stage ran is still there under it', async () => {
+    const warning = 'ExperimentalWarning: WASI is an experimental feature'
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      prepOutput: PREP_OUTPUT,
+      // Something other than the run writes to the terminal between the ▸ and the ✓ of the prep stage.
+      duringPrep: warning,
+      device: fakeDevice(),
+      tty: true,
+    })
+    expect({
+      printed: result.printed,
+      // Nothing of the account moves the cursor or erases a row: it only ever appends.
+      cursor: result.bytes!.stdout.match(CURSOR) ?? [],
+    }).toEqual({
+      printed: [
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u2713 emulator-5556 booted     20s',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        // The warning the run neither sent nor knows about, kept where the reader saw it.
+        warning,
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
+        '  \u2713 closed the thumbjar emulator emulator-5556 (pid 42)',
+        '  logs in android/out/',
+      ],
+      cursor: [],
+    })
+  })
+
+  test('marks the boot when the emulator log path has a space in it', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      prepOutput: PREP_OUTPUT,
+      device: fakeDevice({
+        logsBoot: true,
+        bootLog: '/tmp/My Projects/out/emulator.log',
+      }),
+      tty: true,
+    })
+    expect(result.printed).toContain(
+      '  \u25b8 booting the thumbjar emulator  /tmp/My Projects/out/emulator.log',
+    )
+  })
+
+  test('reads the boot as the other stages do, ▸ then ✓, with the wait between them left to phases.log', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      prepOutput: PREP_OUTPUT,
+      device: fakeDevice({logsBoot: true}),
+      tty: true,
+    })
+    expect({printed: result.printed, phases: result.phases}).toEqual({
+      printed: [
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u25b8 booting the thumbjar emulator  android/out/emulator.log',
+        '  \u2713 emulator-5556 booted     20s',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
+        '  \u2713 closed the thumbjar emulator emulator-5556 (pid 42)',
+        '  logs in android/out/',
+      ],
+      // The wait is still written, as every PHASE line is: only the terminal is spared it.
+      phases: [
+        'device: booting the thumbjar emulator, its output in <dir>/android/out/emulator.log',
+        'device: waiting for emulator-5556 to finish booting',
+        'device: emulator-5556 booted in 20s',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
     })
   })
 
@@ -1901,14 +2044,17 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     }).toEqual({
       status: 1,
       printed: [
-        'preparing the device for the ja keyboard, its output in <dir>/android/out/prepare.log',
-        `PREP FAILED: ${NEVER_LOADED}`,
+        '',
+        'thumbjar  android/tests/ja.test.ts \u00b7 ja keyboard',
+        '',
+        '  \u25b8 preparing device for ja  android/out/prepare.log',
+        `  \u2717 PREP FAILED: ${NEVER_LOADED}`,
         // Everything the prep had written while the terminal was not watching.
         'PHASE settle start',
         'Gboard 15.1.08 subtypes: en-US qwerty, ja-JP qwerty',
         'PHASE diagnose start',
         '* daemon not running; starting now at tcp:5037',
-        'the full output of this run is in <dir>/android/out',
+        '  logs in android/out/',
       ],
       prepareLog: `${PREP_OUTPUT.stdout}${PREP_OUTPUT.stderr}`,
     })
@@ -1933,11 +2079,14 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     }).toEqual({
       status: 1,
       printed: [
-        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
-        'the preparation failed with status 1',
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2717 the preparation failed with status 1',
         "adb: device 'emulator-5556' not found",
         'node:internal/process/promises: Unhandled rejection',
-        'the full output of this run is in <dir>/android/out',
+        '  logs in android/out/',
       ],
       prepareLog:
         "adb: device 'emulator-5556' not found\nnode:internal/process/promises: Unhandled rejection\n",
@@ -1961,13 +2110,16 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     expect({status: result.status, printed: result.printed}).toEqual({
       status: 1,
       printed: [
-        'preparing the device for the ja keyboard, its output in <dir>/android/out/prepare.log',
-        'PREP FAILED: the page never answered',
+        '',
+        'thumbjar  android/tests/ja.test.ts \u00b7 ja keyboard',
+        '',
+        '  \u25b8 preparing device for ja  android/out/prepare.log',
+        '  \u2717 PREP FAILED: the page never answered',
         'PHASE page check start',
         'Error: the page at http://localhost:8765/index.html never answered',
         '    at page (page.ts:1:1)',
         '    at prepare (prepare.ts:2:2)',
-        'the full output of this run is in <dir>/android/out',
+        '  logs in android/out/',
       ],
     })
   })
@@ -1984,11 +2136,16 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     expect({status: result.status, printed: result.printed}).toEqual({
       status: 1,
       printed: [
-        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
-        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
         // The status a killed test process leaves behind when its reporter printed nothing.
-        'tests rc=1',
-        'the full output of this run is in <dir>/android/out',
+        '  \u2717 tests rc=1',
+        '  logs in android/out/',
       ],
     })
   })
@@ -2004,11 +2161,16 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     expect({status: result.status, printed: result.printed}).toEqual({
       status: 1,
       printed: [
-        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
-        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
-        'tests rc=1',
-        'device check: lost',
-        'the full output of this run is in <dir>/android/out',
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
+        '  \u2717 tests rc=1',
+        '  \u2717 device check: lost',
+        '  logs in android/out/',
       ],
     })
   })
@@ -2026,9 +2188,15 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
       // The tests passed, so there is no out directory to name: the line itself is the whole account of it.
       status: 0,
       printed: [
-        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
-        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
-        'diagnostics after the tests rc=1',
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
+        '  \u2717 diagnostics after the tests rc=1',
+        '  logs in android/out/',
       ],
     })
   })
@@ -2045,9 +2213,14 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     expect({thrown: result.thrown, printed: result.printed}).toEqual({
       thrown: 'Error: adb was removed from PATH mid-run',
       printed: [
-        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
-        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
-        'the full output of this run is in <dir>/android/out',
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
+        '  logs in android/out/',
       ],
     })
   })
@@ -2065,11 +2238,16 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     expect({status: result.status, printed: result.printed}).toEqual({
       status: 1,
       printed: [
-        'device: emulator-5556 booted in 20s',
-        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
-        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
-        'DEVICE NOT CLOSED: the thumbjar emulator emulator-5556 (pid 42) is still running',
-        'the full output of this run is in <dir>/android/out',
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u2713 emulator-5556 booted     20s',
+        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u2713 device prepared for en   0s',
+        `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
+        '',
+        '  \u2717 DEVICE NOT CLOSED: the thumbjar emulator emulator-5556 (pid 42) is still running',
+        '  logs in android/out/',
       ],
     })
   })
@@ -2086,8 +2264,11 @@ PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
     expect({status: result.status, printed: result.printed}).toEqual({
       status: 1,
       printed: [
-        'PREP FAILED: there is no thumbjar AVD to boot',
-        'the full output of this run is in <dir>/android/out',
+        '',
+        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        '',
+        '  \u2717 PREP FAILED: there is no thumbjar AVD to boot',
+        '  logs in android/out/',
       ],
     })
   })
@@ -2855,6 +3036,10 @@ function fakeDevice(
     closes?: boolean
     /** Signals the run's own termination handlers receive while the close runs, before it resolves. */
     signalsDuringClose?: ('SIGINT' | 'SIGTERM')[]
+    /** The lines a real boot logs as it happens, which only a run that boots an emulator from cold writes. */
+    logsBoot?: boolean
+    /** Where the boot says its emulator output goes, `out/emulator.log` unless given. */
+    bootLog?: string
     /** The `adb` the device was chosen with. */
     adb?: string
   } = {},
@@ -2893,6 +3078,12 @@ function fakeDevice(
         }
         expect(existsSync(out)).toEqual(true)
         booted = true
+        if (options.logsBoot) {
+          note(
+            `device: booting the thumbjar emulator, its output in ${options.bootLog ?? join(out, 'emulator.log')}`,
+          )
+          note('device: waiting for emulator-5556 to finish booting')
+        }
         note('device: emulator-5556 booted in 20s')
         return Promise.resolve({serial: 'emulator-5556', booted: 1700000000})
       },
@@ -2939,6 +3130,11 @@ async function controlledRun(
     tty?: boolean
     /** What the prep stage writes to its stdout and stderr, as `thumbjar prepare` does. */
     prepOutput?: {stdout?: string; stderr?: string}
+    /**
+     * A line written straight to stderr while the prep runs, as a Node warning or any other writer of the
+     * terminal does: output the run neither sent nor knows about, which must survive the stages around it.
+     */
+    duringPrep?: string
     /** What the test stage writes to its stdout and stderr, as Vitest's reporter does. */
     testsOutput?: {stdout?: string; stderr?: string}
     /** The status the screenshot the diagnostics take exits with, `0` unless given. */
@@ -3218,6 +3414,9 @@ async function controlledRun(
           if (options.prepOutput?.stderr !== undefined) {
             settings.stderr?.(Buffer.from(options.prepOutput.stderr))
           }
+          if (options.duringPrep !== undefined) {
+            process.stderr.write(`${options.duringPrep}\n`)
+          }
           status = options.prep
         } else if (command === 'adb') {
           calls.push(`adb ${args.join(' ')}`)
@@ -3399,7 +3598,10 @@ async function controlledRun(
       ...(options.tty === undefined
         ? {}
         : {
+            // The checklist's colours are asserted on their own, in `bytes`; every other test reads the words,
+            // which a reader with NO_COLOR sees too.
             printed: printed
+              .replaceAll(ANSI, '')
               .trimEnd()
               .split('\n')
               .map((line) =>
