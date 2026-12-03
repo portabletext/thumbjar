@@ -19,7 +19,7 @@ Finds the device project that includes the file, serves its page, prepares the d
 
 `run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests, and closes it again. It takes the projects made with `deviceProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. It fails before any device work when none does, when more than one does, when the match is an iOS project, when the project's page does not exist, or when Vitest does not resolve the config within 60 seconds.
 
-The project's `page` is resolved against the Vitest root, the config's `root` or the working directory, even for a project with a `root` of its own. `run` serves the page's directory and opens the page by its file name. Everything `run` and the tests write goes to `out/` under the same root.
+The project's `page` is resolved against the Vitest root, the config's `root` or the working directory, even for a project with a `root` of its own. `run` serves the page's directory and opens the page by its file name. Everything `run` and the tests write goes to `out/` under the same root, which `run` empties before it writes anything, so `out/` holds that run's files only. An `out/` that is a symlink it leaves as it is, naming that in a phase line, rather than delete through the link.
 
 `run` resolves Vitest from the working directory's package and runs exactly that file in that project through Vitest's Node API, as `vitest run --config <config> --project <project>` would run it. Unlike a file filter on the command line, this never also runs a file whose path starts with the given one.
 
@@ -60,6 +60,8 @@ Serves a directory over HTTP and logs one line per request. `--port` defaults to
 ## Artifacts
 
 `runOnDevice` writes to `{project root}/out`. File names start with the keyboard and the test name in lowercase with dashes, such as `ja-kyou-converts-to.json`. A leading `Scenario: ` is dropped. Retry artifacts add `-retry`.
+
+Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run`, as the iOS tests use, writes into whatever is there, so files an earlier run left stay until you remove them.
 
 - `<name>.json` holds the options, step records and result.
 - `<name>-keyboard.xml` and a screenshot capture the keyboard after loading.
