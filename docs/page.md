@@ -2,6 +2,8 @@
 
 thumbjar types into a page you build and serve. That page calls `recordInput` from `thumbjar/page` once. The driver then reads the page's text, selection and events over the Chrome DevTools protocol.
 
+![Your page, running in Chrome on the emulator, calls recordInput from thumbjar/page. recordInput records beforeinput, input and composition events and installs window.__state and window.__action, which the driver on your machine calls over the Chrome DevTools Protocol.](../assets/page.svg)
+
 ## recordInput
 
 ```ts
