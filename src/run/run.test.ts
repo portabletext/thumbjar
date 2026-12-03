@@ -826,7 +826,7 @@ describe('the Android action', () => {
     })
   })
 
-  test("runs the file in its device project, with the project's keyboard and page, and uploads out under the Vitest root", () => {
+  test("sets up the SDK, then boots the emulator in the run, runs the file in its device project, with the project's keyboard and page, closes it and uploads out under the Vitest root", () => {
     expect([
       runOnDevice({
         file: 'android/tests/ja.test.ts',
@@ -846,12 +846,14 @@ describe('the Android action', () => {
     ]).toEqual([
       {
         status: 0,
-        steps: {run1: 0, retry: undefined, run2: undefined, artifact: 0},
+        steps: {setup: 0, before: 0, run: 0, after: 0, artifact: 0},
         outputs: [
           'name=thumbjar-android-android-tests-ja.test.ts-api36-1',
           'path=<dir>/android/out',
         ],
         calls: [
+          'thumbjar setup --api 36',
+          'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
           'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'run/tests vitest.android.config.ts ja android/tests/ja.test.ts',
           'adb logcat -d -b crash',
@@ -859,21 +861,26 @@ describe('the Android action', () => {
           'adb exec-out screencap -p',
         ],
         phases: [
+          'device: booting the thumbjar emulator, its output in <dir>/android/out/emulator.log',
+          'device: emulator-5554 booted in 0s',
           'http server',
           `tests start, android/tests/ja.test.ts under ${deviceTestFileSeconds(3)} seconds`,
           'tests rc=0',
+          'device: closed the thumbjar emulator emulator-5554 (pid PID) with SIGTERM',
         ],
         timing: ['BOOTED', 'CHECKED skipped', 'DONE'],
       },
       {
         // A test failure on a reachable device is not retried.
         status: 1,
-        steps: {run1: 1, retry: 1, run2: undefined, artifact: 0},
+        steps: {setup: 0, before: 0, run: 1, after: 0, artifact: 0},
         outputs: [
           'name=thumbjar-android-android-tests-en.test.ts-api36-1',
           'path=<dir>/android/out',
         ],
         calls: [
+          'thumbjar setup --api 36',
+          'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
           'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'run/tests vitest.config.ts en android/tests/en.test.ts',
           'adb get-state',
@@ -882,42 +889,35 @@ describe('the Android action', () => {
           'adb exec-out screencap -p',
         ],
         phases: [
+          'device: booting the thumbjar emulator, its output in <dir>/android/out/emulator.log',
+          'device: emulator-5554 booted in 0s',
           'http server',
           `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
           'tests rc=1',
           'device check: device',
+          'device: closed the thumbjar emulator emulator-5554 (pid PID) with SIGTERM',
         ],
         timing: ['BOOTED', 'CHECKED device', 'DONE'],
       },
     ])
   }, 120_000)
 
-  test('leaves the files already in out, so the retry keeps the first run\u2019s evidence', () => {
+  test('starts the run from an empty out, as `thumbjar run` does', () => {
     const result = runOnDevice({
       file: 'android/tests/en.test.ts',
       action: true,
-      earlierFiles: [
-        'en-stale-fail.xml',
-        'en-stale-fail.jpg',
-        'verdict.json',
-        'nested/old.txt',
-      ],
+      earlierFiles: ['en-stale-fail.xml', 'verdict.json', 'nested/old.txt'],
       prep: 0,
       tests: 0,
       getState: 'device',
     })
     expect({status: result.status, earlier: result.earlier}).toEqual({
       status: 0,
-      earlier: [
-        'en-stale-fail.xml',
-        'en-stale-fail.jpg',
-        'verdict.json',
-        'nested/old.txt',
-      ],
+      earlier: [],
     })
   }, 120_000)
 
-  test('uploads the diagnostics whatever the runs ended with, and retries only when the retry step decided to', () => {
+  test('uploads the diagnostics whatever the run ended with, checks the emulator before and after the run, and fails on a failed run', () => {
     // The step whose `name` is this, with its one-line `if`.
     const condition = (name: string) => {
       const lines = readFileSync(ACTION, 'utf8').split('\n')
@@ -931,51 +931,87 @@ describe('the Android action', () => {
         .map((line) => /^ {6}if: (.*)$/.exec(line)?.[1])
         .find((value) => value !== undefined)
     }
-    const naming = condition('Name the diagnostics')
-    const upload = condition('Upload the diagnostics')
-    expect({naming, upload}).toEqual({
-      naming: "always() && steps.run1.outcome != 'skipped'",
-      upload: expect.stringMatching(/^always\(\) && /),
+    const steps = readFileSync(ACTION, 'utf8')
+      .split('\n')
+      .map((line) => /^ {4}- name: (.*)$/.exec(line)?.[1])
+      .filter((name) => name !== undefined)
+    expect({
+      steps,
+      before: condition('Check the pinned emulator before the run'),
+      after: condition('Check the pinned emulator'),
+      naming: condition('Name the diagnostics'),
+      upload: condition('Upload the diagnostics'),
+      result: condition('Result'),
+    }).toEqual({
+      steps: [
+        'Check the inputs',
+        'Enable KVM group perms',
+        'Fetch the uiautomator2 server jar',
+        'Look up the SDK cache key',
+        'Restore the SDK cache',
+        'Clear a missed SDK restore',
+        'Set up the Android SDK',
+        'Check the pinned emulator before the run',
+        'Run on emulator',
+        'Check the pinned emulator',
+        'Save the SDK cache',
+        'Name the diagnostics',
+        'Upload the diagnostics',
+        'Result',
+      ],
+      // A failed check before the run stops the action, so no test runs on another emulator.
+      before: undefined,
+      after: "always() && steps.run.outcome != 'skipped'",
+      naming: "always() && steps.run.outcome != 'skipped'",
+      upload: "always() && steps.artifact.outcome == 'success'",
+      result: "always() && steps.run.outcome == 'failure'",
     })
-    // Apart from naming's check that the action got as far as the first run, neither reads how a run or the
-    // retry decision ended, so a failed run's diagnostics are uploaded too.
-    expect(upload).not.toMatch(/steps\.(run1|run2|retry)\./)
-    expect(upload).toContain("steps.artifact.outcome == 'success'")
-    expect(condition('Run on emulator (retry)')).toEqual(
-      "steps.retry.outcome == 'success'",
+    // The action no longer runs an emulator runner or installs the emulator itself: `thumbjar setup` does.
+    expect(readFileSync(ACTION, 'utf8')).not.toMatch(
+      /android-emulator-runner|install-emulator\.mjs/,
     )
   })
 
-  test('reads the first run from out under the Vitest root to retry once on a fresh emulator, and both runs write there', () => {
-    expect(
-      runOnDevice({
-        file: 'android/tests/ja.test.ts',
-        action: true,
-        prep: 3,
-        prepFailure: NEVER_LOADED,
-        tests: 0,
-        getState: 'device',
-      }),
-    ).toEqual({
+  test("retries once on a fresh emulator in the one run step when Gboard's dictionary never loaded, both runs writing to out under the Vitest root", () => {
+    const result = runOnDevice({
+      file: 'android/tests/ja.test.ts',
+      action: true,
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+    })
+    expect(result).toEqual({
       status: 1,
-      steps: {run1: 1, retry: 0, run2: 1, artifact: 0},
+      steps: {setup: 0, before: 0, run: 1, after: 0, artifact: 0},
       outputs: [
         'name=thumbjar-android-android-tests-ja.test.ts-api36-1',
         'path=<dir>/android/out',
       ],
       calls: [
+        'thumbjar setup --api 36',
+        'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
         'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
+        'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
         'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
+        'device: booting the thumbjar emulator, its output in <dir>/android/out/emulator.log',
+        'device: emulator-5554 booted in 0s',
         'http server',
         `PREP FAILED: ${NEVER_LOADED}`,
         'device check: device',
+        'device: closed the thumbjar emulator emulator-5554 (pid PID) with SIGTERM',
+        "DICTIONARY_RETRY: Gboard's Japanese dictionary never loaded, retrying once on a fresh emulator",
+        "first run's files moved to <dir>/android/out/attempt-1",
+        'device: booting the thumbjar emulator, its output in <dir>/android/out/emulator.log',
+        'device: emulator-5554 booted in 0s',
         'http server',
         `PREP FAILED: ${NEVER_LOADED}`,
         'device check: device',
+        'device: closed the thumbjar emulator emulator-5554 (pid PID) with SIGTERM',
       ],
       timing: [
         'BOOTED',
@@ -1052,7 +1088,7 @@ describe('the Android action', () => {
     }
   }, 60_000)
 
-  test('finds the out directory the run wrote for retry and artifact, from a config that reads the run environment', () => {
+  test('finds the out directory the run wrote for the artifact, from a config that reads the run environment', () => {
     const directory = realpathSync(
       mkdtempSync(join(tmpdir(), 'thumbjar-run-env-')),
     )
@@ -1071,17 +1107,21 @@ describe('the Android action', () => {
 }
 `,
       )
-      const env = {...process.env}
+      // No adb anywhere, so the run fails before any device work on every host, as it did before it chose devices.
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        ANDROID_HOME: directory,
+        PATH: (process.env.PATH ?? '')
+          .split(':')
+          .filter((entry) => !existsSync(join(entry, 'adb')))
+          .join(':'),
+      }
       delete env.THUMBJAR_PAGE_PORT
+      delete env.ANDROID_SDK_ROOT
       const thumbjar = (...args: string[]) => {
         const result = childProcesses.spawnSync(
           process.execPath,
-          [
-            fileURLToPath(new URL('../bin.ts', import.meta.url)),
-            'ci',
-            'android',
-            ...args,
-          ],
+          [fileURLToPath(new URL('../bin.ts', import.meta.url)), ...args],
           {
             cwd: directory,
             env,
@@ -1103,10 +1143,11 @@ describe('the Android action', () => {
               .map((line) => line.replace(/ at \d+$/, ''))
           : undefined
       expect({
+        // No device project includes the file, so the run fails before it chooses a device, and is not retried.
         run: thumbjar('run', 'test.test.ts').status,
-        // The run booted and failed on its config, so it is not retried.
-        retry: thumbjar('retry'),
         artifact: thumbjar(
+          'ci',
+          'android',
           'artifact',
           'test.test.ts',
           '--api',
@@ -1117,11 +1158,6 @@ describe('the Android action', () => {
         timing: [timing('android/out'), timing('out')],
       }).toEqual({
         run: 1,
-        retry: {
-          status: 1,
-          stdout:
-            'NO_RETRY: the run failed on a reachable device, or was already a retry\n',
-        },
         artifact: {
           status: 0,
           stdout:
@@ -1134,7 +1170,7 @@ describe('the Android action', () => {
     }
   }, 120_000)
 
-  test('rejects the flags the project now gives, and an out directory for the retry', () => {
+  test('rejects the flags the project now gives, and the ci android run and retry the action no longer calls', () => {
     const directory = realpathSync(
       mkdtempSync(join(tmpdir(), 'thumbjar-flags-')),
     )
@@ -1155,26 +1191,19 @@ describe('the Android action', () => {
         return {
           status: result.status,
           unknown: /Unknown option '([^']+)'/.exec(result.stderr)?.[1],
+          usage: result.stderr.startsWith('Usage:'),
         }
       }
       const file = 'android/tests/en.test.ts'
       const config = ['--config', 'vitest.android.config.ts']
       expect({
         results: [
-          thumbjar('ci', 'android', 'run', file, ...config, '--keyboard', 'en'),
-          thumbjar(
-            'ci',
-            'android',
-            'run',
-            file,
-            ...config,
-            '--page-dir',
-            'dist',
-          ),
-          thumbjar('ci', 'android', 'run', file, ...config, '--project', 'en'),
-          thumbjar('ci', 'android', 'run', file, ...config, '--out-dir', 'out'),
           thumbjar('run', file, ...config, '--keyboard', 'en'),
-          thumbjar('ci', 'android', 'retry', ...config, '--out-dir', 'out'),
+          thumbjar('run', file, ...config, '--page-dir', 'dist'),
+          thumbjar('run', file, ...config, '--project', 'en'),
+          thumbjar('run', file, ...config, '--out-dir', 'out'),
+          thumbjar('ci', 'android', 'run', file, ...config),
+          thumbjar('ci', 'android', 'retry', ...config),
         ],
         // Rejected before any run began.
         wrote: [
@@ -1183,12 +1212,12 @@ describe('the Android action', () => {
         ],
       }).toEqual({
         results: [
-          {status: 1, unknown: '--keyboard'},
-          {status: 1, unknown: '--page-dir'},
-          {status: 1, unknown: '--project'},
-          {status: 1, unknown: '--out-dir'},
-          {status: 1, unknown: '--keyboard'},
-          {status: 1, unknown: '--out-dir'},
+          {status: 1, unknown: '--keyboard', usage: false},
+          {status: 1, unknown: '--page-dir', usage: false},
+          {status: 1, unknown: '--project', usage: false},
+          {status: 1, unknown: '--out-dir', usage: false},
+          {status: 2, unknown: undefined, usage: true},
+          {status: 2, unknown: undefined, usage: true},
         ],
         wrote: [false, false],
       })
@@ -1763,6 +1792,309 @@ describe('thumbjar run on the device it chooses', () => {
   })
 })
 
+describe('thumbjar run on a fresh emulator after the one it booted failed as infrastructure', () => {
+  const PREPARE_JA =
+    'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
+  const PREPARE_EN =
+    'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
+  const TESTS_EN =
+    'run/tests vitest.android.config.ts en android/tests/en.test.ts'
+  const DIAGNOSTICS = [
+    'adb logcat -d -b crash',
+    'adb shell dumpsys activity exit-info com.android.chrome',
+    'adb exec-out screencap -p',
+  ]
+
+  test("closes it, writes RETRY, boots a fresh one and runs again when Gboard's dictionary never loaded, adding to the first run's timing, phases and emulator log", async () => {
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({log: 'first boot\n'}),
+      retry: {device: fakeDevice({log: 'second boot\n'}), prep: 0},
+    })
+    expect(result).toEqual({
+      status: 0,
+      calls: [
+        PREPARE_JA,
+        'adb get-state',
+        PREPARE_JA,
+        'run/tests vitest.android.config.ts ja android/tests/ja.test.ts',
+        ...DIAGNOSTICS,
+      ],
+      events: [
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'close',
+        'retry device:',
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'tests ANDROID_SERIAL=emulator-5556',
+        'adb logcat ANDROID_SERIAL=emulator-5556',
+        'adb shell ANDROID_SERIAL=emulator-5556',
+        'adb exec-out ANDROID_SERIAL=emulator-5556',
+        'close',
+      ],
+      phases: [
+        'device: emulator-5556 booted in 20s',
+        'http server',
+        `PREP FAILED: ${NEVER_LOADED}`,
+        'device check: device',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+        "DICTIONARY_RETRY: Gboard's Japanese dictionary never loaded, retrying once on a fresh emulator",
+        "first run's files moved to <dir>/android/out/attempt-1",
+        'device: emulator-5556 booted in 20s',
+        'http server',
+        `tests start, android/tests/ja.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      timing: [
+        'BOOTED at 1700000000',
+        `PREP FAILED: ${NEVER_LOADED}`,
+        'PREP DICTIONARY_NOT_LOADED',
+        'CHECKED device',
+        'RETRY',
+        'BOOTED at 1700000000',
+        'CHECKED skipped',
+        'DONE',
+      ],
+      emulatorLog: 'first boot\nsecond boot\n',
+    })
+  })
+
+  test("moves the first run's files but timing.txt, phases.log and emulator.log to out/attempt-1 before the retry, so the retry overwrites none", async () => {
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({log: 'first boot\n'}),
+      retry: {device: fakeDevice({log: 'second boot\n'}), prep: 0},
+      prepFiles: true,
+    })
+    expect({status: result.status, files: result.files}).toEqual({
+      status: 0,
+      files: {
+        'attempt-1/boot-logcat.txt': 'prep 1\n',
+        'attempt-1/http.log': 'file',
+        'boot-logcat.txt': 'prep 2\n',
+        'chrome-exit-info.txt': 'file',
+        'emulator.log': 'file',
+        'final.png': 'file',
+        'http.log': 'file',
+        'logcat-crash.txt': 'file',
+        'phases.log': 'file',
+        'timing.txt': 'file',
+        'vitest.log': 'file',
+      },
+    })
+  })
+
+  test("moves nothing before the retry when out is a symlink, whose files may not be this run's, and says the retry may overwrite the first run's", async () => {
+    const elsewhere = keptDirectory()
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({log: 'first boot\n'}),
+      retry: {device: fakeDevice({log: 'second boot\n'}), prep: 0},
+      outLink: elsewhere,
+    })
+    expect({
+      status: result.status,
+      sentinels: ['valuable.txt', 'kept/valuable.txt'].filter((file) =>
+        existsSync(join(elsewhere, file)),
+      ),
+      attempt: existsSync(join(elsewhere, 'attempt-1')),
+      notes: result.phases.filter((line) => line.includes('first run')),
+    }).toEqual({
+      status: 0,
+      sentinels: ['valuable.txt', 'kept/valuable.txt'],
+      attempt: false,
+      notes: [
+        "out is a symlink, so the first run's files stay in it and the retry may overwrite them",
+      ],
+    })
+  })
+
+  test('runs again when the emulator it spawned never finished booting, and returns the second run’s status', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      device: fakeDevice({
+        spawned: true,
+        startError:
+          'the thumbjar emulator did not come online on adb as emulator-5556 within 360s',
+      }),
+      retry: {device: fakeDevice(), prep: 0},
+    })
+    expect({
+      status: result.status,
+      calls: result.calls,
+      events: result.events,
+      timing: result.timing,
+      retry: result.phases.filter((line) => /RETRY/.test(line)),
+    }).toEqual({
+      // The retry's test failure on a reachable device is its own result.
+      status: 1,
+      calls: [PREPARE_EN, TESTS_EN, 'adb get-state', ...DIAGNOSTICS],
+      events: [
+        'start',
+        'close',
+        'retry device:',
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'tests ANDROID_SERIAL=emulator-5556',
+        'adb logcat ANDROID_SERIAL=emulator-5556',
+        'adb shell ANDROID_SERIAL=emulator-5556',
+        'adb exec-out ANDROID_SERIAL=emulator-5556',
+        'close',
+      ],
+      timing: [
+        'CHECKED skipped',
+        'RETRY',
+        'BOOTED at 1700000000',
+        'CHECKED device',
+        'DONE',
+      ],
+      retry: [
+        'BOOT_RETRY: the emulator never booted, retrying once on a fresh emulator',
+      ],
+    })
+  })
+
+  test('runs again when adb lost the emulator after the tests failed', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      device: fakeDevice(),
+      retry: {device: fakeDevice(), prep: 0},
+    })
+    expect({
+      status: result.status,
+      timing: result.timing,
+      retry: result.phases.filter((line) => /RETRY/.test(line)),
+    }).toEqual({
+      status: 1,
+      timing: [
+        'BOOTED at 1700000000',
+        'CHECKED lost',
+        'DONE',
+        'RETRY',
+        'BOOTED at 1700000000',
+        'CHECKED lost',
+        'DONE',
+      ],
+      retry: [
+        'DEVICE_LOST_RETRY: adb lost the device after boot, retrying once on a fresh emulator',
+      ],
+    })
+  })
+
+  test('never runs a third time when the retry fails as infrastructure too', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      retry: {device: fakeDevice(), prep: 3, prepFailure: NEVER_LOADED},
+    })
+    expect({
+      status: result.status,
+      events: result.events,
+      retries: result.timing.filter((line) => line === 'RETRY').length,
+    }).toEqual({
+      status: 1,
+      events: [
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'close',
+        'retry device:',
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'close',
+      ],
+      retries: 1,
+    })
+  })
+
+  test.each([
+    {
+      name: 'a test failure on a reachable device',
+      prep: 0,
+      tests: 1,
+      device: () => fakeDevice(),
+    },
+    {
+      name: 'a failure on a reused emulator it did not boot',
+      prep: 3,
+      tests: 0,
+      device: () => fakeDevice({boots: false}),
+    },
+    {
+      name: 'a failure on an emulator it could not close',
+      prep: 3,
+      tests: 0,
+      device: () => fakeDevice({closes: false}),
+    },
+    {
+      name: 'a missing AVD, where it spawned no emulator',
+      prep: 0,
+      tests: 0,
+      device: () =>
+        fakeDevice({startError: 'there is no thumbjar AVD to boot'}),
+    },
+  ])('never runs again after $name', async ({prep, tests, device}) => {
+    const first = device()
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep,
+      ...(prep === 3 ? {prepFailure: NEVER_LOADED} : {}),
+      tests,
+      getState: 'device',
+      device: first,
+      retry: {device: fakeDevice(), prep: 0},
+    })
+    expect({
+      status: result.status,
+      retried: result.events!.slice(
+        result.events!.indexOf('retry device:') + 1,
+      ),
+      timing: result.timing.filter((line) => line === 'RETRY'),
+    }).toEqual({status: 1, retried: [], timing: []})
+  })
+
+  test('never runs again after it was stopped while it closed the emulator', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({signalsDuringClose: ['SIGINT']}),
+      retry: {device: fakeDevice(), prep: 0},
+    })
+    expect({
+      status: result.status,
+      retried: result.events!.slice(
+        result.events!.indexOf('retry device:') + 1,
+      ),
+    }).toEqual({status: 1, retried: []})
+  })
+})
+
 const ESCAPE = String.fromCharCode(27)
 // Every escape sequence the terminal's checklist and Vitest's reporter write, for the tests that read the words.
 const ANSI = new RegExp(`${ESCAPE}\\[[\\d;]*m`, 'g')
@@ -1830,6 +2162,11 @@ describe('thumbjar run in a terminal', () => {
       getState: 'none',
       prepOutput: PREP_OUTPUT,
       device: fakeDevice(),
+      // The lost device is retried once, on an emulator that cannot boot.
+      retry: {
+        device: fakeDevice({startError: 'there is no thumbjar AVD to boot'}),
+        prep: 0,
+      },
       tty: true,
     })
     const lines = result.bytes!.stdout.split('\n')
@@ -1842,6 +2179,7 @@ describe('thumbjar run in a terminal', () => {
       red: [
         `  ${ESCAPE}[31m\u2717${ESCAPE}[39m ${ESCAPE}[31mtests rc=1${ESCAPE}[39m`,
         `  ${ESCAPE}[31m\u2717${ESCAPE}[39m ${ESCAPE}[31mdevice check: lost${ESCAPE}[39m`,
+        `  ${ESCAPE}[31m\u2717${ESCAPE}[39m ${ESCAPE}[31mPREP FAILED: there is no thumbjar AVD to boot${ESCAPE}[39m`,
       ],
       green: [
         `  ${ESCAPE}[32m\u2713${ESCAPE}[39m emulator-5556 booted     ${ESCAPE}[2m20s${ESCAPE}[22m`,
@@ -1854,6 +2192,8 @@ describe('thumbjar run in a terminal', () => {
         `  ${ESCAPE}[36m\u25b8${ESCAPE}[39m preparing device for en  ${ESCAPE}[2mandroid/out/prepare.log${ESCAPE}[22m`,
         `  ${ESCAPE}[32m\u2713${ESCAPE}[39m device prepared for en   ${ESCAPE}[2m0s${ESCAPE}[22m`,
         `  ${ESCAPE}[36m\u25b8${ESCAPE}[39m running tests            ${ESCAPE}[2mandroid/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s${ESCAPE}[22m`,
+        // The retry's own head.
+        `${ESCAPE}[1mthumbjar${ESCAPE}[22m  android/tests/en.test.ts ${ESCAPE}[2m\u00b7${ESCAPE}[22m en keyboard`,
         `  ${ESCAPE}[2mlogs in android/out/${ESCAPE}[22m`,
       ],
     })
@@ -2003,6 +2343,11 @@ describe('thumbjar run in a terminal', () => {
         stderr: '\u001b[31mstderr | android/tests/en.test.ts\u001b[39m\nboom',
       },
       device,
+      // The lost device is retried once, on an emulator that cannot boot.
+      retry: {
+        device: fakeDevice({startError: 'there is no thumbjar AVD to boot'}),
+        prep: 0,
+      },
       tty: false,
       frozen: true,
     })
@@ -2020,6 +2365,9 @@ boomPHASE 22:13:20 tests rc=1
 PHASE 22:13:20 device check: lost
 DONE at ${FROZEN_CLOCK}
 PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
+PHASE 22:13:20 DEVICE_LOST_RETRY: adb lost the device after boot, retrying once on a fresh emulator
+PHASE 22:13:20 first run's files moved to <dir>/android/out/attempt-1
+PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
 `,
         // The prep's stderr stays on stderr, and nothing of stdout's reaches it.
         stderr: PREP_OUTPUT.stderr,
@@ -2471,14 +2819,20 @@ case "$*" in
 esac
 `,
     )
+    // In the action the run boots the emulator: adb lists it once the fake emulator is up and until it exits.
+    // Elsewhere \`thumbjar run\` finds a running emulator of the thumbjar AVD and reuses it.
+    const listed = options.action
+      ? `[ -e ${join(directory, 'emulator-up')} ] && printf 'emulator-5554\\tdevice\\n'`
+      : `printf 'emulator-5554\\tdevice\\n'`
     writeFileSync(
       join(bin, 'adb'),
       `#!/usr/bin/env bash
 case "$*" in
   "logcat -v time") exit 0 ;;
-  # \`thumbjar run\` finds a running emulator of the thumbjar AVD and reuses it.
-  devices) printf 'List of devices attached\nemulator-5554\tdevice\n' ;;
+  devices) printf 'List of devices attached\n'; ${listed}; exit 0 ;;
   "-s emulator-5554 emu avd name") printf 'thumbjar\r\nOK\r\n' ;;
+  "-s emulator-5554 shell getprop sys.boot_completed") echo 1 ;;
+  "-s emulator-5554 shell input keyevent 82"|"-s emulator-5554 shell settings put global "*) ;;
   get-state)
     echo "adb $*" >> ${calls}
     echo '* daemon not running; starting now at tcp:5037' >&2
@@ -2490,19 +2844,41 @@ esac
     )
     chmodSync(join(bin, 'commands.sh'), 0o755)
     chmodSync(join(bin, 'adb'), 0o755)
+    if (options.action) {
+      // The SDK's emulator: lists the thumbjar AVD, and boots it as emulator-5554 until SIGTERM, logging each boot.
+      const up = join(directory, 'emulator-up')
+      mkdirSync(join(directory, 'sdk/emulator'), {recursive: true})
+      writeFileSync(
+        join(directory, 'sdk/emulator/emulator'),
+        `#!/usr/bin/env bash
+if [ "$1" = -list-avds ]; then echo thumbjar; exit 0; fi
+echo "emulator $*" >> ${calls}
+touch ${up}
+trap 'rm -f ${up}; exit 0' TERM
+while :; do sleep 0.1; done
+`,
+      )
+      chmodSync(join(directory, 'sdk/emulator/emulator'), 0o755)
+    }
 
     const main = runBootstrap(directory, options)
+    mkdirSync(join(directory, 'avd'))
     const env = {
       ...process.env,
       PATH: `${bin}:${process.env.PATH}`,
       // An SDK without tools, so the run finds the fake adb on PATH, not a real SDK's.
       ANDROID_HOME: directory,
+      // The AVD folder `thumbjar setup` created, which the run boots nothing without.
+      ANDROID_AVD_HOME: join(directory, 'avd'),
       NODE_PATH: '',
       THUMBJAR_KEYBOARD: undefined,
       THUMBJAR_OUT_DIR: undefined,
       THUMBJAR_PAGE_URL: undefined,
       THUMBJAR_PAGE_PORT: undefined,
       THUMBJAR_BOOTED: undefined,
+      // A hosted runner sets none.
+      DISPLAY: undefined,
+      ANDROID_SERIAL: undefined,
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${join(directory, 'hooks.mjs')}`,
     }
     let status: number | null
@@ -2514,6 +2890,8 @@ esac
         `#!/usr/bin/env bash
 [ "$1 $2" = '--no thumbjar' ] || exit 127
 shift 2
+# What \`thumbjar setup\` installs is in place already: the pinned emulator and the AVD.
+if [ "$1" = setup ]; then echo "thumbjar $*" >> ${calls}; exit 0; fi
 exec ${shellString(process.execPath)} ${shellString(main)} "$@"
 `,
       )
@@ -2522,7 +2900,7 @@ exec ${shellString(process.execPath)} ${shellString(main)} "$@"
         test: options.file,
         ...(configFile === 'vitest.config.ts' ? {} : {config: configFile}),
       })
-      status = action.steps.run2 ?? action.steps.run1
+      status = action.steps.run ?? null
     } else {
       status = childProcesses.spawnSync(
         process.execPath,
@@ -2590,7 +2968,13 @@ exec ${shellString(process.execPath)} ${shellString(main)} "$@"
       phases: readFileSync(join(out, 'phases.log'), 'utf8')
         .trimEnd()
         .split('\n')
-        .map((line) => line.replace(/^PHASE \d\d:\d\d:\d\d /, '')),
+        .map((line) =>
+          line
+            .replace(/^PHASE \d\d:\d\d:\d\d /, '')
+            .replaceAll(directory, '<dir>')
+            .replace(/ \(pid \d+\)/, ' (pid PID)')
+            .replace(/ booted in \d+s$/, ' booted in 0s'),
+        ),
       timing: readFileSync(join(out, 'timing.txt'), 'utf8')
         .trimEnd()
         .split('\n')
@@ -2776,9 +3160,6 @@ function actionStep(id: string, inputs: Record<string, string | undefined>) {
       if (expression === 'github.run_attempt') {
         return '1'
       }
-      if (expression === 'steps.emulator.outputs.build') {
-        return PINNED_BUILD
-      }
       throw new Error(`unexpected expression in step ${id}: ${expression}`)
     })
   const mapping = (key: string, indent: string) => {
@@ -2793,10 +3174,8 @@ function actionStep(id: string, inputs: Record<string, string | undefined>) {
     }
     return entries
   }
-  const command = step.findIndex((line) => /^ +(run|script): /.test(line))
-  const [, indent, key, value] = /^( +)(run|script): (.*)$/.exec(
-    step[command]!,
-  )!
+  const command = step.findIndex((line) => /^ +run: /.test(line))
+  const [, indent, value] = /^( +)run: (.*)$/.exec(step[command]!)!
   const body =
     value === '|'
       ? step
@@ -2812,15 +3191,14 @@ function actionStep(id: string, inputs: Record<string, string | undefined>) {
         fill(text),
       ]),
     ),
-    with: mapping('with', '      '),
-    shell: key === 'script' ? ('runner' as const) : ('bash' as const),
     script: fill(body),
   }
 }
 
 /**
- * Runs the action's steps in `cwd` the way GitHub and the emulator runner do: the first run, the retry decision
- * after a failed run, the retry when it decides to, then the step that names the artifact and finds its directory.
+ * Runs the action's steps in `cwd` the way GitHub does: setup, the emulator check before the run, the run, the check
+ * after it, then the step that names the artifact and finds its directory. A step fails the action at once, as GitHub
+ * stops at a failed step, except the run, which continues on error.
  */
 function runAction(
   cwd: string,
@@ -2833,7 +3211,7 @@ function runAction(
   }
   const outputs = join(cwd, 'github-output')
   writeFileSync(outputs, '')
-  // The SDK whose emulator the runs check is the pinned one.
+  // The SDK setup left: the pinned emulator, which the checks read.
   const sdk = join(cwd, 'sdk')
   mkdirSync(join(sdk, 'emulator'), {recursive: true})
   writeFileSync(
@@ -2841,41 +3219,27 @@ function runAction(
     `Pkg.BuildId=${PINNED_BUILD}\n`,
   )
   const step = (id: string) => {
-    const {env: stepEnv, shell, script} = actionStep(id, inputs)
-    const settings = {
-      cwd: join(cwd, inputs['working-directory'] ?? '.'),
-      env: {...env, ...stepEnv, ANDROID_HOME: sdk, GITHUB_OUTPUT: outputs},
-      stdio: 'ignore' as const,
-      // spawnSync blocks Vitest's own test timeout.
-      timeout: 60_000,
-      killSignal: 'SIGKILL' as const,
-    }
-    if (shell === 'bash') {
-      return childProcesses.spawnSync(
-        'bash',
-        ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
-        settings,
-      ).status
-    }
-    // The emulator runner runs each line of its script on its own, and stops at the first that fails.
-    for (const line of script.split('\n').filter((line) => line.trim())) {
-      const status = childProcesses.spawnSync(
-        'sh',
-        ['-c', line],
-        settings,
-      ).status
-      if (status !== 0) {
-        return status
-      }
-    }
-    return 0
+    const {env: stepEnv, script} = actionStep(id, inputs)
+    return childProcesses.spawnSync(
+      'bash',
+      ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script],
+      {
+        cwd: join(cwd, inputs['working-directory'] ?? '.'),
+        env: {...env, ...stepEnv, ANDROID_HOME: sdk, GITHUB_OUTPUT: outputs},
+        stdio: 'ignore' as const,
+        // spawnSync blocks Vitest's own test timeout.
+        timeout: 90_000,
+        killSignal: 'SIGKILL' as const,
+      },
+    ).status
   }
-  const run1 = step('run1')
-  const retry = run1 === 0 ? undefined : step('retry')
-  const run2 = retry === 0 ? step('run2') : undefined
-  const artifact = step('artifact')
+  const setup = step('setup')
+  const before = setup === 0 ? step('emulator-check-before') : undefined
+  const run = before === 0 ? step('run') : undefined
+  const after = run === undefined ? undefined : step('emulator-check')
+  const artifact = run === undefined ? undefined : step('artifact')
   return {
-    steps: {run1, retry, run2, artifact},
+    steps: {setup, before, run, after, artifact},
     outputs: readFileSync(outputs, 'utf8').trimEnd().split('\n'),
   }
 }
@@ -3042,6 +3406,10 @@ function fakeDevice(
     bootLog?: string
     /** The `adb` the device was chosen with. */
     adb?: string
+    /** The start spawned an emulator before `startError`, so the close has one to close, as a boot that timed out. */
+    spawned?: boolean
+    /** What the boot writes to `emulator.log` in out, as the emulator's own output. */
+    log?: string
   } = {},
 ): FakeDevice {
   const events: string[] = []
@@ -3070,7 +3438,11 @@ function fakeDevice(
       start: (out, signal, note) => {
         signal.throwIfAborted()
         events.push('start')
+        if (options.log !== undefined) {
+          appendFileSync(join(out, 'emulator.log'), options.log)
+        }
         if (options.startError !== undefined) {
+          booted = options.spawned ?? false
           return Promise.reject(new DeviceError(options.startError))
         }
         if (!boots) {
@@ -3124,6 +3496,11 @@ async function controlledRun(
     throughSymlink?: boolean
     /** The device the run chooses, as `thumbjar run` would with `boot`, instead of adb's default device. */
     device?: FakeDevice
+    /**
+     * The device a second choice gets, the fresh emulator of a retry, with its prep's status and failure. Without it a
+     * second choice fails the test.
+     */
+    retry?: {device: FakeDevice; prep: number; prepFailure?: string}
     /** The lines an earlier run left in `timing.txt`, as a working tree that is not a fresh checkout has them. */
     earlierTiming?: string[]
     /** Run as if stdout were a terminal, so the run prints its short account instead of every line. */
@@ -3143,6 +3520,11 @@ async function controlledRun(
     diagnosticsError?: string
     /** Fix the clock and the time zone, so every byte the run writes is the same on every machine and run. */
     frozen?: boolean
+    /**
+     * Each prep writes `boot-logcat.txt` in out, saying which prep it was, as Japanese preparation writes it, and the
+     * result lists every file in out with its size, or its text for the prep's file.
+     */
+    prepFiles?: boolean
   },
   interruption?: {
     stopAt: 'tests' | 'device check log' | 'page url' | 'device choice'
@@ -3167,6 +3549,8 @@ async function controlledRun(
   let served: string | undefined
   let serverSignal: AbortSignal | undefined
   let closedAtPrep: boolean | undefined
+  let preps = 0
+  let choices = 0
   let leakedAtPrep: string[] | undefined
   const argv = process.argv
   const exitCode = process.exitCode
@@ -3208,7 +3592,11 @@ async function controlledRun(
       writeFileSync(join(directory, file), source)
     }
     runBootstrap(directory, options)
-    mkdirSync(out, {recursive: true})
+    if (options.outLink === undefined) {
+      mkdirSync(out, {recursive: true})
+    } else {
+      symlinkSync(options.outLink, out)
+    }
     if (options.earlierPhases !== undefined) {
       writeFileSync(
         join(out, 'phases.log'),
@@ -3289,7 +3677,11 @@ async function controlledRun(
           expect(settings.env?.[name]).toEqual(undefined)
         }
         expect(settings.env?.THUMBJAR_PAGE_PORT).toEqual(options.port ?? '8765')
-        if (options.device !== undefined) {
+        const current =
+          choices > 1 && options.retry !== undefined
+            ? options.retry.device
+            : options.device
+        if (current !== undefined) {
           const stage =
             args[1] === 'prepare'
               ? 'prepare'
@@ -3298,19 +3690,19 @@ async function controlledRun(
                 : command === 'adb'
                   ? `adb ${args[0]}`
                   : 'other'
-          options.device.events.push(
+          current.events.push(
             `${stage} ANDROID_SERIAL=${settings.env?.ANDROID_SERIAL ?? ''}`,
           )
-          if (options.device.device.adb !== undefined) {
+          if (current.device.adb !== undefined) {
             const path = settings.env?.PATH ?? ''
             const original = process.env.PATH ?? ''
             const shim = path.endsWith(`:${original}`)
               ? path.slice(0, -original.length - 1)
               : undefined
             if (shim !== undefined) {
-              options.device.shims.push(shim)
+              current.shims.push(shim)
             }
-            options.device.paths.push(
+            current.paths.push(
               `${stage} adb=${onPath(path, 'adb')} helper=${onPath(path, 'helper')} ${
                 path === original
                   ? 'PATH unchanged'
@@ -3382,6 +3774,9 @@ async function controlledRun(
           served = relative(directory, args[2]!)
           serverSignal = settings.signal
         } else if (args[1] === 'prepare') {
+          preps += 1
+          const attempt =
+            preps > 1 && options.retry !== undefined ? options.retry : options
           closedAtPrep = existsSync(join(directory, 'closed'))
           leakedAtPrep = CLI_ENVIRONMENT.filter(
             (name) =>
@@ -3402,10 +3797,13 @@ async function controlledRun(
                 ' --booted BOOTED$2',
               )}`,
           )
-          if (options.prepFailure !== undefined) {
+          if (options.prepFiles) {
+            writeFileSync(join(out, 'boot-logcat.txt'), `prep ${preps}\n`)
+          }
+          if (attempt.prepFailure !== undefined) {
             appendFileSync(
               join(out, 'phases.log'),
-              `PHASE 00:00:00 PREP FAILED: ${options.prepFailure}\n`,
+              `PHASE 00:00:00 PREP FAILED: ${attempt.prepFailure}\n`,
             )
           }
           if (options.prepOutput?.stdout !== undefined) {
@@ -3417,7 +3815,7 @@ async function controlledRun(
           if (options.duringPrep !== undefined) {
             process.stderr.write(`${options.duringPrep}\n`)
           }
-          status = options.prep
+          status = attempt.prep
         } else if (command === 'adb') {
           calls.push(`adb ${args.join(' ')}`)
           if (args[0] === 'exec-out') {
@@ -3508,6 +3906,13 @@ async function controlledRun(
               boot: true,
               chooseDevice: (settings) => {
                 expect(settings.boot).toEqual(true)
+                choices += 1
+                if (choices > 1) {
+                  if (options.retry === undefined) {
+                    throw new Error('the run chose a device a second time')
+                  }
+                  return Promise.resolve(options.retry.device.device)
+                }
                 if (interruption?.stopAt !== 'device choice') {
                   return Promise.resolve(options.device!.device)
                 }
@@ -3622,12 +4027,36 @@ async function controlledRun(
               ]),
             ) as typeof streams,
           }),
+      ...(options.prepFiles
+        ? {
+            files: Object.fromEntries(
+              readdirSync(out, {recursive: true, withFileTypes: true})
+                .filter((entry) => entry.isFile())
+                .map((entry) => {
+                  const file = join(entry.parentPath, entry.name)
+                  return [
+                    relative(out, file),
+                    entry.name === 'boot-logcat.txt'
+                      ? readFileSync(file, 'utf8')
+                      : 'file',
+                  ]
+                })
+                .sort(([a], [b]) => a!.localeCompare(b!)),
+            ),
+          }
+        : {}),
+      ...(options.retry === undefined || !existsSync(join(out, 'emulator.log'))
+        ? {}
+        : {emulatorLog: readFileSync(join(out, 'emulator.log'), 'utf8')}),
       ...(options.device === undefined
         ? {}
         : {
-            events: options.device.events.filter(
-              (event) => !event.startsWith('other'),
-            ),
+            events: [
+              ...options.device.events,
+              ...(options.retry === undefined
+                ? []
+                : ['retry device:', ...options.retry.device.events]),
+            ].filter((event) => !event.startsWith('other')),
           }),
       phases: (existsSync(join(out, 'phases.log'))
         ? readFileSync(join(out, 'phases.log'), 'utf8')

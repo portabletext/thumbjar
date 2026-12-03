@@ -1,20 +1,16 @@
-// The Android action's emulator step, run as `node "$GITHUB_ACTION_PATH/install-emulator.mjs"` before the emulator
-// runner. It needs nothing from the installed thumbjar package. `emulator-pin.json` beside it pins the emulator
-// build and, for each host it has an archive for, the archive's URL, size and SHA-256.
+// The pinned emulator's install, which `thumbjar setup` runs, the Android action's setup among them. `emulator-pin.json`
+// beside it pins the emulator build and, for each host it has an archive for, the archive's URL, size and SHA-256.
 //
 // The archive is streamed to a private file, unpacked only once its size and SHA-256 match the pin, and swapped in for
-// `$ANDROID_HOME/emulator`; the runner gets no `emulator-build`. The step writes `build`, the pinned build the action's
-// emulator checks compare against, to `$GITHUB_OUTPUT`.
+// `$ANDROID_HOME/emulator`.
 
 import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {
-  appendFileSync,
   createWriteStream,
   existsSync,
   mkdtempSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
 } from 'node:fs'
@@ -22,7 +18,6 @@ import {join} from 'node:path'
 import {Readable, Transform} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import {setTimeout as sleep} from 'node:timers/promises'
-import {fileURLToPath} from 'node:url'
 import pin from './emulator-pin.json' with {type: 'json'}
 
 /**
@@ -249,32 +244,4 @@ function describe(error) {
   return error instanceof Error
     ? `${error.name}: ${error.message}`
     : String(error)
-}
-
-async function main() {
-  const sdk = process.env.ANDROID_HOME
-  const outputs = process.env.GITHUB_OUTPUT
-  if (!sdk || !outputs) {
-    throw new Error('ANDROID_HOME and GITHUB_OUTPUT must be set')
-  }
-  const pinned = emulatorPin(process.platform, process.arch)
-  await installEmulator({sdk, pinned})
-  process.stdout.write(
-    `EMULATOR_INSTALLED: emulator ${pinned.version} build ${pinned.build} in ${join(sdk, 'emulator')}, its archive's size and sha256 checked\n`,
-  )
-  appendFileSync(outputs, `build=${pinned.build}\n`)
-}
-
-// import.meta.url has symlinks resolved and argv[1] does not, so a symlinked
-// $GITHUB_ACTION_PATH would otherwise skip main and the check with it.
-if (
-  process.argv[1] !== undefined &&
-  realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)
-) {
-  try {
-    await main()
-  } catch (error) {
-    process.stdout.write(`::error::${describe(error)}\n`)
-    process.exitCode = 1
-  }
 }

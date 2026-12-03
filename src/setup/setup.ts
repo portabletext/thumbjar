@@ -1,18 +1,19 @@
 // `thumbjar setup`: checks what it cannot install, then installs into the Android SDK what `thumbjar run` boots, the
-// pinned emulator, platform-tools and the Play Store system image, and creates the `thumbjar` AVD the way the Android
-// action's emulator runner creates its AVD. Each item already in place is only checked, so a second run changes
-// nothing.
+// pinned emulator, platform-tools and the Play Store system image, and creates the `thumbjar` AVD. The Android action
+// runs it too, so CI boots the same AVD. Each item already in place is only checked, so a second run changes nothing.
+// A system image the Android action restored from its cache is in place, so it is not installed again.
 
 import {
   accessSync,
   constants,
   existsSync,
+  mkdirSync,
   readFileSync,
   realpathSync,
   writeFileSync,
 } from 'node:fs'
 import {homedir} from 'node:os'
-import {delimiter, dirname, join, relative} from 'node:path'
+import {delimiter, dirname, join, relative, resolve} from 'node:path'
 import {
   emulatorPin,
   installEmulator as installPinnedEmulator,
@@ -24,7 +25,27 @@ import {registerEmulator} from './register-emulator.ts'
 /** The AVD `thumbjar setup` creates, and `thumbjar run` reuses when one of its emulators is running and boots when none is. */
 export const AVD = 'thumbjar'
 
-/** The device profile, RAM, cores and heap the Android action gives its emulator runner. */
+/**
+ * The directory `thumbjar setup` creates the AVD in and `thumbjar run`'s emulator lists and boots it from, by
+ * thumbjar's own rule: `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. It is not the
+ * emulator's lookup, which passes over an `ANDROID_AVD_HOME` that is not an existing directory and tries other roots,
+ * such as `ANDROID_PREFS_ROOT` and `ANDROID_SDK_HOME`. So setup creates the directory, and run boots nothing when it
+ * does not exist, and both pass it to the tool as `ANDROID_AVD_HOME`, so neither falls back to its own choice:
+ * cmdline-tools' `avdmanager` ignores an `ANDROID_AVD_HOME` that does not exist yet and puts AVDs under
+ * `XDG_CONFIG_HOME` when that is set, as on GitHub's ubuntu-24.04 runner. Once setup has created it, the directory
+ * takes precedence over any AVD folder the emulator used before.
+ */
+export function avdHome(): string {
+  return resolve(
+    process.env.ANDROID_AVD_HOME ||
+      join(process.env.ANDROID_USER_HOME || join(homedir(), '.android'), 'avd'),
+  )
+}
+
+/**
+ * The device profile, RAM, cores and VM heap of the AVD, those the Android action gave its emulator runner before it
+ * used this AVD. The emulator reads the heap as `vm.heapSize`.
+ */
 const PROFILE = 'pixel_6'
 const AVD_CONFIG = {
   'hw.ramSize': '4096',
@@ -183,9 +204,7 @@ export async function setup(
   registerEmulator(sdk, pinned.version)
 
   // The AVD. One that already exists is never changed, only checked to be on the image `thumbjar run` expects.
-  const avds =
-    process.env.ANDROID_AVD_HOME ||
-    join(process.env.ANDROID_USER_HOME || join(homedir(), '.android'), 'avd')
+  const avds = avdHome()
   const config = join(avds, `${AVD}.avd`, 'config.ini')
   const sysdir = `${image.split(';').join('/')}/`
   if (existsSync(join(avds, `${AVD}.ini`))) {
@@ -196,7 +215,7 @@ export async function setup(
       fail([
         `AVD ${AVD} is on ${found?.trim() || 'no system image'}, not ${image}.`,
         'Delete it and run thumbjar setup again:',
-        `  avdmanager delete avd --name ${AVD}`,
+        `  ANDROID_AVD_HOME=${avds} avdmanager delete avd --name ${AVD}`,
       ])
       return 1
     }
@@ -204,12 +223,14 @@ export async function setup(
     out(
       `Creating AVD ${AVD}: ${PROFILE}, ${AVD_CONFIG['hw.ramSize']} MB RAM, ${AVD_CONFIG['hw.cpu.ncore']} cores\n`,
     )
-    // "no" answers "Do you wish to create a custom hardware profile?".
+    // avdmanager takes ANDROID_AVD_HOME only once the directory exists. "no" answers "Do you wish to create a custom
+    // hardware profile?", which `--device` already skips.
+    mkdirSync(avds, {recursive: true})
     const result = await execute(
       tools.avdmanager,
       ['create', 'avd', '--name', AVD, '--package', image, '--device', PROFILE],
       {
-        env,
+        env: {...env, ANDROID_AVD_HOME: avds},
         group: false,
         collect: false,
         killAfter: COMMAND_KILL_SECONDS,

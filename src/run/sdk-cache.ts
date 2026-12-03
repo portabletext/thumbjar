@@ -1,7 +1,7 @@
-// The action caches the system image the emulator runner installs, the largest download of a run, under a key
-// naming the revision `sdkmanager` would install now: a new revision is a miss, so a hit never boots an outdated
-// image and the runner's own install finds the image current and downloads nothing. The emulator is not cached:
-// the action installs the pinned emulator on every run whatever the SDK holds.
+// The action caches the system image `thumbjar setup` installs, the largest download of a run, under a key naming the
+// revision `sdkmanager` would install now: a new revision is a miss, so a hit never boots an outdated image, and setup
+// finds the image in place and downloads nothing. The emulator is not cached: setup installs the pinned emulator on
+// every run unless the SDK already has that build.
 
 /** The system image the action boots, relative to the SDK root. */
 export function systemImagePath(api: string): string {

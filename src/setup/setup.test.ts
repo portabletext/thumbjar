@@ -13,6 +13,7 @@ import {
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, expect, test, vi} from 'vitest'
+import {systemImagePath} from '../run/sdk-cache.ts'
 import {AVD, setup} from './setup.ts'
 
 vi.setConfig({testTimeout: 30_000})
@@ -45,20 +46,23 @@ afterEach(() => {
 })
 
 /**
- * Fake `java` and `unzip` on PATH, `sdkmanager` and `avdmanager` in the SDK, an SDK at `ANDROID_HOME` and an AVD home at
- * `ANDROID_AVD_HOME`. Every call goes to `calls.log`. The fake `sdkmanager` writes the files each package it is given
- * installs, and the emulator an image depends on when the SDK has none, as the real one does. The fake `avdmanager`
- * writes the AVD with its stdin, and like the real one fails when the SDK's emulator has no `package.xml`.
+ * Fake `java` and `unzip` on PATH, `sdkmanager` and `avdmanager` in the SDK, an SDK at `ANDROID_HOME`, and a home
+ * directory with `XDG_CONFIG_HOME` set and no `ANDROID_AVD_HOME`, as on GitHub's ubuntu-24.04 runner, so the AVDs
+ * the emulator reads are in `~/.android/avd`. Every call goes to `calls.log`. The fake `sdkmanager` writes the files
+ * each package it is given installs, and the emulator an image depends on when the SDK has none, as the real one
+ * does. The fake `avdmanager` writes the AVD with its stdin where the real one would, and like the real one fails
+ * when the SDK's emulator has no `package.xml`.
  */
 function fixture(given: Fixture = {}) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-setup-')))
   const bin = join(directory, 'bin')
   const sdk = join(directory, 'sdk')
-  const avds = join(directory, 'avd')
+  const home = join(directory, 'home')
+  const avds = join(home, '.android', 'avd')
   const calls = join(directory, 'calls.log')
   mkdirSync(bin)
   mkdirSync(sdk)
-  mkdirSync(avds)
+  mkdirSync(home)
   writeFileSync(calls, '')
   const sdkTools = given.outside
     ? bin
@@ -108,7 +112,12 @@ console.log('done')`,
       `const input=fs.readFileSync(0,'utf8')
 log('avdmanager '+args.join(' ')+' < '+JSON.stringify(input))
 if(!fs.existsSync(path.join(sdk,'emulator','package.xml'))){console.error('Error: "emulator" package must be installed!');process.exit(1)}
-const avd=path.join(process.env.ANDROID_AVD_HOME,args[args.indexOf('--name')+1])
+// Where cmdline-tools' AndroidLocations puts AVDs: ANDROID_AVD_HOME only when that directory exists, else avd in
+// ANDROID_USER_HOME, else in .android under XDG_CONFIG_HOME, else under HOME.
+const isDirectory=(d)=>{try{return fs.statSync(d).isDirectory()}catch{return false}}
+const given=process.env.ANDROID_AVD_HOME
+const home=given&&isDirectory(given)?given:path.join(process.env.ANDROID_USER_HOME||path.join(process.env.XDG_CONFIG_HOME||process.env.HOME,'.android'),'avd')
+const avd=path.join(home,args[args.indexOf('--name')+1])
 const image=args[args.indexOf('--package')+1].split(';').join('/')+'/'
 put(avd+'.ini','path='+avd+'.avd\\n')
 put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+'\\nhw.ramSize=2048\\nvm.heapSize=228\\nhw.lcd.width=1080\\n')`,
@@ -128,7 +137,7 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
     writeFileSync(join(sdk, 'emulator', 'package.xml'), REGISTERED)
   }
   if (given.avd !== undefined) {
-    mkdirSync(join(avds, `${AVD}.avd`))
+    mkdirSync(join(avds, `${AVD}.avd`), {recursive: true})
     writeFileSync(
       join(avds, `${AVD}.ini`),
       `path=${join(avds, `${AVD}.avd`)}\n`,
@@ -141,7 +150,10 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
   vi.stubEnv('PATH', bin)
   vi.stubEnv('ANDROID_HOME', sdk)
   vi.stubEnv('ANDROID_SDK_ROOT', undefined)
-  vi.stubEnv('ANDROID_AVD_HOME', avds)
+  vi.stubEnv('HOME', home)
+  vi.stubEnv('XDG_CONFIG_HOME', join(home, '.config'))
+  vi.stubEnv('ANDROID_AVD_HOME', undefined)
+  vi.stubEnv('ANDROID_USER_HOME', undefined)
   vi.stubEnv('JAVA_HOME', undefined)
   cleanups.push(() => rmSync(directory, {recursive: true, force: true}))
 
@@ -172,6 +184,7 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
     )
   return {
     sdk,
+    home,
     avds,
     run,
     stdout: () => stdout.splice(0).join(''),
@@ -210,6 +223,23 @@ test('with everything present it prints a ✓ for each item and installs nothing
     ].join('\n'),
   )
   expect(f.stderr()).toEqual('')
+})
+
+test("keeps the system image the Android action restored from its cache at the cache's path, and installs only what is missing", async () => {
+  const f = fixture()
+  // What a restore leaves: the image directory the cache key's path names, and nothing else of the SDK.
+  const restored = join(f.sdk, systemImagePath('36'))
+  mkdirSync(restored, {recursive: true})
+  writeFileSync(join(restored, 'system.img'), 'restored')
+
+  expect(await f.run()).toEqual(0)
+  expect({
+    sdkmanager: f.calls().filter((line) => line.startsWith('sdkmanager')),
+    image: readFileSync(join(restored, 'system.img'), 'utf8'),
+  }).toEqual({
+    sdkmanager: [`sdkmanager --sdk_root=${f.sdk} platform-tools`],
+    image: 'restored',
+  })
 })
 
 test('with everything missing it installs the packages, then the pinned emulator, then creates the AVD, and a second run changes nothing', async () => {
@@ -269,6 +299,40 @@ test('with everything missing it installs the packages, then the pinned emulator
   )
   expect(f.config()).toEqual(config)
   expect(f.stderr()).toEqual('')
+})
+
+test('creates the AVD in ~/.android/avd, where the emulator looks, though XDG_CONFIG_HOME would lead avdmanager elsewhere', async () => {
+  const f = fixture({installed: true})
+
+  expect(await f.run()).toEqual(0)
+  expect({
+    created: existsSync(join(f.avds, `${AVD}.avd`, 'config.ini')),
+    elsewhere: existsSync(join(f.home, '.config', '.android')),
+    stderr: f.stderr(),
+  }).toEqual({created: true, elsewhere: false, stderr: ''})
+})
+
+test('creates the AVD in the ANDROID_AVD_HOME it is given, making that directory when it does not exist yet', async () => {
+  const f = fixture({installed: true})
+  const given = join(f.home, 'avds', 'here')
+  vi.stubEnv('ANDROID_AVD_HOME', given)
+
+  expect(await f.run()).toEqual(0)
+  expect({
+    created: existsSync(join(given, `${AVD}.avd`, 'config.ini')),
+    elsewhere: existsSync(join(f.home, '.config', '.android')),
+  }).toEqual({created: true, elsewhere: false})
+})
+
+test('creates the AVD in avd under ANDROID_USER_HOME when that is set', async () => {
+  const f = fixture({installed: true})
+  const user = join(f.home, 'android-user')
+  vi.stubEnv('ANDROID_USER_HOME', user)
+
+  expect(await f.run()).toEqual(0)
+  expect(existsSync(join(user, 'avd', `${AVD}.avd`, 'config.ini'))).toEqual(
+    true,
+  )
 })
 
 test('registers a pinned emulator already in place that has no package.xml and creates a deleted AVD on it', async () => {
@@ -337,7 +401,7 @@ test('leaves a thumbjar AVD on another image alone and fails, saying how to repl
     [
       `✗ AVD thumbjar is on system-images/android-35/google_apis_playstore/x86_64/, not ${IMAGE}.`,
       '  Delete it and run thumbjar setup again:',
-      '    avdmanager delete avd --name thumbjar',
+      `    ANDROID_AVD_HOME=${f.avds} avdmanager delete avd --name thumbjar`,
       '',
     ].join('\n'),
   )

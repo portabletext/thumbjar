@@ -260,8 +260,8 @@ export function countDeviceTests(source: string): number {
 }
 
 /**
- * How long the emulator runner action waits for the emulator to come online before it runs the script,
- * the CI step's `emulator-boot-timeout`.
+ * How long `thumbjar run` waits for the emulator it booted to come online, finish booting and take the settings it
+ * gives it after boot.
  *
  * @internal
  */
@@ -274,14 +274,23 @@ export const EMULATOR_BOOT_SECONDS = 360
 export const EMULATOR_SIGNAL_EXIT_SECONDS = 10
 
 /**
- * Runner setup took 6 to 10 seconds before "Starting emulator." across 12 recent Android IME jobs.
- * Thirty seconds leaves margin before the boot wait.
+ * The longest `thumbjar run` takes to boot the emulator and close it when nothing is running: `adb devices` for the
+ * choice, `emulator -list-avds` and `adb devices` for a free console port, each read with its time to stop and kill
+ * grace, the boot wait with the settings after it, its time to stop and kill grace, and the close's SIGTERM then
+ * SIGKILL. A runner with no emulator running asks no emulator its AVD name.
+ *
+ * @internal
  */
-export const RUNNER_SETUP_SECONDS = 30
+export const EMULATOR_START_WORST_SECONDS =
+  3 * (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+  EMULATOR_BOOT_SECONDS +
+  COMMAND_KILL_SECONDS +
+  KILL_GRACE_SECONDS +
+  2 * EMULATOR_SIGNAL_EXIT_SECONDS
 
 /**
- * The longest the CI step takes when every stage of `thumbjar run` hangs to its bound:
- * the runner setup, the boot wait, the cap read, the page URL read, the prep with its kill-after, the test file with
+ * The longest one `thumbjar run` that boots its own emulator takes when every stage hangs to its bound:
+ * the boot and close of the emulator, the cap read, the page URL read, the prep with its kill-after, the test file with
  * its kill-after, the device check and the final diagnostics, each with the time it gets to stop, plus one kill grace
  * for each of the nine `execute` calls, an upper bound because the diagnostics share one deadline. A step cap below
  * this lets the CI system cut the step off before thumbjar can report why it ended.
@@ -293,8 +302,7 @@ export function runStepWorstSeconds(
   testCount: number,
 ): number {
   return (
-    RUNNER_SETUP_SECONDS +
-    EMULATOR_BOOT_SECONDS +
+    EMULATOR_START_WORST_SECONDS +
     9 * KILL_GRACE_SECONDS +
     (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS) +
     (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +

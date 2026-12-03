@@ -11,6 +11,7 @@ import {
 import {tmpdir} from 'node:os'
 import {join, relative} from 'node:path'
 import {afterEach, describe, expect, test, vi} from 'vitest'
+import {COMMAND_READ_SECONDS} from '../device/budget.ts'
 import {processAlive} from '../process.test-support.ts'
 import {chooseDevice, type Device} from './device.ts'
 
@@ -33,6 +34,10 @@ type Emulator = {
    * serial, and this one exits after a while with the port in use, unless a signal ends it first.
    */
   portTaken?: boolean
+  /** `adb shell settings put` fails on it, as on a device whose settings provider is not up. */
+  settingsFail?: boolean
+  /** `adb shell settings put` hangs on it. */
+  settingsHang?: boolean
 }
 
 type Fixture = {
@@ -49,6 +54,8 @@ type Fixture = {
    * failing `adb` and `emulator` stand on PATH then, which log as `PATH adb` and `PATH emulator`.
    */
   sdk?: 'ANDROID_HOME' | 'ANDROID_SDK_ROOT' | 'darwin' | 'linux'
+  /** `DISPLAY`, `:0` unless given; `''` leaves it unset, as on a CI runner. */
+  display?: string
 }
 
 const cleanups: (() => void)[] = []
@@ -72,6 +79,8 @@ function fixture(given: Fixture) {
   mkdirSync(bin)
   mkdirSync(out)
   const home = join(directory, 'home')
+  // The AVD folder `thumbjar setup` creates, which a run boots nothing without.
+  mkdirSync(join(home, '.android', 'avd'), {recursive: true})
   const sdk =
     given.sdk === 'darwin'
       ? join(home, 'Library', 'Android', 'sdk')
@@ -87,6 +96,7 @@ function fixture(given: Fixture) {
   const state = join(directory, 'state.json')
   const calls = join(directory, 'calls.log')
   const pids = join(directory, 'pids')
+  const avdHomes = join(directory, 'avd-homes.log')
   writeFileSync(state, JSON.stringify({devices: given.devices ?? []}))
   writeFileSync(calls, '')
   if (given.adb !== false) {
@@ -115,6 +125,10 @@ if(args[0]==='-s'&&args.slice(2).join(' ')==='shell getprop sys.boot_completed')
   console.log(reads>=${given.emulator?.bootReads ?? 0}?'1':'')
   process.exit(0)
 }
+${given.emulator?.settingsHang ? `if(args[0]==='-s'&&args.slice(2,5).join(' ')==='shell settings put'){setInterval(()=>{},1000);return}` : ''}
+if(args[0]==='-s'&&(args.slice(2,5).join(' ')==='shell settings put'||args.slice(2).join(' ')==='shell input keyevent 82')){
+  process.exit(${given.emulator?.settingsFail ? 1 : 0})
+}
 process.exit(1)
 `,
     )
@@ -128,6 +142,7 @@ process.exit(1)
 const fs=require('node:fs')
 const args=process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(calls)},'emulator '+args.join(' ')+'\\n')
+fs.appendFileSync(${JSON.stringify(avdHomes)},(args[0]==='-list-avds'?'list':'boot')+' '+(process.env.ANDROID_AVD_HOME??'unset')+'\\n')
 if(args[0]==='-list-avds'){console.log(${JSON.stringify((given.avds ?? []).join('\n'))});process.exit(0)}
 fs.appendFileSync(${JSON.stringify(pids)},process.pid+'\\n')
 ${emulator.crash === undefined ? '' : `console.log('FATAL | no system image');process.exit(${emulator.crash})`}
@@ -157,6 +172,8 @@ process.exit(1)
   }
   vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
   vi.stubEnv('HOME', home)
+  vi.stubEnv('ANDROID_AVD_HOME', undefined)
+  vi.stubEnv('ANDROID_USER_HOME', undefined)
   vi.stubEnv(
     'ANDROID_HOME',
     given.sdk === undefined || given.sdk === 'ANDROID_HOME' ? sdk : undefined,
@@ -166,6 +183,11 @@ process.exit(1)
     given.sdk === 'ANDROID_SDK_ROOT' ? sdk : undefined,
   )
   vi.stubEnv('ANDROID_SERIAL', undefined)
+  // A desktop's display, unless the test gives none, as on a CI runner.
+  vi.stubEnv(
+    'DISPLAY',
+    given.display === undefined ? ':0' : given.display || undefined,
+  )
   const spawned = () =>
     existsSync(pids)
       ? readFileSync(pids, 'utf8').trim().split('\n').map(Number)
@@ -181,7 +203,13 @@ process.exit(1)
   return {
     out,
     sdk,
+    home,
     spawned,
+    /** The `ANDROID_AVD_HOME` each `emulator` call had, `list` for `-list-avds` and `boot` for the boot. */
+    avdHomes: () =>
+      existsSync(avdHomes)
+        ? readFileSync(avdHomes, 'utf8').trimEnd().split('\n')
+        : [],
     serials: () =>
       (
         JSON.parse(readFileSync(state, 'utf8')) as {
@@ -380,6 +408,10 @@ describe('chooseDevice', () => {
         'emulator -list-avds',
         'emulator -avd thumbjar -port 5556 -no-snapshot -noaudio -no-boot-anim',
         'adb -s emulator-5556 shell getprop sys.boot_completed',
+        'adb -s emulator-5556 shell input keyevent 82',
+        'adb -s emulator-5556 shell settings put global window_animation_scale 0',
+        'adb -s emulator-5556 shell settings put global transition_animation_scale 0',
+        'adb -s emulator-5556 shell settings put global animator_duration_scale 0',
       ],
     })
   })
@@ -464,13 +496,200 @@ describe('chooseDevice', () => {
     })
   })
 
-  test('boots with -gpu swiftshader_indirect on Apple Silicon only', async () => {
-    const {out, calls} = fixture({avds: ['thumbjar']})
-    const device = await choose({}, {platform: 'darwin', arch: 'arm64'})
-    await startAndClose(device, out)
-    expect(calls().filter((line) => line.startsWith('emulator -avd'))).toEqual([
-      'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -gpu swiftshader_indirect',
+  test.each([
+    // A desktop: a window, and the host's GPU.
+    {platform: 'linux', arch: 'x64', display: ':0', flags: ''},
+    // A hosted ubuntu runner, which sets no DISPLAY: no window, and the software GPU the emulator runner used to give it.
+    {
+      platform: 'linux',
+      arch: 'x64',
+      display: '',
+      flags: ' -no-window -gpu swiftshader_indirect',
+    },
+    // A Mac sets no DISPLAY and has a window all the same.
+    {
+      platform: 'darwin',
+      arch: 'arm64',
+      display: '',
+      flags: ' -gpu swiftshader_indirect',
+    },
+    {
+      platform: 'darwin',
+      arch: 'arm64',
+      display: ':0',
+      flags: ' -gpu swiftshader_indirect',
+    },
+  ] as const)(
+    'boots on $platform $arch with DISPLAY "$display" with "$flags" after the flags every boot has',
+    async ({platform, arch, display, flags}) => {
+      const {out, calls} = fixture({avds: ['thumbjar'], display})
+      const device = await choose({}, {platform, arch})
+      await startAndClose(device, out)
+      expect(
+        calls().filter((line) => line.startsWith('emulator -avd')),
+      ).toEqual([
+        `emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim${flags}`,
+      ])
+    },
+  )
+
+  test('lists and boots the AVDs in ~/.android/avd, the directory thumbjar setup creates the AVD in, by ANDROID_AVD_HOME', async () => {
+    const {out, home, avdHomes} = fixture({avds: ['thumbjar']})
+    await startAndClose(await choose(), out)
+    expect(avdHomes()).toEqual([
+      `list ${join(home, '.android', 'avd')}`,
+      `boot ${join(home, '.android', 'avd')}`,
     ])
+  })
+
+  test('lists and boots the AVDs in the ANDROID_AVD_HOME given, else in avd under ANDROID_USER_HOME', async () => {
+    const user = fixture({avds: ['thumbjar']})
+    mkdirSync(join(user.home, 'user', 'avd'), {recursive: true})
+    vi.stubEnv('ANDROID_USER_HOME', join(user.home, 'user'))
+    await startAndClose(await choose(), user.out)
+    const given = fixture({avds: ['thumbjar']})
+    mkdirSync(join(given.home, 'given'))
+    vi.stubEnv('ANDROID_USER_HOME', join(given.home, 'user'))
+    vi.stubEnv('ANDROID_AVD_HOME', join(given.home, 'given'))
+    await startAndClose(await choose(), given.out)
+    expect({user: user.avdHomes(), given: given.avdHomes()}).toEqual({
+      user: [
+        `list ${join(user.home, 'user', 'avd')}`,
+        `boot ${join(user.home, 'user', 'avd')}`,
+      ],
+      given: [
+        `list ${join(given.home, 'given')}`,
+        `boot ${join(given.home, 'given')}`,
+      ],
+    })
+  })
+
+  test.each(['missing', 'a file'] as const)(
+    'fails naming the AVD folder and thumbjar setup, and runs no emulator, when ANDROID_AVD_HOME is %s, which the emulator would pass over for another folder',
+    async (kind) => {
+      const {out, home, avdHomes} = fixture({avds: ['thumbjar']})
+      const given = join(home, 'avd')
+      if (kind === 'a file') {
+        writeFileSync(given, '')
+      }
+      vi.stubEnv('ANDROID_AVD_HOME', given)
+      const device = await choose()
+      await expect(
+        device.start(out, new AbortController().signal, () => {}),
+      ).rejects.toThrow(
+        `no device is running and there is no thumbjar AVD to boot: ${given}, the folder thumbjar setup creates it in, is not a directory. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
+      )
+      expect({closed: await device.close(), avdHomes: avdHomes()}).toEqual({
+        closed: undefined,
+        avdHomes: [],
+      })
+    },
+  )
+
+  test('wakes the emulator it booted and turns off its animations once it has booted, before it says so', async () => {
+    const {out, calls} = fixture({avds: ['thumbjar']})
+    const device = await choose()
+    const progress: string[] = []
+    const started = await device.start(
+      out,
+      new AbortController().signal,
+      (line) => progress.push(line),
+    )
+    await device.close()
+    expect({
+      serial: started.serial,
+      after: calls().slice(
+        calls().lastIndexOf(
+          'adb -s emulator-5554 shell getprop sys.boot_completed',
+        ) + 1,
+      ),
+      last: progress.at(-1)?.replace(/in \d+s$/, 'in Ns'),
+    }).toEqual({
+      serial: 'emulator-5554',
+      after: [
+        'adb -s emulator-5554 shell input keyevent 82',
+        'adb -s emulator-5554 shell settings put global window_animation_scale 0',
+        'adb -s emulator-5554 shell settings put global transition_animation_scale 0',
+        'adb -s emulator-5554 shell settings put global animator_duration_scale 0',
+      ],
+      last: 'device: emulator-5554 booted in Ns',
+    })
+  })
+
+  test('fails the boot, naming the setting, when the emulator it booted does not take one', async () => {
+    const {out} = fixture({avds: ['thumbjar'], emulator: {settingsFail: true}})
+    const device = await choose()
+    await expect(
+      device.start(out, new AbortController().signal, () => {}),
+    ).rejects.toThrow(
+      `emulator-5554 booted, but \`adb -s emulator-5554 shell input keyevent 82\` exited with status 1, see ${join(out, 'emulator.log')}`,
+    )
+    expect((await device.close())?.closed).toEqual(true)
+  })
+
+  test('fails the boot naming the post-boot command that was running when the boot deadline ran out, not sys.boot_completed', async () => {
+    const {out} = fixture({avds: ['thumbjar'], emulator: {settingsHang: true}})
+    const device = await chooseDevice(
+      {boot: true, signal: new AbortController().signal},
+      {seconds: {...SECONDS, boot: 3}, platform: 'linux', arch: 'x64'},
+    )
+    await expect(
+      device.start(out, new AbortController().signal, () => {}),
+    ).rejects.toThrow(
+      `emulator-5554 finished booting, but \`adb -s emulator-5554 shell settings put global window_animation_scale 0\` had not returned when the 3s boot deadline ran out, see ${join(out, 'emulator.log')}`,
+    )
+    expect((await device.close())?.closed).toEqual(true)
+  })
+
+  test('keeps a hung post-boot command waiting until the boot deadline, longer than one adb read, and then names it', async () => {
+    const {out} = fixture({avds: ['thumbjar'], emulator: {settingsHang: true}})
+    const boot = COMMAND_READ_SECONDS + 3
+    const device = await chooseDevice(
+      {boot: true, signal: new AbortController().signal},
+      {seconds: {...SECONDS, boot}, platform: 'linux', arch: 'x64'},
+    )
+    await expect(
+      device.start(out, new AbortController().signal, () => {}),
+    ).rejects.toThrow(
+      `emulator-5554 finished booting, but \`adb -s emulator-5554 shell settings put global window_animation_scale 0\` had not returned when the ${boot}s boot deadline ran out, see ${join(out, 'emulator.log')}`,
+    )
+    expect((await device.close())?.closed).toEqual(true)
+  }, 60_000)
+
+  test('fails the boot naming sys.boot_completed when it never printed 1 by the boot deadline', async () => {
+    const {out} = fixture({avds: ['thumbjar'], emulator: {bootReads: 1000}})
+    const device = await chooseDevice(
+      {boot: true, signal: new AbortController().signal},
+      {seconds: {...SECONDS, boot: 3}, platform: 'linux', arch: 'x64'},
+    )
+    await expect(
+      device.start(out, new AbortController().signal, () => {}),
+    ).rejects.toThrow(
+      `emulator-5554 had not finished booting after 3s: \`getprop sys.boot_completed\` never printed 1, see ${join(out, 'emulator.log')}`,
+    )
+    expect((await device.close())?.closed).toEqual(true)
+  })
+
+  test("adds to emulator.log in out, so a retry's boot keeps the first boot's output", async () => {
+    const {out} = fixture({avds: ['thumbjar']})
+    writeFileSync(join(out, 'emulator.log'), 'the first boot\n')
+    const device = await choose()
+    await startAndClose(device, out)
+    expect(
+      readFileSync(join(out, 'emulator.log'), 'utf8').startsWith(
+        'the first boot\n',
+      ),
+    ).toEqual(true)
+  })
+
+  test('leaves the animations of an emulator it did not boot as they are', async () => {
+    const {out, calls} = fixture({
+      devices: [{serial: 'emulator-5554', state: 'device', avd: 'thumbjar'}],
+      avds: ['thumbjar'],
+    })
+    const device = await choose()
+    await startAndClose(device, out)
+    expect(calls().filter((line) => line.includes(' shell '))).toEqual([])
   })
 
   test('closes with SIGTERM on its own process group, and confirms it is gone', async () => {
@@ -538,8 +757,8 @@ describe('chooseDevice', () => {
     })
   })
 
-  test('fails naming the AVD and how to create it when there is no thumbjar AVD, and boots nothing', async () => {
-    const {out, calls} = fixture({
+  test('fails naming the AVD, the directory it looked in and how to create it when there is no thumbjar AVD, and boots nothing', async () => {
+    const {out, home, calls} = fixture({
       devices: [{serial: 'emulator-5554', state: 'device', avd: 'Pixel_8'}],
       avds: ['Pixel_8'],
     })
@@ -547,7 +766,7 @@ describe('chooseDevice', () => {
     await expect(
       device.start(out, new AbortController().signal, () => {}),
     ).rejects.toThrow(
-      'no device is running and there is no thumbjar AVD to boot: `emulator -list-avds` does not list it. Create it with `avdmanager create avd --name thumbjar --package "system-images;android-36;google_apis_playstore;arm64-v8a" --device pixel_6`, or start a device yourself and set ANDROID_SERIAL.',
+      `no device is running and there is no thumbjar AVD to boot: \`emulator -list-avds\` does not list it in ${join(home, '.android', 'avd')}. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
     )
     expect({closed: await device.close(), calls: calls()}).toEqual({
       closed: undefined,
@@ -574,6 +793,10 @@ describe('chooseDevice', () => {
         'emulator -list-avds',
         'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim',
         'adb -s emulator-5554 shell getprop sys.boot_completed',
+        'adb -s emulator-5554 shell input keyevent 82',
+        'adb -s emulator-5554 shell settings put global window_animation_scale 0',
+        'adb -s emulator-5554 shell settings put global transition_animation_scale 0',
+        'adb -s emulator-5554 shell settings put global animator_duration_scale 0',
       ],
     })
   })
@@ -647,7 +870,7 @@ describe('chooseDevice', () => {
     expect((await device.close())?.closed).toEqual(true)
   })
 
-  test('without boot, for the Android action, reads nothing and leaves adb its default device', async () => {
+  test('without boot, reads nothing and leaves adb its default device', async () => {
     const {out, calls} = fixture({avds: ['thumbjar']})
     const device = await choose({boot: false})
     expect({
