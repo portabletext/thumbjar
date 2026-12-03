@@ -1,6 +1,6 @@
 # Running tests
 
-The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` boots the `thumbjar` AVD when no device is running, see [the device](#the-device). In CI, the [Android action](ci.md#the-github-action) boots one and runs `thumbjar run` for you.
+The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` boots the `thumbjar` AVD when no device is running, see [the device](#the-device). In CI, the [Android action](ci.md#the-github-action) sets up the SDK and runs `thumbjar run` for you.
 
 `thumbjar setup` (see [host.md](host.md#thumbjar-setup)), `thumbjar run` and `thumbjar serve` are the commands for you. The action and `thumbjar run` call the others internally, and they may change in any release.
 
@@ -25,7 +25,7 @@ The project's `page` is resolved against the Vitest root, the config's `root` or
 
 `run` resolves Vitest from the working directory's package and runs exactly that file in that project through Vitest's Node API, as `vitest run --config <config> --project <project>` would run it. Unlike a file filter on the command line, this never also runs a file whose path starts with the given one.
 
-If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the emulator and could not close it.
+If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the emulator and could not close it. After a retry, see [the retry](#the-retry), it exits with the retry's status.
 
 ### What you see
 
@@ -37,13 +37,25 @@ In a terminal, `run` prints a line for each stage you wait on, the device it cho
 
 1. `ANDROID_SERIAL`, when set. `adb devices` must list it as `device`, or `run` fails before any device work.
 2. A running emulator of the `thumbjar` AVD. With more than one, the first `adb devices` lists, and `run` says so.
-3. Otherwise `run` boots the `thumbjar` AVD with a window, `-no-snapshot -noaudio -no-boot-anim`, `-gpu swiftshader_indirect` on Apple Silicon, and `-port` set to the first console port from 5554 that `adb devices` does not list. It waits up to 360 seconds for the emulator to come online and finish booting, writes its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is in neither the Android SDK nor `PATH`, or the AVD does not exist.
+3. Otherwise `run` boots the `thumbjar` AVD with `-no-snapshot -noaudio -no-boot-anim` and `-port` set to the first console port from 5554 that `adb devices` does not list. It adds `-gpu swiftshader_indirect` on Apple Silicon, and `-no-window -gpu swiftshader_indirect` on Linux when `DISPLAY` is not set, as on GitHub's hosted runners; otherwise the emulator opens a window. It waits up to 360 seconds for the emulator to come online, finish booting and take `input keyevent 82` and `settings put global` `window_animation_scale`, `transition_animation_scale` and `animator_duration_scale` set to `0`, which wake the screen and turn off animations. It gives the emulator the directory `thumbjar setup` created the AVD in as `ANDROID_AVD_HOME`: `ANDROID_AVD_HOME` itself, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. It appends its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is in neither the Android SDK nor `PATH`, that directory does not exist, which would lead the emulator to look elsewhere, or the AVD is not in it. The 360 seconds cover all of it; a run that runs out of them says whether Android never finished booting or which command after boot had not returned.
 
 `run` uses the `adb` and `emulator` of the Android SDK at `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, and those on `PATH` only when the SDK has none. Every stage of the run, the preparation and the tests included, uses the same `adb`. Without `adb` in either place, `run` fails before any device work.
 
 `run` ignores every other device, and never closes a device it did not boot. It closes an emulator it booted when the run ends, whether the tests pass or fail, preparation fails, or you press Ctrl-C or send SIGTERM. It never talks to the emulator's console, which another emulator could hold, and only signals the process group it started, first SIGTERM, then SIGKILL, and checks that it is gone. If it is still running, `run` says so and exits with `1`.
 
 `BOOTED` in `timing.txt` and the 360-second wait for the Japanese dictionary count from when the emulator `run` booted came online, or from the start of the run on a device that was already running.
+
+### The retry
+
+When `run` booted the emulator itself and closed it, and the run failed in one of these ways, `run` runs once more on a freshly booted emulator.
+
+- The emulator never finished booting.
+- adb lost the device after boot.
+- Gboard's Japanese keyboard setup failed, or its dictionary never loaded, on a device that was still reachable.
+
+It decides from `timing.txt`, logs a `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `JA_SETUP_RETRY` or `DICTIONARY_RETRY` line saying why, appends `RETRY` to `timing.txt` and boots again. `out/` is not emptied for the retry: `timing.txt`, `phases.log` and `emulator.log` stay and hold both runs, the retry's after the first's, and every other file and directory the first run wrote moves to `out/attempt-1/` first, so the retry's `http.log`, `prepare.log`, `boot-logcat.txt`, `logcat.txt`, final captures, verdict and driver files overwrite none of the first run's. A file that cannot be moved stays in `out/`, and `phases.log` names it.
+
+`run` never retries a test failure on a reachable device, a run on a device it did not boot, from `ANDROID_SERIAL` or an emulator that was already running, a run it could not close the emulator of, or a run you stopped, and never retries a retry. This is the same in CI and on your machine.
 
 ### Preparation
 

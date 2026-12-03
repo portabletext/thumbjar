@@ -1,5 +1,5 @@
 import {spawn, type ChildProcess} from 'node:child_process'
-import {closeSync, openSync, readFileSync} from 'node:fs'
+import {closeSync, openSync, readFileSync, statSync} from 'node:fs'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {bootCompleted} from '../device/boot.ts'
@@ -11,7 +11,7 @@ import {
   EMULATOR_SIGNAL_EXIT_SECONDS,
 } from '../device/budget.ts'
 import {Deadline, execute, killGroup, within} from '../process.ts'
-import {AVD} from '../setup/setup.ts'
+import {AVD, avdHome} from '../setup/setup.ts'
 import {androidTool} from './sdk.ts'
 
 /** The device `thumbjar run` runs on, chosen by `chooseDevice`. */
@@ -66,8 +66,7 @@ type Dependencies = {
  * Chooses the device with the Android SDK's `adb` and `emulator`, else those on PATH, in this order: the one
  * `ANDROID_SERIAL` names, which adb must list online; else the first running emulator of the `thumbjar` AVD; else the
  * `thumbjar` AVD, booted by `start`. Other devices are ignored, and
- * only an emulator this run booted is ever closed. Without `boot`, for the Android action whose runner boots the one
- * emulator, it chooses nothing and adb uses its default device, as before thumbjar chose one.
+ * only an emulator this run booted is ever closed. Without `boot` it chooses nothing and adb uses its default device.
  */
 export async function chooseDevice(
   options: {boot: boolean; signal: AbortSignal},
@@ -93,7 +92,6 @@ export async function chooseDevice(
     close: () => Promise.resolve(undefined),
   })
   if (!options.boot) {
-    // The Android action's runner owns the one emulator, which adb picks by default.
     return kept(undefined, [])
   }
   const platform = dependencies.platform ?? process.platform
@@ -157,7 +155,18 @@ export async function chooseDevice(
           `no device is running and \`emulator\` is neither in the Android SDK, at ${emulator.inSdk}, nor on PATH, so thumbjar cannot boot the ${AVD} AVD. Install the emulator with \`sdkmanager emulator\`, set ANDROID_HOME to the Android SDK that has it, or start a device yourself and set ANDROID_SERIAL.`,
         )
       }
+      // The directory `thumbjar setup` created the AVD in, given to every emulator call so it looks nowhere else. The
+      // emulator passes over an ANDROID_AVD_HOME that is not an existing directory for folders of its own, which may
+      // hold another thumbjar AVD, so the run boots nothing then.
+      const home = avdHome()
+      if (!statSync(home, {throwIfNoEntry: false})?.isDirectory()) {
+        throw new DeviceError(
+          `no device is running and there is no ${AVD} AVD to boot: ${home}, the folder thumbjar setup creates it in, is not a directory. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
+        )
+      }
+      const env = {...process.env, ANDROID_AVD_HOME: home}
       const avds = await execute(command, ['-list-avds'], {
+        env,
         seconds: COMMAND_READ_SECONDS,
         killAfter: COMMAND_KILL_SECONDS,
         signal,
@@ -169,7 +178,7 @@ export async function chooseDevice(
       }
       if (!avds.stdout.split(/\r?\n/).some((line) => line.trim() === AVD)) {
         throw new DeviceError(
-          `no device is running and there is no ${AVD} AVD to boot: \`emulator -list-avds\` does not list it. Create it with \`avdmanager create avd --name ${AVD} --package "${systemImage(dependencies)}" --device pixel_6\`, or start a device yourself and set ANDROID_SERIAL.`,
+          `no device is running and there is no ${AVD} AVD to boot: \`emulator -list-avds\` does not list it in ${home}. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
         )
       }
       // The emulator on console port n is emulator-n on adb, so passing a free port names the one this run owns.
@@ -185,12 +194,14 @@ export async function chooseDevice(
       serial = `emulator-${port}`
       const log = join(out, 'emulator.log')
       note(`device: booting the ${AVD} emulator, its output in ${log}`)
-      const descriptor = openSync(log, 'w')
+      // Appended to, so a retry's boot keeps the first boot's output in the one log.
+      const descriptor = openSync(log, 'a')
       try {
         // Its own process group, so a Ctrl-C at the terminal reaches thumbjar, which closes it, and the close signals
         // the emulator's own children too. libuv resets every signal to its default action in the child, so the
         // emulator never inherits a SIGINT or SIGTERM that thumbjar's own parent ignored.
         child = spawn(command, emulatorArgs(port, dependencies), {
+          env,
           detached: true,
           stdio: ['ignore', descriptor, descriptor],
         })
@@ -213,6 +224,8 @@ export async function chooseDevice(
       void exit.then(() => stopped.abort())
       const bootStart = Date.now()
       let booted: number | undefined
+      // The post-boot command running when the deadline struck, once `sys.boot_completed` printed 1.
+      let after: string | undefined
       try {
         await within(
           seconds.boot,
@@ -241,9 +254,27 @@ export async function chooseDevice(
               },
               sleep,
             })
+            // What the Android action's emulator runner used to do after boot: wake the screen, then turn off the
+            // animations, so a transition is never what a step's dump catches. Bounded by the boot's deadline alone,
+            // not an adb read's, so a hung adb counts against the boot and the deadline names it.
+            for (const args of AFTER_BOOT) {
+              after = `adb -s ${serial} ${args.join(' ')}`
+              const result = await execute(adb, ['-s', serial!, ...args], {
+                killAfter: COMMAND_KILL_SECONDS,
+                signal: bounded,
+              })
+              if (result.status !== 0) {
+                throw new DeviceError(
+                  `${serial} booted, but \`adb -s ${serial} ${args.join(' ')}\` exited with status ${result.status}, see ${log}`,
+                )
+              }
+            }
           },
         )
       } catch (error) {
+        if (error instanceof DeviceError && !signal.aborted) {
+          throw error
+        }
         if (exited && !signal.aborted) {
           throw new DeviceError(
             `the ${AVD} emulator exited before it finished booting, with status ${started.exitCode ?? started.signalCode}. If another emulator took console port ${port} first, run again. Its last lines in ${log}:\n${tail(log)}`,
@@ -253,7 +284,9 @@ export async function chooseDevice(
           throw new DeviceError(
             booted === undefined
               ? `the ${AVD} emulator did not come online on adb as ${serial} within ${seconds.boot}s, see ${log}`
-              : `${serial} had not finished booting after ${seconds.boot}s: \`getprop sys.boot_completed\` never printed 1, see ${log}`,
+              : after === undefined
+                ? `${serial} had not finished booting after ${seconds.boot}s: \`getprop sys.boot_completed\` never printed 1, see ${log}`
+                : `${serial} finished booting, but \`${after}\` had not returned when the ${seconds.boot}s boot deadline ran out, see ${log}`,
           )
         }
         throw error
@@ -308,13 +341,25 @@ export async function chooseDevice(
 
 const BOOT_COMPLETED = ['shell', 'getprop', 'sys.boot_completed']
 
+/** The adb shell commands that make a booted emulator ready, in order, as the Android action's emulator runner used to run them. */
+const AFTER_BOOT = [
+  ['shell', 'input', 'keyevent', '82'],
+  ...[
+    'window_animation_scale',
+    'transition_animation_scale',
+    'animator_duration_scale',
+  ].map((name) => ['shell', 'settings', 'put', 'global', name, '0']),
+]
+
 /** The even console ports the emulator accepts with `-port`; adb lists the emulator on port n as `emulator-n`. */
 const CONSOLE_PORTS = Array.from({length: 65}, (_, index) => 5554 + 2 * index)
 
 function emulatorArgs(port: number, dependencies: Dependencies) {
   const platform = dependencies.platform ?? process.platform
   const arch = dependencies.arch ?? process.arch
-  // A cold boot each time, as in CI, so Gboard's Japanese dictionary loads in the boot the prep watches.
+  // Linux with no X display, as on a hosted ubuntu runner, which sets no DISPLAY: a window would fail to open there.
+  const headless = platform === 'linux' && !process.env.DISPLAY
+  // A cold boot each time, so Gboard's Japanese dictionary loads in the boot the prep watches.
   return [
     '-avd',
     AVD,
@@ -323,15 +368,13 @@ function emulatorArgs(port: number, dependencies: Dependencies) {
     '-no-snapshot',
     '-noaudio',
     '-no-boot-anim',
-    ...(platform === 'darwin' && arch === 'arm64'
+    ...(headless ? ['-no-window'] : []),
+    // Apple Silicon's host GPU path, and a headless Linux host's lack of one, need the software renderer, which the
+    // Android action's emulator runner used to give CI too.
+    ...((platform === 'darwin' && arch === 'arm64') || headless
       ? ['-gpu', 'swiftshader_indirect']
       : []),
   ]
-}
-
-function systemImage(dependencies: Dependencies) {
-  const arch = dependencies.arch ?? process.arch
-  return `system-images;android-36;google_apis_playstore;${arch === 'arm64' ? 'arm64-v8a' : 'x86_64'}`
 }
 
 function read(adb: string, args: string[], signal: AbortSignal) {

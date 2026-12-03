@@ -1,7 +1,6 @@
 // Registers the pinned emulator with the SDK. Its archive unpacks `source.properties` but no `package.xml`, and
 // `sdkmanager` and `avdmanager` see only packages with a `package.xml`: without one, `avdmanager create avd` fails
-// with `"emulator" package must be installed!`. The Android action leaves it out on purpose, so its runner's
-// `sdkmanager --install emulator` cannot replace the pin there.
+// with `"emulator" package must be installed!`.
 
 import {existsSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'

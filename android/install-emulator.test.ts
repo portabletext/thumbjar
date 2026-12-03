@@ -8,7 +8,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  symlinkSync,
   writeFileSync,
 } from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -357,53 +356,6 @@ describe(installEmulator.name, () => {
       `emulator archive size 3 bytes, expected ${pin.size}`,
     )
     expect(fetches.map(({url}) => url)).toEqual([pin.url, pin.url, pin.url])
-  })
-})
-
-describe('install-emulator.mjs', () => {
-  const script = join(import.meta.dirname, 'install-emulator.mjs')
-
-  // An SDK that does not exist fails before any download, once `main` has started the install.
-  function runScript(
-    path = script,
-    env: Record<string, string> = {ANDROID_HOME: join(directory, 'missing')},
-  ) {
-    const outputs = join(directory, 'outputs')
-    writeFileSync(outputs, '')
-    const result = spawnSync(process.execPath, [path], {
-      env: {
-        PATH: process.env.PATH,
-        GITHUB_OUTPUT: outputs,
-        ...env,
-      },
-      encoding: 'utf8',
-    })
-    return {
-      status: result.status,
-      error: /^::error::Error: /m.exec(result.stdout)?.[0],
-      outputs: readFileSync(outputs, 'utf8'),
-    }
-  }
-
-  test('fails without an SDK, writing no outputs', () => {
-    expect(runScript(script, {})).toEqual({
-      status: 1,
-      error: '::error::Error: ',
-      outputs: '',
-    })
-  })
-
-  test('starts the install of the pin when reached through a symlinked action path, and writes no outputs when it fails', () => {
-    const linked = join(directory, 'action')
-    symlinkSync(import.meta.dirname, linked)
-
-    expect([
-      runScript(),
-      runScript(join(linked, 'install-emulator.mjs')),
-    ]).toEqual([
-      {status: 1, error: '::error::Error: ', outputs: ''},
-      {status: 1, error: '::error::Error: ', outputs: ''},
-    ])
   })
 })
 

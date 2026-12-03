@@ -25,7 +25,10 @@ import {
   PREP_STAGES_SECONDS,
   prepWorstSeconds,
   runStepWorstSeconds,
-  RUNNER_SETUP_SECONDS,
+  EMULATOR_BOOT_SECONDS,
+  EMULATOR_SIGNAL_EXIT_SECONDS,
+  EMULATOR_START_WORST_SECONDS,
+  COMMAND_READ_SECONDS,
   SELF_UPDATE_BLOCK_SECONDS,
   U2_JAR_ATTEMPT_SECONDS,
   U2_JAR_ATTEMPTS,
@@ -169,18 +172,35 @@ test('accepts a declared count for data-driven device suites', () => {
 })
 
 describe(runStepWorstSeconds.name, () => {
-  test('adds the boot wait, the page URL read, the prep, the test file, the device check and the diagnostics, each with its time to stop', () => {
+  test('adds the boot, the page URL read, the prep, the test file, the device check, the diagnostics and the close, each with its time to stop', () => {
     expect({
       en9: runStepWorstSeconds('en', 9),
       ja3: runStepWorstSeconds('ja', 3),
       en1: runStepWorstSeconds('en', 1),
-    }).toEqual({en9: 7449, ja3: 3550, en1: 2161})
+      ja4: runStepWorstSeconds('ja', 4),
+      en5: runStepWorstSeconds('en', 5),
+    }).toEqual({en9: 7497, ja3: 3598, en1: 2209, ja4: 4259, en5: 4853})
   })
 })
 
-test('includes runner setup and the kill grace of all nine execute calls', () => {
-  expect(runStepWorstSeconds('en', 9) - 7401).toEqual(
-    RUNNER_SETUP_SECONDS + 9 * KILL_GRACE_SECONDS,
+test("counts thumbjar run's own boot and close of the emulator, where the emulator runner's setup was", () => {
+  expect(EMULATOR_START_WORST_SECONDS).toEqual(
+    // `adb devices` for the choice, `emulator -list-avds` and `adb devices` for a free console port, each read with
+    // its time to stop and kill grace.
+    3 * (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+      // The boot wait, the post-boot settings inside it, with its time to stop and kill grace.
+      EMULATOR_BOOT_SECONDS +
+      COMMAND_KILL_SECONDS +
+      KILL_GRACE_SECONDS +
+      // The close, SIGTERM then SIGKILL.
+      2 * EMULATOR_SIGNAL_EXIT_SECONDS,
+  )
+  expect(EMULATOR_START_WORST_SECONDS).toEqual(438)
+})
+
+test('includes the kill grace of the nine execute calls after the boot', () => {
+  expect(runStepWorstSeconds('en', 9) - 7041).toEqual(
+    EMULATOR_START_WORST_SECONDS + 9 * KILL_GRACE_SECONDS,
   )
 })
 

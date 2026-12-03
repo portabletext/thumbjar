@@ -5,6 +5,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
@@ -30,15 +31,22 @@ import {
 } from '../process.ts'
 import {withAdb} from './adb-path.ts'
 import {chooseDevice, DeviceError, type Device} from './device.ts'
+import {retryAfter} from './retry.ts'
 
 /**
  * Runs `file` on the device `chooseDevice` picks. With `boot`, as `thumbjar run` passes it, that boots the `thumbjar`
  * AVD when no device is running, and the run closes it however it ends, and the run empties the out directory, when
- * it is a real one and not a symlink, before it writes anything, so it holds this run's files only. Without it, for
- * the Android action, it runs on adb's default device as it always did and leaves the out directory as it found it,
- * so the retry adds to the first run's evidence in the one artifact. Returns the test stage's status, or 1 when a
- * stage before it failed, the run was stopped, even while it closed the emulator, or the emulator it booted could
- * not be closed.
+ * it is a real one and not a symlink, before it writes anything, so it holds this run's files only. Without it, it runs
+ * on adb's default device and leaves the out directory as it found it.
+ *
+ * When the run spawned the emulator itself and closed it, and the run failed as infrastructure by `retryAfter`, its
+ * emulator never booted, adb lost it, or Gboard's Japanese setup failed or its dictionary never loaded, it writes
+ * `RETRY` to `timing.txt`, moves the first run's files but `timing.txt`, `phases.log` and `emulator.log` to
+ * `attempt-1` in the out directory, and runs once more on a freshly booted emulator, which adds to those three. Never
+ * after a test failure on a reachable device, a device it did not boot, or a stop, and never twice.
+ *
+ * Returns the last run's test stage status, or 1 when a stage before it failed, the run was stopped, even while it
+ * closed the emulator, or the emulator it booted could not be closed.
  */
 export async function run(
   options: {
@@ -53,27 +61,8 @@ export async function run(
   } = {},
 ): Promise<number> {
   const stop = termination()
-  const opened: {
-    device?: Device
-    note?: (line: string) => void
-    out?: string
-  } = {}
-  let result: {status: number} | {error: unknown}
+  const opened: {out?: string} = {}
   try {
-    try {
-      result = {status: await stages(options, dependencies, stop, opened)}
-    } catch (error) {
-      result = {error}
-    }
-    // Runs after a stop too, so the termination handlers stay in place: a second Ctrl-C does not cut the close short.
-    const closed = await opened.device?.close()
-    if (closed !== undefined) {
-      if (opened.note) {
-        opened.note(closed.line)
-      } else {
-        process.stdout.write(`${closed.line}\n`)
-      }
-    }
     // A terminal saw only the short account, so a run that failed says where the rest of it is.
     const locate = () => {
       if (onTerminal() && opened.out !== undefined) {
@@ -82,21 +71,153 @@ export async function run(
         )
       }
     }
-    if ('error' in result) {
+    let attempt: Attempt
+    let retried = false
+    for (;;) {
+      attempt = await once(options, dependencies, stop, opened, !retried)
+      const retry =
+        !retried && 'status' in attempt.result && attempt.status !== 0
+          ? retryOf(attempt)
+          : undefined
+      if (retry === undefined) {
+        break
+      }
+      retried = true
+      attempt.note(retry.line)
+      appendFileSync(join(retry.out, 'timing.txt'), 'RETRY\n')
+      attempt.note(keepFirstAttempt(retry.out))
+    }
+    if ('error' in attempt.result) {
       // An exception ends the run too, and the error the CLI prints is not the detail the out directory holds.
       locate()
-      throw result.error
+      throw attempt.result.error
     }
-    // A stop that arrived during the close fails the run too, whatever the stages returned.
-    const status =
-      (closed?.closed === false || stop.signal.aborted) && result.status === 0
-        ? 1
-        : result.status
     locate()
-    return status
+    return attempt.status
   } finally {
     stop.dispose()
   }
+
+  /**
+   * The line that starts the retry after `attempt`, or `undefined` when it gets none: only an emulator this run spawned
+   * and then closed, in a run nobody stopped, that failed as infrastructure by its `timing.txt`.
+   */
+  function retryOf(attempt: Attempt): {line: string; out: string} | undefined {
+    const {out} = attempt
+    if (
+      stop.signal.aborted ||
+      attempt.closed?.closed !== true ||
+      out === undefined
+    ) {
+      return undefined
+    }
+    const decision = retryAfter(read(join(out, 'timing.txt')).toString())
+    return decision.retry ? {line: decision.line, out} : undefined
+  }
+}
+
+/** The files of `out` both runs add to, the first's lines above the retry's, which stay where they are. */
+const COMBINED = new Set(['timing.txt', 'phases.log', 'emulator.log'])
+
+/** Where the first run's other files go before the retry, so the retry's stages, which overwrite theirs, keep them. */
+const FIRST_ATTEMPT = 'attempt-1'
+
+/**
+ * Moves everything the first run wrote to `out`, but the combined `timing.txt`, `phases.log` and `emulator.log`, into
+ * `out/attempt-1`, so the retry starts with none of the first run's other files and overwrites none of them. Answers
+ * the line that says where they went and which stayed where they are. An `out` that is a symlink it leaves as it is,
+ * as `empty` does, since what it points at may hold files that are not this run's. A failure to make or read the
+ * archive leaves every file in place, as a failed move leaves its own, and the retry runs all the same.
+ */
+function keepFirstAttempt(out: string): string {
+  const kept = join(out, FIRST_ATTEMPT)
+  let names: string[]
+  try {
+    if (lstatSync(out).isSymbolicLink()) {
+      return "out is a symlink, so the first run's files stay in it and the retry may overwrite them"
+    }
+    mkdirSync(kept, {recursive: true})
+    names = readdirSync(out)
+  } catch (error) {
+    return `first run's files not moved to ${kept} (${String(error)}), so the retry may overwrite them`
+  }
+  const left: string[] = []
+  for (const name of names) {
+    if (!COMBINED.has(name) && name !== FIRST_ATTEMPT) {
+      try {
+        renameSync(join(out, name), join(kept, name))
+      } catch {
+        left.push(name)
+      }
+    }
+  }
+  return `first run's files moved to ${kept}${left.length === 0 ? '' : `, but for ${left.join(', ')}, which the retry may overwrite`}`
+}
+
+/** One run on one device: what its stages ended with, the close of the device, and where it wrote. */
+type Attempt = {
+  result: {status: number} | {error: unknown}
+  /** The status the attempt ends the run with when it is the last. */
+  status: number
+  closed: {closed: boolean; line: string} | undefined
+  out: string | undefined
+  /** Logs a line as the attempt's PHASE lines are logged. */
+  note: (line: string) => void
+}
+
+/**
+ * Chooses a device, runs the stages on it and closes the emulator it booted, however the stages ended. `empties` is
+ * whether the stages empty the out directory first, which only the first attempt of a `thumbjar run` does.
+ */
+async function once(
+  options: {file: string; config: string; port: string},
+  dependencies: {
+    pageUrlSeconds?: number
+    boot?: boolean
+    chooseDevice?: typeof chooseDevice
+  },
+  stop: ReturnType<typeof termination>,
+  opened: {out?: string},
+  empties: boolean,
+): Promise<Attempt> {
+  const current: {
+    device?: Device
+    note?: (line: string) => void
+    out?: string
+  } = {}
+  let result: {status: number} | {error: unknown}
+  try {
+    result = {
+      status: await stages(
+        options,
+        {...dependencies, empties: empties && (dependencies.boot ?? false)},
+        stop,
+        current,
+      ),
+    }
+  } catch (error) {
+    result = {error}
+  }
+  if (current.out !== undefined) {
+    opened.out = current.out
+  }
+  // Runs after a stop too, so the termination handlers stay in place: a second Ctrl-C does not cut the close short.
+  const closed = await current.device?.close()
+  const note =
+    current.note ?? ((line: string) => process.stdout.write(`${line}\n`))
+  if (closed !== undefined) {
+    note(closed.line)
+  }
+  // A stop that arrived during the close fails the run too, whatever the stages returned.
+  const status =
+    'status' in result &&
+    (closed?.closed === false || stop.signal.aborted) &&
+    result.status === 0
+      ? 1
+      : 'status' in result
+        ? result.status
+        : 1
+  return {result, status, closed, out: current.out, note}
 }
 
 /**
@@ -209,6 +330,8 @@ async function stages(
     pageUrlSeconds?: number
     boot?: boolean
     chooseDevice?: typeof chooseDevice
+    /** Empty the out directory before writing to it, as the first attempt of a `thumbjar run` does. */
+    empties: boolean
   },
   stop: ReturnType<typeof termination>,
   opened: {device?: Device; note?: (line: string) => void; out?: string},
@@ -309,8 +432,8 @@ async function stages(
       signal: stop.signal,
     })
     const found = projectAnswer(discovery.stdout)
-    // `thumbjar run` starts from an empty out; the action's does not, so its retry keeps the first run's files.
-    begin(outOf(found.root), dependencies.boot ?? false)
+    // `thumbjar run` starts from an empty out; its retry does not, so it keeps the first run's files.
+    begin(outOf(found.root), dependencies.empties)
     if (!('page' in found)) {
       await log(
         `PREP FAILED: find the device project of ${file} in ${config}: ${
@@ -586,7 +709,7 @@ async function stages(
       if (out === '') {
         // Stopped before Vitest resolved its root, which defaults to the working directory. Empties as the run that
         // reached the root would have, so an interrupted run leaves no more of an earlier run's files than it does.
-        begin(outOf(undefined), dependencies.boot ?? false)
+        begin(outOf(undefined), dependencies.empties)
       }
       return 1
     }

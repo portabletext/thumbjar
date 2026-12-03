@@ -4,9 +4,9 @@ Device tests run on GitHub's `ubuntu-latest` runners with an x86_64 Android emul
 
 ## The GitHub action
 
-The `portabletext/thumbjar/android` action boots the emulator, runs one device test file on it and uploads the diagnostics. It retries once on a fresh emulator when the first one fails as infrastructure. It runs the `thumbjar` installed in `working-directory`, which must be 2.x.
+The `portabletext/thumbjar/android` action sets up the Android SDK with `thumbjar setup`, then runs one device test file with `thumbjar run`, which boots the emulator, and uploads the diagnostics. `thumbjar run` retries once on a fresh emulator when the first one fails as infrastructure. The action runs the `thumbjar` installed in `working-directory`, which must be 2.x.
 
-![The Android action boots a pinned emulator and runs the test file as thumbjar run does. If the run failed, it reads timing.txt for the boot, the preparation and an adb check: when the device broke, it retries once on a fresh emulator; a test failing on a working device is not retried. It then uploads what the run wrote to out/, verdict.json when the tests got that far, and fails the job if the tests failed. The job log has the full preparation output.](../assets/ci.svg)
+![The Android action sets up the SDK with thumbjar setup, which installs the pinned emulator, and runs thumbjar run, which boots the emulator and runs the test file. If the run failed, thumbjar run reads timing.txt for the boot, the preparation and an adb check: when the device broke, it retries once on a fresh emulator; a test failing on a working device is not retried. The action then uploads what the run wrote to out/, verdict.json when the tests got that far, and fails the job if the tests failed. The job log has the full preparation output.](../assets/ci.svg)
 
 Reference the action as `@v2`. The `v2` tag moves to every 2.x release, so it always matches the latest thumbjar 2.x on npm. Pin an exact release tag such as `@v2.0.0` if you want the action to match a locked thumbjar version.
 
@@ -14,13 +14,13 @@ Reference the action as `@v2`. The `v2` tag moves to every 2.x release, so it al
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 206
+    timeout-minutes: 203
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {lang: ja, actionMinutes: 165}
-          - {lang: en, actionMinutes: 185}
+          - {lang: ja, actionMinutes: 162}
+          - {lang: en, actionMinutes: 182}
     steps:
       - uses: actions/checkout@v7
 
@@ -41,9 +41,12 @@ jobs:
 Run the action after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page. Swap `npm ci` and `npm run build` for your package manager and page build. The action:
 
 - enables KVM;
-- installs the pinned emulator build after checking its archive's size and SHA-256;
-- caches the system image;
-- boots a fresh emulator and runs `thumbjar run` for `test` inside [`reactivecircus/android-emulator-runner`](https://github.com/ReactiveCircus/android-emulator-runner), with the same emulator settings as [the manual job](#the-manual-job);
+- fetches the uiautomator2 jar;
+- restores the system image from the actions cache when a run on the default branch saved it;
+- runs [`thumbjar setup`](host.md#thumbjar-setup), which installs platform-tools and the system image unless they are in place, installs the pinned emulator build after checking its archive's size and SHA-256, and creates the `thumbjar` AVD;
+- checks the SDK's emulator is the pinned build;
+- runs `thumbjar run` for `test`, which boots the `thumbjar` AVD without a window, runs the file, closes the emulator, and retries once on a fresh one when the first fails as infrastructure, see [the retry](#the-retry);
+- checks the emulator is still the pinned build, and saves the system image to the cache after a passing run on the default branch or a schedule;
 - uploads `out/` under the Vitest root as an artifact.
 
 `thumbjar run` finds the device project in `config` that includes `test` and takes the keyboard and page from it, see [running.md](running.md#thumbjar-run). One action step runs one file. Run several files as a matrix, one job each.
@@ -63,39 +66,39 @@ The artifact is named `thumbjar-android-<test>-api<api-level>-<run attempt>`, wi
 
 The action installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup. The build is fixed per thumbjar release.
 
-Before the emulator runner starts, the action streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails the action and leaves the SDK as it was. This verifies the archive before it is installed, not what the runner launches: the runner's own `sdkmanager --install emulator` still runs before launch, and on hosted runners it installs into `emulator-2` (run 46129686772), after which the runner launches whatever is in `emulator/`. The runner has no hook that can stop the launch, so the action checks the emulator's build after boot and before any test, failing the run when it is not the pinned build, and again after the runs. The check reads `Pkg.BuildId`, not the bytes.
+`thumbjar setup` installs the build the installed thumbjar pins. Unless the SDK already has that build, it streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails the action and leaves the SDK as it was. Nothing else installs an emulator in the action after setup. The action checks the SDK's emulator is the pinned build before the run, failing before any boot when it is not, and again after the run. The check reads `Pkg.BuildId`, not the bytes.
 
 The install assumes one writer per SDK. If the job is killed during the swap, `$ANDROID_HOME/emulator` can be missing, with the old emulator left at `$ANDROID_HOME/.thumbjar-emulator-*/previous`: move it back to `$ANDROID_HOME/emulator`, or delete that `.thumbjar-emulator-*` directory and rerun the job to install the pin afresh. The SDK cache holds only the system image, never the emulator.
 
 ### The retry
 
-When the first run fails, the action reads its `timing.txt` and runs once more on a fresh emulator only when one of these happened.
+The retry is `thumbjar run`'s own, in the one run step, see [running.md](running.md#the-retry). When the first run fails, `thumbjar run` reads its `timing.txt` and runs once more on a freshly booted emulator only when one of these happened.
 
 - The emulator never booted.
 - adb lost the device after boot.
 - Gboard's Japanese keyboard setup failed, or its dictionary never loaded, on a device that was still reachable.
 
-A test failure on a reachable device is never retried, and a retry is never retried. The action fails when its last run failed. Both runs write to the same `out/`, which neither empties, unlike `thumbjar run`, so the artifact holds both runs' evidence and is uploaded either way.
+A test failure on a reachable device is never retried, and a retry is never retried. The action fails when the run, its retry included, failed. `thumbjar run` empties `out/` before the first run only. Before the retry it moves the first run's files to `out/attempt-1/`, all but `timing.txt`, `phases.log` and `emulator.log`, which hold both runs, the first's lines above the retry's. The artifact, uploaded either way, so has the retry's files in `out/` and the first run's in `out/attempt-1/`.
 
 ### The step cap
 
-Composite actions take no `timeout-minutes` of their own, so set it on the step that uses the action. It must cover two runs, the first and the retry, plus the jar fetch, the emulator install and the upload. thumbjar's own workflow budgets 73 minutes per run for `ja` with 4 tests and 83 for `en` with 5, so the step gets 165 and 185 minutes: two runs plus 4 for the jar, 9 for the emulator install, 5 for the upload and 1 for the rest. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure. See [time budgets](#time-budgets) for what one run must cover.
+Composite actions take no `timeout-minutes` of their own, so set it on the step that uses the action. It must cover two runs, the first and the retry, plus the jar fetch, `thumbjar setup` and the upload. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 71 minutes for `ja` with 4 tests and 81 for `en` with 5 in thumbjar's own workflow. So the step gets 162 and 182 minutes: two runs plus 4 for the jar, 10 for setup, 5 for the upload and 1 for the rest. The 10 for setup is an estimate for a run whose SDK cache hit, not a bound: on a cache miss `sdkmanager` downloads the system image, about 1.5 GB, with no time bound, so setup can take longer, see [time budgets](#time-budgets). See [time budgets](#time-budgets) for what one run must cover.
 
 ## The manual job
 
-To run the emulator yourself, without the action's retry, use the emulator runner directly.
+To run without the action, set up the SDK and run `thumbjar run` yourself. `thumbjar run` boots the emulator, retries once on a fresh one as the action does, and closes it.
 
 ```yaml
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 101
+    timeout-minutes: 203
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {lang: ja, runMinutes: 73}
-          - {lang: en, runMinutes: 61}
+          - {lang: ja, runMinutes: 142}
+          - {lang: en, runMinutes: 162}
     steps:
       - uses: actions/checkout@v7
 
@@ -112,23 +115,14 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+      - name: Set up the Android SDK
+        timeout-minutes: 10
+        run: |
+          { yes || true; } | npx thumbjar setup
+
       - name: Run on emulator
         timeout-minutes: ${{ matrix.runMinutes }}
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 36
-          target: google_apis_playstore
-          arch: x86_64
-          emulator-build: 16428233
-          profile: pixel_6
-          disable-animations: true
-          ram-size: 4096M
-          cores: 4
-          heap-size: 512M
-          avd-name: thumbjar
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          emulator-boot-timeout: 360
-          script: npx thumbjar run tests/${{ matrix.lang }}.test.ts
+        run: npx thumbjar run tests/${{ matrix.lang }}.test.ts
 
       - uses: actions/upload-artifact@v7
         if: always()
@@ -137,11 +131,11 @@ jobs:
           path: out/
 ```
 
-The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with hardware acceleration. Set `runMinutes` to one run's cap, as described below.
+The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with hardware acceleration. `yes` accepts the SDK licences `sdkmanager` asks about. Set `runMinutes` to two runs' cap, the first and the retry, as described below. The 10 minutes on the setup step are an estimate, not a bound. This job has no SDK cache, so setup always downloads the system image, about 1.5 GB, with `sdkmanager`, which has no time bound; raise them if setup is cut off.
 
-`avd-name: thumbjar` names the runner's emulator so `thumbjar run` uses it instead of booting its own; setting `ANDROID_SERIAL` does the same. `emulator-build: 16428233` pins emulator 37.2.12. Emulator 37.2.13 crashes during guest process cleanup.
+`thumbjar setup` installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup, and creates the `thumbjar` AVD. The hosted runner sets no `DISPLAY`, so `thumbjar run` boots it with `-no-window -gpu swiftshader_indirect`, see [running.md](running.md#the-device).
 
-The `google_apis_playstore` image comes with Chrome and Gboard. `thumbjar run` finds the file's device project, serves its page, prepares the device and runs the file inside the runner's `script`, so the emulator stays up for all of it. The driver downloads the uiautomator2 jar on first use. Each file in its own job needs one device project per keyboard, see [vitest.md](vitest.md).
+The `google_apis_playstore` image comes with Chrome and Gboard. `thumbjar run` finds the file's device project, serves its page, prepares the device and runs the file. The driver downloads the uiautomator2 jar on first use. Each file in its own job needs one device project per keyboard, see [vitest.md](vitest.md).
 
 The job summary gets a table of each file's tests, since the setup file writes to `$GITHUB_STEP_SUMMARY`. See [vitest.md](vitest.md).
 
@@ -153,14 +147,14 @@ Every stage of thumbjar has a time bound. Set your step timeouts at or above the
 - Preparing the device takes at most 889 seconds for `ja` and 822 for `en`.
 - The action's fetch of the uiautomator2 jar before boot takes at most 165 seconds.
 - `thumbjar run` finds the file's device project in the Vitest config in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
-- The pinned emulator's install has 510 seconds of timed stages: three downloads of 120 seconds, 15 apart, and an unpack of 120. Checking the unpacked build and the swap have no bound of their own, and only take seconds.
-- The emulator runner waits up to 360 seconds for boot with `emulator-boot-timeout: 360`.
+- `thumbjar setup`'s install of the pinned emulator has 510 seconds of timed stages: three downloads of 120 seconds, 15 apart, and an unpack of 120. Checking the unpacked build and the swap have no bound of their own, and only take seconds. Its `sdkmanager` install of platform-tools and the system image and its `avdmanager` have no bound, so setup as a whole has none: the 10 minutes the action's step cap and the manual job give it are an estimate for an SDK cache hit, and a cold cache can take longer.
+- `thumbjar run` waits up to 360 seconds for the emulator it booted to come online, finish booting and take the settings it gives it after boot.
 
 These bounds assume adb processes exit after SIGKILL. When one does not, no later typing starts.
 
 `thumbjar/vitest` exports the bounds for your own budgeting.
 
-- `runStepWorstSeconds(keyboard, testCount)` is the longest one `thumbjar run` inside the emulator runner takes, the runner setup and boot wait included.
+- `runStepWorstSeconds(keyboard, testCount)` is the longest one run of `thumbjar run` takes when it boots the emulator, the boot wait and the close of the emulator included. A retry is a second run.
 - `countDeviceTests(source)` counts the tests in a test file's source.
 
 `thumbjar run` counts the file's tests with `countDeviceTests` to cap the test stage. `countDeviceTests` counts `test(` and `test.fails(` calls at the start of a line. When that does not match what Vitest collects, for example with `test.for` or tests generated in a loop, declare the total, skipped tests included, and keep a collection test that checks the declaration against the count Vitest collects.
@@ -169,7 +163,7 @@ These bounds assume adb processes exit after SIGKILL. When one does not, no late
 // thumbjar-test-count: 13
 ```
 
-Each `runMinutes` must cover the runner setup, the boot wait, the read of the project's page URL, preparation, the test file and the final diagnostics. In thumbjar's own workflow that is 71 minutes for `ja` with 4 tests and 59 for `en` with 3. Each added test adds up to 661 seconds, so raise them when you add tests.
+One run must cover the boot of the emulator, the read of the project's page URL, preparation, the test file, the final diagnostics and the close of the emulator. In thumbjar's own workflow that is 71 minutes for `ja` with 4 tests and 81 for `en` with 5, and a step that may retry gets twice that, as `runMinutes` does above. Each added test adds up to 661 seconds to each run, so raise them when you add tests.
 
 ## Failures and flakes
 
