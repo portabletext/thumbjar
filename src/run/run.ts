@@ -9,7 +9,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import {createRequire} from 'node:module'
-import {dirname, join, resolve} from 'node:path'
+import {dirname, isAbsolute, join, relative, resolve} from 'node:path'
+import {styleText} from 'node:util'
 import {
   COMMAND_READ_SECONDS,
   COMMAND_KILL_SECONDS,
@@ -77,7 +78,7 @@ export async function run(
     const locate = () => {
       if (onTerminal() && opened.out !== undefined) {
         process.stdout.write(
-          `the full output of this run is in ${opened.out}\n`,
+          `  ${paint(['dim'], `logs in ${shown(opened.out)}/`)}\n`,
         )
       }
     }
@@ -91,9 +92,7 @@ export async function run(
       (closed?.closed === false || stop.signal.aborted) && result.status === 0
         ? 1
         : result.status
-    if (status !== 0) {
-      locate()
-    }
+    locate()
     return status
   } finally {
     stop.dispose()
@@ -107,6 +106,96 @@ export async function run(
 function onTerminal(): boolean {
   return process.stdout.isTTY === true
 }
+
+/**
+ * `text` in `styles`, for stdout. `styleText` reads the stream, NO_COLOR and FORCE_COLOR, so a pipe, a dumb
+ * terminal and a reader who asked for no colour all get the text alone.
+ */
+function paint(styles: Parameters<typeof styleText>[0], text: string): string {
+  return styleText(styles, text, {stream: process.stdout})
+}
+
+/** A path as the reader of a terminal in the working directory knows it, `out/prepare.log`, else in full. */
+function shown(path: string): string {
+  const inside = relative(process.cwd(), path)
+  return inside === '' || inside.startsWith('..') || isAbsolute(inside)
+    ? path
+    : inside
+}
+
+const MARKS = {
+  done: {sign: '\u2713', colour: 'green'},
+  failed: {sign: '\u2717', colour: 'red'},
+  active: {sign: '\u25b8', colour: 'cyan'},
+} as const
+
+/** The column the dim detail of a stage starts in, so the durations of the stages above each other line up. */
+const DETAIL_COLUMN = 29
+
+/**
+ * One line of the terminal's checklist: the mark of the stage, what it did, and its detail, a duration or a path,
+ * dim after it. A failed stage says the whole of why in red; nothing of a line is left out to fit the column.
+ */
+function item(
+  kind: keyof typeof MARKS,
+  label: string,
+  detail?: string,
+): string {
+  const {sign, colour} = MARKS[kind]
+  const text = kind === 'failed' ? paint([colour], label) : label
+  const line = `  ${paint([colour], sign)} ${text}`
+  if (detail === undefined) {
+    return line
+  }
+  const width = 4 + label.length
+  return `${line}${' '.repeat(Math.max(2, DETAIL_COLUMN - width))}${paint(['dim'], detail)}`
+}
+
+/** A line under a stage that tells the reader where the run is, which the stage's own mark then answers. */
+function note(message: string): string {
+  return `    ${paint(['dim'], message)}`
+}
+
+/**
+ * The terminal's rendering of a PHASE line: the checklist item it is, for the lines the run knows, and the line
+ * itself, indented, for any other. Every line reaches the terminal either way: this chooses how it reads, not
+ * whether it is shown.
+ */
+function pretty(message: string): string {
+  if (
+    /^(PREP FAILED|DEVICE NOT CLOSED)/.test(message) ||
+    /^tests rc=/.test(message) ||
+    /^diagnostics after the tests rc=/.test(message) ||
+    /^device check: /.test(message)
+  ) {
+    return item('failed', message)
+  }
+  const device = /^device: ([^]*)$/.exec(message)
+  if (device === null) {
+    return `  ${message}`
+  }
+  const rest = device[1]!
+  const booted = /^([^]*) booted in (\d+s)$/.exec(rest)
+  if (booted !== null) {
+    return item('done', `${booted[1]!} booted`, booted[2]!)
+  }
+  if (/^closed /.test(rest) || / has exited$/.test(rest)) {
+    return item('done', rest)
+  }
+  const booting = /^(booting the .*?), its output in (.+)$/.exec(rest)
+  if (booting !== null) {
+    // The boot announces itself as the prep does, and the `booted` line above is the stage's own mark.
+    return item('active', booting[1]!, shown(booting[2]!))
+  }
+  // The choice as it happens: which device the run picked, and why there was more than one.
+  return note(rest)
+}
+
+/**
+ * The one line a terminal is not shown that the stage does not mark quiet itself: the wait for Android to finish
+ * booting, which the ▸ above it and the ✓ below it already say. It is in `phases.log` as every PHASE line is.
+ */
+const WAITING = /^device: waiting for \S+ to finish booting$/
 
 /**
  * A PHASE line a terminal is not shown: one that says only that a stage the run always takes went as it should. Any
@@ -162,7 +251,8 @@ async function stages(
   }
   /**
    * One PHASE line, to `phases.log` always and to a terminal unless `quiet`, which marks a line that says only
-   * that a stage went as it should. A terminal is shown every other line, so a failure is never lost to a filter.
+   * that a stage went as it should, or `WAITING`, the one such line the device stage does not mark itself. A
+   * terminal is shown every other line, so a failure is never lost to a filter.
    */
   const phase = (message: string, options?: {quiet: true}) => {
     const now = new Date()
@@ -172,8 +262,8 @@ async function stages(
     const line = `PHASE ${time} ${message}\n`
     appendFileSync(join(out, 'phases.log'), line)
     if (terminal) {
-      if (options?.quiet !== true) {
-        process.stdout.write(`${message}\n`)
+      if (options?.quiet !== true && !WAITING.test(message)) {
+        process.stdout.write(`${pretty(message)}\n`)
       }
     } else {
       process.stdout.write(line)
@@ -249,6 +339,10 @@ async function stages(
       skipped()
       return 1
     }
+    // The head of the terminal's account, printed once the run knows what it is about to run.
+    say(
+      `\n${paint(['bold'], 'thumbjar')}  ${file} ${paint(['dim'], '\u00b7')} ${found.keyboard} keyboard\n`,
+    )
     const device = opened.device
     for (const note of device.notes) {
       await log(note)
@@ -306,9 +400,14 @@ async function stages(
       prepareOutput = (chunk) => appendFileSync(prepareLog, chunk)
       prepareErrors = prepareOutput
       say(
-        `preparing the device for the ${found.keyboard} keyboard, its output in ${prepareLog}`,
+        item(
+          'active',
+          `preparing device for ${found.keyboard}`,
+          shown(prepareLog),
+        ),
       )
     }
+    const prepareStarted = Date.now()
     const prepared = await execute(
       process.execPath,
       [
@@ -342,10 +441,15 @@ async function stages(
       if (reason) {
         timing(reason)
         // The prep logged it to `phases.log` and its own output, which a terminal no longer shows.
-        say(reason)
+        say(pretty(reason))
       } else {
         // A prep that logged no reason, because it died or failed in a way it has no line for, still failed.
-        say(`the preparation failed with status ${prepared.status}`)
+        say(
+          item(
+            'failed',
+            `the preparation failed with status ${prepared.status}`,
+          ),
+        )
       }
       if (terminal) {
         // Everything the prep wrote while the terminal was not watching, its stderr among it, so the failure
@@ -381,9 +485,19 @@ async function stages(
       {detached: true, stdio: 'ignore', env},
     )
     capture.unref()
+    // Appended under the line that announced the stage, never over it: the run owns no row it has written,
+    // and anything else that printed while the prep ran stays where the reader saw it.
+    say(
+      item(
+        'done',
+        `device prepared for ${found.keyboard}`,
+        `${Math.round((Date.now() - prepareStarted) / 1000)}s`,
+      ),
+    )
     await log(`tests start, ${file} under ${seconds} seconds`, QUIET)
     // Vitest's own reporter output follows, on a terminal as everywhere else.
-    say(`running ${file}, up to ${seconds} seconds`)
+    say(item('active', 'running tests', `${file}, up to ${seconds}s`))
+    say('')
     appendFileSync(join(out, 'vitest.log'), '')
     const testOutput = (chunk: Buffer) => {
       appendFileSync(join(out, 'vitest.log'), chunk)
