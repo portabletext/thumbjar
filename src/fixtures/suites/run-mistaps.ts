@@ -42,6 +42,21 @@ test('Scenario: en retries a Space-committed Dash mistap', async (context) => {
   expect(gboardDevice.attempt).toEqual(2)
 })
 
+test('Scenario: en retries a Dash mistap in a step whose capital took a Shift tap, which types nothing', async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  gboardDevice.recordEvents = true
+  gboardDevice.typedByLabel = [{Dash: '_'}]
+  const typing = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'A-', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  expect((await typing).text).toEqual('A-')
+  expect(driverRuns.at(-1)?.mistapRetries).toEqual(1)
+  expect(gboardDevice.attempt).toEqual(2)
+})
+
 test('Scenario: a Space tap with non-space insertText cannot classify a symbol', async (context) => {
   gboardDevice.recordEvents = true
   gboardDevice.typedOverrides = ['_']

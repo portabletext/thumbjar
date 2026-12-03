@@ -270,6 +270,26 @@ test('Scenario: A key tap whose reply was rejected counts as sent input, so its 
   })
 })
 
+test('Scenario: A rejected Shift tap types nothing, so its fault is retried', async (context) => {
+  globalThis.gboardDevice.autoCapitalize = true
+  globalThis.gboardDevice.rejectedTaps = [2]
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'hello'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    attempts: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('attempt'),
+    ),
+  }).toEqual({
+    text: 'hello ',
+    attempts: ['attempt 1', 'attempt 2'],
+  })
+})
+
 test('Scenario: A key tap the device never answers counts as sent input, so the attempt timing out is never retried', async (context) => {
   globalThis.gboardDevice.hungTaps = [2]
   const running = runOnDevice(context, {
@@ -972,7 +992,7 @@ test("Scenario: A `runOnDevice` call a compose step queues is strict for its own
         state: 'complete',
         taps: [
           {keys: [], events: []},
-          {keys: ['A', 'Space'], events: []},
+          {keys: ['a', 'Space'], events: []},
         ],
       },
       {
@@ -987,7 +1007,7 @@ test("Scenario: A `runOnDevice` call a compose step queues is strict for its own
       'open chrome',
       'attempt 1',
       'tap field',
-      'tap A',
+      'tap a',
       'tap Space',
       'force-stop chrome',
       'uiautomator2 info rejected',

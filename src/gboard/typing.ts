@@ -83,7 +83,7 @@ export type AttemptHooks = {
   /**
    * Set immediately before the attempt's first tap on a key that types is issued, a letter, a symbol, a
    * candidate, Space, Enter or Delete, so a tap whose reply failed or never came counts as sent. The taps
-   * that focus the field and switch Gboard's layout type nothing and leave it unset.
+   * that focus the field, switch Gboard's layout or tap Shift type nothing and leave it unset.
    */
   inputSent: boolean
   /** The pids of the Chrome the restart before this attempt stopped, so the attempt types only in a new one. */
@@ -530,7 +530,8 @@ async function runStep(
 ): Promise<void> {
   const tap = (label: string, center: [number, number]) => {
     sent.push(label)
-    if (hooks !== undefined) {
+    // A Shift tap types nothing, so a fault after it still leaves the page as it was.
+    if (hooks !== undefined && !SHIFT_LABELS.includes(label)) {
       hooks.inputSent = true
     }
     return device.click(...center)
@@ -593,7 +594,10 @@ function throwOnSymbolMistap(
   record: StepRecord,
   keyboard: ResolvedRunOptions['keyboard'],
 ): void {
-  const keys = record.keys ?? []
+  // A Shift tap types nothing, so it has no `beforeinput` to pair with.
+  const keys = (record.keys ?? []).filter(
+    (label) => !SHIFT_LABELS.includes(label),
+  )
   const beforeinputs = record.events.filter(
     (event) => event.type === 'beforeinput',
   )
@@ -1101,8 +1105,9 @@ async function tapKey(
     _label,
     center,
   ) => device.click(...center),
+  keys?: Keys,
 ): Promise<void> {
-  const keys = await gboardKeys(device)
+  keys ??= await gboardKeys(device)
   for (const candidate of [label, label.toUpperCase()]) {
     const center = keys.get(candidate)
     if (center) {
@@ -1116,6 +1121,87 @@ async function tapKey(
   throw new Error(
     `no Gboard node labelled ${pyRepr(label)}, labels: ${pyRepr(pySorted(keys.keys()).slice(0, 80))}`,
   )
+}
+
+/** The id of Gboard's Shift key, labelled `Shift` while it is off and `Shift enabled` while it is on. */
+const SHIFT_ID = 'key_pos_shift'
+
+/** The labels of Gboard's English Shift key, off and on, as the step records name a Shift tap. */
+const SHIFT_LABELS = ['Shift', 'Shift enabled']
+
+/** How many dumps Gboard's letters get to show the case a Shift tap switched them to, half a second apart. */
+const SHIFT_DUMPS = 8
+
+/**
+ * Whether Gboard's letter keys show capitals, read off the letter keys' labels, `undefined` when they show
+ * neither every capital nor every lowercase letter. Gboard labels its letters with capitals while Shift is
+ * on, by a tap or by auto-capitalisation at the start of a field or a sentence, and with lowercase letters
+ * while it is off.
+ */
+export function shifted(keys: Keys): boolean | undefined {
+  if (LETTERS.every((letter) => keys.has(letter.toUpperCase()))) {
+    return true
+  }
+  if (LETTERS.every((letter) => keys.has(letter))) {
+    return false
+  }
+  return undefined
+}
+
+/**
+ * Tap the key of the English letter `letter` in its own case: when Gboard's letters show the other case,
+ * tap Shift first and wait for them to show this one. A Shift tap goes through `tap`, as it is part of
+ * what the step typed. Gboard releases a tapped Shift after the next letter, so each capital takes its own
+ * tap, and a lowercase letter where Gboard capitalises by itself takes a tap that turns Shift off.
+ * `afterCapital` says the key tapped just before was a capital, whose Shift Gboard has released while the
+ * first dump after it can still show capitals.
+ */
+async function typeLetter(
+  device: Device,
+  letter: string,
+  tap: (label: string, center: [number, number]) => Promise<void>,
+  afterCapital: boolean,
+): Promise<void> {
+  const capital = letter !== letter.toLowerCase()
+  let tapped = false
+  // The case the dump before showed, `undefined` before the first.
+  let previous: boolean | undefined
+  for (let dump = 0; ; dump++) {
+    const keys = await gboardKeys(device)
+    const state = shifted(keys)
+    // Capitals right after a capital count once a second dump in a row shows them, or once Shift was tapped
+    // here, since the dump before a Shift tap shows lowercase: the first can be from before Gboard released
+    // the last capital's Shift, and a capital tapped on it would type lowercase.
+    const settled = !(capital && afterCapital) || tapped || previous === true
+    if (state === capital && settled) {
+      await tapKey(device, letter, tap, keys)
+      return
+    }
+    const wrong = previous === !capital
+    if (dump === SHIFT_DUMPS) {
+      throw new Error(
+        `Gboard's letters did not show ${capital ? 'capitals' : 'lowercase letters'} after Shift, labels: ${pyRepr(pySorted(keys.keys()).slice(0, 80))}`,
+      )
+    }
+    // Shift is tapped once, and only on the second dump in a row that shows the other case: the first
+    // can still show the case from before the last letter released a tapped Shift. A dump that shows
+    // neither case, or the old case while Gboard redraws after the tap, is read again. A second tap soon
+    // after the first could lock capitals.
+    if (!tapped && state === !capital && wrong) {
+      const shift = packageNodes(await device.dumpHierarchy(), GBOARD).find(
+        (node) => node.id === SHIFT_ID,
+      )
+      if (shift === undefined) {
+        throw new Error(
+          `no Gboard Shift key to type ${pyRepr(letter)}, labels: ${pyRepr(pySorted(keys.keys()).slice(0, 80))}`,
+        )
+      }
+      await tap(shift.label, shift.center)
+      tapped = true
+    }
+    previous = state
+    await sleep(0.5)
+  }
 }
 
 /** Gboard's key to its next language, by the English and Japanese labels its layouts give it. */
@@ -1192,8 +1278,8 @@ export async function ensureLanguage(
 
 /**
  * Tap `letters`, then tap the required candidate, Space, or leave the composition open. A missing
- * candidate fails the step. A `literal` run of characters `typedOffLetters` is typed off the letter layout.
- * Each tap that types goes through `tap`.
+ * candidate fails the step. A `literal` run of characters `typedOffLetters` is typed off the letter layout,
+ * and a literal letter in the case it is given. Each tap that types goes through `tap`.
  */
 async function compose(
   device: Device,
@@ -1227,8 +1313,15 @@ async function compose(
       )
       continue
     }
+    // A symbol run ends on a fresh dump of the letters, so only a capital in this run lags behind.
+    let afterCapital = false
     for (const key of run) {
-      await tapKey(device, key, tap)
+      if (literal) {
+        await typeLetter(device, key, tap, afterCapital)
+        afterCapital = key !== key.toLowerCase()
+      } else {
+        await tapKey(device, key, tap)
+      }
     }
   }
   await device.screenshot(`${out}/${name}-composing${position}`)

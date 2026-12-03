@@ -38,15 +38,22 @@ describe(unsupportedReason.name, () => {
     })
   })
 
-  test('`text` is composed from its letters on English and drives no letter on Japanese QWERTY', () => {
+  test('`text` is composed from its letters in either case on English and drives no letter on Japanese QWERTY', () => {
     expect({
       en: unsupportedReason({type: 'compose', text: 'foo'}, 'en'),
-      enCapital: unsupportedReason({type: 'compose', text: 'Foo'}, 'en'),
+      enCapitals: ['Foo', 'Hello World', 'iPhone', 'ABC'].map((text) =>
+        unsupportedReason({type: 'compose', text}, 'en'),
+      ),
+      enAccented: unsupportedReason({type: 'compose', text: 'Émile'}, 'en'),
+      jaCapital: unsupportedReason({type: 'compose', text: 'A'}, 'ja'),
       ja: unsupportedReason({type: 'compose', text: '今日'}, 'ja'),
     }).toEqual({
       en: undefined,
-      enCapital:
-        "'F' needs Gboard's Shift state, which `runOnDevice` does not drive",
+      enCapitals: [undefined, undefined, undefined, undefined],
+      enAccented:
+        "'É' has no key on Gboard's English letter page, which only maps a to z",
+      jaCapital:
+        'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
       ja: 'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
     })
   })

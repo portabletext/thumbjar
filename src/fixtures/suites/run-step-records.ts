@@ -1293,8 +1293,8 @@ test('Scenario: No diagnostic read sits between two inputs', async (context) => 
       'tap field',
       'tap Delete',
       'tap Delete',
-      'tap A',
-      'tap B',
+      'tap a',
+      'tap b',
       'tap Enter',
       'force-stop chrome',
     ],
@@ -1394,14 +1394,14 @@ test("Scenario: '- ' in English text is typed on Gboard's symbol layout, which t
       'tap Symbol keyboard',
       'tap Dash',
       'tap Space',
-      'tap A',
-      'tap B',
+      'tap a',
+      'tap b',
       'tap Enter',
     ],
   })
 })
 
-test("Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters", async (context) => {
+test("Scenario: ' -' in English text is typed in its order on the symbol layout, which a Space typed first on it does not leave", async (context) => {
   const running = runOnDevice(context, {
     steps: [
       {type: 'compose', text: ' -', commit: 'none'},
@@ -1424,10 +1424,9 @@ test("Scenario: ' -' in English text is typed in its order, reopening the symbol
       'tap field',
       'tap Symbol keyboard',
       'tap Space',
-      'tap Symbol keyboard',
       'tap Dash',
       'tap Letter keyboard',
-      'tap K',
+      'tap k',
     ],
   })
 })
@@ -1628,7 +1627,13 @@ test("Scenario: ' ' in English text is tapped on the symbol layout even when the
     ),
   }).toEqual({
     text: ' \n',
-    taps: ['tap field', 'tap Symbol keyboard', 'tap Space', 'tap Enter'],
+    taps: [
+      'tap field',
+      'tap Symbol keyboard',
+      'tap Space',
+      'tap Letter keyboard',
+      'tap Enter',
+    ],
   })
 })
 
@@ -1650,7 +1655,7 @@ test("Scenario: '# **bold** (x)!' in English text types each symbol on the symbo
     ),
   }).toEqual({
     text: '# **bold** (x)!',
-    keys: [...'# **BOLD** (X)!'],
+    keys: [...'# **bold** (x)!'],
     taps: [
       'tap field',
       'tap Symbol keyboard',
@@ -1660,10 +1665,10 @@ test("Scenario: '# **bold** (x)!' in English text types each symbol on the symbo
       'tap *',
       'tap *',
       'tap Letter keyboard',
-      'tap B',
-      'tap O',
-      'tap L',
-      'tap D',
+      'tap b',
+      'tap o',
+      'tap l',
+      'tap d',
       'tap Symbol keyboard',
       'tap *',
       'tap *',
@@ -1671,11 +1676,232 @@ test("Scenario: '# **bold** (x)!' in English text types each symbol on the symbo
       'tap Symbol keyboard',
       'tap Left parenthesis',
       'tap Letter keyboard',
-      'tap X',
+      'tap x',
       'tap Symbol keyboard',
       'tap Right parenthesis',
       'tap Exclamation',
       'tap Letter keyboard',
+    ],
+  })
+})
+
+test.for([
+  {
+    text: 'Hello World',
+    taps: [
+      'tap Shift',
+      'tap H',
+      'tap e',
+      'tap l',
+      'tap l',
+      'tap o',
+      'tap Symbol keyboard',
+      'tap Space',
+      'tap Letter keyboard',
+      'tap Shift',
+      'tap W',
+      'tap o',
+      'tap r',
+      'tap l',
+      'tap d',
+    ],
+  },
+  {
+    text: 'iPhone',
+    taps: ['tap i', 'tap Shift', 'tap P', 'tap h', 'tap o', 'tap n', 'tap e'],
+  },
+  {
+    text: 'ABC',
+    taps: ['tap Shift', 'tap A', 'tap Shift', 'tap B', 'tap Shift', 'tap C'],
+  },
+])(
+  'Scenario: $text in English text types each capital after a tap on Shift, which Gboard releases after the letter',
+  async ({text, taps}, context) => {
+    if (inject('thumbjar')?.keyboard !== 'en') {
+      return context.skip('needs en')
+    }
+    const running = runOnDevice(context, {
+      steps: [{type: 'compose', text, commit: 'none'}],
+    })
+    await vi.runAllTimersAsync()
+    const run = await running
+
+    expect({
+      text: run.text,
+      taps: globalThis.gboardDevice.calls.filter((call) =>
+        call.startsWith('tap'),
+      ),
+    }).toEqual({text, taps: ['tap field', ...taps]})
+  },
+)
+
+test("Scenario: 'hello. world' in English text turns off the Shift Gboard turns on by itself at the start of the field and of a sentence", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  globalThis.gboardDevice.autoCapitalize = true
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'hello. world', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    keys: run.steps[0]!.keys,
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    text: 'hello. world',
+    keys: ['Shift enabled', ...'hello. ', 'Shift enabled', ...'world'],
+    taps: [
+      'tap field',
+      'tap Shift enabled',
+      'tap h',
+      'tap e',
+      'tap l',
+      'tap l',
+      'tap o',
+      'tap Symbol keyboard',
+      'tap .',
+      'tap Space',
+      'tap Shift enabled',
+      'tap w',
+      'tap o',
+      'tap r',
+      'tap l',
+      'tap d',
+    ],
+  })
+})
+
+test("Scenario: 'Hello World' in English text where Gboard capitalises by itself taps Shift for no letter it already shows as a capital", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  globalThis.gboardDevice.autoCapitalize = true
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'Hello World', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    shiftTaps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap Shift'),
+    ),
+  }).toEqual({text: 'Hello World', shiftTaps: ['tap Shift']})
+})
+
+test('Scenario: A dump that still shows the case from before the last tap does not draw a second Shift tap', async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  globalThis.gboardDevice.autoCapitalize = true
+  globalThis.gboardDevice.laggingShiftDump = true
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'hEllo', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    text: 'hEllo',
+    taps: [
+      'tap field',
+      'tap Shift enabled',
+      'tap h',
+      'tap Shift',
+      'tap E',
+      'tap l',
+      'tap l',
+      'tap o',
+    ],
+  })
+})
+
+test('Scenario: A dump that still shows capitals after a capital does not type the next capital without Shift', async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  globalThis.gboardDevice.laggingShiftDump = true
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'ABC', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    text: 'ABC',
+    taps: [
+      'tap field',
+      'tap Shift',
+      'tap A',
+      'tap Shift',
+      'tap B',
+      'tap Shift',
+      'tap C',
+    ],
+  })
+})
+
+test("Scenario: The device test's 'Hello. world ABC' types in its case where Gboard capitalises by itself and every dump after a tap lags", async (context) => {
+  if (inject('thumbjar')?.keyboard !== 'en') {
+    return context.skip('needs en')
+  }
+  globalThis.gboardDevice.autoCapitalize = true
+  globalThis.gboardDevice.laggingShiftDump = true
+  globalThis.gboardDevice.laggingLayoutDump = true
+  const running = runOnDevice(context, {
+    steps: [{type: 'compose', text: 'Hello. world ABC', commit: 'none'}],
+  })
+  await vi.runAllTimersAsync()
+  const run = await running
+
+  expect({
+    text: run.text,
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    text: 'Hello. world ABC',
+    taps: [
+      'tap field',
+      'tap H',
+      'tap e',
+      'tap l',
+      'tap l',
+      'tap o',
+      'tap Symbol keyboard',
+      'tap .',
+      'tap Space',
+      'tap Shift enabled',
+      'tap w',
+      'tap o',
+      'tap r',
+      'tap l',
+      'tap d',
+      'tap Symbol keyboard',
+      'tap Space',
+      'tap Letter keyboard',
+      'tap Shift',
+      'tap A',
+      'tap Shift',
+      'tap B',
+      'tap Shift',
+      'tap C',
     ],
   })
 })
@@ -1705,7 +1931,7 @@ test('Scenario: A symbol key after which Gboard returns to the letters by itself
       'tap Symbol keyboard',
       'tap Exclamation',
       'tap Letter keyboard',
-      'tap X',
+      'tap x',
     ],
   })
 })
@@ -1814,7 +2040,7 @@ test("Scenario: A character no page of Gboard's English layout has a key for fai
     ),
   }).toEqual({
     message: "no Gboard layout has a key for '€', read: ['letters', 'symbols']",
-    taps: ['tap field', 'tap A', 'tap Symbol keyboard', 'tap Letter keyboard'],
+    taps: ['tap field', 'tap a', 'tap Symbol keyboard', 'tap Letter keyboard'],
   })
 })
 

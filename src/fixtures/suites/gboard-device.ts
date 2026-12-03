@@ -23,7 +23,16 @@ import {packageNodes, parseXml} from '../../gboard/hierarchy.ts'
 // row off at the grid's bottom edge, and a swipe on the grid moves its rows up to that row's full height,
 // and shows each key cut to the grid as uiautomator does. The panel has tabs. It opens on 一般 until a key
 // on it has typed, and on 履歴 after that, as a device run's fail dump shows. 履歴 shows that recorded
-// dump, with its keys `@`, `*` and `#`. A tab no dump was recorded of shows no keys.
+// dump, with its keys `@`, `*` and `#`. A tab no dump was recorded of shows no keys. English Space on
+// the symbol layout returns Gboard to the letters only once another key typed on that visit to the
+// layout: a device run's fail dump after `- ` shows the letters, and the one after `Hello ` shows the
+// symbols with Space typed as their first key.
+//
+// English letters follow Gboard's Shift state, as `en-keyboard.xml` (auto-capitalised at an empty field) shows:
+// while Shift is on, the letter keys are labelled with capitals, the Shift key `Shift enabled`, and a letter
+// types its capital; while it is off, lowercase letters and `Shift`. With `autoCapitalize`, Shift turns on by
+// itself at the start of the field and after a sentence's end and a space. A tap on Shift flips the state
+// until the next key that types, after which Gboard decides again.
 
 type Layout = 'letters' | 'symbols' | 'alphabet' | 'numbers' | 'richSymbols'
 
@@ -53,6 +62,8 @@ const device = vi.hoisted(() => {
       | undefined,
     events: [] as Array<{type: string; inputType: string; data: string}>,
     typedOverrides: [] as Array<string | undefined>,
+    /** What one key types instead of its own character, by its label, on the attempt at that index. */
+    typedByLabel: [] as Array<Record<string, string> | undefined>,
     rewrittenText: undefined as string | undefined,
     /** The text the page creates in its field each time it loads. */
     pageText: '',
@@ -76,6 +87,16 @@ const device = vi.hoisted(() => {
     panelTab: '一般',
     /** Whether a key on the panel has typed, after which the panel opens on 履歴. */
     panelTyped: false,
+    /** Whether a key other than Space typed since English Gboard last opened its symbol layout. */
+    symbolTyped: false,
+    /** Whether Gboard turns Shift on by itself at the start of the field and of a sentence. */
+    autoCapitalize: false,
+    /** The Shift state a tap on Shift set, until the next key that types, `undefined` when Gboard decides. */
+    shiftTapped: undefined as boolean | undefined,
+    /** Whether the dump right after a tap still shows the letters' case from before it, once per tap. */
+    laggingShiftDump: false,
+    /** The Shift state the next dump shows instead of the current one, `undefined` when it is not lagging. */
+    staleShift: undefined as boolean | undefined,
     /** The layout the next dump shows instead of the current one, `undefined` when it is not lagging. */
     staleLayout: undefined as Layout | undefined,
     attempt: 0,
@@ -247,8 +268,14 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
       const dump =
         after !== undefined && device.taps >= after
           ? untilAborted()
-          : Promise.resolve(currentDump(device.staleLayout ?? device.layout))
+          : Promise.resolve(
+              currentDump(
+                device.staleLayout ?? device.layout,
+                device.staleShift ?? shifted(),
+              ),
+            )
       device.staleLayout = undefined
+      device.staleShift = undefined
       return dump
     },
     click: (xCoordinate: number, yCoordinate: number) => {
@@ -260,7 +287,9 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
         `tap ${keyLabel(xCoordinate, yCoordinate)}${rejected ? ' rejected' : ''}${hung ? ' never answered' : ''}`,
       )
       if (!rejected || device.rejectedTapLands) {
+        const before = shifted()
         press(xCoordinate, yCoordinate)
+        device.staleShift = device.laggingShiftDump ? before : undefined
       }
       if (device.blurringTaps[device.attempt - 1] === tap) {
         device.focused = false
@@ -334,6 +363,7 @@ function deviceAnswer(args: string[]): ProcessAnswer {
     // The page creates its field's text each time it loads.
     device.text = device.pageText
     device.composing = ''
+    device.shiftTapped = undefined
     device.events = []
     device.focused = true
     if (device.chromePid === 0) {
@@ -359,9 +389,12 @@ function callName(args: string[]): string {
   return command
 }
 
-function currentDump(layout: Layout = device.layout): string {
+function currentDump(
+  layout: Layout = device.layout,
+  shift: boolean = shifted(),
+): string {
   if (device.keyboard === 'en') {
-    return layout === 'symbols' ? dumps.en.symbols : dumps.en.letters
+    return layout === 'symbols' ? dumps.en.symbols : englishLetters(shift)
   }
   if (layout === 'letters' || layout === 'symbols') {
     if (device.composing === '') {
@@ -378,6 +411,31 @@ function currentDump(layout: Layout = device.layout): string {
   return device.panelTab === '一般'
     ? scrolledPanel()
     : emptyTab(device.panelTab)
+}
+
+/**
+ * Whether Gboard's Shift is on: as a tap on Shift set it, or with `autoCapitalize` at the start of the field
+ * and after a sentence's end and a space.
+ */
+function shifted(): boolean {
+  return (
+    device.shiftTapped ??
+    (device.autoCapitalize &&
+      /(^|[.!?] +)$/.test(device.text + device.composing))
+  )
+}
+
+/** The English letters with capitals and `Shift enabled` while `shift` is on, lowercase and `Shift` while off. */
+function englishLetters(shift: boolean): string {
+  if (shift) {
+    return dumps.en.letters
+  }
+  return dumps.en.letters
+    .replace(
+      /content-desc="([A-Z])"/g,
+      (_tag, letter: string) => `content-desc="${letter.toLowerCase()}"`,
+    )
+    .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
 }
 
 /** The panel's tabs, as its recorded dumps label them. */
@@ -510,6 +568,16 @@ function press(xCoordinate: number, yCoordinate: number): void {
   if (key === undefined) {
     return
   }
+  if (key.id === 'key_pos_shift') {
+    if (device.keyboard === 'en') {
+      device.shiftTapped = !shifted()
+    }
+    return
+  }
+  if (!(key.label in LAYOUT_KEYS) && !(key.label in LANGUAGE_KEYS)) {
+    // Any key that types ends a tapped Shift, and Gboard decides again.
+    device.shiftTapped = undefined
+  }
   const language = LANGUAGE_KEYS[key.label]
   if (language !== undefined) {
     device.keyboard = language
@@ -520,6 +588,7 @@ function press(xCoordinate: number, yCoordinate: number): void {
   if (opened !== undefined) {
     device.staleLayout = device.laggingLayoutDump ? device.layout : undefined
     device.layout = opened
+    device.symbolTyped = false
     device.panelScroll = 0
     device.panelTab = device.panelTyped ? '履歴' : '一般'
     return
@@ -549,9 +618,10 @@ function press(xCoordinate: number, yCoordinate: number): void {
     if (
       key.id === 'key_pos_space' &&
       device.keyboard === 'en' &&
-      device.layout === 'symbols'
+      device.layout === 'symbols' &&
+      device.symbolTyped
     ) {
-      // English Gboard leaves the symbol layout for the letters after Space, as its recorded dump shows.
+      // English Gboard leaves the symbol layout for the letters after Space once another key typed there.
       device.staleLayout = device.laggingLayoutDump ? device.layout : undefined
       device.layout = 'letters'
     }
@@ -564,6 +634,7 @@ function press(xCoordinate: number, yCoordinate: number): void {
   }
   const typed =
     device.typedOverrides[device.attempt - 1] ??
+    device.typedByLabel[device.attempt - 1]?.[key.label] ??
     TYPED[key.label] ??
     (key.label.length === 1 ? key.label : '')
   device.events.push({
@@ -575,7 +646,10 @@ function press(xCoordinate: number, yCoordinate: number): void {
     device.composing += typed.toLowerCase()
     return
   }
-  device.text += device.layout === 'letters' ? typed.toLowerCase() : typed
+  device.text += typed
+  if (device.layout === 'symbols') {
+    device.symbolTyped = true
+  }
   if (device.layout === 'richSymbols') {
     device.panelTyped = true
   }

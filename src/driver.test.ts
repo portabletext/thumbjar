@@ -740,6 +740,10 @@ describe('the retry of a `runOnDevice` call', () => {
           state: 'passed',
         },
         {
+          name: 'Scenario: A rejected Shift tap types nothing, so its fault is retried',
+          state: 'passed',
+        },
+        {
           name: 'Scenario: A key tap the device never answers counts as sent input, so the attempt timing out is never retried',
           state: 'passed',
         },
@@ -1010,7 +1014,7 @@ describe('the step records of a `runOnDevice` call', () => {
           state: 'passed',
         },
         {
-          name: "Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters",
+          name: "Scenario: ' -' in English text is typed in its order on the symbol layout, which a Space typed first on it does not leave",
           state: 'passed',
         },
         {
@@ -1044,6 +1048,38 @@ describe('the step records of a `runOnDevice` call', () => {
         },
         {
           name: "Scenario: '# **bold** (x)!' in English text types each symbol on the symbol layout, reopening it after Space returns Gboard to the letters",
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Hello World in English text types each capital after a tap on Shift, which Gboard releases after the letter',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: iPhone in English text types each capital after a tap on Shift, which Gboard releases after the letter',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: ABC in English text types each capital after a tap on Shift, which Gboard releases after the letter',
+          state: 'passed',
+        },
+        {
+          name: "Scenario: 'hello. world' in English text turns off the Shift Gboard turns on by itself at the start of the field and of a sentence",
+          state: 'passed',
+        },
+        {
+          name: "Scenario: 'Hello World' in English text where Gboard capitalises by itself taps Shift for no letter it already shows as a capital",
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A dump that still shows the case from before the last tap does not draw a second Shift tap',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A dump that still shows capitals after a capital does not type the next capital without Shift',
+          state: 'passed',
+        },
+        {
+          name: "Scenario: The device test's 'Hello. world ABC' types in its case where Gboard capitalises by itself and every dump after a tap lags",
           state: 'passed',
         },
         {
@@ -1231,7 +1267,7 @@ describe('the step records of a `runOnDevice` call', () => {
           note: 'Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
         },
         {
-          name: "Scenario: ' -' in English text is typed in its order, reopening the symbol layout for the dash after a space, since Space returns Gboard to the letters",
+          name: "Scenario: ' -' in English text is typed in its order on the symbol layout, which a Space typed first on it does not leave",
           state: 'skipped',
           note: 'Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
         },
@@ -1262,6 +1298,46 @@ describe('the step records of a `runOnDevice` call', () => {
         },
         {
           name: "Scenario: '# **bold** (x)!' in English text types each symbol on the symbol layout, reopening it after Space returns Gboard to the letters",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: 'Scenario: Hello World in English text types each capital after a tap on Shift, which Gboard releases after the letter',
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: 'Scenario: iPhone in English text types each capital after a tap on Shift, which Gboard releases after the letter',
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: 'Scenario: ABC in English text types each capital after a tap on Shift, which Gboard releases after the letter',
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: 'hello. world' in English text turns off the Shift Gboard turns on by itself at the start of the field and of a sentence",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: 'Hello World' in English text where Gboard capitalises by itself taps Shift for no letter it already shows as a capital",
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: 'Scenario: A dump that still shows the case from before the last tap does not draw a second Shift tap',
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: 'Scenario: A dump that still shows capitals after a capital does not type the next capital without Shift',
+          state: 'skipped',
+          note: 'needs en',
+        },
+        {
+          name: "Scenario: The device test's 'Hello. world ABC' types in its case where Gboard capitalises by itself and every dump after a tap lags",
           state: 'skipped',
           note: 'needs en',
         },
@@ -2016,6 +2092,10 @@ test('classified mistaps under runOnDevice', async () => {
         state: 'passed',
       },
       {
+        name: 'Scenario: en retries a Dash mistap in a step whose capital took a Shift tap, which types nothing',
+        state: 'passed',
+      },
+      {
         name: 'Scenario: a Space tap with non-space insertText cannot classify a symbol',
         state: 'passed',
       },
@@ -2112,6 +2192,11 @@ test('classified mistaps under runOnDevice with ja keyboard', async () => {
       {
         name: 'Scenario: en retries a Space-committed Dash mistap',
         state: 'passed',
+      },
+      {
+        name: 'Scenario: en retries a Dash mistap in a step whose capital took a Shift tap, which types nothing',
+        state: 'skipped',
+        note: 'needs en',
       },
       {
         name: 'Scenario: a Space tap with non-space insertText cannot classify a symbol',

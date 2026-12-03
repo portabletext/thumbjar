@@ -102,7 +102,7 @@ function unsupportedCompose(
   }
   // A key labelled with a character that is not a letter types it, and which ones Gboard has is read off
   // its live pages while the step types, so `text` rejects here only what no key types: a letter beyond
-  // a to z and a control character.
+  // a to z in either case and a control character. A capital is typed with Shift.
   const control = [...(text ?? '')].find((character) =>
     /\p{Cc}/u.test(character),
   )
@@ -111,15 +111,17 @@ function unsupportedCompose(
   }
   const keyless = [...(letters ?? text)!].find((character) =>
     letters === undefined
-      ? /\p{L}/u.test(character) && !LETTERS.includes(character)
+      ? /\p{L}/u.test(character) && !/^[a-zA-Z]$/.test(character)
       : !LETTERS.includes(character),
   )
-  if (keyless !== undefined && LETTERS.includes(keyless.toLowerCase())) {
+  if (
+    keyless !== undefined &&
+    letters !== undefined &&
+    LETTERS.includes(keyless.toLowerCase())
+  ) {
     // `tapKey` finds a capital only while Gboard shows capitals, which follows its Shift state, and the
     // lowercase letter finds the same key in either state.
-    return letters === undefined
-      ? `${pyRepr(keyless)} needs Gboard's Shift state, which \`runOnDevice\` does not drive`
-      : `\`letters\` names keys by their lowercase letter, and ${pyRepr(keyless)} depends on Gboard's Shift state, so use ${pyRepr(keyless.toLowerCase())}`
+    return `\`letters\` names keys by their lowercase letter, and ${pyRepr(keyless)} depends on Gboard's Shift state, so use ${pyRepr(keyless.toLowerCase())}`
   }
   if (keyless !== undefined && letters === undefined) {
     return `${pyRepr(keyless)} has no key on Gboard's English letter page, which only maps a to z`

@@ -1,5 +1,6 @@
 import {readFileSync} from 'node:fs'
-import {expect, test} from 'vitest'
+import {expect, test, vi} from 'vitest'
+import type {Device} from '../device/u2.ts'
 import {packageNodes} from './hierarchy.ts'
 import {
   cutOffKeys,
@@ -9,7 +10,13 @@ import {
   panelTabs,
   POPUPS,
   shownLayout,
+  typeSymbols,
 } from './symbols.ts'
+
+vi.mock(import('../device/util.ts'), async (original) => ({
+  ...(await original()),
+  sleep: async () => {},
+}))
 
 const nodes = (fixture: string) =>
   packageNodes(
@@ -173,3 +180,54 @@ test("the 記号キーボード panel's tabs are read off its tab strip, the one
     others: [],
   })
 })
+
+/**
+ * A fake English Gboard with a letters page and a first symbols page, whose Space sends it back to the letters
+ * when `returns` says so, and whose first dump after that Space still shows the page from before it.
+ */
+function spaceKeyboard(returns: boolean) {
+  let layout = 'letters'
+  let stale: string | undefined
+  const taps: string[] = []
+  const xml = (page: string) =>
+    `<hierarchy><node package="com.google.android.inputmethod.latin" content-desc="${page === 'letters' ? 'Symbol keyboard' : 'Letter keyboard'}" bounds="[0,0][100,100]"/><node package="com.google.android.inputmethod.latin" content-desc="Space" bounds="[100,0][200,100]"/></hierarchy>`
+  const device = {
+    dumpHierarchy: () => {
+      const page = stale ?? layout
+      stale = undefined
+      return Promise.resolve(xml(page))
+    },
+    click: (x: number) => {
+      if (x === 50) {
+        taps.push(layout === 'letters' ? 'Symbol keyboard' : 'Letter keyboard')
+        layout = layout === 'letters' ? 'symbols' : 'letters'
+      } else {
+        taps.push('Space')
+        stale = layout
+        if (returns) {
+          layout = 'letters'
+        }
+      }
+      return Promise.resolve()
+    },
+  } as unknown as Device
+  return {device, taps, layout: () => layout}
+}
+
+test.each([
+  {returns: true, taps: ['Symbol keyboard', 'Space']},
+  {returns: false, taps: ['Symbol keyboard', 'Space', 'Letter keyboard']},
+])(
+  'a Space typed first on the symbols ends on the letters, read past a stale dump, when Gboard returns: $returns',
+  async ({returns, taps}) => {
+    const keyboard = spaceKeyboard(returns)
+    await typeSymbols(keyboard.device, 'en', ' ', (_label, center) =>
+      keyboard.device.click(...center),
+    )
+    expect({taps: keyboard.taps, layout: keyboard.layout()}).toEqual({
+      taps,
+      layout: 'letters',
+    })
+  },
+  30_000,
+)
