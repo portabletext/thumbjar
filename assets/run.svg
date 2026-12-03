@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 40 1820 1010" width="1820" height="1010" role="img">
+  <title>What thumbjar run does, stage by stage</title>
+  <defs>
+    <marker id="ink" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#171717"/>
+    </marker>
+    <marker id="acc" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#d97706"/>
+    </marker>
+    <style>
+      text { font-family: system-ui, -apple-system, "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif; fill: #171717; }
+      .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace; }
+      .muted { fill: #6b6b6b; }
+      .panel { fill: none; stroke: #d4d4d4; stroke-width: 2; }
+      .box { fill: #ffffff; stroke: #171717; stroke-width: 2; }
+      .line { stroke: #171717; stroke-width: 3; fill: none; }
+      .tap { stroke: #d97706; stroke-width: 4; fill: none; }
+      .n { fill: #d97706; }
+      .nt { fill: #ffffff; font-weight: 700; }
+    </style>
+  </defs>
+
+  <rect x="50" y="40" width="1820" height="1010" fill="#fafafa"/>
+
+  <text x="100" y="132" font-size="62" font-weight="700" letter-spacing="-1.5">What one command does.</text>
+  <text class="mono muted" x="100" y="196" font-size="36">npx thumbjar run tests/ja.test.ts</text>
+
+  <rect class="panel" x="100" y="246" width="1720" height="620" rx="16"/>
+
+  <rect class="box" x="140" y="340" width="235" height="210" rx="12"/>
+  <circle class="n" cx="170" cy="340" r="24"/><text class="nt" x="170" y="350" font-size="27" text-anchor="middle">1</text>
+  <text x="257" y="420" font-size="29" font-weight="700" text-anchor="middle">pick the</text>
+  <text x="257" y="456" font-size="29" font-weight="700" text-anchor="middle">project</text>
+  <text class="mono muted" x="257" y="508" font-size="22" text-anchor="middle">vitest.config.ts</text>
+
+  <line class="line" x1="375" y1="445" x2="417" y2="445" marker-end="url(#ink)"/>
+
+  <rect class="box" x="421" y="340" width="235" height="210" rx="12"/>
+  <circle class="n" cx="451" cy="340" r="24"/><text class="nt" x="451" y="350" font-size="27" text-anchor="middle">2</text>
+  <text x="538" y="420" font-size="29" font-weight="700" text-anchor="middle">empty</text>
+  <text class="mono" x="538" y="458" font-size="29" font-weight="700" text-anchor="middle">out/</text>
+  <text class="muted" x="538" y="508" font-size="22" text-anchor="middle">this run's files only</text>
+
+  <line class="line" x1="656" y1="445" x2="698" y2="445" marker-end="url(#ink)"/>
+
+  <rect class="box" x="702" y="340" width="235" height="210" rx="12"/>
+  <circle class="n" cx="732" cy="340" r="24"/><text class="nt" x="732" y="350" font-size="27" text-anchor="middle">3</text>
+  <text x="819" y="420" font-size="29" font-weight="700" text-anchor="middle">boot the</text>
+  <text x="819" y="456" font-size="29" font-weight="700" text-anchor="middle">emulator</text>
+  <text class="muted" x="819" y="508" font-size="24" text-anchor="middle">thumbjar's AVD</text>
+
+  <line class="line" x1="937" y1="445" x2="979" y2="445" marker-end="url(#ink)"/>
+
+  <rect class="box" x="983" y="340" width="235" height="210" rx="12"/>
+  <circle class="n" cx="1013" cy="340" r="24"/><text class="nt" x="1013" y="350" font-size="27" text-anchor="middle">4</text>
+  <text x="1100" y="420" font-size="29" font-weight="700" text-anchor="middle">serve the</text>
+  <text x="1100" y="456" font-size="29" font-weight="700" text-anchor="middle">page</text>
+  <text class="mono muted" x="1100" y="508" font-size="22" text-anchor="middle">thumbjar serve</text>
+
+  <line class="line" x1="1218" y1="445" x2="1260" y2="445" marker-end="url(#ink)"/>
+
+  <rect class="box" x="1264" y="340" width="235" height="210" rx="12"/>
+  <circle class="n" cx="1294" cy="340" r="24"/><text class="nt" x="1294" y="350" font-size="27" text-anchor="middle">5</text>
+  <text x="1381" y="420" font-size="29" font-weight="700" text-anchor="middle">prepare</text>
+  <text class="muted" x="1381" y="470" font-size="24" text-anchor="middle">Chrome, Gboard</text>
+  <text class="muted" x="1381" y="506" font-size="24" text-anchor="middle">and the keyboard</text>
+
+  <line class="tap" x1="1499" y1="445" x2="1541" y2="445" marker-end="url(#acc)"/>
+
+  <rect class="box" x="1545" y="340" width="235" height="210" rx="12"/>
+  <circle class="n" cx="1575" cy="340" r="24"/><text class="nt" x="1575" y="350" font-size="27" text-anchor="middle">6</text>
+  <text x="1662" y="420" font-size="29" font-weight="700" text-anchor="middle">Vitest runs</text>
+  <text x="1662" y="456" font-size="29" font-weight="700" text-anchor="middle">the file</text>
+  <text class="muted" x="1662" y="508" font-size="22" text-anchor="middle">the device project</text>
+
+  <path class="line" d="M1662 550 L1662 620 L1100 620 L1100 666" marker-end="url(#ink)"/>
+
+  <rect class="box" x="983" y="670" width="235" height="150" rx="12"/>
+  <circle class="n" cx="1013" cy="670" r="24"/><text class="nt" x="1013" y="680" font-size="27" text-anchor="middle">7</text>
+  <text x="1100" y="735" font-size="29" font-weight="700" text-anchor="middle">diagnostics,</text>
+  <text x="1100" y="773" font-size="29" font-weight="700" text-anchor="middle">close</text>
+
+  <text class="muted" x="100" y="945" font-size="31">An emulator it booted closes however the run ends: pass, fail, or Ctrl-C.</text>
+  <text class="muted" x="100" y="1000" font-size="31">A terminal shows a short checklist. The full logs stay in <tspan class="mono">out/</tspan></text>
+</svg>

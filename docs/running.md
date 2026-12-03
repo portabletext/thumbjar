@@ -13,6 +13,8 @@ npx thumbjar run tests/ja.test.ts --config vitest.android.config.ts --port 9000
 
 Finds the device project that includes the file, serves its page, prepares the device for its keyboard, runs the file and collects diagnostics. It is the usual way to run device tests.
 
+![thumbjar run in seven stages: pick the device project from the Vitest config, empty out/, boot the thumbjar emulator unless it is already running or ANDROID_SERIAL picks a device, serve the page, prepare Chrome, Gboard and the keyboard, run the file with Vitest, then collect diagnostics and close the emulator it booted.](../assets/run.svg)
+
 - `<file>` is the test file to run, relative to the working directory.
 - `--config` is the Vitest config file. It defaults to `vitest.config.ts`.
 - `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL it prepares against, reverses it to the device and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.

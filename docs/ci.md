@@ -6,6 +6,8 @@ Device tests run on GitHub's `ubuntu-latest` runners with an x86_64 Android emul
 
 The `portabletext/thumbjar/android` action boots the emulator, runs one device test file on it and uploads the diagnostics. It retries once on a fresh emulator when the first one fails as infrastructure. It runs the `thumbjar` installed in `working-directory`, which must be 2.x.
 
+![The Android action boots a pinned emulator and runs the test file as thumbjar run does. If the run failed, it reads timing.txt for the boot, the preparation and an adb check: when the device broke, it retries once on a fresh emulator; a test failing on a working device is not retried. It then uploads what the run wrote to out/, verdict.json when the tests got that far, and fails the job if the tests failed. The job log has the full preparation output.](../assets/ci.svg)
+
 Reference the action as `@v2`. The `v2` tag moves to every 2.x release, so it always matches the latest thumbjar 2.x on npm. Pin an exact release tag such as `@v2.0.0` if you want the action to match a locked thumbjar version.
 
 ```yaml

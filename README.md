@@ -8,6 +8,10 @@ Write a Vitest test that types on a real phone keyboard into your page and get b
 
 Rich text editors break on mobile keyboards in ways desktop tests never see. Gboard composes words, offers conversion candidates and reacts when the page changes the DOM in the middle of a composition. Synthetic events from Playwright or jsdom don't do any of that. thumbjar lets you catch those bugs in a test instead of by hand.
 
+## How it works
+
+![On your machine, a Vitest test calls runOnDevice. The driver finds each Gboard key in the emulator's accessibility tree and has uiautomator2 tap its centre. Gboard sends input and composition events to Chrome, where your page calls recordInput. After each step the driver reads the page over the Chrome DevTools Protocol.](assets/architecture.svg)
+
 ## Install
 
 ```sh
