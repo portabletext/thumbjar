@@ -47,6 +47,9 @@ let lastRunExit: number | null = null
 const NEVER_LOADED =
   "Gboard's Japanese dictionary never loaded on this boot: Gboard 15.1.08.726012951-preload-x86_64 logged no `data_loader.cc` `New data is loaded` line for a `mozcdata-<version>.data` file within 360s of boot. It logged `Fallback to minimal engine`, and 2 downloads of `__MOZCPACK_mozcmain_ja_JP` were cancelled. The capture may also lack the line: the main buffer had dropped 2865 of its 9812 lines by the capture's first dump, so the capture may lack lines from boot on, its oldest kept line is from 26.9s after boot, so a load before then would not show. See ja-dictionary.log for the dictionary lines it saw."
 
+// The clock a `frozen` run reads, 2023-11-14 22:13:20 UTC, the `BOOTED` the device it boots reports too.
+const FROZEN_CLOCK = 1700000000
+
 const orphanTestCap = 1
 const orphanRecorderBound =
   orphanTestCap +
@@ -1760,6 +1763,336 @@ describe('thumbjar run on the device it chooses', () => {
   })
 })
 
+describe('thumbjar run in a terminal', () => {
+  // The kind of output `thumbjar prepare` passes through: the diagnose dump, adb's own lines, its PHASE lines.
+  const PREP_OUTPUT = {
+    stdout:
+      'PHASE 00:00:00 settle start\nGboard 15.1.08 subtypes: en-US qwerty, ja-JP qwerty\nPHASE 00:00:02 diagnose start\n',
+    stderr: '* daemon not running; starting now at tcp:5037\n',
+  }
+
+  test('prints one line per stage and keeps the prep’s own output in prepare.log, where every PHASE line still goes to phases.log', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      prepOutput: PREP_OUTPUT,
+      device,
+      tty: true,
+    })
+    expect({
+      status: result.status,
+      printed: result.printed,
+      phases: result.phases,
+      prepareLog: result.prepareLog,
+    }).toEqual({
+      status: 0,
+      printed: [
+        'device: emulator-5556 booted in 20s',
+        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
+        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      // Unchanged: every PHASE line still goes to the file.
+      phases: [
+        'device: emulator-5556 booted in 20s',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      prepareLog: `${PREP_OUTPUT.stdout}${PREP_OUTPUT.stderr}`,
+    })
+  })
+
+  test('is unchanged off a terminal: every PHASE line and the prep’s own output go to stdout, and no prepare.log is written', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      prepOutput: PREP_OUTPUT,
+      device,
+      tty: false,
+    })
+    expect({
+      status: result.status,
+      printed: result.printed,
+      prepareLog: result.prepareLog,
+    }).toEqual({
+      status: 0,
+      printed: [
+        'PHASE device: emulator-5556 booted in 20s',
+        'BOOTED',
+        'PHASE http server',
+        // The prep's own lines, passed straight through as they always were.
+        'PHASE settle start',
+        'Gboard 15.1.08 subtypes: en-US qwerty, ja-JP qwerty',
+        'PHASE diagnose start',
+        '* daemon not running; starting now at tcp:5037',
+        `PHASE tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'PHASE tests rc=0',
+        'DONE',
+        'PHASE device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      prepareLog: undefined,
+    })
+  })
+
+  // The guard on what CI and every pipe read: each stream's exact bytes, to the last newline and escape. The run's
+  // clock and time zone are fixed rather than the output normalised, so there is nothing left for a change to hide
+  // behind. This must hold for the run as it was before the terminal account existed.
+  test('writes the same bytes to stdout and the same bytes to stderr off a terminal, escapes and trailing newlines included', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      prepOutput: PREP_OUTPUT,
+      // Vitest's reporter, colours and cursor moves and all, with no newline after its last line.
+      testsOutput: {
+        stdout:
+          '\u001b[2K\u001b[1G \u001b[32m✓\u001b[39m android/tests/en.test.ts \u001b[2m(3 tests)\u001b[22m 1200ms\n\n\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m 1 failed',
+        stderr: '\u001b[31mstderr | android/tests/en.test.ts\u001b[39m\nboom',
+      },
+      device,
+      tty: false,
+      frozen: true,
+    })
+    expect({status: result.status, bytes: result.bytes}).toEqual({
+      status: 1,
+      bytes: {
+        stdout: `PHASE 22:13:20 device: emulator-5556 booted in 20s
+BOOTED at ${FROZEN_CLOCK}
+PHASE 22:13:20 http server
+${PREP_OUTPUT.stdout}PHASE 22:13:20 tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds
+\u001b[2K\u001b[1G \u001b[32m✓\u001b[39m android/tests/en.test.ts \u001b[2m(3 tests)\u001b[22m 1200ms
+
+\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m 1 failed\u001b[31mstderr | android/tests/en.test.ts\u001b[39m
+boomPHASE 22:13:20 tests rc=1
+PHASE 22:13:20 device check: lost
+DONE at ${FROZEN_CLOCK}
+PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
+`,
+        // The prep's stderr stays on stderr, and nothing of stdout's reaches it.
+        stderr: PREP_OUTPUT.stderr,
+      },
+    })
+  })
+
+  test('prints a failed prep’s reason in full, then the output it had sent to the log', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep: 1,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      prepOutput: PREP_OUTPUT,
+      tty: true,
+    })
+    expect({
+      status: result.status,
+      printed: result.printed,
+      prepareLog: result.prepareLog,
+    }).toEqual({
+      status: 1,
+      printed: [
+        'preparing the device for the ja keyboard, its output in <dir>/android/out/prepare.log',
+        `PREP FAILED: ${NEVER_LOADED}`,
+        // Everything the prep had written while the terminal was not watching.
+        'PHASE settle start',
+        'Gboard 15.1.08 subtypes: en-US qwerty, ja-JP qwerty',
+        'PHASE diagnose start',
+        '* daemon not running; starting now at tcp:5037',
+        'the full output of this run is in <dir>/android/out',
+      ],
+      prepareLog: `${PREP_OUTPUT.stdout}${PREP_OUTPUT.stderr}`,
+    })
+  })
+
+  test('prints a failed prep that logged no reason, which has only its stderr to show', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 1,
+      tests: 0,
+      getState: 'device',
+      prepOutput: {
+        stderr:
+          "adb: device 'emulator-5556' not found\nnode:internal/process/promises: Unhandled rejection\n",
+      },
+      tty: true,
+    })
+    expect({
+      status: result.status,
+      printed: result.printed,
+      prepareLog: result.prepareLog,
+    }).toEqual({
+      status: 1,
+      printed: [
+        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
+        'the preparation failed with status 1',
+        "adb: device 'emulator-5556' not found",
+        'node:internal/process/promises: Unhandled rejection',
+        'the full output of this run is in <dir>/android/out',
+      ],
+      prepareLog:
+        "adb: device 'emulator-5556' not found\nnode:internal/process/promises: Unhandled rejection\n",
+    })
+  })
+
+  test('prints every line of a prep that failed over several, whether or not its last line ended', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/ja.test.ts',
+      prep: 1,
+      prepFailure: 'the page never answered',
+      tests: 0,
+      getState: 'device',
+      prepOutput: {
+        stdout: 'PHASE 00:00:00 page check start\n',
+        stderr:
+          'Error: the page at http://localhost:8765/index.html never answered\n    at page (page.ts:1:1)\n    at prepare (prepare.ts:2:2)',
+      },
+      tty: true,
+    })
+    expect({status: result.status, printed: result.printed}).toEqual({
+      status: 1,
+      printed: [
+        'preparing the device for the ja keyboard, its output in <dir>/android/out/prepare.log',
+        'PREP FAILED: the page never answered',
+        'PHASE page check start',
+        'Error: the page at http://localhost:8765/index.html never answered',
+        '    at page (page.ts:1:1)',
+        '    at prepare (prepare.ts:2:2)',
+        'the full output of this run is in <dir>/android/out',
+      ],
+    })
+  })
+
+  test('prints a failed test stage’s status, and keeps the device check that found the device quiet', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      prepOutput: PREP_OUTPUT,
+      tty: true,
+    })
+    expect({status: result.status, printed: result.printed}).toEqual({
+      status: 1,
+      printed: [
+        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
+        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
+        // The status a killed test process leaves behind when its reporter printed nothing.
+        'tests rc=1',
+        'the full output of this run is in <dir>/android/out',
+      ],
+    })
+  })
+
+  test('prints a device the check no longer finds, which explains the test stage’s failure', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      tty: true,
+    })
+    expect({status: result.status, printed: result.printed}).toEqual({
+      status: 1,
+      printed: [
+        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
+        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=1',
+        'device check: lost',
+        'the full output of this run is in <dir>/android/out',
+      ],
+    })
+  })
+
+  test('prints the diagnostics’ own failure after tests that passed, where the run still returns 0', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      screencap: 1,
+      tty: true,
+    })
+    expect({status: result.status, printed: result.printed}).toEqual({
+      // The tests passed, so there is no out directory to name: the line itself is the whole account of it.
+      status: 0,
+      printed: [
+        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
+        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
+        'diagnostics after the tests rc=1',
+      ],
+    })
+  })
+
+  test('names the out directory when a stage throws, and throws on with the error unchanged', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      diagnosticsError: 'adb was removed from PATH mid-run',
+      tty: true,
+    })
+    expect({thrown: result.thrown, printed: result.printed}).toEqual({
+      thrown: 'Error: adb was removed from PATH mid-run',
+      printed: [
+        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
+        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
+        'the full output of this run is in <dir>/android/out',
+      ],
+    })
+  })
+
+  test('prints an emulator that survived the close, which no out directory explains', async () => {
+    const device = fakeDevice({closes: false})
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device,
+      tty: true,
+    })
+    expect({status: result.status, printed: result.printed}).toEqual({
+      status: 1,
+      printed: [
+        'device: emulator-5556 booted in 20s',
+        'preparing the device for the en keyboard, its output in <dir>/android/out/prepare.log',
+        `running android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)} seconds`,
+        'DEVICE NOT CLOSED: the thumbjar emulator emulator-5556 (pid 42) is still running',
+        'the full output of this run is in <dir>/android/out',
+      ],
+    })
+  })
+
+  test('prints the failure before any device work, where there is no out directory to name yet', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({startError: 'there is no thumbjar AVD to boot'}),
+      tty: true,
+    })
+    expect({status: result.status, printed: result.printed}).toEqual({
+      status: 1,
+      printed: [
+        'PREP FAILED: there is no thumbjar AVD to boot',
+        'the full output of this run is in <dir>/android/out',
+      ],
+    })
+  })
+})
+
 test('returns 1 when run is stopped by SIGTERM', async () => {
   await interruptOnDevice({
     file: 'android/tests/en.test.ts',
@@ -2121,7 +2454,7 @@ async function interruptOnDevice(options: {
     {...options, prep: 0, tests: options.tests ?? 1},
     options,
   )
-  lastRunExit = result.status
+  lastRunExit = result.status ?? null
   return {calls: result.calls, timing: result.timing}
 }
 
@@ -2602,6 +2935,18 @@ async function controlledRun(
     device?: FakeDevice
     /** The lines an earlier run left in `timing.txt`, as a working tree that is not a fresh checkout has them. */
     earlierTiming?: string[]
+    /** Run as if stdout were a terminal, so the run prints its short account instead of every line. */
+    tty?: boolean
+    /** What the prep stage writes to its stdout and stderr, as `thumbjar prepare` does. */
+    prepOutput?: {stdout?: string; stderr?: string}
+    /** What the test stage writes to its stdout and stderr, as Vitest's reporter does. */
+    testsOutput?: {stdout?: string; stderr?: string}
+    /** The status the screenshot the diagnostics take exits with, `0` unless given. */
+    screencap?: number
+    /** An error the screenshot the diagnostics take throws instead of running, as an unexpected failure would. */
+    diagnosticsError?: string
+    /** Fix the clock and the time zone, so every byte the run writes is the same on every machine and run. */
+    frozen?: boolean
   },
   interruption?: {
     stopAt: 'tests' | 'device check log' | 'page url' | 'device choice'
@@ -2629,7 +2974,39 @@ async function controlledRun(
   let leakedAtPrep: string[] | undefined
   const argv = process.argv
   const exitCode = process.exitCode
+  // What the run wrote to each stream, with the `isTTY` the run reads stubbed to the test's. Assigned rather than
+  // spied: the cap and check stages spy on `process.stdout.write` themselves and restore what they found.
+  const streams = {stdout: '', stderr: ''}
+  // Both streams in the order they were written, as a terminal interleaves them.
+  let printed = ''
+  const wasTTY = process.stdout.isTTY
+  const writes = (['stdout', 'stderr'] as const).map((name) => ({
+    name,
+    stream: process[name],
+    write: process[name].write,
+  }))
   try {
+    if (options.frozen) {
+      // A fixed clock and time zone, so every byte of the run's output is the same on every machine and run.
+      // Only `Date`: the stages' timeouts and the child processes they wait on keep running on real time.
+      vi.useFakeTimers({toFake: ['Date']})
+      vi.setSystemTime(FROZEN_CLOCK * 1000)
+      onTestFinished(() => {
+        vi.useRealTimers()
+      })
+      vi.stubEnv('TZ', 'UTC')
+    }
+    if (options.tty !== undefined) {
+      process.stdout.isTTY = options.tty
+      for (const {name, stream} of writes) {
+        stream.write = ((chunk: unknown) => {
+          const text = String(chunk)
+          streams[name] += text
+          printed += text
+          return true
+        }) as typeof stream.write
+      }
+    }
     deviceTree(directory, options.config)
     for (const [file, source] of Object.entries(options.files ?? {})) {
       writeFileSync(join(directory, file), source)
@@ -2835,9 +3212,21 @@ async function controlledRun(
               `PHASE 00:00:00 PREP FAILED: ${options.prepFailure}\n`,
             )
           }
+          if (options.prepOutput?.stdout !== undefined) {
+            settings.stdout?.(Buffer.from(options.prepOutput.stdout))
+          }
+          if (options.prepOutput?.stderr !== undefined) {
+            settings.stderr?.(Buffer.from(options.prepOutput.stderr))
+          }
           status = options.prep
         } else if (command === 'adb') {
           calls.push(`adb ${args.join(' ')}`)
+          if (args[0] === 'exec-out') {
+            if (options.diagnosticsError !== undefined) {
+              throw new Error(options.diagnosticsError)
+            }
+            status = options.screencap ?? 0
+          }
         } else if (options.realVitest) {
           return realExecute(command, args, settings)
         } else {
@@ -2848,6 +3237,12 @@ async function controlledRun(
           calls.push(
             `run/tests ${args.slice(2).join(' ').replaceAll(`${directory}/`, '')}`,
           )
+          if (options.testsOutput?.stdout !== undefined) {
+            settings.stdout?.(Buffer.from(options.testsOutput.stdout))
+          }
+          if (options.testsOutput?.stderr !== undefined) {
+            settings.stderr?.(Buffer.from(options.testsOutput.stderr))
+          }
           status = options.tests
           if (interruption !== undefined && settings.signal === undefined) {
             const error = new Error(
@@ -2949,7 +3344,18 @@ async function controlledRun(
       handlers[0]!.call(process, signal)
       expect(heldStageAborted).toEqual(true)
     }
-    const status = await running
+    // A run that was made to throw reports what reached its caller, unchanged, instead of a status.
+    let thrown: string | undefined
+    const status =
+      options.diagnosticsError === undefined
+        ? await running
+        : await running.then(
+            (value) => value,
+            (error: unknown) => {
+              thrown = String(error)
+              return undefined
+            },
+          )
     return {
       status,
       ...(options.earlierFiles === undefined
@@ -2959,6 +3365,7 @@ async function controlledRun(
               existsSync(join(out, file)),
             ),
           }),
+      ...(options.diagnosticsError === undefined ? {} : {thrown}),
       ...(options.realVitest && existsSync(join(directory, 'ran'))
         ? {
             ran: readFileSync(join(directory, 'ran'), 'utf8')
@@ -2989,6 +3396,30 @@ async function controlledRun(
           }
         : {}),
       calls,
+      ...(options.tty === undefined
+        ? {}
+        : {
+            printed: printed
+              .trimEnd()
+              .split('\n')
+              .map((line) =>
+                line
+                  .replace(/^PHASE \d\d:\d\d:\d\d /, 'PHASE ')
+                  .replace(/^(BOOTED|DONE) at \d+$/, '$1')
+                  .replaceAll(directory, '<dir>'),
+              ),
+            prepareLog: existsSync(join(out, 'prepare.log'))
+              ? readFileSync(join(out, 'prepare.log'), 'utf8')
+              : undefined,
+            // Each stream byte for byte, the directory apart, with nothing trimmed or normalised: the frozen
+            // clock and time zone make the rest of it the same on every machine and run.
+            bytes: Object.fromEntries(
+              Object.entries(streams).map(([name, text]) => [
+                name,
+                text.replaceAll(directory, '<dir>'),
+              ]),
+            ) as typeof streams,
+          }),
       ...(options.device === undefined
         ? {}
         : {
@@ -3024,6 +3455,15 @@ async function controlledRun(
     removeHeldAbort()
     if (!holdingStage) {
       await running?.catch(() => {})
+    }
+    if (options.tty !== undefined) {
+      process.stdout.isTTY = wasTTY
+      for (const {stream, write} of writes) {
+        stream.write = write
+      }
+    }
+    if (options.frozen) {
+      vi.useRealTimers()
     }
     process.argv = argv
     process.exitCode = exitCode

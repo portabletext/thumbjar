@@ -52,7 +52,11 @@ export async function run(
   } = {},
 ): Promise<number> {
   const stop = termination()
-  const opened: {device?: Device; note?: (line: string) => void} = {}
+  const opened: {
+    device?: Device
+    note?: (line: string) => void
+    out?: string
+  } = {}
   let result: {status: number} | {error: unknown}
   try {
     try {
@@ -69,18 +73,46 @@ export async function run(
         process.stdout.write(`${closed.line}\n`)
       }
     }
+    // A terminal saw only the short account, so a run that failed says where the rest of it is.
+    const locate = () => {
+      if (onTerminal() && opened.out !== undefined) {
+        process.stdout.write(
+          `the full output of this run is in ${opened.out}\n`,
+        )
+      }
+    }
     if ('error' in result) {
+      // An exception ends the run too, and the error the CLI prints is not the detail the out directory holds.
+      locate()
       throw result.error
     }
     // A stop that arrived during the close fails the run too, whatever the stages returned.
-    return (closed?.closed === false || stop.signal.aborted) &&
-      result.status === 0
-      ? 1
-      : result.status
+    const status =
+      (closed?.closed === false || stop.signal.aborted) && result.status === 0
+        ? 1
+        : result.status
+    if (status !== 0) {
+      locate()
+    }
+    return status
   } finally {
     stop.dispose()
   }
 }
+
+/**
+ * Whether the run prints the short account a person at a terminal can read, keeping the detail in `out`. Off a
+ * terminal, in CI and through a pipe, every line goes to stdout as it always did.
+ */
+function onTerminal(): boolean {
+  return process.stdout.isTTY === true
+}
+
+/**
+ * A PHASE line a terminal is not shown: one that says only that a stage the run always takes went as it should. Any
+ * other line, a failure or a message added later among them, reaches the terminal without being named here.
+ */
+const QUIET = {quiet: true} as const
 
 async function stages(
   options: {file: string; config: string; port: string},
@@ -90,7 +122,7 @@ async function stages(
     chooseDevice?: typeof chooseDevice
   },
   stop: ReturnType<typeof termination>,
-  opened: {device?: Device; note?: (line: string) => void},
+  opened: {device?: Device; note?: (line: string) => void; out?: string},
 ): Promise<number> {
   const {file, config, port} = options
   const env = runEnvironment(port)
@@ -98,17 +130,20 @@ async function stages(
     executeChild(command, args, {env, ...options})
   const serverStop = new AbortController()
   const command = entry('bin')
+  const terminal = onTerminal()
   let booted = epoch()
   let out = ''
   const timing = (line: string, print = false) => {
     const text = `${line}\n`
     appendFileSync(join(out, 'timing.txt'), text)
-    if (print) {
+    // `BOOTED` and `DONE` time the run for CI's log; a terminal gets the account below instead.
+    if (print && !terminal) {
       process.stdout.write(text)
     }
   }
   const begin = (directory: string, empties = false) => {
     out = directory
+    opened.out = directory
     mkdirSync(out, {recursive: true})
     if (empties && !empty(out)) {
       phase('out is a symlink, left as it is')
@@ -119,18 +154,34 @@ async function stages(
       timing(`BOOTED at ${booted}`, true)
     }
   }
-  const phase = (message: string) => {
+  /** One line of the terminal's account of the run. Off a terminal every PHASE line is the account. */
+  const say = (message: string) => {
+    if (terminal) {
+      process.stdout.write(`${message}\n`)
+    }
+  }
+  /**
+   * One PHASE line, to `phases.log` always and to a terminal unless `quiet`, which marks a line that says only
+   * that a stage went as it should. A terminal is shown every other line, so a failure is never lost to a filter.
+   */
+  const phase = (message: string, options?: {quiet: true}) => {
     const now = new Date()
     const time = [now.getHours(), now.getMinutes(), now.getSeconds()]
       .map((value) => String(value).padStart(2, '0'))
       .join(':')
     const line = `PHASE ${time} ${message}\n`
     appendFileSync(join(out, 'phases.log'), line)
-    process.stdout.write(line)
+    if (terminal) {
+      if (options?.quiet !== true) {
+        process.stdout.write(`${message}\n`)
+      }
+    } else {
+      process.stdout.write(line)
+    }
   }
-  const log = (message: string) => {
+  const log = (message: string, options?: {quiet: true}) => {
     stop.signal.throwIfAborted()
-    phase(message)
+    phase(message, options)
   }
   const skipped = () => timing(`CHECKED skipped at ${epoch()}`)
   const deviceCheck = async () => {
@@ -144,9 +195,9 @@ async function stages(
         stderr: (chunk) => process.stderr.write(chunk),
       },
     )
-    await log(
-      `device check: ${checked.stdout.trimEnd()}${checked.status !== 0 ? `${checked.stdout ? '\n' : ''}unchecked` : ''}`,
-    )
+    const message = `device check: ${checked.stdout.trimEnd()}${checked.status !== 0 ? `${checked.stdout ? '\n' : ''}unchecked` : ''}`
+    // A device still there after a failed test stage explains nothing; one that is lost or unreadable explains it.
+    await log(message, ...(message === 'device check: device' ? [QUIET] : []))
   }
   let server: Promise<unknown> | undefined
   let removeAdb = () => {}
@@ -226,7 +277,7 @@ async function stages(
       return 1
     }
     const pageUrl = projectPageUrl(found.page, port)
-    await log('http server')
+    await log('http server', QUIET)
     const httpOutput = (chunk: Buffer) =>
       appendFileSync(join(out, 'http.log'), chunk)
     writeFileSync(join(out, 'http.log'), '')
@@ -241,6 +292,23 @@ async function stages(
       },
     ).catch(() => {})
     const earlier = read(join(out, 'phases.log')).length
+    // On a terminal the prep's own output, the diagnose dump and every adb line among it, goes to this file; the
+    // PHASE lines in it are in `phases.log` too, and a failure is printed whatever the output went.
+    const prepareLog = join(out, 'prepare.log')
+    let prepareOutput: (chunk: Buffer) => void = (chunk) => {
+      process.stdout.write(chunk)
+    }
+    let prepareErrors: (chunk: Buffer) => void = (chunk) => {
+      process.stderr.write(chunk)
+    }
+    if (terminal) {
+      writeFileSync(prepareLog, '')
+      prepareOutput = (chunk) => appendFileSync(prepareLog, chunk)
+      prepareErrors = prepareOutput
+      say(
+        `preparing the device for the ${found.keyboard} keyboard, its output in ${prepareLog}`,
+      )
+    }
     const prepared = await execute(
       process.execPath,
       [
@@ -259,8 +327,8 @@ async function stages(
       {
         killAfter: PREP_KILL_SECONDS,
         signal: stop.signal,
-        stdout: (chunk) => process.stdout.write(chunk),
-        stderr: (chunk) => process.stderr.write(chunk),
+        stdout: prepareOutput,
+        stderr: prepareErrors,
       },
     )
     if (prepared.status !== 0) {
@@ -273,6 +341,22 @@ async function stages(
         .at(-1)
       if (reason) {
         timing(reason)
+        // The prep logged it to `phases.log` and its own output, which a terminal no longer shows.
+        say(reason)
+      } else {
+        // A prep that logged no reason, because it died or failed in a way it has no line for, still failed.
+        say(`the preparation failed with status ${prepared.status}`)
+      }
+      if (terminal) {
+        // Everything the prep wrote while the terminal was not watching, its stderr among it, so the failure
+        // reads as it did before the output moved to the file: the reason alone is rarely the whole of it.
+        const output = read(prepareLog)
+        if (output.length > 0) {
+          process.stdout.write(output)
+          if (output.at(-1) !== 10) {
+            process.stdout.write('\n')
+          }
+        }
       }
       if (prepared.status === 3) {
         timing('PREP DICTIONARY_NOT_LOADED')
@@ -297,7 +381,9 @@ async function stages(
       {detached: true, stdio: 'ignore', env},
     )
     capture.unref()
-    await log(`tests start, ${file} under ${seconds} seconds`)
+    await log(`tests start, ${file} under ${seconds} seconds`, QUIET)
+    // Vitest's own reporter output follows, on a terminal as everywhere else.
+    say(`running ${file}, up to ${seconds} seconds`)
     appendFileSync(join(out, 'vitest.log'), '')
     const testOutput = (chunk: Buffer) => {
       appendFileSync(join(out, 'vitest.log'), chunk)
@@ -330,7 +416,11 @@ async function stages(
         ),
       )
     }
-    await log(`tests rc=${tests.status}`)
+    // A zero is the account the `running` line above already promised; any other status is the failure itself.
+    await log(
+      `tests rc=${tests.status}`,
+      ...(tests.status === 0 ? [QUIET] : []),
+    )
     if (tests.status === 0) {
       skipped()
     } else {

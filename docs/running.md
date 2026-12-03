@@ -25,6 +25,10 @@ The project's `page` is resolved against the Vitest root, the config's `root` or
 
 If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the emulator and could not close it.
 
+### What you see
+
+In a terminal, `run` prints a line for each stage you wait on, the device it chose, the preparation and the test file, and then Vitest's own report. Preparation's output goes to `prepare.log` in `out/` instead of the terminal, and the `PHASE` lines go to `phases.log` as they always do. Only the `PHASE` lines that say a stage went as it should are kept back: every other one is printed, so no failure is lost. A failed preparation prints its reason and then everything it had written to `prepare.log`, and a run that fails ends by naming the `out/` directory holding the rest. Off a terminal, in CI and through a pipe, `run` prints every line as before: it decides on `process.stdout.isTTY` alone, with no flag or environment variable.
+
 ### The device
 
 `run` picks the device in this order:
@@ -76,6 +80,7 @@ Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run
 - `vitest.log` holds the test output.
 - `logcat.txt` holds the device log from the start of the test stage.
 - `logcat-crash.txt`, `chrome-exit-info.txt` and `final.png` are collected after the test stage.
+- `prepare.log` holds preparation's own output, written only in a terminal, where it does not go to the screen.
 - `diagnose.txt` is written by preparation. Japanese preparation adds `ja-setup.log` and `ja-dictionary.log`. English preparation adds `en-warmup.log` and `en-warmup.jsonl`.
 
 After failed preparation or failed tests, `run` checks the device and records the result in `timing.txt`.
