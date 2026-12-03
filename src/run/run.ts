@@ -1,5 +1,13 @@
 import {spawn} from 'node:child_process'
-import {appendFileSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {
+  appendFileSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import {createRequire} from 'node:module'
 import {dirname, join, resolve} from 'node:path'
 import {
@@ -24,9 +32,12 @@ import {chooseDevice, DeviceError, type Device} from './device.ts'
 
 /**
  * Runs `file` on the device `chooseDevice` picks. With `boot`, as `thumbjar run` passes it, that boots the `thumbjar`
- * AVD when no device is running, and the run closes it however it ends. Without it, for the Android action, it runs on
- * adb's default device as it always did. Returns the test stage's status, or 1 when a stage before it failed, the run
- * was stopped, even while it closed the emulator, or the emulator it booted could not be closed.
+ * AVD when no device is running, and the run closes it however it ends, and the run empties the out directory, when
+ * it is a real one and not a symlink, before it writes anything, so it holds this run's files only. Without it, for
+ * the Android action, it runs on adb's default device as it always did and leaves the out directory as it found it,
+ * so the retry adds to the first run's evidence in the one artifact. Returns the test stage's status, or 1 when a
+ * stage before it failed, the run was stopped, even while it closed the emulator, or the emulator it booted could
+ * not be closed.
  */
 export async function run(
   options: {
@@ -96,9 +107,12 @@ async function stages(
       process.stdout.write(text)
     }
   }
-  const begin = (directory: string) => {
+  const begin = (directory: string, empties = false) => {
     out = directory
     mkdirSync(out, {recursive: true})
+    if (empties && !empty(out)) {
+      phase('out is a symlink, left as it is')
+    }
     opened.note = phase
     // An emulator the run boots writes `BOOTED` once it is up.
     if (!opened.device?.boots) {
@@ -154,7 +168,8 @@ async function stages(
       signal: stop.signal,
     })
     const found = projectAnswer(discovery.stdout)
-    begin(outOf(found.root))
+    // `thumbjar run` starts from an empty out; the action's does not, so its retry keeps the first run's files.
+    begin(outOf(found.root), dependencies.boot ?? false)
     if (!('page' in found)) {
       await log(
         `PREP FAILED: find the device project of ${file} in ${config}: ${
@@ -365,8 +380,9 @@ async function stages(
   } catch (error) {
     if (stop.signal.aborted) {
       if (out === '') {
-        // Stopped before Vitest resolved its root, which defaults to the working directory.
-        begin(outOf(undefined))
+        // Stopped before Vitest resolved its root, which defaults to the working directory. Empties as the run that
+        // reached the root would have, so an interrupted run leaves no more of an earlier run's files than it does.
+        begin(outOf(undefined), dependencies.boot ?? false)
       }
       return 1
     }
@@ -437,6 +453,25 @@ function readConfig(
       stderr: (chunk) => process.stderr.write(chunk),
     },
   )
+}
+
+/**
+ * Removes everything in `directory`, keeping the directory itself, which may be open in a file browser. A child that
+ * is a symlink goes as the link it is, leaving what it points at. Answers whether it emptied: a `directory` that is
+ * itself a symlink it leaves alone, as deleting through the link would reach files that are not this run's.
+ */
+function empty(directory: string): boolean {
+  if (lstatSync(directory).isSymbolicLink()) {
+    return false
+  }
+  for (const entry of readdirSync(directory, {withFileTypes: true})) {
+    rmSync(
+      join(directory, entry.name),
+      // Never recursive through a link: the walk would delete the target's files, not the link.
+      entry.isSymbolicLink() ? {force: true} : {recursive: true, force: true},
+    )
+  }
+  return true
 }
 
 /** `out` under the Vitest root, or under the working directory, Vitest's default root, when it never resolved one. */

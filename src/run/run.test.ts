@@ -15,7 +15,7 @@ import {
 } from 'node:fs'
 import {createRequire, Module} from 'node:module'
 import {tmpdir} from 'node:os'
-import {dirname, join, relative} from 'node:path'
+import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, onTestFinished, test, vi} from 'vitest'
 import {
@@ -645,6 +645,137 @@ ${vitestConfig([deviceProject('en', 'tests/en.test.ts', {page: 'dist/development
     })
   })
 
+  test('empties out before it writes anything, so it holds this run\u2019s files only', () => {
+    expect(
+      runOnDevice({
+        file: 'android/tests/en.test.ts',
+        earlierFiles: [
+          'en-stale-fail.xml',
+          'en-stale-fail.jpg',
+          'verdict.json',
+          'nested/old.txt',
+        ],
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+      }),
+    ).toEqual({
+      status: 0,
+      earlier: [],
+      calls: [
+        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
+        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'adb logcat -d -b crash',
+        'adb shell dumpsys activity exit-info com.android.chrome',
+        'adb exec-out screencap -p',
+      ],
+      phases: [
+        'device: reusing the running thumbjar emulator emulator-5554',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+      ],
+      timing: ['BOOTED', 'CHECKED skipped', 'DONE'],
+    })
+  }, 60_000)
+
+  test.each([
+    [
+      'the directory it is in',
+      () => ({
+        link: '.',
+        sentinels: ['android/tests/en.test.ts', 'android/dist/index.html'],
+      }),
+    ],
+    [
+      'the project above it',
+      () => ({
+        link: '..',
+        sentinels: [
+          'package.json',
+          'vitest.android.config.ts',
+          'android/tests/en.test.ts',
+        ],
+      }),
+    ],
+    [
+      'a directory outside the project',
+      () => {
+        const elsewhere = keptDirectory()
+        return {
+          link: elsewhere,
+          sentinels: [
+            join(elsewhere, 'valuable.txt'),
+            join(elsewhere, 'kept/valuable.txt'),
+          ],
+        }
+      },
+    ],
+  ])(
+    'leaves out as it is when it is a symlink to %s, so it deletes nothing through the link',
+    (_target, make) => {
+      const {link, sentinels} = make()
+      const result = runOnDevice({
+        file: 'android/tests/en.test.ts',
+        outLink: link,
+        sentinels,
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+      })
+      expect({
+        status: result.status,
+        sentinels: result.sentinels,
+        phases: result.phases,
+        timing: result.timing,
+      }).toEqual({
+        status: 0,
+        sentinels,
+        phases: [
+          'out is a symlink, left as it is',
+          'device: reusing the running thumbjar emulator emulator-5554',
+          'http server',
+          `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+          'tests rc=0',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped', 'DONE'],
+      })
+    },
+    60_000,
+  )
+
+  test('removes a symlink in out as a link, leaving what it points at', () => {
+    const elsewhere = keptDirectory()
+    const result = runOnDevice({
+      file: 'android/tests/en.test.ts',
+      earlierLinks: {
+        'en-stale-fail.xml': join(elsewhere, 'valuable.txt'),
+        'nested': join(elsewhere, 'kept'),
+      },
+      sentinels: [
+        join(elsewhere, 'valuable.txt'),
+        join(elsewhere, 'kept'),
+        join(elsewhere, 'kept/valuable.txt'),
+      ],
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+    })
+    expect({
+      status: result.status,
+      links: result.links,
+      sentinels: result.sentinels,
+    }).toEqual({
+      status: 0,
+      links: [],
+      sentinels: [
+        join(elsewhere, 'valuable.txt'),
+        join(elsewhere, 'kept'),
+        join(elsewhere, 'kept/valuable.txt'),
+      ],
+    })
+  }, 60_000)
+
   test('reads `adb get-state` once a failed prep ended, and runs no tests', async () => {
     expect([
       await controlledRun({
@@ -756,6 +887,31 @@ describe('the Android action', () => {
         timing: ['BOOTED', 'CHECKED device', 'DONE'],
       },
     ])
+  }, 120_000)
+
+  test('leaves the files already in out, so the retry keeps the first run\u2019s evidence', () => {
+    const result = runOnDevice({
+      file: 'android/tests/en.test.ts',
+      action: true,
+      earlierFiles: [
+        'en-stale-fail.xml',
+        'en-stale-fail.jpg',
+        'verdict.json',
+        'nested/old.txt',
+      ],
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+    })
+    expect({status: result.status, earlier: result.earlier}).toEqual({
+      status: 0,
+      earlier: [
+        'en-stale-fail.xml',
+        'en-stale-fail.jpg',
+        'verdict.json',
+        'nested/old.txt',
+      ],
+    })
   }, 120_000)
 
   test('uploads the diagnostics whatever the runs ended with, and retries only when the retry step decided to', () => {
@@ -1655,6 +1811,33 @@ test('returns 1 when run is stopped by SIGINT while Vitest resolves the config',
   })
 }, 15_000)
 
+test('empties out when SIGINT stops the device choice, before the config names the Vitest root', async () => {
+  const result = await controlledRun(
+    {
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      out: 'out',
+      earlierFiles: ['en-stale-fail.xml', 'nested/old.txt'],
+      earlierTiming: ['BOOTED at 1600000000', 'DONE at 1600000001'],
+    },
+    {stopAt: 'device choice', signal: 'SIGINT'},
+  )
+  expect({
+    status: result.status,
+    earlier: result.earlier,
+    calls: result.calls,
+    timing: result.timing,
+  }).toEqual({
+    status: 1,
+    earlier: [],
+    calls: [],
+    timing: ['BOOTED'],
+  })
+}, 15_000)
+
 describe('the test stage worker', () => {
   const testStage = (config: string, project: string) => {
     const directory = realpathSync(
@@ -1712,6 +1895,14 @@ function runOnDevice(options: {
   pageUrlSeconds?: number
   /** The lines an earlier boot's run left in `phases.log`, as the retry finds them. */
   earlierPhases?: string[]
+  /** Files an earlier run left in `out`, relative to it, as a working tree that is not a fresh checkout has them. */
+  earlierFiles?: string[]
+  /** Symlinks an earlier run left in `out`, by name and target, which are the link's to remove, not its target's. */
+  earlierLinks?: Record<string, string>
+  /** Make `out` itself a symlink to this target, as a project that keeps its output somewhere else has it. */
+  outLink?: string
+  /** Paths no run may remove, absolute or relative to the working directory, reported as those that survived. */
+  sentinels?: string[]
   port?: string
   prep: number
   missingVitest?: boolean
@@ -1726,14 +1917,31 @@ function runOnDevice(options: {
     const bin = join(directory, 'bin')
     const calls = join(directory, 'calls.log')
     deviceTree(directory, options.config, configFile)
-    if (options.earlierPhases !== undefined) {
+    if (options.outLink !== undefined) {
+      symlinkSync(options.outLink, join(directory, 'android/out'))
+    } else if (
+      options.earlierPhases !== undefined ||
+      options.earlierFiles !== undefined ||
+      options.earlierLinks !== undefined
+    ) {
       mkdirSync(join(directory, 'android/out'))
+    }
+    if (options.earlierPhases !== undefined) {
       writeFileSync(
         join(directory, 'android/out/phases.log'),
         options.earlierPhases
           .map((line) => `PHASE 00:00:00 ${line}\n`)
           .join(''),
       )
+    }
+    for (const file of options.earlierFiles ?? []) {
+      mkdirSync(dirname(join(directory, 'android/out', file)), {
+        recursive: true,
+      })
+      writeFileSync(join(directory, 'android/out', file), 'earlier')
+    }
+    for (const [name, target] of Object.entries(options.earlierLinks ?? {})) {
+      symlinkSync(target, join(directory, 'android/out', name))
     }
     writeFileSync(
       join(bin, 'commands.sh'),
@@ -1818,6 +2026,27 @@ exec ${shellString(process.execPath)} ${shellString(main)} "$@"
     const out = join(directory, 'android/out')
     return {
       status,
+      ...(options.earlierFiles === undefined
+        ? {}
+        : {
+            earlier: options.earlierFiles.filter((file) =>
+              existsSync(join(out, file)),
+            ),
+          }),
+      ...(options.earlierLinks === undefined
+        ? {}
+        : {
+            links: Object.keys(options.earlierLinks).filter((name) =>
+              existsSync(join(out, name)),
+            ),
+          }),
+      ...(options.sentinels === undefined
+        ? {}
+        : {
+            sentinels: options.sentinels.filter((path) =>
+              existsSync(resolve(directory, path)),
+            ),
+          }),
       ...(action === undefined
         ? {}
         : {
@@ -2230,6 +2459,20 @@ type FakeDevice = {
 }
 
 /**
+ * A directory outside the run's, holding a `valuable.txt` and a `kept` directory with one of its own, as the place a
+ * project that keeps its output elsewhere points `out` at. No run may remove any of it.
+ */
+function keptDirectory() {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-kept-')))
+  onTestFinished(() => rmSync(directory, {recursive: true, force: true}))
+  mkdirSync(join(directory, 'kept'))
+  for (const file of ['valuable.txt', 'kept/valuable.txt']) {
+    writeFileSync(join(directory, file), 'valuable')
+  }
+  return directory
+}
+
+/**
  * A PATH whose `first` and `second` directories each hold a `helper`, and only `second` an `adb`, ahead of the
  * rest of PATH. `sdk` holds another `adb` and `helper`, as an Android SDK's platform-tools would.
  */
@@ -2357,9 +2600,11 @@ async function controlledRun(
     throughSymlink?: boolean
     /** The device the run chooses, as `thumbjar run` would with `boot`, instead of adb's default device. */
     device?: FakeDevice
+    /** The lines an earlier run left in `timing.txt`, as a working tree that is not a fresh checkout has them. */
+    earlierTiming?: string[]
   },
   interruption?: {
-    stopAt: 'tests' | 'device check log' | 'page url'
+    stopAt: 'tests' | 'device check log' | 'page url' | 'device choice'
     signal?: 'SIGTERM' | 'SIGINT'
   },
 ) {
@@ -2397,6 +2642,16 @@ async function controlledRun(
         options.earlierPhases
           .map((line) => `PHASE 00:00:00 ${line}\n`)
           .join(''),
+      )
+    }
+    for (const file of options.earlierFiles ?? []) {
+      mkdirSync(dirname(join(out, file)), {recursive: true})
+      writeFileSync(join(out, file), 'earlier')
+    }
+    if (options.earlierTiming !== undefined) {
+      writeFileSync(
+        join(out, 'timing.txt'),
+        options.earlierTiming.map((line) => `${line}\n`).join(''),
       )
     }
     for (const name of [
@@ -2659,7 +2914,22 @@ async function controlledRun(
               boot: true,
               chooseDevice: (settings) => {
                 expect(settings.boot).toEqual(true)
-                return Promise.resolve(options.device!.device)
+                if (interruption?.stopAt !== 'device choice') {
+                  return Promise.resolve(options.device!.device)
+                }
+                // Holds the choice open, so the stop arrives before the config read names the Vitest root.
+                return new Promise<never>((_resolve, reject) => {
+                  const abort = () => {
+                    heldStageAborted = true
+                    holdingStage = false
+                    reject(settings.signal.reason)
+                  }
+                  settings.signal.addEventListener('abort', abort, {once: true})
+                  removeHeldAbort = () =>
+                    settings.signal.removeEventListener('abort', abort)
+                  holdingStage = true
+                  reached.resolve()
+                })
               },
             }),
       },
@@ -2682,6 +2952,13 @@ async function controlledRun(
     const status = await running
     return {
       status,
+      ...(options.earlierFiles === undefined
+        ? {}
+        : {
+            earlier: options.earlierFiles.filter((file) =>
+              existsSync(join(out, file)),
+            ),
+          }),
       ...(options.realVitest && existsSync(join(directory, 'ran'))
         ? {
             ran: readFileSync(join(directory, 'ran'), 'utf8')

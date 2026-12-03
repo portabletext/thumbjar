@@ -73,7 +73,7 @@ When the first run fails, the action reads its `timing.txt` and runs once more o
 - adb lost the device after boot.
 - Gboard's Japanese keyboard setup failed, or its dictionary never loaded, on a device that was still reachable.
 
-A test failure on a reachable device is never retried, and a retry is never retried. The action fails when its last run failed. Both runs write to the same `out/`, and the artifact is uploaded either way.
+A test failure on a reachable device is never retried, and a retry is never retried. The action fails when its last run failed. Both runs write to the same `out/`, which neither empties, unlike `thumbjar run`, so the artifact holds both runs' evidence and is uploaded either way.
 
 ### The step cap
 
