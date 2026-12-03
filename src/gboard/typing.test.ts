@@ -26,6 +26,7 @@ import {
   openInChrome,
   roleKey,
   runInChrome,
+  shifted,
   unexpectedDigit,
   withStepRecords,
 } from './typing.ts'
@@ -151,6 +152,35 @@ describe(keyboardState.name, () => {
     keys.delete('Clipboard')
 
     expect(keyboardState(keys)).toEqual('other')
+  })
+})
+
+describe(shifted.name, () => {
+  test("reads Gboard's Shift state off its English letter keys: capitals at an empty field, where Gboard capitalises by itself", () => {
+    const keys = fixtureKeys('en-keyboard.xml')
+    const lowercase = new Map(
+      [...keys].map(([label, center]) => [
+        /^[A-Z]$/.test(label) ? label.toLowerCase() : label,
+        center,
+      ]),
+    )
+    const partial = new Map(keys)
+    partial.delete('Q')
+
+    expect([
+      shifted(keys),
+      shifted(lowercase),
+      shifted(partial),
+      shifted(fixtureKeys('en-symbols.xml')),
+    ]).toEqual([true, false, undefined, undefined])
+  })
+
+  test('the Shift key is `key_pos_shift`, labelled `Shift enabled` while the letters show capitals', () => {
+    expect(
+      fixtureNodes('en-keyboard.xml').find(
+        (node) => node.id === 'key_pos_shift',
+      )?.label,
+    ).toEqual('Shift enabled')
   })
 })
 

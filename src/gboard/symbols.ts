@@ -102,13 +102,13 @@ export function keyCharacter(
 
 /**
  * Whether `text` types `character` off the letter layout on `keyboard`: every character but English `a`
- * to `z`, which the letters type.
+ * to `z` and `A` to `Z`, which the letters type, a capital with Shift.
  */
 export function typedOffLetters(
   keyboard: Keyboard,
   character: string,
 ): boolean {
-  return !(keyboard === 'en' && /^[a-z]$/.test(character))
+  return !(keyboard === 'en' && /^[a-zA-Z]$/.test(character))
 }
 
 /**
@@ -130,10 +130,12 @@ export const POPUPS: Record<
  * English opens its symbol layout with `Symbol keyboard`, and `Letter keyboard` closes it. Japanese QWERTY
  * reaches the numeric pad through the ASCII alphabet layout, whose own keys type nothing here. The pad's
  * `記号キーボード` opens the rich symbol panel, the panel's `文字キーボード` leads back to the pad, and the
- * pad's `かな入力キーボード` leads back to romaji. A key in `returns` opens that layout when tapped, as
- * English `Space` does: Gboard returns to the letters by itself after it (the fail dump of a device run
- * shows the letter layout and the page text `- `). Any other layout change after a key is read off the
- * next dump.
+ * pad's `かな入力キーボード` leads back to romaji. A key in `returns` opens that layout when tapped once
+ * another key typed on this visit to the layout, as English `Space` does: Gboard returns to the letters
+ * by itself after `- ` (the fail dump of a device run shows the letter layout and the page text `- `), and
+ * stays on the symbols after a Space it typed first (a device run's fail dump after `Hello ` shows the
+ * symbols), as AOSP's keyboard switcher does. A first Space, and any other layout change after a key, is
+ * read off the next dump.
  */
 export const LAYOUTS: Record<
   Keyboard,
@@ -343,9 +345,25 @@ export async function typeSymbols(
   let layout = 'letters'
   // Whether Gboard was sent to `layout`, so a dump of any other layout is one from before the switch.
   let switched = true
+  let unsettled = false
   // The tab the driver tapped, so a dump of another tab is one from before the switch.
   let tab: string | undefined
+  // Whether a key other than one in `returns` typed since Gboard showed `layout`, after which a key in
+  // `returns` leaves it.
+  let typedHere = false
   const show = async () => {
+    if (unsettled) {
+      unsettled = false
+      let before = await dumpedLayout(device, layouts)
+      for (let dump = 1; dump < LAYOUT_DUMPS; dump++) {
+        await sleep(0.5)
+        const now = await dumpedLayout(device, layouts)
+        if (now !== undefined && now === before) {
+          break
+        }
+        before = now
+      }
+    }
     for (let dump = 0; ; dump++) {
       const shown = await showLayout(device, layouts, layout, switched)
       last = shown.xml
@@ -359,6 +377,9 @@ export async function typeSymbols(
         }
         await sleep(0.5)
         continue
+      }
+      if (shown.layout !== layout) {
+        typedHere = false
       }
       layout = shown.layout
       switched = false
@@ -379,6 +400,7 @@ export async function typeSymbols(
     await device.click(...key.center)
     layout = step!.to
     switched = true
+    typedHere = false
   }
   const typeAll = async () => {
     for (const character of text) {
@@ -412,9 +434,16 @@ export async function typeSymbols(
         if (key !== undefined) {
           await tap(character, key.center)
           const returned = layouts[layout]!.returns?.[key.label]
-          if (returned !== undefined) {
+          if (returned === undefined) {
+            typedHere = true
+          } else if (typedHere) {
             layout = returned
             switched = true
+            typedHere = false
+          } else {
+            // A Space typed first may or may not leave the symbols, and the next dump can still show the page
+            // from before it, so the page is only read once two dumps in a row agree.
+            unsettled = true
           }
           // Paces taps at a typist's speed, as `tapKey` does.
           await sleep(0.4)
@@ -589,5 +618,16 @@ async function showLayout(
   }
   throw new Error(
     `Gboard did not show layout ${pyRepr(layout)} in ${LAYOUT_DUMPS} dumps, labels: ${pyRepr(nodes.map((node) => node.label).slice(0, 80))}`,
+  )
+}
+
+/** The layout one dump of Gboard shows, `undefined` when it shows none the driver knows. */
+async function dumpedLayout(
+  device: Device,
+  layouts: (typeof LAYOUTS)[Keyboard],
+): Promise<string | undefined> {
+  return shownLayout(
+    layouts,
+    packageNodes(await device.dumpHierarchy(), GBOARD),
   )
 }

@@ -33,3 +33,20 @@ test('Scenario: Typing symbols and letters as text', async (context) => {
   // Chrome keeps a space typed into a plain `contenteditable` as a non-breaking one until text follows it.
   expect(run.text?.replaceAll('\u00a0', ' ')).toEqual('# **bold** (x)!')
 })
+
+test('Scenario: Typing Hello. world ABC as text in its case, after a sentence where Gboard capitalises by itself and across consecutive capitals', async (context) => {
+  const run = await runOnDevice(context, {
+    steps: [{type: 'compose', text: 'Hello. world ABC', commit: 'none'}],
+  })
+
+  // Space after `.` leaves the symbol page by itself, and a Space typed first on it does not.
+  expect(run.text?.replaceAll('\u00a0', ' ')).toEqual('Hello. world ABC')
+})
+
+test('Scenario: Typing hello as text at the start of an empty field, where Gboard capitalises by itself', async (context) => {
+  const run = await runOnDevice(context, {
+    steps: [{type: 'compose', text: 'hello', commit: 'none'}],
+  })
+
+  expect(run.text).toEqual('hello')
+})

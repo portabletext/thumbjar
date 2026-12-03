@@ -14,13 +14,13 @@ Reference the action as `@v2`. The `v2` tag moves to every 2.x release, so it al
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 186
+    timeout-minutes: 206
     strategy:
       fail-fast: false
       matrix:
         include:
           - {lang: ja, actionMinutes: 165}
-          - {lang: en, actionMinutes: 141}
+          - {lang: en, actionMinutes: 185}
     steps:
       - uses: actions/checkout@v7
 
@@ -79,7 +79,7 @@ A test failure on a reachable device is never retried, and a retry is never retr
 
 ### The step cap
 
-Composite actions take no `timeout-minutes` of their own, so set it on the step that uses the action. It must cover two runs, the first and the retry, plus the jar fetch, the emulator install and the upload. thumbjar's own workflow budgets 73 minutes per run for `ja` with 4 tests and 61 for `en` with 3, so the step gets 165 and 141 minutes: two runs plus 4 for the jar, 9 for the emulator install, 5 for the upload and 1 for the rest. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure. See [time budgets](#time-budgets) for what one run must cover.
+Composite actions take no `timeout-minutes` of their own, so set it on the step that uses the action. It must cover two runs, the first and the retry, plus the jar fetch, the emulator install and the upload. thumbjar's own workflow budgets 73 minutes per run for `ja` with 4 tests and 83 for `en` with 5, so the step gets 165 and 185 minutes: two runs plus 4 for the jar, 9 for the emulator install, 5 for the upload and 1 for the rest. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure. See [time budgets](#time-budgets) for what one run must cover.
 
 ## The manual job
 

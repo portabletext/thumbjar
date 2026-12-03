@@ -16,11 +16,11 @@ test('Scenario: An English run types on the English layout when Gboard opens on 
   expect(gboardDevice.calls.filter((call) => call.startsWith('tap '))).toEqual([
     'tap field',
     'tap 次の言語',
-    'tap H',
-    'tap E',
-    'tap L',
-    'tap L',
-    'tap O',
+    'tap h',
+    'tap e',
+    'tap l',
+    'tap l',
+    'tap o',
     'tap Space',
   ])
   expect(run.text).toEqual('hello ')

@@ -27,7 +27,7 @@ export type Commit = {candidate: string} | 'space' | 'none'
 /**
  * Tap keys on the keyboard and commit what they composed. `letters` names the keys to tap, one character
  * each, for example the romaji `kyou` on Japanese QWERTY. `text` names the text to compose, which a
- * backend maps to its keys: Gboard's English layout drives lowercase a to z, and on both layouts any other
+ * backend maps to its keys: Gboard's English layout drives a to z in the case given, with Shift, and on both layouts any other
  * character with a key on Gboard's symbol pages, such as `#`, `*`, `(` and ` `, is typed on them: the
  * English symbols, or Japanese's number pad and the tabs of its `記号キーボード` panel. A character without a
  * key there fails the step, and the step still ends on the letter layout. Japanese QWERTY drives no letter of
@@ -35,8 +35,8 @@ export type Commit = {candidate: string} | 'space' | 'none'
  *
  * `letters` names keys, not the text they type. Gboard names a letter key by its lowercase letter a to z
  * on both layouts, and a case with any other character is unsupported, a capital included: whether a
- * key types a capital is Gboard's to decide, by auto-capitalisation or its Shift state, which
- * `runOnDevice` does not drive yet. `letters: 'k'` taps the K key whether Gboard shows it as `k` or `K`.
+ * key named in `letters` types a capital is Gboard's to decide, by auto-capitalisation or its Shift state.
+ * `letters: 'k'` taps the K key whether Gboard shows it as `k` or `K`. Use `text` for exact case.
  *
  * @public
  */

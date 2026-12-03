@@ -24,19 +24,19 @@ jobs:
   android:
     name: Android (${{ matrix.lang }})
     runs-on: ubuntu-latest
-    # The `ja` row's action cap plus room for the steps before it.
-    timeout-minutes: 186
+    # The `en` row's action cap plus room for the steps before it.
+    timeout-minutes: 206
 
     strategy:
       fail-fast: false
       matrix:
         # A run's cap covers `runStepWorstSeconds` from `thumbjar/vitest` for the row's file: 73 minutes for
-        # `ja` with 4 tests (71 worst) and 61 for `en` with 3 (59 worst). Composite steps take no cap of their own,
+        # `ja` with 4 tests (71 worst) and 83 for `en` with 5 (81 worst). Composite steps take no cap of their own,
         # so `actionMinutes` covers two runs, as with a retry, plus 4 for the jar, 9 for the emulator install, 5 for
         # the upload and 1 for the rest.
         include:
           - {lang: ja, actionMinutes: 165}
-          - {lang: en, actionMinutes: 141}
+          - {lang: en, actionMinutes: 185}
 
     steps:
       - uses: actions/checkout@v7

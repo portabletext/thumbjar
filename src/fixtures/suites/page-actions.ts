@@ -127,7 +127,7 @@ test('Scenario: A page-owned load runs after the field has focus and the typing 
       'open chrome',
       'attempt 1',
       'tap field',
-      'tap A',
+      'tap a',
       'force-stop chrome',
     ],
     steps: [
@@ -147,7 +147,7 @@ test('Scenario: A page-owned load runs after the field has focus and the typing 
         selectionAfter: {anchor: 4, focus: 4},
         focusedAfter: true,
         events: [],
-        keys: ['A'],
+        keys: ['a'],
       },
     ],
     text: 'fooa',
