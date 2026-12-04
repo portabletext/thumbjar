@@ -1,6 +1,6 @@
 // The uiautomator2 server jar's download into the calling package's cache and its hash check.
-// `u2-jar.json` pins the URL and the hash, and the Android IME workflow keys its cache of the jar on
-// that file.
+// `u2-jar.json` pins the URL and the hash. `thumbjar setup` fetches it, and the driver fetches it on first use
+// when setup has not.
 
 import {createHash} from 'node:crypto'
 import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'

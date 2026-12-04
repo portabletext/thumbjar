@@ -14,13 +14,14 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, expect, test, vi} from 'vitest'
 import {hangingLauncher} from '../process.test-support.ts'
-import {systemImagePath} from '../run/sdk-cache.ts'
+import type {KvmAccess} from './kvm.ts'
 import {AVD, setup} from './setup.ts'
 
 vi.setConfig({testTimeout: 30_000})
 
 const PINNED = 'Pkg.Revision=37.2.12\nPkg.Path=emulator\nPkg.BuildId=16428233\n'
 const IMAGE = 'system-images;android-36;google_apis_playstore;x86_64'
+const JAR = '/project/node_modules/.cache/thumbjar/u2.jar'
 /** The `package.xml` that registers the pinned emulator with the SDK, as setup writes it. */
 const REGISTERED =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ns2:repository xmlns:ns2="http://schemas.android.com/repository/android/common/02" xmlns:ns5="http://schemas.android.com/repository/android/generic/02"><localPackage path="emulator" obsolete="false"><type-details xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="ns5:genericDetailsType"/><revision><major>37</major><minor>2</minor><micro>12</micro></revision><display-name>Android Emulator</display-name></localPackage></ns2:repository>\n'
@@ -160,6 +161,10 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
 
   const stdout: string[] = []
   const stderr: string[] = []
+  /** What /dev/kvm answers in turn, then `usable`. */
+  const kvmAccess: KvmAccess[] = []
+  /** What each fetch of the jar gives in turn, then the jar already in place. */
+  const jar: ({path: string; downloaded: boolean} | Error)[] = []
   const run = (
     options: {
       api?: string
@@ -167,11 +172,25 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
       arch?: string
       sdkmanagerSeconds?: number
       avdmanagerSeconds?: number
+      withKvm?: boolean
     } = {},
   ) =>
     setup(
-      {api: options.api ?? '36'},
+      {api: options.api ?? '36', withKvm: options.withKvm ?? false},
       {
+        kvmAccess: () => kvmAccess.shift() ?? 'usable',
+        sudo: (args) => {
+          writeFileSync(calls, `sudo ${args.join(' ')}\n`, {flag: 'a'})
+          return Promise.resolve({status: 0, stderr: ''})
+        },
+        jar: () => {
+          writeFileSync(calls, 'jar\n', {flag: 'a'})
+          const next = jar.shift() ?? {path: JAR, downloaded: false}
+          return next instanceof Error
+            ? Promise.reject(next)
+            : Promise.resolve(next)
+        },
+        jarRetrySeconds: 0,
         platform: options.platform ?? 'linux',
         arch: options.arch ?? 'x64',
         ...(options.sdkmanagerSeconds === undefined
@@ -200,6 +219,8 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
     home,
     avds,
     run,
+    kvmAccess,
+    jar,
     stdout: () => stdout.splice(0).join(''),
     stderr: () => stderr.splice(0).join(''),
     calls: () => {
@@ -222,37 +243,22 @@ test('with everything present it prints a ✓ for each item and installs nothing
   })
 
   expect(await f.run()).toEqual(0)
-  expect(f.calls()).toEqual(['java -version'])
+  expect(f.calls()).toEqual(['java -version', 'jar'])
   expect(f.stdout()).toEqual(
     [
       '✓ Java 21',
       `✓ sdkmanager ${f.sdk}/cmdline-tools/latest/bin/sdkmanager`,
       `✓ avdmanager ${f.sdk}/cmdline-tools/latest/bin/avdmanager`,
+      '✓ /dev/kvm',
       '✓ platform-tools',
       `✓ ${IMAGE}`,
       '✓ emulator 37.2.12 (build 16428233)',
       `✓ AVD thumbjar (${IMAGE})`,
+      `✓ uiautomator2 server jar ${JAR}`,
       '',
     ].join('\n'),
   )
   expect(f.stderr()).toEqual('')
-})
-
-test("keeps the system image the Android action restored from its cache at the cache's path, and installs only what is missing", async () => {
-  const f = fixture()
-  // What a restore leaves: the image directory the cache key's path names, and nothing else of the SDK.
-  const restored = join(f.sdk, systemImagePath('36'))
-  mkdirSync(restored, {recursive: true})
-  writeFileSync(join(restored, 'system.img'), 'restored')
-
-  expect(await f.run()).toEqual(0)
-  expect({
-    sdkmanager: f.calls().filter((line) => line.startsWith('sdkmanager')),
-    image: readFileSync(join(restored, 'system.img'), 'utf8'),
-  }).toEqual({
-    sdkmanager: [`sdkmanager --sdk_root=${f.sdk} platform-tools`],
-    image: 'restored',
-  })
 })
 
 test('with everything missing it installs the packages, then the pinned emulator, then creates the AVD, and a second run changes nothing', async () => {
@@ -264,12 +270,14 @@ test('with everything missing it installs the packages, then the pinned emulator
     `sdkmanager --sdk_root=${f.sdk} platform-tools ${IMAGE}`,
     'install-emulator 16428233 https://dl.google.com/android/repository/emulator-linux_x64-16428233.zip',
     `avdmanager create avd --name thumbjar --package ${IMAGE} --device pixel_6 < "no\\n"`,
+    'jar',
   ])
   expect(f.stdout()).toEqual(
     [
       '✓ Java 21',
       `✓ sdkmanager ${f.sdk}/cmdline-tools/latest/bin/sdkmanager`,
       `✓ avdmanager ${f.sdk}/cmdline-tools/latest/bin/avdmanager`,
+      '✓ /dev/kvm',
       `Installing platform-tools and ${IMAGE} with sdkmanager`,
       'done',
       '✓ platform-tools',
@@ -278,6 +286,7 @@ test('with everything missing it installs the packages, then the pinned emulator
       '✓ emulator 37.2.12 (build 16428233)',
       'Creating AVD thumbjar: pixel_6, 4096 MB RAM, 4 cores',
       `✓ AVD thumbjar (${IMAGE})`,
+      `✓ uiautomator2 server jar ${JAR}`,
       '',
     ].join('\n'),
   )
@@ -297,16 +306,18 @@ test('with everything missing it installs the packages, then the pinned emulator
   const config = f.config()
 
   expect(await f.run()).toEqual(0)
-  expect(f.calls()).toEqual(['java -version'])
+  expect(f.calls()).toEqual(['java -version', 'jar'])
   expect(f.stdout()).toEqual(
     [
       '✓ Java 21',
       `✓ sdkmanager ${f.sdk}/cmdline-tools/latest/bin/sdkmanager`,
       `✓ avdmanager ${f.sdk}/cmdline-tools/latest/bin/avdmanager`,
+      '✓ /dev/kvm',
       '✓ platform-tools',
       `✓ ${IMAGE}`,
       '✓ emulator 37.2.12 (build 16428233)',
       `✓ AVD thumbjar (${IMAGE})`,
+      `✓ uiautomator2 server jar ${JAR}`,
       '',
     ].join('\n'),
   )
@@ -356,6 +367,7 @@ test('registers a pinned emulator already in place that has no package.xml and c
   expect(f.calls()).toEqual([
     'java -version',
     `avdmanager create avd --name thumbjar --package ${IMAGE} --device pixel_6 < "no\\n"`,
+    'jar',
   ])
   expect(f.stdout()).toContain(
     '✓ emulator 37.2.12 (build 16428233)\nCreating AVD thumbjar: pixel_6, 4096 MB RAM, 4 cores\n',
@@ -385,6 +397,7 @@ test('installs the arm64-v8a image and the macOS arm64 emulator on a Mac', async
     `sdkmanager --sdk_root=${f.sdk} platform-tools system-images;android-36;google_apis_playstore;arm64-v8a`,
     'install-emulator 16428233 https://dl.google.com/android/repository/emulator-darwin_aarch64-16428233.zip',
     'avdmanager create avd --name thumbjar --package system-images;android-36;google_apis_playstore;arm64-v8a --device pixel_6 < "no\\n"',
+    'jar',
   ])
 })
 
@@ -396,6 +409,7 @@ test('--api picks the image and the AVD is created on it', async () => {
     'java -version',
     `sdkmanager --sdk_root=${f.sdk} system-images;android-35;google_apis_playstore;x86_64`,
     'avdmanager create avd --name thumbjar --package system-images;android-35;google_apis_playstore;x86_64 --device pixel_6 < "no\\n"',
+    'jar',
   ])
   expect(f.config()).toContain(
     'image.sysdir.1=system-images/android-35/google_apis_playstore/x86_64/\n',
@@ -665,5 +679,131 @@ test('reports an sdkmanager SIGKILLed by something else as exiting, not as runni
   expect(await f.run()).toEqual(1)
   expect(f.stderr()).toEqual(
     `✗ sdkmanager exited with 137, and ${f.sdk} still lacks platform-tools. Its output above says why.\n`,
+  )
+})
+
+test('fails before installing anything, with the other missing prerequisites, when /dev/kvm is not usable and --with-kvm is not given', async () => {
+  const f = fixture({java: false})
+  f.kvmAccess.push('denied')
+
+  expect(await f.run()).toEqual(1)
+  expect(f.calls()).toEqual([])
+  const stderr = f.stderr()
+  expect(stderr).toContain(
+    '✗ /dev/kvm is not readable and writable by this user, so the emulator cannot use KVM. Run thumbjar setup --with-kvm to let every user open it, or run:\n',
+  )
+  expect(stderr).toContain('✗ Java 17 or later is missing')
+  expect(existsSync(join(f.sdk, 'platform-tools'))).toEqual(false)
+})
+
+test('with --with-kvm, lets every user open /dev/kvm with sudo before installing anything, then sets up as usual', async () => {
+  const f = fixture({installed: true})
+  f.kvmAccess.push('denied', 'usable')
+
+  expect(await f.run({withKvm: true})).toEqual(0)
+  expect(f.calls()).toEqual([
+    'java -version',
+    'sudo -n tee /etc/udev/rules.d/99-kvm4all.rules',
+    'sudo -n udevadm control --reload-rules',
+    'sudo -n udevadm trigger --name-match=kvm',
+    `avdmanager create avd --name thumbjar --package ${IMAGE} --device pixel_6 < "no\\n"`,
+    'jar',
+  ])
+  expect(f.stdout()).toContain(
+    '✓ /dev/kvm, readable and writable by every user through /etc/udev/rules.d/99-kvm4all.rules\n✓ platform-tools\n',
+  )
+})
+
+test('on macOS, --with-kvm notes it does nothing, and /dev/kvm is not checked', async () => {
+  const f = fixture()
+  f.kvmAccess.push('missing')
+
+  expect(
+    await f.run({platform: 'darwin', arch: 'arm64', withKvm: true}),
+  ).toEqual(0)
+  const stdout = f.stdout()
+  expect(stdout).toContain(
+    'avdmanager\n--with-kvm does nothing on macOS, where the emulator uses Hypervisor.framework, not /dev/kvm.\nInstalling',
+  )
+  expect(stdout).not.toContain('✓ /dev/kvm')
+})
+
+test('fetches the uiautomator2 server jar last, saying when it downloaded it rather than found it in place', async () => {
+  const f = fixture({installed: true})
+  f.jar.push({path: JAR, downloaded: true})
+
+  expect(await f.run()).toEqual(0)
+  expect(f.stdout()).toContain(
+    `✓ AVD thumbjar (${IMAGE})\n✓ uiautomator2 server jar ${JAR}, downloaded\n`,
+  )
+})
+
+test('retries a failed jar download twice, logging each failure, and fails naming the last after three', async () => {
+  const f = fixture({installed: true})
+  f.jar.push(
+    new Error(
+      'u2.jar download failed: 504 Gateway Timeout from https://github.com/x',
+    ),
+    {
+      path: JAR,
+      downloaded: true,
+    },
+  )
+
+  expect(await f.run()).toEqual(0)
+  expect(f.calls().filter((line) => line === 'jar')).toEqual(['jar', 'jar'])
+  expect(f.stdout()).toContain(
+    'u2.jar download failed (1): Error: u2.jar download failed: 504 Gateway Timeout from https://github.com/x, retrying\n',
+  )
+
+  f.jar.push(
+    new Error('a'),
+    new Error('b'),
+    new Error('u2.jar sha256 abc, expected def'),
+  )
+  expect(await f.run()).toEqual(1)
+  expect(f.calls().filter((line) => line === 'jar')).toEqual([
+    'jar',
+    'jar',
+    'jar',
+  ])
+  expect(f.stderr()).toEqual(
+    '✗ The uiautomator2 server jar did not download after 3 tries: Error: u2.jar sha256 abc, expected def\n',
+  )
+})
+
+test('does not fetch the jar when an earlier stage failed', async () => {
+  const f = fixture({
+    installed: true,
+    avd: 'system-images/android-35/google_apis_playstore/x86_64/',
+  })
+
+  expect(await f.run()).toEqual(1)
+  expect(f.calls()).toEqual(['java -version'])
+})
+
+test('fails naming the build it found when the install leaves another emulator build in place', async () => {
+  const f = fixture({installed: true})
+  writeFileSync(
+    join(f.sdk, 'emulator', 'source.properties'),
+    'Pkg.Revision=37.4.2\nPkg.BuildId=16982698\n',
+  )
+
+  expect(
+    await setup(
+      {api: '36', withKvm: false},
+      {
+        platform: 'linux',
+        arch: 'x64',
+        kvmAccess: () => 'usable',
+        installEmulator: () => Promise.resolve(),
+        stdout: () => {},
+        stderr: (text) =>
+          writeFileSync(join(f.sdk, 'stderr'), text, {flag: 'a'}),
+      },
+    ),
+  ).toEqual(1)
+  expect(readFileSync(join(f.sdk, 'stderr'), 'utf8')).toEqual(
+    `✗ ${f.sdk}/emulator after installing it: the emulator is build 16982698 (version 37.4.2), not the pinned build 16428233.\n`,
   )
 })

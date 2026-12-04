@@ -228,14 +228,14 @@ export const RUN_SERVER_KILL_SECONDS = 0
 /** One download of the uiautomator2 server jar, its body included. The slowest seen on CI took 16. */
 export const U2_JAR_ATTEMPT_SECONDS = 45
 
-/** The downloads `thumbjar fetch-u2-jar` tries. */
+/** The downloads `thumbjar setup` tries for the jar. */
 export const U2_JAR_ATTEMPTS = 3
 
 /** The wait before the next download. The host's 504s come several in a row, so a retry waits past them. */
 export const U2_JAR_RETRY_SECONDS = 15
 
 /**
- * The longest `thumbjar fetch-u2-jar` runs: every download times out, with the waits between them.
+ * The longest `thumbjar setup`'s jar stage runs: every download times out, with the waits between them.
  *
  * @internal
  */

@@ -144,7 +144,7 @@ describe(prepWorstSeconds.name, () => {
   })
 })
 
-describe('`thumbjar fetch-u2-jar`', () => {
+describe("`thumbjar setup`'s jar stage", () => {
   test('is bounded at three downloads of 45 seconds, 15 apart, 165 seconds', () => {
     expect({
       attempts: U2_JAR_ATTEMPTS,

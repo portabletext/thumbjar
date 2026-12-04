@@ -1,10 +1,8 @@
 #!/usr/bin/env node
-// The `thumbjar` command. `run` boots the `thumbjar` AVD when no device is running and closes it after; the other
-// device commands run against one that is booted. `setup`, `serve`, `fetch-u2-jar` and the `ci android` commands
-// need no device.
+// The `thumbjar` command. `run` boots the `thumbjar` AVD when no device is running and closes it after; `prepare` runs
+// against one that is booted. `setup` and `serve` need no device.
 
-import {existsSync, readFileSync} from 'node:fs'
-import {join, resolve} from 'node:path'
+import {resolve} from 'node:path'
 import {parseArgs} from 'node:util'
 import {localhostPort} from './device/page-url.ts'
 
@@ -14,22 +12,20 @@ const USAGE = `Usage:
       prepare the device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
       Vitest root. The device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
       that AVD booted for the run and closed when it ends.
-  thumbjar setup [--api 36]
-      Check for Java 17+ and the Android SDK command-line tools, install the pinned emulator, platform-tools
-      and the API <api> Play Store system image for this host's CPU, and create the thumbjar AVD that thumbjar run
-      boots, then check adb and emulator are on PATH. Anything already in place is left as it is. Runs on macOS arm64
-      and Linux x86_64.
+  thumbjar setup [--api 36] [--with-kvm]
+      Check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open, install
+      the pinned emulator, platform-tools and the API <api> Play Store system image for this host's CPU, create the
+      thumbjar AVD that thumbjar run boots and fetch the uiautomator2 server jar. Anything already in place is left
+      as it is. With --with-kvm on Linux, when this user cannot open /dev/kvm, install a udev rule with sudo -n that
+      lets every user open it. Runs on macOS arm64 and Linux x86_64.
   thumbjar serve <dir> [--port 8765]
       Serve a built page directory over HTTP, one log line per request.
 
-The other commands, \`fetch-u2-jar\`, \`prepare\` and \`ci android ...\`, are what \`thumbjar run\` and the Android
-GitHub action call internally. They are not for direct use and may change in any release.`
+The other command, \`prepare\`, is what \`thumbjar run\` calls internally. It is not for direct use and may
+change in any release.`
 
-// The internal commands:
+// The internal command:
 //
-// fetch-u2-jar
-//     Download the uiautomator2 server jar unless the calling package's cache already holds it with its pinned
-//     hash, and check its hash before the emulator boots.
 // prepare --keyboard ja|en --page-url <url> [--out-dir out] [--booted <epoch seconds>] [--reused]
 //     Prepare a booted emulator: keep Play Store from updating apps, wait out the post-boot ANR storm, set up
 //     Chrome and Gboard, add the Japanese layout for `--keyboard ja` and wait until Gboard has loaded its Japanese
@@ -37,26 +33,13 @@ GitHub action call internally. They are not for direct use and may change in any
 //     without it, check that <url> answers and reverse its port to the device when it is on localhost. With
 //     --reused, for an emulator that was already running with Japanese set up, it restarts Gboard and waits for
 //     the load that restart logs, since the boot's own may have left the log long ago.
-// ci android artifact <file> [--config vitest.config.ts] --api <level> --attempt <n>
-//     Print the `name` and `path` outputs for uploading the run's out directory:
-//     `thumbjar-android-<file>-api<level>-<n>`, with each character an artifact name cannot hold replaced by `-`.
-// ci android sdk-cache-key --api <level>
-//     Read `sdkmanager --list` from stdin and print the `key` and `path` outputs for caching the system image under
-//     $ANDROID_HOME, keyed by the revision `sdkmanager` would install now. Print nothing when the list has no such
-//     image or the SDK already holds one, so the action skips the cache.
-// ci android check-emulator [--build <id>]
-//     Exit 1 unless $ANDROID_HOME/emulator/source.properties names emulator build <id>, by default the build this
-//     thumbjar pins, the one `thumbjar setup` installs.
 
-// The port `thumbjar run` serves the page on without --port, which the Android action's run never passes. Its artifact
-// step reads the config with this port, in the environment the run read it in.
+// The port `thumbjar run` serves the page on without --port.
 const RUN_PORT = '8765'
 
 const [command, ...rest] = process.argv.slice(2)
 
-if (command === 'fetch-u2-jar') {
-  await import('./prepare/fetch-u2-jar.ts')
-} else if (command === 'serve') {
+if (command === 'serve') {
   const {values, positionals} = parseArgs({
     args: rest,
     allowPositionals: true,
@@ -71,13 +54,19 @@ if (command === 'fetch-u2-jar') {
   const {values, positionals} = parseArgs({
     args: rest,
     allowPositionals: true,
-    options: {api: {type: 'string', default: '36'}},
+    options: {
+      'api': {type: 'string', default: '36'},
+      'with-kvm': {type: 'boolean', default: false},
+    },
   })
   if (positionals.length !== 0 || !/^\d+$/.test(values.api)) {
     usage()
   }
   const {setup} = await import('./setup/setup.ts')
-  process.exitCode = await setup({api: values.api})
+  process.exitCode = await setup({
+    api: values.api,
+    withKvm: values['with-kvm'],
+  })
 } else if (command === 'run') {
   process.exitCode = await runCommand(rest)
 } else if (command === 'prepare') {
@@ -107,99 +96,6 @@ if (command === 'fetch-u2-jar') {
     booted: Number(values.booted ?? Math.floor(Date.now() / 1000)),
     ...(values.reused ? {reused: true} : {}),
   })
-} else if (
-  command === 'ci' &&
-  rest[0] === 'android' &&
-  rest[1] === 'artifact'
-) {
-  const {values, positionals} = parseArgs({
-    args: rest.slice(2),
-    allowPositionals: true,
-    options: {
-      config: {type: 'string', default: 'vitest.config.ts'},
-      api: {type: 'string'},
-      attempt: {type: 'string'},
-    },
-  })
-  if (
-    positionals.length !== 1 ||
-    values.api === undefined ||
-    !/^\d+$/.test(values.api) ||
-    values.attempt === undefined ||
-    !/^\d+$/.test(values.attempt)
-  ) {
-    usage()
-  }
-  const {outDirectory} = await import('./run/run.ts')
-  const out = await outDirectory(values.config, RUN_PORT)
-  // upload-artifact rejects these in a name.
-  const file = positionals[0]!.replaceAll(/[":<>|*?\r\n\\/]/g, '-')
-  process.stdout.write(
-    `name=thumbjar-android-${file}-api${values.api}-${values.attempt}\npath=${out}\n`,
-  )
-} else if (
-  command === 'ci' &&
-  rest[0] === 'android' &&
-  rest[1] === 'sdk-cache-key'
-) {
-  const {values} = parseArgs({
-    args: rest.slice(2),
-    options: {api: {type: 'string'}},
-  })
-  const sdk = process.env.ANDROID_HOME
-  if (values.api === undefined || !/^\d+$/.test(values.api) || !sdk) {
-    usage()
-  }
-  const {sdkCacheKey, systemImagePath} = await import('./run/sdk-cache.ts')
-  const key = sdkCacheKey(
-    readFileSync(0, 'utf8'),
-    values.api,
-    process.env.RUNNER_OS ?? process.platform,
-  )
-  const path = join(sdk, systemImagePath(values.api))
-  if (key === undefined) {
-    console.error(
-      `SDK_CACHE: \`sdkmanager --list\` lists no ${systemImagePath(values.api)} image, skipping the cache`,
-    )
-  } else if (existsSync(path)) {
-    // A restore would overwrite the image the runner image ships.
-    console.error(`SDK_CACHE: the SDK already has ${path}, skipping the cache`)
-  } else {
-    process.stdout.write(`key=${key}\npath=${path}\n`)
-  }
-} else if (
-  command === 'ci' &&
-  rest[0] === 'android' &&
-  rest[1] === 'check-emulator'
-) {
-  const {values} = parseArgs({
-    args: rest.slice(2),
-    options: {build: {type: 'string'}},
-  })
-  const sdk = process.env.ANDROID_HOME
-  if ((values.build !== undefined && !/^\d+$/.test(values.build)) || !sdk) {
-    usage()
-  }
-  const [{emulatorMismatch}, {emulatorPin}] = await Promise.all([
-    import('./run/emulator-check.ts'),
-    import('./setup/install-emulator.mjs'),
-  ])
-  // The build this thumbjar pins, the one `thumbjar setup` installs, unless one is given.
-  const build =
-    values.build ?? emulatorPin(process.platform, process.arch).build
-  const properties = join(sdk, 'emulator', 'source.properties')
-  const mismatch = emulatorMismatch(
-    existsSync(properties) ? readFileSync(properties, 'utf8') : undefined,
-    build,
-  )
-  if (mismatch === undefined) {
-    process.stdout.write(
-      `EMULATOR_CHECKED: ${properties} names the pinned build ${build}\n`,
-    )
-  } else {
-    process.stdout.write(`EMULATOR_NOT_PINNED: ${mismatch}\n`)
-    process.exitCode = 1
-  }
 } else {
   usage()
 }

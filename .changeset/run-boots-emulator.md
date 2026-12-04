@@ -15,5 +15,4 @@ cannot be stopped, it says so and exits with 1.
 
 If you start the emulator yourself, set `ANDROID_SERIAL` or name its
 AVD `thumbjar` so that `thumbjar run` uses it. With
-reactivecircus/android-emulator-runner, add `avd-name: thumbjar`. The
-thumbjar Android action is unchanged and needs nothing.
+reactivecircus/android-emulator-runner, add `avd-name: thumbjar`.

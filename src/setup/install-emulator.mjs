@@ -1,4 +1,4 @@
-// The pinned emulator's install, which `thumbjar setup` runs, the Android action's setup among them. `emulator-pin.json`
+// The pinned emulator's install, which `thumbjar setup` runs, on a CI runner as anywhere else. `emulator-pin.json`
 // beside it pins the emulator build and, for each host it has an archive for, the archive's URL, size and SHA-256.
 //
 // The archive is streamed to a private file, unpacked only once its size and SHA-256 match the pin, and swapped in for
