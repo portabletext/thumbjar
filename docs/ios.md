@@ -38,11 +38,10 @@ The iOS backend drives compose steps with lowercase `a` to `z` in `letters`, com
 
 Page steps run as on Android (see [cases.md](cases.md#page-steps)). The driver starts the action in Safari's page over WebDriver and waits up to 10 seconds for it to settle. An unknown action or a handler that throws is a page exception.
 
-Enter steps tap the keyboard's Return key, wait 1.5 seconds as on Android, and record what the page did: its text, selection, focus, state and events. The step doesn't require any particular event, so a field or editor that ignores or prevents Return still passes the step, and the case's assertions decide whether the result is right.
+Enter steps tap the keyboard's Return key, wait 1.5 seconds as on Android, and record what the page did: its text, selection, focus, state and events. The step doesn't require any particular event, so a field or editor that ignores or prevents Return still passes the step, and the case's assertions decide whether the result is right. Backspace steps tap the keyboard's Delete key `times` times, once by default, and record the page the same way.
 
 These skip the whole test before a session opens.
 
-- `backspace` steps.
 - Compose steps with `text`.
 - `commit: 'none'`.
 - Candidates on English. Autocorrect and QuickType never appeared on the iOS Simulator.

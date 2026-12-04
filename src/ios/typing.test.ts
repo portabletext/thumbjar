@@ -30,6 +30,10 @@ const device = vi.hoisted(() => ({
   returnText: '\n',
   /** Replaces the Return key's default events and text when set. */
   onReturn: undefined as (() => void) | undefined,
+  /** The events the page records when the keyboard's Delete key is tapped. */
+  deleteEvents: [] as PageEvent[],
+  /** Replaces the Delete key's default effect and events when set. */
+  onDelete: undefined as (() => void) | undefined,
   keyboard: 'ja',
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
@@ -78,6 +82,11 @@ beforeEach(() => {
   ]
   device.returnText = '\n'
   device.onReturn = undefined
+  device.deleteEvents = [
+    {type: 'beforeinput', inputType: 'deleteContentBackward'},
+    {type: 'input', inputType: 'deleteContentBackward'},
+  ]
+  device.onDelete = undefined
   device.keyboard = 'ja'
   device.window = {__state: () => ({}), __field: () => ({})}
   device.outcomePolls = []
@@ -114,6 +123,23 @@ beforeEach(() => {
           device.text += device.returnText
         }
         device.events.push(...device.returnEvents)
+        return
+      }
+      if (name === 'delete') {
+        if (device.onDelete) {
+          device.onDelete()
+          return
+        }
+        // A prevented `beforeinput` keeps Delete from removing a character, as in a browser.
+        if (
+          !device.deleteEvents.some(
+            (event) =>
+              event.type === 'beforeinput' && event.defaultPrevented === true,
+          )
+        ) {
+          device.text = [...device.text].slice(0, -1).join('')
+        }
+        device.events.push(...device.deleteEvents)
         return
       }
       device.text += name
@@ -233,7 +259,6 @@ function safariError<T extends Error>(error: T, at: string): T {
 test('skips the whole case before opening a session when a later step is unsupported', async (context) => {
   device.keyboard = 'en'
   for (const step of [
-    {type: 'backspace'},
     {type: 'compose', text: 'foo'},
     {type: 'compose', letters: 'foo', commit: 'none'},
     {type: 'compose', letters: 'F'},
@@ -1205,7 +1230,7 @@ test('aborting while the Return tap is in flight ends the enter step without wai
   }).toEqual({cause: reason, taps: ['Return'], endedAfter: 0})
 })
 
-test('runs cases with enter steps on the simulator, and still skips backspace', () => {
+test('runs cases with enter and backspace steps on the simulator', () => {
   const note = (steps: Step[]) =>
     simulatorUnsupportedNote({
       url: 'http://localhost:8765/editor.html',
@@ -1219,8 +1244,192 @@ test('runs cases with enter steps on the simulator, and still skips backspace', 
       {type: 'enter'},
     ]),
     backspace: note([{type: 'enter'}, {type: 'backspace'}]),
-  }).toEqual({
-    enter: undefined,
-    backspace: 'step 2 (backspace): iOS simulator does not support backspace',
+  }).toEqual({enter: undefined, backspace: undefined})
+})
+
+test('skips a backspace step whose times is not a positive integer, as on Android', () => {
+  const note = (times: number) =>
+    simulatorUnsupportedNote({
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [{type: 'backspace', times}],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    })
+  expect([0, -1, 1.5, Infinity].map(note)).toEqual([
+    'step 1 (backspace): `times` is 0, not a positive integer',
+    'step 1 (backspace): `times` is -1, not a positive integer',
+    'step 1 (backspace): `times` is 1.5, not a positive integer',
+    'step 1 (backspace): `times` is Infinity, not a positive integer',
+  ])
+})
+
+test('a backspace step with no times taps Delete once and records the removed character', async (context) => {
+  device.keyboard = 'en'
+  device.text = 'foo'
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'backspace'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
   })
+  expect(device.taps).toEqual(['delete'])
+  expect(run.steps).toEqual([
+    {
+      type: 'backspace',
+      status: 'done',
+      textAfter: 'fo',
+      selectionAfter: {anchor: 2, focus: 2},
+      focusedAfter: true,
+      stateAfter: {foo: 'bar'},
+      events: [
+        {type: 'beforeinput', inputType: 'deleteContentBackward'},
+        {type: 'input', inputType: 'deleteContentBackward'},
+      ],
+      keys: ['delete'],
+    },
+  ])
+})
+
+test('a backspace step with `times` taps Delete that many times and records the deleted characters', async (context) => {
+  device.keyboard = 'en'
+  device.text = 'foobar'
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'backspace', times: 3}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(device.taps).toEqual(['delete', 'delete', 'delete'])
+  expect(run.steps[0]).toEqual({
+    type: 'backspace',
+    status: 'done',
+    textAfter: 'foo',
+    selectionAfter: {anchor: 3, focus: 3},
+    focusedAfter: true,
+    stateAfter: {foo: 'bar'},
+    events: [
+      {type: 'beforeinput', inputType: 'deleteContentBackward'},
+      {type: 'input', inputType: 'deleteContentBackward'},
+      {type: 'beforeinput', inputType: 'deleteContentBackward'},
+      {type: 'input', inputType: 'deleteContentBackward'},
+      {type: 'beforeinput', inputType: 'deleteContentBackward'},
+      {type: 'input', inputType: 'deleteContentBackward'},
+    ],
+    keys: ['delete', 'delete', 'delete'],
+  })
+})
+
+test('a backspace step settles once after the last tap for 1.5 seconds', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  device.text = 'foo'
+  const tappedAt: number[] = []
+  device.onDelete = () => {
+    tappedAt.push(Date.now())
+  }
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'backspace', times: 2}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).then((run) => ({run, at: Date.now()}))
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {at} = await ended
+  expect({
+    taps: device.taps,
+    gaps: tappedAt.slice(1).map((time, index) => time - tappedAt[index]!),
+    settledAfterLast: at - tappedAt.at(-1)!,
+  }).toEqual({
+    taps: ['delete', 'delete'],
+    gaps: [0],
+    settledAfterLast: 1500,
+  })
+})
+
+test('a backspace step on the Japanese keyboard taps the Delete key once per times', async (context) => {
+  device.text = 'あ'
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja',
+    steps: [{type: 'backspace'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(device.taps).toEqual(['delete'])
+  expect(
+    run.steps.map(({type, status, keys}) => ({type, status, keys})),
+  ).toEqual([{type: 'backspace', status: 'done', keys: ['delete']}])
+})
+
+test('aborting during a backspace step stops its settle at once with the abort reason, and taps nothing more', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  device.text = 'foo'
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 5000ms.')
+  let tappedAt = 0
+  device.onDelete = () => {
+    tappedAt = Date.now()
+    setTimeout(() => controller.abort(reason), 250)
+  }
+  const ended = runOnSimulator(
+    {...context, signal: controller.signal},
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [
+        {type: 'backspace'},
+        {type: 'compose', letters: 'foo', commit: 'space'},
+      ],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    },
+  ).then(
+    () => {
+      throw new Error('the backspace step passed')
+    },
+    (thrown: Error) => ({error: thrown, at: Date.now()}),
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {error, at} = await ended
+  expect({
+    cause: error.cause,
+    taps: device.taps,
+    endedAfter: at - tappedAt,
+  }).toEqual({cause: reason, taps: ['delete'], endedAfter: 250})
+})
+
+test('aborting while a Delete tap is in flight ends the backspace step without tapping again or settling', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  device.text = 'foo'
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 5000ms.')
+  let tappedAt = 0
+  device.onDelete = () => {
+    tappedAt = Date.now()
+    controller.abort(reason)
+  }
+  const ended = runOnSimulator(
+    {...context, signal: controller.signal},
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [
+        {type: 'backspace', times: 3},
+        {type: 'compose', letters: 'foo', commit: 'space'},
+      ],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    },
+  ).then(
+    () => {
+      throw new Error('the backspace step passed')
+    },
+    (thrown: Error) => ({error: thrown, at: Date.now()}),
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {error, at} = await ended
+  expect({
+    cause: error.cause,
+    taps: device.taps,
+    endedAfter: at - tappedAt,
+  }).toEqual({cause: reason, taps: ['delete'], endedAfter: 0})
 })
