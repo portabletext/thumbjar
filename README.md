@@ -1,4 +1,4 @@
-<img src="assets/logo-64.svg" alt="thumbjar" width="64" height="64">
+<img src="assets/logo.png" alt="thumbjar: a thumb in a jar" width="96">
 
 # thumbjar
 
