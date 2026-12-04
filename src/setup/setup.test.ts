@@ -13,6 +13,7 @@ import {
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, expect, test, vi} from 'vitest'
+import {hangingLauncher} from '../process.test-support.ts'
 import {systemImagePath} from '../run/sdk-cache.ts'
 import {AVD, setup} from './setup.ts'
 
@@ -160,13 +161,25 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
   const stdout: string[] = []
   const stderr: string[] = []
   const run = (
-    options: {api?: string; platform?: NodeJS.Platform; arch?: string} = {},
+    options: {
+      api?: string
+      platform?: NodeJS.Platform
+      arch?: string
+      sdkmanagerSeconds?: number
+      avdmanagerSeconds?: number
+    } = {},
   ) =>
     setup(
       {api: options.api ?? '36'},
       {
         platform: options.platform ?? 'linux',
         arch: options.arch ?? 'x64',
+        ...(options.sdkmanagerSeconds === undefined
+          ? {}
+          : {sdkmanagerSeconds: options.sdkmanagerSeconds}),
+        ...(options.avdmanagerSeconds === undefined
+          ? {}
+          : {avdmanagerSeconds: options.avdmanagerSeconds}),
         installEmulator: ({sdk: root, pinned}) => {
           writeFileSync(
             calls,
@@ -560,5 +573,97 @@ test('fails when sdkmanager finishes without installing a package', async () => 
       `✗ sdkmanager exited with 1, and ${f.sdk} still lacks platform-tools. Its output above says why.`,
       '',
     ].join('\n'),
+  )
+})
+
+/** Hang tests give the tool 1 second, which the 5 seconds to stop it and 2 of grace bound; a regression fails here. */
+const HANG_TIMEOUT = 15_000
+
+test(
+  'fails naming sdkmanager and its bound when sdkmanager does not finish in time, and leaves none of its processes',
+  {timeout: HANG_TIMEOUT},
+  async () => {
+    const f = fixture({installed: true})
+    rmSync(join(f.sdk, 'platform-tools'), {recursive: true})
+    const launcher = hangingLauncher()
+    writeFileSync(
+      join(f.sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager'),
+      launcher.script,
+    )
+
+    expect(await f.run({sdkmanagerSeconds: 1})).toEqual(1)
+    expect(f.stdout()).toContain('working\n')
+    expect(f.stderr()).toEqual(
+      '✗ sdkmanager did not finish within 1 second installing platform-tools, so thumbjar stopped it.\n',
+    )
+    expect(f.calls()).toEqual(['java -version'])
+    await vi.waitFor(() => expect(launcher.alive()).toEqual([]), {
+      timeout: 2_000,
+    })
+  },
+)
+
+test(
+  'fails naming avdmanager and its bound when avdmanager does not finish in time, and leaves none of its processes',
+  {timeout: HANG_TIMEOUT},
+  async () => {
+    const f = fixture({installed: true})
+    const launcher = hangingLauncher()
+    writeFileSync(
+      join(f.sdk, 'cmdline-tools', 'latest', 'bin', 'avdmanager'),
+      launcher.script,
+    )
+
+    expect(await f.run({avdmanagerSeconds: 1})).toEqual(1)
+    expect(f.stderr()).toEqual(
+      `✗ avdmanager did not finish within 1 second creating AVD thumbjar in ${f.avds}, so thumbjar stopped it.\n`,
+    )
+    expect(existsSync(join(f.avds, `${AVD}.ini`))).toEqual(false)
+    await vi.waitFor(() => expect(launcher.alive()).toEqual([]), {
+      timeout: 2_000,
+    })
+  },
+)
+
+// 124 and 137 are what `timeout` and a SIGKILL give, but only a call setup stopped at its bound ran out of time.
+test('reports an sdkmanager that exits with 124 at once as exiting, not as running out of time', async () => {
+  const f = fixture({installed: true})
+  rmSync(join(f.sdk, 'platform-tools'), {recursive: true})
+  writeFileSync(
+    join(f.sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager'),
+    `#!${process.execPath}\nprocess.exit(124)\n`,
+  )
+
+  expect(await f.run()).toEqual(1)
+  expect(f.stderr()).toEqual(
+    `✗ sdkmanager exited with 124, and ${f.sdk} still lacks platform-tools. Its output above says why.\n`,
+  )
+})
+
+test('reports an avdmanager that exits with 137 at once as exiting, not as running out of time', async () => {
+  const f = fixture({installed: true})
+  writeFileSync(
+    join(f.sdk, 'cmdline-tools', 'latest', 'bin', 'avdmanager'),
+    `#!${process.execPath}\nprocess.exit(137)\n`,
+  )
+
+  expect(await f.run()).toEqual(1)
+  expect(f.stderr()).toEqual(
+    `✗ avdmanager exited with 137 without creating AVD thumbjar in ${f.avds}. Its output above says why.\n`,
+  )
+})
+
+// As the kernel's OOM killer ends a JVM.
+test('reports an sdkmanager SIGKILLed by something else as exiting, not as running out of time', async () => {
+  const f = fixture({installed: true})
+  rmSync(join(f.sdk, 'platform-tools'), {recursive: true})
+  writeFileSync(
+    join(f.sdk, 'cmdline-tools', 'latest', 'bin', 'sdkmanager'),
+    `#!${process.execPath}\nprocess.kill(process.pid, 'SIGKILL')\n`,
+  )
+
+  expect(await f.run()).toEqual(1)
+  expect(f.stderr()).toEqual(
+    `✗ sdkmanager exited with 137, and ${f.sdk} still lacks platform-tools. Its output above says why.\n`,
   )
 })

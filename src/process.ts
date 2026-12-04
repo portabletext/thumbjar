@@ -19,12 +19,21 @@ export async function execute(
     merge?: boolean
     killAfter: number
     signal?: AbortSignal
-    /** The child's stdin, for an unguarded child only: see `ChildOptions`. */
+    /** The child's stdin, see `ChildOptions`. A guarded child's guard passes its own on. */
     stdin?: 'inherit' | {text: string}
     stdout?: Output
     stderr?: Output
   },
-): Promise<{status: number; stdout: string; stderr: string}> {
+): Promise<{
+  status: number
+  stdout: string
+  stderr: string
+  /**
+   * Set only when `seconds` ran out and this call stopped the child: 124 and 137 alone do not say so, since a child
+   * can exit with either, or take SIGKILL from elsewhere.
+   */
+  timedOut?: true
+}> {
   options.signal?.throwIfAborted()
   const merged = options.merge
     ? mkdtempSync(join(tmpdir(), 'thumbjar-output-'))
@@ -34,6 +43,12 @@ export async function execute(
     mergedFile === undefined ? undefined : openSync(mergedFile, 'w')
   let removeAbort = () => {}
   let guardedStatus: number | undefined
+  let guardedTimedOut = false
+  // The reason the child is stopped with when `seconds` runs out, so the result can tell that stop from any other.
+  const deadline =
+    options.seconds === undefined
+      ? undefined
+      : new Deadline(options.seconds, options.killAfter)
   try {
     const guarded = options.group !== false
     const result = await runChildProcess(
@@ -56,9 +71,16 @@ export async function execute(
               ipc: true,
               onSpawn: (child) => {
                 child.once('exit', () => killGroup(child.pid, 'SIGKILL'))
-                child.on('message', (message: {status: number}) => {
-                  guardedStatus = message.status
-                })
+                child.on(
+                  'message',
+                  (message: {status: number} | {timedOut: true}) => {
+                    if ('timedOut' in message) {
+                      guardedTimedOut = true
+                    } else {
+                      guardedStatus = message.status
+                    }
+                  },
+                )
                 const abort = () => {
                   if (child.connected) {
                     child.send(
@@ -80,10 +102,10 @@ export async function execute(
           : {
               ...(options.seconds === undefined
                 ? {}
-                : {seconds: options.seconds}),
+                : {seconds: options.seconds, timeoutReason: () => deadline}),
               ...(options.signal === undefined ? {} : {signal: options.signal}),
-              ...(options.stdin === undefined ? {} : {stdin: options.stdin}),
             }),
+        ...(options.stdin === undefined ? {} : {stdin: options.stdin}),
         ...(options.env === undefined ? {} : {env: options.env}),
         killAfter: options.killAfter,
         killWait: KILL_GRACE_SECONDS,
@@ -107,7 +129,15 @@ export async function execute(
       options.stdout?.(output)
     }
     options.signal?.throwIfAborted()
-    return {status: guardedStatus ?? result.status, stdout, stderr}
+    const timedOut = guarded
+      ? guardedTimedOut
+      : deadline !== undefined && result.reason === deadline
+    return {
+      status: guardedStatus ?? result.status,
+      stdout,
+      stderr,
+      ...(timedOut ? {timedOut: true} : {}),
+    }
   } finally {
     removeAbort()
     if (descriptor !== undefined) {

@@ -14,13 +14,13 @@ Reference the action as `@v2`. The `v2` tag moves to every 2.x release, so it al
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 203
+    timeout-minutes: 235
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {lang: ja, actionMinutes: 162}
-          - {lang: en, actionMinutes: 182}
+          - {lang: ja, actionMinutes: 194}
+          - {lang: en, actionMinutes: 214}
     steps:
       - uses: actions/checkout@v7
 
@@ -82,7 +82,7 @@ A test failure on a reachable device is never retried, and a retry is never retr
 
 ### The step cap
 
-Composite actions take no `timeout-minutes` of their own, so set it on the step that uses the action. It must cover two runs, the first and the retry, plus the jar fetch, `thumbjar setup` and the upload. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 71 minutes for `ja` with 4 tests and 81 for `en` with 5 in thumbjar's own workflow. So the step gets 162 and 182 minutes: two runs plus 4 for the jar, 10 for setup, 5 for the upload and 1 for the rest. The 10 for setup is an estimate for a run whose SDK cache hit, not a bound: on a cache miss `sdkmanager` downloads the system image, about 1.5 GB, with no time bound, so setup can take longer, see [time budgets](#time-budgets). See [time budgets](#time-budgets) for what one run must cover.
+thumbjar bounds every stage of the action itself but the SDK cache key lookup, and when one runs out of time the action fails naming the stage that hung, see [time budgets](#time-budgets). `timeout-minutes` on the step that uses the action is an optional backstop. If you set it, set it at or above two runs, the first and the retry, plus setup's bound, the jar fetch and the upload, so it never cuts the action off before thumbjar can say which stage hung. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 71 minutes for `ja` with 4 tests and 81 for `en` with 5 in thumbjar's own workflow. So the example gives the step 194 and 214 minutes: two runs plus 4 for the jar, 42 for setup, 5 for the upload and 1 for the rest. See [time budgets](#time-budgets) for what one run and setup must cover.
 
 ## The manual job
 
@@ -92,7 +92,7 @@ To run without the action, set up the SDK and run `thumbjar run` yourself. `thum
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 203
+    timeout-minutes: 235
     strategy:
       fail-fast: false
       matrix:
@@ -116,7 +116,7 @@ jobs:
       - run: npm run build
 
       - name: Set up the Android SDK
-        timeout-minutes: 10
+        timeout-minutes: 42
         run: |
           { yes || true; } | npx thumbjar setup
 
@@ -131,7 +131,7 @@ jobs:
           path: out/
 ```
 
-The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with hardware acceleration. `yes` accepts the SDK licences `sdkmanager` asks about. Set `runMinutes` to two runs' cap, the first and the retry, as described below. The 10 minutes on the setup step are an estimate, not a bound. This job has no SDK cache, so setup always downloads the system image, about 1.5 GB, with `sdkmanager`, which has no time bound; raise them if setup is cut off.
+The KVM step lets the runner's user open `/dev/kvm`, so the emulator runs with hardware acceleration. `yes` accepts the SDK licences `sdkmanager` asks about. Set `runMinutes` to two runs' cap, the first and the retry, as described below. This job has no SDK cache, so setup always downloads the system image, about 1.5 GB, with `sdkmanager`. The 42 minutes on the setup step are setup's bound, see [time budgets](#time-budgets): setup stops a call that runs out of time and fails naming it, so the step's cap is only a backstop.
 
 `thumbjar setup` installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup, and creates the `thumbjar` AVD. The hosted runner sets no `DISPLAY`, so `thumbjar run` boots it with `-no-window -gpu swiftshader_indirect`, see [running.md](running.md#the-device).
 
@@ -141,13 +141,13 @@ The job summary gets a table of each file's tests, since the setup file writes t
 
 ## Time budgets
 
-Every stage of thumbjar has a time bound. Set your step timeouts at or above these bounds, so the CI system never cuts a step off before thumbjar can report why it ended. They are caps, not expected durations.
+Every stage of thumbjar has a time bound, a process it stops when it runs out of time with every process it started. Set your step timeouts at or above these bounds, so the CI system never cuts a step off before thumbjar can report why it ended. They are caps, not expected durations.
 
 - One `runOnDevice` call takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier calls counts against it.
 - Preparing the device takes at most 889 seconds for `ja` and 822 for `en`.
 - The action's fetch of the uiautomator2 jar before boot takes at most 165 seconds.
 - `thumbjar run` finds the file's device project in the Vitest config in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
-- `thumbjar setup`'s install of the pinned emulator has 510 seconds of timed stages: three downloads of 120 seconds, 15 apart, and an unpack of 120. Checking the unpacked build and the swap have no bound of their own, and only take seconds. Its `sdkmanager` install of platform-tools and the system image and its `avdmanager` have no bound, so setup as a whole has none: the 10 minutes the action's step cap and the manual job give it are an estimate for an SDK cache hit, and a cold cache can take longer.
+- `thumbjar setup` takes at most 2481 seconds, 42 minutes, with each call's 5 seconds to stop and 2 of kill grace: 37 for `java -version` (30 to answer), 1807 for the `sdkmanager` install of platform-tools and the system image (1800, which covers a cold cache's 1.5 GB download and reading the licences it asks about), 510 for the pinned emulator's install (three downloads of 120 seconds, 15 apart, and an unpack of 120), and 127 for `avdmanager create avd` (120). When `sdkmanager` or `avdmanager` runs out of time, setup stops it and fails naming the call and its bound. Checking the tools and the unpacked build, the emulator's swap and writing the AVD's config have no bound of their own, and only take seconds.
 - `thumbjar run` waits up to 360 seconds for the emulator it booted to come online, finish booting and take the settings it gives it after boot.
 
 These bounds assume adb processes exit after SIGKILL. When one does not, no later typing starts.

@@ -24,7 +24,17 @@ const options: ChildOptions = {
   killWait: KILL_GRACE_SECONDS,
   signal: controller.signal,
   groupPid: process.pid,
+  // Says so as the deadline stops the stage, since a stage that ignores SIGTERM ends in a SIGKILL of the whole group,
+  // the guard included, before the guard could send its status.
+  timeoutReason: () => {
+    if (process.connected) {
+      process.send?.({timedOut: true})
+    }
+  },
   output: 'inherit',
+  // The stage reads what execute gave the guard: nothing by default, else its own stdin or the text it wrote. The
+  // guard's session has no controlling terminal, so a stage reading an inherited terminal is never stopped by SIGTTIN.
+  stdin: 'inherit',
   release: true,
 }
 const stop = (grace: number) => {
