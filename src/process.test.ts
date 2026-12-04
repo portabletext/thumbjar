@@ -381,3 +381,100 @@ test('still throws when signalling a group fails for another reason', () => {
   onTestFinished(() => spy.mockRestore())
   expect(() => killGroup(1234, 'SIGKILL')).toThrow('kill EINVAL')
 })
+
+// A status of 124 or 137 does not say the call ran out of time: the child can exit with it, or take SIGKILL from
+// elsewhere, as from the kernel's OOM killer. Only `timedOut` does.
+test.for([
+  {name: 'an unguarded', group: false},
+  {name: 'a guarded', group: true},
+])(
+  'says $name call timed out only when its seconds stopped it',
+  {timeout: 15_000},
+  async ({group}) => {
+    const run = (script: string) =>
+      execute(process.execPath, ['-e', script], {
+        group,
+        seconds: 1,
+        killAfter: 1,
+      })
+    expect(
+      await Promise.all([
+        run('process.exit(124)'),
+        run('process.exit(137)'),
+        run("process.kill(process.pid, 'SIGKILL')"),
+        run('setInterval(() => {}, 1000)'),
+        run("process.on('SIGTERM', () => {}); setInterval(() => {}, 1000)"),
+      ]),
+    ).toEqual([
+      {status: 124, stdout: '', stderr: ''},
+      {status: 137, stdout: '', stderr: ''},
+      {status: 137, stdout: '', stderr: ''},
+      {status: 124, stdout: '', stderr: '', timedOut: true},
+      {status: 137, stdout: '', stderr: '', timedOut: true},
+    ])
+  },
+)
+
+test('writes stdin text to a guarded stage and closes its stdin', async () => {
+  expect(
+    await execute(
+      process.execPath,
+      [
+        '-e',
+        "process.stdin.on('data', (chunk) => process.stdout.write('got ' + chunk)).on('end', () => process.stdout.write('end'))",
+      ],
+      {killAfter: 1, seconds: 10, stdin: {text: 'no\n'}},
+    ),
+  ).toEqual({status: 0, stdout: 'got no\nend', stderr: ''})
+})
+
+// sdkmanager reads its licence answers from setup's stdin: `yes` piped in CI, a person at a terminal locally. A guarded
+// stage is in its own session, which has no controlling terminal, so reading a terminal it inherited raises no
+// SIGTTIN as reading it from a background group of the terminal's session would.
+test.for([
+  {name: 'a pipe', terminal: false},
+  {name: 'a terminal', terminal: true},
+])(
+  "gives a guarded stage this process's stdin when it is $name",
+  {timeout: 15_000},
+  ({terminal}, {skip}) => {
+    // util-linux's `script`, which macOS lacks.
+    skip(
+      terminal && spawnSync('script', ['--version']).status !== 0,
+      'needs util-linux script',
+    )
+    const reader = `
+      const {execute} = await import(${JSON.stringify(new URL('./process.ts', import.meta.url).href)})
+      const result = await execute(process.execPath, ['-e', ${JSON.stringify(
+        "process.stdout.write('tty=' + require('node:tty').isatty(0) + ' '); process.stdin.once('data', (chunk) => { process.stdout.write('got ' + chunk.toString().trim()); process.exit(0) })",
+      )}], {killAfter: 1, seconds: 10, stdin: 'inherit', collect: false, stdout: (chunk) => process.stdout.write(chunk)})
+      process.stdout.write(' status ' + result.status)
+    `
+    const node = [process.execPath, '--input-type=module', '-e', reader]
+    // `script` runs the reader on a new terminal as its session's foreground, and types `y` into it a second later.
+    const result = terminal
+      ? spawnSync(
+          'sh',
+          ['-c', `(sleep 1; printf 'y\\n') | script -qec "$READER" /dev/null`],
+          {
+            env: {
+              ...process.env,
+              READER: node
+                .map((arg) => `'${arg.replaceAll("'", "'\\''")}'`)
+                .join(' '),
+            },
+            encoding: 'utf8',
+            timeout: 12_000,
+          },
+        )
+      : spawnSync(node[0]!, node.slice(1), {
+          input: 'y\n',
+          encoding: 'utf8',
+          timeout: 12_000,
+        })
+    // A terminal echoes the typed `y`, wherever it lands in the output.
+    expect(
+      result.stdout.replaceAll('\r', '').replace('y\n', '').trim(),
+    ).toEqual(`tty=${terminal} got y status 0`)
+  },
+)

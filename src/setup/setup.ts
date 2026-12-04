@@ -56,12 +56,23 @@ const AVD_CONFIG = {
 /** `java -version` answers at once; this bounds a stub that hangs. */
 const JAVA_VERSION_SECONDS = 30
 
+/**
+ * The `sdkmanager` call that installs platform-tools and the system image: about 1.5 GB to download on a cold cache,
+ * plus the time a person takes to read and accept the licences it asks about.
+ */
+const SDKMANAGER_SECONDS = 1800
+
+/** `avdmanager create avd`, which only writes the AVD's files. */
+const AVDMANAGER_SECONDS = 120
+
 type Host = 'darwin-arm64' | 'linux-x64'
 
 type Dependencies = {
   platform?: NodeJS.Platform
   arch?: string
   installEmulator?: typeof installPinnedEmulator
+  sdkmanagerSeconds?: number
+  avdmanagerSeconds?: number
   stdout?: (text: string) => void
   stderr?: (text: string) => void
 }
@@ -74,6 +85,8 @@ export async function setup(
   const platform = dependencies.platform ?? process.platform
   const arch = dependencies.arch ?? process.arch
   const installEmulator = dependencies.installEmulator ?? installPinnedEmulator
+  const sdkmanagerSeconds = dependencies.sdkmanagerSeconds ?? SDKMANAGER_SECONDS
+  const avdmanagerSeconds = dependencies.avdmanagerSeconds ?? AVDMANAGER_SECONDS
   const out = dependencies.stdout ?? ((text) => process.stdout.write(text))
   const err = dependencies.stderr ?? ((text) => process.stderr.write(text))
   const ok = (line: string) => out(`✓ ${line}\n`)
@@ -160,16 +173,24 @@ export async function setup(
     const result = await execute(
       tools.sdkmanager,
       [`--sdk_root=${sdk}`, ...names],
+      // Guarded, so a call that runs out of time is stopped with every process its launcher started, the JVM of its
+      // `java -version` check among them, and not only the launcher.
       {
         env,
-        group: false,
         collect: false,
+        seconds: sdkmanagerSeconds,
         killAfter: COMMAND_KILL_SECONDS,
         stdin: 'inherit',
         stdout: (chunk) => out(chunk.toString()),
         stderr: (chunk) => err(chunk.toString()),
       },
     )
+    if (result.timedOut) {
+      fail([
+        `sdkmanager did not finish within ${duration(sdkmanagerSeconds)} installing ${list(names)}, so thumbjar stopped it.`,
+      ])
+      return 1
+    }
     const still = missing.filter(({file}) => !existsSync(file))
     if (still.length > 0) {
       fail([
@@ -231,14 +252,20 @@ export async function setup(
       ['create', 'avd', '--name', AVD, '--package', image, '--device', PROFILE],
       {
         env: {...env, ANDROID_AVD_HOME: avds},
-        group: false,
         collect: false,
+        seconds: avdmanagerSeconds,
         killAfter: COMMAND_KILL_SECONDS,
         stdin: {text: 'no\n'},
         stdout: (chunk) => out(chunk.toString()),
         stderr: (chunk) => err(chunk.toString()),
       },
     )
+    if (result.timedOut) {
+      fail([
+        `avdmanager did not finish within ${duration(avdmanagerSeconds)} creating AVD ${AVD} in ${avds}, so thumbjar stopped it.`,
+      ])
+      return 1
+    }
     if (result.status !== 0 || !existsSync(config)) {
       fail([
         `avdmanager exited with ${result.status} without creating AVD ${AVD} in ${avds}. Its output above says why.`,
@@ -369,4 +396,11 @@ function list(names: string[]): string {
   return names.length === 1
     ? names[0]!
     : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
+}
+
+/** `seconds` in whole minutes when it is, else in seconds. */
+function duration(seconds: number): string {
+  const [count, unit] =
+    seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second']
+  return `${count} ${unit}${count === 1 ? '' : 's'}`
 }

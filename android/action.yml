@@ -7,7 +7,9 @@ description: Run a thumbjar device test file on real Gboard in an Android emulat
 # boots it without a window, runs the file, and closes it. When the emulator it booted fails as infrastructure,
 # `thumbjar run` closes it and runs once more on a fresh one, in the same step.
 #
-# Composite steps take no `timeout-minutes`: put it on the step that uses this action, covering two runs.
+# thumbjar bounds every stage itself and fails naming the one that hung. Composite steps take no `timeout-minutes`, so
+# one on the step that uses this action is an optional backstop: if set, it must cover two runs plus setup's bound, the
+# jar fetch and the upload, see docs/ci.md.
 #
 # The system image comes from the actions cache when a run on the default branch saved it, keyed by the revision
 # `sdkmanager` would install now, so `thumbjar setup` finds it in place and installs no other. A failed lookup or

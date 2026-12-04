@@ -25,21 +25,19 @@ jobs:
     name: Android (${{ matrix.lang }})
     runs-on: ubuntu-latest
     # The `en` row's action cap plus room for the steps before it.
-    timeout-minutes: 203
+    timeout-minutes: 235
 
     strategy:
       fail-fast: false
       matrix:
         # One run is `runStepWorstSeconds` from `thumbjar/vitest` for the row's file, its own boot and close of the
         # emulator included: 4259 seconds, 71 minutes, for `ja` with 4 tests and 4853, 81 minutes, for `en` with 5.
-        # Composite steps take no cap of their own, so `actionMinutes` covers both runs of the one run step, as with a
-        # retry, plus 4 for the jar, 10 for `thumbjar setup`, 5 for the upload and 1 for the rest. The 10 is an estimate
-        # for an SDK cache hit, not a bound: setup's emulator install has 510 seconds of timed stages, but its
-        # `sdkmanager` install of the image on a cache miss and its `avdmanager` have none, so a cold cache can take
-        # longer and the job's cap can cut it off.
+        # thumbjar bounds every stage itself, so `actionMinutes` is a backstop that must not cut the action off first:
+        # both runs of the one run step, as with a retry, plus 4 for the jar, 42 for `thumbjar setup`'s bound (2481
+        # seconds, a cold-cache `sdkmanager` install included), 5 for the upload and 1 for the rest.
         include:
-          - {lang: ja, actionMinutes: 162}
-          - {lang: en, actionMinutes: 182}
+          - {lang: ja, actionMinutes: 194}
+          - {lang: en, actionMinutes: 214}
 
     steps:
       - uses: actions/checkout@v7
