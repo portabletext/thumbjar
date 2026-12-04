@@ -182,7 +182,7 @@ if (command === 'fetch-u2-jar') {
   }
   const [{emulatorMismatch}, {emulatorPin}] = await Promise.all([
     import('./run/emulator-check.ts'),
-    import('../android/install-emulator.mjs'),
+    import('./setup/install-emulator.mjs'),
   ])
   // The build this thumbjar pins, the one `thumbjar setup` installs, unless one is given.
   const build =

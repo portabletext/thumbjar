@@ -14,12 +14,12 @@ import {
 } from 'node:fs'
 import {homedir} from 'node:os'
 import {delimiter, dirname, join, relative, resolve} from 'node:path'
+import {COMMAND_KILL_SECONDS} from '../device/budget.ts'
+import {execute} from '../process.ts'
 import {
   emulatorPin,
   installEmulator as installPinnedEmulator,
-} from '../../android/install-emulator.mjs'
-import {COMMAND_KILL_SECONDS} from '../device/budget.ts'
-import {execute} from '../process.ts'
+} from './install-emulator.mjs'
 import {registerEmulator} from './register-emulator.ts'
 
 /** The AVD `thumbjar setup` creates, and `thumbjar run` reuses when one of its emulators is running and boots when none is. */

@@ -7,7 +7,7 @@ export default defineConfig({
   test: {
     name: 'unit',
     environment: 'node',
-    include: ['src/**/*.test.ts', 'android/**/*.test.ts'],
+    include: ['src/**/*.test.ts'],
     provide: {
       thumbjar: {
         version: 2,
