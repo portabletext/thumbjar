@@ -40,15 +40,13 @@ Exceptions thrown from `getText` and `getState` reach the driver.
 
 ## Starting text
 
-`runOnDevice` opens the page URL as given and adds nothing to it. The page owns the field's starting text. There are three ways to set it, from simplest to most general.
+The page sets the field's starting text. Use the simplest way that fits the test:
 
-1. **Type it.** If a user would type the starting text, type it with a `compose` step. No page code is needed.
-2. **The page creates it when it loads.** For content that was already there, such as an open document, create the editor with that value. The case needs no setup step. For a few fixed states, serve one page per state and open it with the `page` override.
-3. **A page step loads it.** When many cases need different starting states, give the page a loading action and pass each case's state as the step's `args`. See [cases.md](cases.md#starting-from-existing-content).
+1. **Type it** with a `compose` step, if a user would type it. No page code is needed.
+2. **Create the editor with it** when the page loads, for content that was already there, such as an open document. For a few fixed states, serve one page per state and pick it with the `page` override.
+3. **Load it with a page step** when many cases need different starting states. Give the page an action, for example `load`, and pass each case's state as the step's `args`. See [cases.md](cases.md#starting-from-existing-content).
 
-thumbjar defines no actions of its own, so `load` is just a name your page chooses.
-
-Set up the field and then leave it to the keyboard. A page that writes the field's `value` back from its own state on every input, the way a React `value` prop does, restarts Gboard's composition.
+Once the field is set up, leave it to the keyboard. If the page writes the field's value back from its own state on every input, as a controlled React `value` prop does, Gboard's composition restarts.
 
 ## Finding the field
 

@@ -30,7 +30,7 @@ The `UDID` and `IOS_VERSION` environment variables select the simulator and are 
 
 The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja`. `thumbjar run` is Android only: it fails before any device work when the file is in an iOS project.
 
-thumbjar does not set up Xcode, the simulator or Appium for you, and it has no packaged CI workflow for iOS yet.
+Install Xcode, the simulator and Appium yourself; `thumbjar setup` and the workflow in [ci.md](ci.md) are for Android.
 
 ## What it supports
 

@@ -1,20 +1,20 @@
 # Host setup
 
-thumbjar runs on Linux and macOS. It needs no GNU coreutils.
+thumbjar runs on Linux and macOS.
 
 ## What to install
 
 - Node 24 or later.
-- The Android SDK, with its `platform-tools` (`adb`) and `emulator` packages. `thumbjar run` finds them in the SDK at `ANDROID_HOME` or `ANDROID_SDK_ROOT`, by default `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, else on your `PATH`. The other commands, such as `thumbjar prepare`, call `adb` from your `PATH`.
+- The Android SDK, with its `platform-tools` (`adb`) and `emulator` packages. `thumbjar run` finds them in the SDK at `ANDROID_HOME` or `ANDROID_SDK_ROOT`, by default `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, else on your `PATH`. Tests you run with Vitest yourself call `adb` from your `PATH`.
 - An API 36 Play Store system image. Play Store images come with Chrome and Gboard.
 
-`thumbjar run` boots the `thumbjar` AVD when no device is running, and closes it when the run ends. On macOS arm64 and Linux x86_64, [`thumbjar setup`](#thumbjar-setup) installs the emulator and image and creates the AVD. On another host, create it once yourself from the API 36 Play Store image, for example:
+`thumbjar run` uses the device `ANDROID_SERIAL` names, else a running `thumbjar` AVD, else boots the `thumbjar` AVD and closes it when the run ends. On macOS arm64 and Linux x86_64, [`thumbjar setup`](#thumbjar-setup) installs the emulator and image and creates the AVD. On another host, create it once yourself from the API 36 Play Store image, for example:
 
 ```sh
 avdmanager create avd --name thumbjar --package "system-images;android-36;google_apis_playstore;x86_64" --device pixel_6
 ```
 
-Use the image for your CPU, `arm64-v8a` or `x86_64`. To run on a device you started yourself, set `ANDROID_SERIAL` to its serial, or name its AVD `thumbjar`. See [running.md](running.md#the-device).
+Use the image for your CPU, `arm64-v8a` or `x86_64`. See [running.md](running.md#the-device).
 
 ## thumbjar setup
 
@@ -37,7 +37,7 @@ The SDK is `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk`
 
 1. With `sdkmanager`: `platform-tools` and the Play Store system image for the API level (`--api`, 36 by default) and your CPU, `system-images;android-36;google_apis_playstore;arm64-v8a` on a Mac and `…;x86_64` on Linux. `sdkmanager` asks you to accept any licence you have not yet accepted. The image is about 1.5 GB. Setup gives `sdkmanager` 30 minutes for this, licence prompts included, and `avdmanager` 2 minutes for the AVD; a call that runs out of time is stopped, with every process it started, and setup fails naming it.
 2. Emulator 37.2.12, build `16428233`, the build this thumbjar release [pins](ci.md#the-pinned-emulator), once its archive's size and SHA-256 match the pin, and setup then checks the SDK's emulator names that build. It replaces any other emulator build in the SDK, and setup registers it with the SDK as `emulator` 37.2.12 so `avdmanager` can create AVDs on it. A later `sdkmanager --install emulator` sees a newer emulator and replaces it; run setup again to put the pinned build back.
-3. The `thumbjar` AVD: the `pixel_6` profile on that image, with 4096 MB of RAM, 4 cores and a 512 MB heap, as in CI. It goes where thumbjar puts it: `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. Setup creates that directory and gives it to `avdmanager` as `ANDROID_AVD_HOME`, and `thumbjar run` gives the emulator the same, so a `XDG_CONFIG_HOME`, which leads some `avdmanager` builds to `$XDG_CONFIG_HOME/.android/avd`, changes nothing. This is thumbjar's rule, not the emulator's: the emulator passes over an `ANDROID_AVD_HOME` that is not an existing directory and looks in other folders, such as under `ANDROID_PREFS_ROOT` or `ANDROID_SDK_HOME`, so once setup has created the directory, an AVD the emulator found in one of those before is no longer the one `thumbjar run` boots.
+3. The `thumbjar` AVD: the `pixel_6` profile on that image, with 4096 MB of RAM, 4 cores and a 512 MB heap. It goes where thumbjar puts it: `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. Setup creates that directory and gives it to `avdmanager` as `ANDROID_AVD_HOME`, and `thumbjar run` gives the emulator the same, so a `XDG_CONFIG_HOME`, which leads some `avdmanager` builds to `$XDG_CONFIG_HOME/.android/avd`, changes nothing. This is thumbjar's rule, not the emulator's: the emulator passes over an `ANDROID_AVD_HOME` that is not an existing directory and looks in other folders, such as under `ANDROID_PREFS_ROOT` or `ANDROID_SDK_HOME`, so once setup has created the directory, an AVD the emulator found in one of those before is no longer the one `thumbjar run` boots.
 
 4. The uiautomator2 server jar, which the driver installs on the device, into the package's cache, `node_modules/.cache/thumbjar/u2.jar` or `$CACHE_DIR/thumbjar/u2.jar`, once its SHA-256 matches the pin. Setup tries the download three times, 15 seconds apart, each bounded at 45 seconds. The driver fetches the jar itself on first use when setup has not, so a run on a device you set up yourself still works.
 

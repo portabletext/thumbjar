@@ -1,10 +1,10 @@
 # CI on GitHub Actions
 
-Device tests run on GitHub's `ubuntu-latest` runners with an x86_64 Android emulator. thumbjar's own [`.github/workflows/device.yml`](../.github/workflows/device.yml) is a working example. It runs `e2e/` and checks that thumbjar both passes a correct page and catches the planted input bug in `e2e/page/beforeinput.html`.
+Device tests run on GitHub's `ubuntu-latest` runners with an x86_64 Android emulator. thumbjar's own [`.github/workflows/device.yml`](../.github/workflows/device.yml) is a working example.
 
 ## The steps
 
-Run thumbjar as plain workflow steps: `thumbjar setup --with-kvm` prepares the runner, `thumbjar run` runs one device test file, and `actions/upload-artifact` uploads what the run wrote. There is no thumbjar action. The steps run the `thumbjar` your lockfile installs, so the workflow and the package never disagree on a version.
+Run thumbjar as plain workflow steps: `thumbjar setup --with-kvm` prepares the runner, `thumbjar run` runs one device test file, and `actions/upload-artifact` uploads what the run wrote. The steps run the `thumbjar` your lockfile installs, so the workflow and the package never disagree on a version.
 
 ![thumbjar setup installs the pinned emulator, then thumbjar run boots the emulator and runs the test file. If the run failed, thumbjar run reads timing.txt for the boot, the preparation and an adb check: when the device broke, it retries once on a fresh emulator; a test failing on a working device is not retried. The upload step then uploads what the run wrote to out/, verdict.json when the tests got that far, and the job fails if the tests failed. The job log has the full preparation output.](../assets/ci.svg)
 
@@ -56,8 +56,6 @@ Run setup after checkout, Node setup, the install that brings in `thumbjar` and 
 
 The `google_apis_playstore` image comes with Chrome and Gboard. The job summary gets a table of each file's tests, since the setup file writes to `$GITHUB_STEP_SUMMARY`, see [vitest.md](vitest.md).
 
-On a fresh `ubuntu-latest` runner, setup took 58 seconds, 49 of them downloading the system image, so there is nothing to cache.
-
 ### KVM
 
 The emulator needs to open `/dev/kvm`. GitHub's hosted Ubuntu runners have it as `root:kvm` with mode `0660`, and the runner's user is not in the `kvm` group. With `--with-kvm`, when this user cannot read and write `/dev/kvm`, setup installs the udev rule GitHub documents for these runners with non-interactive `sudo -n`, which hosted runners allow without a password, and checks again:
@@ -74,7 +72,7 @@ The rule lets every user on the machine open `/dev/kvm`. Setup prints the comman
 
 `thumbjar setup` installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup. The build is fixed per thumbjar release.
 
-Unless the SDK already has that build, setup streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails setup and leaves the SDK as it was. After the install, setup checks the SDK's emulator names the pinned build in its `source.properties`, which reads `Pkg.BuildId`, not the bytes. Nothing else in the steps installs an emulator.
+Unless the SDK already has that build, setup streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails setup and leaves the SDK as it was.
 
 The install assumes one writer per SDK. If the job is killed during the swap, `$ANDROID_HOME/emulator` can be missing, with the old emulator left at `$ANDROID_HOME/.thumbjar-emulator-*/previous`: move it back to `$ANDROID_HOME/emulator`, or delete that `.thumbjar-emulator-*` directory and rerun the job to install the pin afresh.
 
@@ -88,7 +86,7 @@ The retry is `thumbjar run`'s own, in the one run step, see [running.md](running
 
 A test failure on a reachable device is never retried, and a retry is never retried. The run step fails when the run, its retry included, failed, and the upload runs anyway with `if: always()`. `thumbjar run` empties `out/` before the first run only. Before the retry it moves the first run's files to `out/attempt-1/`, all but `timing.txt`, `phases.log` and `emulator.log`, which hold both runs, the first's lines above the retry's. The artifact so has the retry's files in `out/` and the first run's in `out/attempt-1/`.
 
-### The step caps
+### Workflow timeouts
 
 thumbjar bounds every stage itself, and when one runs out of time it fails naming the stage that hung, see [time budgets](#time-budgets). `timeout-minutes` on the steps is an optional backstop. If you set it, set it at or above thumbjar's own bounds, so it never cuts a step off before thumbjar can say which stage hung.
 
@@ -98,7 +96,7 @@ thumbjar bounds every stage itself, and when one runs out of time it fails namin
 
 ## Time budgets
 
-Every stage of thumbjar has a time bound, a process it stops when it runs out of time with every process it started. Set your step timeouts at or above these bounds, so the CI system never cuts a step off before thumbjar can report why it ended. They are caps, not expected durations.
+Every stage of thumbjar has a deadline. When it passes, thumbjar stops that stage and every process the stage started. Set your step timeouts at or above these bounds, so the CI system never cuts a step off before thumbjar can report why it ended. They are caps, not expected durations.
 
 - One `runOnDevice` call takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier calls counts against it.
 - Preparing the device takes at most 889 seconds for `ja` and 822 for `en`.

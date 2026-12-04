@@ -35,7 +35,7 @@ The project uses the Node environment and runs one file at a time. It sets `retr
 
 ## Global setup
 
-Before any test runs, global setup checks two things.
+Before any test runs, global setup checks:
 
 - On Android, `adb get-state` must report a device. On iOS, the `webdriverio` package must resolve and an Appium server must answer on port 4723.
 - The project's `page` must answer with HTTP 200.
