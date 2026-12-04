@@ -20,11 +20,6 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": [
-    "src/**/*.ts",
-    "android/**/*.ts",
-    "android/**/*.mjs",
-    "vitest.config.ts"
-  ],
+  "include": ["src/**/*.ts", "vitest.config.ts"],
   "exclude": ["src/page.ts"]
 }
