@@ -1,0 +1,67 @@
+# Running thumbjar tests
+
+Full docs: `docs/host.md` and `docs/running.md` in the thumbjar repo at the installed version's tag.
+
+## thumbjar setup
+
+```sh
+npx thumbjar setup
+npx thumbjar setup --api 35
+npx thumbjar setup --with-kvm   # Linux CI only
+```
+
+Runs on macOS arm64 and Linux x86_64 and fails on any other host. It first checks for what it does not install, and lists everything missing with the command that installs it:
+
+- Java 17 or later (`JAVA_HOME`, else `java` on `PATH`).
+- The Android SDK command-line tools, `sdkmanager` and `avdmanager`.
+- `unzip`, when the pinned emulator is not installed yet.
+- On Linux, a `/dev/kvm` this user can read and write.
+
+Then it installs into the SDK (`ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux): platform-tools and the API 36 Play Store system image (about 1.5 GB), the pinned emulator build, the `thumbjar` AVD, and the uiautomator2 server jar. Anything already in place prints `✓` and is left alone, so running it again is safe.
+
+`--with-kvm` installs a udev rule with non-interactive `sudo -n` so every user can open `/dev/kvm`. Use it on GitHub's hosted Linux runners. Don't use it on a developer's machine without asking; there, suggest adding the user to the `kvm` group. On macOS it only prints a note.
+
+If setup fails on the KVM check and `/dev/kvm` does not exist (containers, agent sandboxes, VMs without nested virtualization), this host cannot run the emulator. Go to [ci.md](ci.md).
+
+## thumbjar run
+
+```sh
+npx thumbjar run tests/ja.test.ts
+npx thumbjar run tests/ja.test.ts --config vitest.android.config.ts --port 9000
+```
+
+- `<file>`: one test file, relative to the working directory. One run runs one file.
+- `--config`: the Vitest config, default `vitest.config.ts`.
+- `--port`: the page server's port, default `8765`.
+
+Build the page first. `run` loads the config, picks the one Android device project that includes the file, serves the directory of its `page`, empties `out/` under the Vitest root, chooses or boots a device, prepares Chrome and Gboard for the keyboard, runs the file through Vitest and collects diagnostics into `out/`. It fails before any device work when no project or more than one includes the file, the match is iOS, or the page file doesn't exist.
+
+Exit status: `1` when preparation failed; otherwise the test stage's status (or `1` when it booted the emulator and could not close it). After a retry it is the retry's status. The exit status alone is not a verdict; read `out/verdict.json`, see [results.md](results.md).
+
+Runs take minutes: booting, preparation (up to about 15 minutes) and up to 661 seconds per test. Run it in the background or with a long timeout rather than killing it early.
+
+### Device selection
+
+1. `ANDROID_SERIAL`, when set. `adb devices` must list it as `device`.
+2. A running emulator of the `thumbjar` AVD.
+3. Otherwise `run` boots the `thumbjar` AVD, headless on Linux without `DISPLAY`, and closes it when the run ends.
+
+`run` ignores every other device and never closes one it did not boot.
+
+### The retry
+
+Only when `run` booted the emulator itself, and the run failed because the emulator never finished booting, adb lost the device after boot, or Gboard's Japanese setup or dictionary load failed on a reachable device, `run` runs once more on a fresh emulator. It logs `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `JA_SETUP_RETRY` or `DICTIONARY_RETRY`, appends `RETRY` to `timing.txt`, and moves the first run's files to `out/attempt-1/` (except `timing.txt`, `phases.log` and `emulator.log`, which hold both runs).
+
+A test failure on a reachable device is never retried, nor a run on a device `run` didn't boot, nor a retry. Don't rerun a failed test yourself to get a pass; report the failure.
+
+## thumbjar serve
+
+```sh
+npx thumbjar serve dist --port 8765
+```
+
+Serves a directory over HTTP, one log line per request. Use it only when you run Vitest yourself on a device `thumbjar run` prepared earlier, or on the iOS Simulator. With a port other than 8765, set `THUMBJAR_PAGE_PORT` to it for Vitest.
+
+## iOS
+
+`thumbjar run` does not run iOS projects. They run under plain `vitest run` against the iOS Simulator and an Appium server on port 4723. See `docs/ios.md` at the installed version's tag.
