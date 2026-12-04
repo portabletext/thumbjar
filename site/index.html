@@ -471,8 +471,6 @@
             tabindex="0"
           ><code><span class="line"><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0">test</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(</span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'kyou converts to 今日'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">async</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> (</span><span style="--shiki-light:#E36209;--shiki-dark:#FFAB70">context</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">) </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">=></span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8"> {</span></span>
 <span class="line"><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">  const</span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF"> run</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> =</span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583"> await</span><span style="--shiki-light:#6F42C1;--shiki-dark:#B392F0"> runOnDevice</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">(context, {</span></span>
-<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    url: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'http://localhost:8765/editor.html'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
-<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    keyboard: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'ja'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">,</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">    steps: [{type: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'compose'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, letters: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'kyou'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">, commit: {candidate: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">'今日'</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">}}],</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  })</span></span>
 <span class="line"></span>
@@ -524,9 +522,11 @@
       <section class="section" aria-labelledby="ci">
         <h2 id="ci">CI</h2>
         <p>
-          The <code>portabletext/thumbjar/android</code> action boots a pinned
-          emulator, runs one device test file, retries once on a fresh emulator
-          when the failure is the infrastructure’s, and uploads the diagnostics.
+          In GitHub Actions, run the same commands as steps.
+          <code>thumbjar setup --with-kvm</code> lets the runner use KVM and
+          installs the pinned emulator. <code>thumbjar run</code> boots it, runs
+          the test file and retries once on a fresh emulator when the failure is
+          the infrastructure’s. Upload <code>out/</code> for the diagnostics.
         </p>
         <figure class="code">
           <pre
@@ -545,12 +545,13 @@
 <span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      node-version</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">24</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npm ci</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npm run build</span></span>
-<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">name</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">Run on emulator</span></span>
-<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    timeout-minutes</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">143</span></span>
-<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    uses</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">portabletext/thumbjar/android@v1</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npx thumbjar setup --with-kvm</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npx thumbjar run tests/ja.test.ts</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">always()</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    uses</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">actions/upload-artifact@v7</span></span>
 <span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    with</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
-<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      test</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">tests/ja.test.ts</span></span>
-<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      keyboard</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">ja</span></span></code></pre>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      name</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">thumbjar</span></span>
+<span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      path</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">out/</span></span></code></pre>
         </figure>
       </section>
 

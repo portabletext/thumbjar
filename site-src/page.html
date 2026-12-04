@@ -121,9 +121,11 @@
       <section class="section" aria-labelledby="ci">
         <h2 id="ci">CI</h2>
         <p>
-          The <code>portabletext/thumbjar/android</code> action boots a pinned
-          emulator, runs one device test file, retries once on a fresh emulator
-          when the failure is the infrastructure’s, and uploads the diagnostics.
+          In GitHub Actions, run the same commands as steps.
+          <code>thumbjar setup --with-kvm</code> lets the runner use KVM and
+          installs the pinned emulator. <code>thumbjar run</code> boots it, runs
+          the test file and retries once on a fresh emulator when the failure is
+          the infrastructure’s. Upload <code>out/</code> for the diagnostics.
         </p>
         <figure class="code">
           <!-- code:yaml:ci.yml -->
