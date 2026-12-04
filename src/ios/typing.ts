@@ -74,6 +74,12 @@ const PAGE_ACTION_OUTCOME =
 type PageActionOutcome = {settled: boolean; error?: string} | null
 
 /**
+ * How long an enter step waits after tapping Return before it records the page, whatever the page did,
+ * as Android's `settle` in `src/gboard/typing.ts` waits 1.5 seconds after each step.
+ */
+const ENTER_SETTLE_MS = 1500
+
+/**
  * Drive `options` in Mobile Safari through Appium. `onPageException` hears a step's page exception as
  * soon as the step fails, before the failure's diagnostics and the session's cleanup, which a later abort
  * can interrupt.
@@ -146,6 +152,11 @@ export async function runOnSimulator(
   function pause(milliseconds: number) {
     const {signal} = context
     return new Promise<void>((resolve, reject) => {
+      // A command awaited just before can finish after the abort event already fired.
+      if (signal.aborted) {
+        reject(signal.reason)
+        return
+      }
       const onAbort = () => {
         clearTimeout(timer)
         reject(signal.reason)
@@ -277,6 +288,11 @@ export async function runOnSimulator(
       try {
         if (step.type === 'page') {
           await pageAction(step.action, step.args ?? null)
+        } else if (step.type === 'enter') {
+          // No page event is required: a single-line field, a keydown handler or the keyboard itself may
+          // consume Return. The boundary below records what the page did.
+          await tap('Return')
+          await pause(ENTER_SETTLE_MS)
         } else {
           if (step.type !== 'compose' || step.letters === undefined) {
             throw new Error('Unsupported iOS step')
@@ -419,7 +435,7 @@ export function simulatorUnsupportedNote(
 ): string | undefined {
   const unsupported = options.steps.flatMap((step, index) => {
     const reason =
-      step.type === 'page'
+      step.type === 'page' || step.type === 'enter'
         ? undefined
         : step.type !== 'compose'
           ? `iOS simulator does not support ${step.type}`
