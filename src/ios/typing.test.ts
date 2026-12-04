@@ -2,6 +2,7 @@ import {mkdtempSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
+import {PageExceptionError} from '../device/cdp.ts'
 import {sleep} from '../device/util.ts'
 import {
   driverRuns,
@@ -11,8 +12,10 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
-import type {PageEvent, Step} from '../steps.ts'
-import {runOnSimulator} from './typing.ts'
+import type {Json, PageEvent, Step} from '../steps.ts'
+import {summaryLines, testOutcome} from '../vitest/summary.ts'
+import {verdictTest} from '../vitest/verdict.ts'
+import {runOnSimulator, simulatorUnsupportedNote} from './typing.ts'
 
 const device = vi.hoisted(() => ({
   remote: vi.fn(),
@@ -23,6 +26,12 @@ const device = vi.hoisted(() => ({
   dropped: false,
   keyboard: 'ja',
   saveScreenshot: vi.fn(),
+  /** The page's `window`, against which the driver's functions run. */
+  window: {} as Record<string, unknown>,
+  /** When each poll of a page action's outcome ran, by `Date.now()`. */
+  outcomePolls: [] as number[],
+  onOutcomePoll: undefined as (() => void) | undefined,
+  deleteSession: vi.fn(),
 }))
 
 vi.mock('vitest', async (importOriginal) => ({
@@ -58,6 +67,11 @@ beforeEach(() => {
   vi.mocked(sleep).mockClear()
   device.dropped = false
   device.keyboard = 'ja'
+  device.window = {__state: () => ({}), __field: () => ({})}
+  device.outcomePolls = []
+  device.onOutcomePoll = undefined
+  device.deleteSession.mockReset()
+  vi.stubGlobal('window', device.window)
   const element = (selector: unknown) => ({
     waitForExist: () => {},
     getAttribute: () => (device.keyboard === 'ja' ? '削除' : 'Delete'),
@@ -81,49 +95,117 @@ beforeEach(() => {
     getContexts: () => ['WEBVIEW_1'],
     switchContext: () => {},
     url: () => {},
-    execute: (script: unknown) =>
-      typeof script === 'string'
-        ? JSON.stringify(
-            script.includes('focused:')
-              ? {
-                  state: {
-                    text: device.text,
-                    events: device.events,
-                    state: {foo: 'bar'},
-                  },
-                  selection: {
-                    text: device.text,
-                    anchor: device.text.length,
-                    focus: device.text.length,
-                  },
-                  focused: true,
-                }
-              : {text: device.text, events: device.events},
-          )
-        : true,
+    // A function and a page action's script run against the stubbed page `window`, as Safari runs them
+    // against the page's. Other scripts read the page's state.
+    execute: (script: unknown, ...args: unknown[]) =>
+      typeof script === 'function'
+        ? (script as (...args: unknown[]) => unknown)(...args)
+        : typeof script === 'string' && script.includes('__thumbjarAction')
+          ? pageScript(script, args)
+          : typeof script === 'string'
+            ? JSON.stringify(
+                script.includes('focused:')
+                  ? {
+                      state: {
+                        text: device.text,
+                        events: device.events,
+                        state: {foo: 'bar'},
+                      },
+                      selection: {
+                        text: device.text,
+                        anchor: device.text.length,
+                        focus: device.text.length,
+                      },
+                      focused: true,
+                    }
+                  : {text: device.text, events: device.events},
+              )
+            : true,
     $: element,
     $$: () => ({map: () => ['きょう']}),
-    waitUntil: async (predicate: () => Promise<boolean>) => {
-      if (!(await predicate())) {
-        throw new Error('condition not met')
+    // With an interval, polls as WebdriverIO 9 does: every `interval` until `timeout`, keeping a failed
+    // poll's error and polling again, and rejecting with it, wrapped, at the timeout. Without one, polls a
+    // few times across macrotasks, so a page promise can settle in between.
+    waitUntil: async (
+      predicate: () => Promise<boolean>,
+      options?: {timeout?: number; interval?: number; timeoutMsg?: string},
+    ) => {
+      if (options?.interval !== undefined) {
+        const start = Date.now()
+        let lastError: unknown
+        for (;;) {
+          try {
+            lastError = undefined
+            if (await predicate()) {
+              return true
+            }
+          } catch (error) {
+            lastError = error
+          }
+          if (Date.now() - start + options.interval > options.timeout!) {
+            if (lastError !== undefined) {
+              throw new Error(
+                `waitUntil condition failed with the following reason: ${(lastError as Error).message}`,
+                {cause: lastError},
+              )
+            }
+            throw new Error(options.timeoutMsg)
+          }
+          await new Promise((resolve) => setTimeout(resolve, options.interval))
+        }
       }
+      for (let poll = 0; poll < 5; poll++) {
+        if (await predicate()) {
+          return true
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      throw new Error(options?.timeoutMsg ?? 'condition not met')
     },
     getPageSource: () => '<page/>',
     saveScreenshot: device.saveScreenshot,
-    deleteSession: () => {},
+    deleteSession: device.deleteSession,
   })
 })
 
+/** Run a page action's script against the stubbed page `window`, noting each poll of its outcome. */
+function pageScript(script: string, args: unknown[]): unknown {
+  if (!script.includes('__action')) {
+    device.outcomePolls.push(Date.now())
+    device.onOutcomePoll?.()
+  }
+  return new Function(script)(...args)
+}
+
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
+
+/** Register `actions` the way `recordInput` does. */
+function pageActions(
+  actions: Record<string, (args: Json | undefined) => void | Promise<void>>,
+) {
+  device.window.__action = async (name: string, args?: Json) => {
+    if (!Object.hasOwn(actions, name)) {
+      throw safariError(new Error(`Unknown page action: ${name}`), '__action')
+    }
+    await actions[name]!(args)
+  }
+}
+
+/** `error` with a stack as Safari writes it, which leaves out the name and message. */
+function safariError<T extends Error>(error: T, at: string): T {
+  error.stack = `${at}@http://localhost:8765/editor.html:1:1`
+  return error
+}
 
 test('skips the whole case before opening a session when a later step is unsupported', async (context) => {
   device.keyboard = 'en'
   for (const step of [
     {type: 'enter'},
     {type: 'backspace'},
-    {type: 'page', action: 'foo'},
     {type: 'compose', text: 'foo'},
     {type: 'compose', letters: 'foo', commit: 'none'},
     {type: 'compose', letters: 'F'},
@@ -450,4 +532,430 @@ test("records the abort reason of a test that times out before the driver's clea
   await expect(first).rejects.toBe(reason)
   await expect(queued).rejects.toBe(reason)
   expect([firstRun!.state, queuedRun!.state]).toEqual(['aborted', 'aborted'])
+})
+
+test('a page step awaits the action with its args in Safari and records its boundary', async (context) => {
+  device.keyboard = 'en'
+  const calls: unknown[] = []
+  pageActions({
+    load: async (args) => {
+      calls.push(args)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      device.text = String(args)
+      device.events.push({type: 'load'})
+    },
+    reset: () => {
+      calls.push('reset')
+    },
+  })
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [
+      {type: 'page', action: 'load', args: 'foo'},
+      {type: 'compose', letters: 'bar', commit: 'space'},
+      {type: 'page', action: 'reset'},
+    ],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(calls).toEqual(['foo', 'reset'])
+  expect(device.taps).toEqual(['b', 'a', 'r', 'space'])
+  expect(run.steps).toEqual([
+    {
+      type: 'page',
+      status: 'done',
+      textAfter: 'foo',
+      selectionAfter: {anchor: 3, focus: 3},
+      focusedAfter: true,
+      stateAfter: {foo: 'bar'},
+      events: [{type: 'load'}],
+      keys: [],
+    },
+    {
+      type: 'compose',
+      status: 'done',
+      textAfter: 'foobarspace',
+      selectionAfter: {anchor: 11, focus: 11},
+      focusedAfter: true,
+      stateAfter: {foo: 'bar'},
+      events: [
+        {type: 'input'},
+        {type: 'input'},
+        {type: 'input'},
+        {type: 'input'},
+      ],
+      keys: ['b', 'a', 'r', 'space'],
+    },
+    {
+      type: 'page',
+      status: 'done',
+      textAfter: 'foobarspace',
+      selectionAfter: {anchor: 11, focus: 11},
+      focusedAfter: true,
+      stateAfter: {foo: 'bar'},
+      events: [],
+      keys: [],
+    },
+  ])
+})
+
+test('an unknown page action ends the call as a page exception and skips the later steps', async (context) => {
+  device.keyboard = 'en'
+  pageActions({})
+  const error = await runOnDevice(context, {
+    steps: [
+      {type: 'page', action: 'missing', args: {offset: 1}},
+      {type: 'compose', letters: 'foo', commit: 'space'},
+    ],
+  }).catch((thrown: Error) => thrown)
+
+  expect({
+    isPageException: (error as Error).cause instanceof PageExceptionError,
+    message: (error as Error).message,
+    run: driverRuns.at(-1),
+    taps: device.taps,
+  }).toEqual({
+    isPageException: true,
+    message: [
+      'Uncaught in `window.__action("missing", {"offset":1})`: Error: Unknown page action: missing',
+      '__action@http://localhost:8765/editor.html:1:1',
+      'Steps:',
+      '  1. page: failed (PageExceptionError: Uncaught in `window.__action("missing", {"offset":1})`: Error: Unknown page action: missing',
+      "__action@http://localhost:8765/editor.html:1:1), textAfter '', keys none",
+      '  2. compose: skipped (step 1 failed), textAfter None, keys none',
+    ].join('\n'),
+    run: {
+      test: context.task.name,
+      fails: false,
+      state: 'page-exception',
+      taps: [{keys: [], events: []}],
+      pageException:
+        'Uncaught in `window.__action("missing", {"offset":1})`: Error: Unknown page action: missing\n__action@http://localhost:8765/editor.html:1:1',
+    },
+    taps: [],
+  })
+})
+
+test('a page action that throws fails its step with the page exception, its stack included', async (context) => {
+  device.keyboard = 'en'
+  pageActions({
+    select: () => {
+      throw safariError(new TypeError('no such offset'), 'select')
+    },
+  })
+  const error = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'page', action: 'select'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).catch((thrown: Error) => thrown)
+  const description =
+    'Uncaught in `window.__action("select", null)`: TypeError: no such offset\nselect@http://localhost:8765/editor.html:1:1'
+  expect({
+    cause: (error as Error).cause,
+    message: (error as Error).message.split('\nSteps:')[0],
+  }).toEqual({
+    cause: new PageExceptionError(description),
+    message: description,
+  })
+})
+
+test('keeps a stack that already starts with the error, and describes a thrown non-Error by its string', async (context) => {
+  device.keyboard = 'en'
+  pageActions({
+    node: () => {
+      const error = new RangeError('too far')
+      error.stack = 'RangeError: too far\n    at node (editor.js:2:3)'
+      throw error
+    },
+    value: () => {
+      throw {toString: () => 'not an error', stack: 'ignored'}
+    },
+    hostile: () => {
+      throw {
+        toString: () => {
+          throw new Error('no string')
+        },
+      }
+    },
+  })
+  const messages: unknown[] = []
+  for (const action of ['node', 'value', 'hostile']) {
+    messages.push(
+      await runOnSimulator(context, {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'en',
+        steps: [{type: 'page', action}],
+        out: process.env.THUMBJAR_OUT_DIR!,
+      }).catch((thrown: Error) => (thrown.cause as Error).message),
+    )
+  }
+  expect(messages).toEqual([
+    'Uncaught in `window.__action("node", null)`: RangeError: too far\n    at node (editor.js:2:3)',
+    'Uncaught in `window.__action("value", null)`: not an error',
+    'Uncaught in `window.__action("hostile", null)`: no description',
+  ])
+})
+
+test('a window.__action that throws synchronously fails its step with the page exception', async (context) => {
+  device.keyboard = 'en'
+  device.window.__action = () => {
+    throw safariError(new TypeError('not ready'), '__action')
+  }
+  const error = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'page', action: 'load'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).catch((thrown: Error) => thrown)
+  expect((error as Error).cause).toEqual(
+    new PageExceptionError(
+      'Uncaught in `window.__action("load", null)`: TypeError: not ready\n__action@http://localhost:8765/editor.html:1:1',
+    ),
+  )
+})
+
+test('a page action whose outcome the page lost fails its step as navigation, as no page exception', async (context) => {
+  device.keyboard = 'en'
+  pageActions({
+    navigate: async () => {
+      // A new document holds none of the old one's globals.
+      delete device.window.__thumbjarAction
+      await new Promise<void>(() => {})
+    },
+  })
+  const error = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'page', action: 'navigate'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).catch((thrown: Error) => thrown)
+  expect({
+    isPageException: (error as Error).cause instanceof PageExceptionError,
+    message: (error as Error).message.split('\n')[0],
+  }).toEqual({
+    isPageException: false,
+    message:
+      "page action 'navigate' lost its outcome: the page navigated while it ran",
+  })
+})
+
+test('an earlier action that settles late does not settle a later page step', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  let settleOld!: () => void
+  pageActions({
+    old: () =>
+      new Promise<void>((resolve) => {
+        settleOld = resolve
+      }),
+    new: async () => {
+      await new Promise((resolve) => setTimeout(resolve, 500))
+      throw safariError(new Error('new failed'), 'new')
+    },
+  })
+  const options = {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en' as const,
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }
+  // The earlier call stops waiting on its action at the deadline, and the action keeps running in the page.
+  const earlier = runOnSimulator(context, {
+    ...options,
+    steps: [{type: 'page', action: 'old'}],
+  }).catch((thrown: Error) => thrown.message.split('\n')[0])
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(await earlier).toEqual(
+    "page action 'old' did not settle within 10 seconds",
+  )
+  device.onOutcomePoll = () => settleOld()
+  const later = runOnSimulator(context, {
+    ...options,
+    steps: [{type: 'page', action: 'new'}],
+  }).catch((thrown: Error) => (thrown.cause as Error).message)
+  await vi.advanceTimersByTimeAsync(1000)
+  // Settled by the earlier action, the later step would have passed and polled no more.
+  expect({message: await later, polls: device.outcomePolls.length}).toEqual({
+    message: expect.stringMatching(
+      /^Uncaught in `window\.__action\("new", null\)`: Error: new failed/,
+    ),
+    polls: 101 + 6,
+  })
+})
+
+test('a page action that never settles fails its step naming the action after 10 seconds of polls 100 ms apart, as no page exception', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  pageActions({hang: () => new Promise<void>(() => {})})
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'page', action: 'hang'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).then(
+    () => {
+      throw new Error('the page step passed')
+    },
+    (thrown: Error) => ({error: thrown, at: Date.now()}),
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {error, at} = await ended
+  const first = device.outcomePolls[0]!
+  expect({
+    isPageException: error.cause instanceof PageExceptionError,
+    message: error.message.split('\n')[0],
+    polls: device.outcomePolls.length,
+    gaps: [
+      ...new Set(
+        device.outcomePolls
+          .slice(1)
+          .map((at, index) => at - device.outcomePolls[index]!),
+      ),
+    ],
+    endedAfter: at - first,
+  }).toEqual({
+    isPageException: false,
+    message: "page action 'hang' did not settle within 10 seconds",
+    polls: 101,
+    gaps: [100],
+    endedAfter: 10_000,
+  })
+})
+
+test('aborting a page step stops its polls at once with the abort reason', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  pageActions({hang: () => new Promise<void>(() => {})})
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 5000ms.')
+  device.onOutcomePoll = () => {
+    if (device.outcomePolls.length === 1) {
+      setTimeout(() => controller.abort(reason), 250)
+    }
+  }
+  const ended = runOnSimulator(
+    {...context, signal: controller.signal},
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [{type: 'page', action: 'hang'}],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    },
+  ).then(
+    () => {
+      throw new Error('the page step passed')
+    },
+    (thrown: Error) => ({error: thrown, at: Date.now()}),
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {error, at} = await ended
+  expect({
+    cause: error.cause,
+    polls: device.outcomePolls.length,
+    endedAfter: at - device.outcomePolls[0]!,
+  }).toEqual({cause: reason, polls: 3, endedAfter: 250})
+})
+
+test("a page exception survives an abort during the failed step's cleanup, and fails the test in its verdict", async (context) => {
+  device.keyboard = 'en'
+  pageActions({})
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 5000ms.')
+  let releaseCleanup!: () => void
+  device.deleteSession.mockImplementationOnce(
+    () =>
+      new Promise<void>((resolve) => {
+        releaseCleanup = resolve
+      }),
+  )
+  const ended = runOnDevice(
+    {...context, signal: controller.signal},
+    {steps: [{type: 'page', action: 'missing'}]},
+  ).catch((thrown: Error) => thrown)
+  await vi.waitFor(() => expect(releaseCleanup).toBeTypeOf('function'))
+  controller.abort(reason)
+  releaseCleanup()
+  const error = (await ended) as Error
+
+  const run = driverRuns.at(-1)!
+  const pageException =
+    'Uncaught in `window.__action("missing", null)`: ' +
+    'Error: Unknown page action: missing\n__action@http://localhost:8765/editor.html:1:1'
+  const outcome = testOutcome({passed: false, fails: false, run})
+  expect({
+    cause: error.cause instanceof PageExceptionError,
+    state: run.state,
+    pageException: run.pageException,
+    reason: run.reason,
+    outcome,
+    verdictReason: verdictTest({
+      project: 'ios',
+      platform: 'ios',
+      file: 'editor.test.ts',
+      name: run.test,
+      outcome,
+      errorMessage: error.message,
+      run,
+      fault: thrownFault(run),
+      artifacts: [],
+    }).reason,
+    summary: summaryLines(
+      'editor.test.ts',
+      [{name: run.test, outcome, pageException: run.pageException}],
+      [run],
+    )
+      .split('\n')
+      .find((line) => line.startsWith('| 1 |')),
+  }).toEqual({
+    cause: true,
+    state: 'page-exception',
+    pageException,
+    reason: undefined,
+    outcome: 'failed',
+    verdictReason: pageException,
+    summary: `| 1 | ${run.test} | failed |  | Uncaught in 'window.__action("missing", null)': Error: Unknown page action: missing |`,
+  })
+})
+
+test('an abort before the page step fails still ends the call aborted', async (context) => {
+  device.keyboard = 'en'
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 5000ms.')
+  pageActions({
+    fail: () => {
+      controller.abort(reason)
+      throw new Error('after the abort')
+    },
+  })
+  // Before the fix, the poll kept going for the whole 10 seconds after the abort.
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  const ended = runOnDevice(
+    {...context, signal: controller.signal},
+    {steps: [{type: 'page', action: 'fail'}]},
+  ).then(
+    () => 'returned',
+    () => 'rejected',
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(await ended).toEqual('rejected')
+  const run = driverRuns.at(-1)!
+  expect({
+    state: run.state,
+    aborted: run.reason?.includes('Test timed out in 5000ms.'),
+    pageException: run.pageException,
+  }).toEqual({state: 'aborted', aborted: true, pageException: undefined})
+})
+
+test('runs cases with page steps on the simulator', () => {
+  expect(
+    simulatorUnsupportedNote({
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [
+        {type: 'page', action: 'load', args: 'foo'},
+        {type: 'compose', letters: 'foo', commit: 'space'},
+      ],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    }),
+  ).toEqual(undefined)
 })

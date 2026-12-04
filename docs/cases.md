@@ -49,9 +49,9 @@ Before touching the device, `runOnDevice` checks that it can drive every step. I
 
 ## Page steps
 
-A page step awaits the handler registered under `action` in `recordInput({actions})`. The page names its actions, and thumbjar defines none. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and Gboard sees the DOM, as soon as it resolves.
+A page step awaits the handler registered under `action` in `recordInput({actions})`. The page names its actions, and thumbjar defines none. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol on Android, and in Safari over WebDriver on iOS, and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and the keyboard (Gboard on Android, the iOS keyboard on iOS) sees the DOM, as soon as it resolves.
 
-An unknown action fails with `Unknown page action: <name>`, and a handler that throws fails with its error. Either is a page exception. It is never retried, and the setup file fails the test file. Cases with page steps skip the check for unexpected digits in the final text, since an action may put any text in the field. iOS does not run page steps yet and skips such a case (see [ios.md](ios.md)).
+An unknown action fails with `Unknown page action: <name>`, and a handler that throws fails with its error. Either is a page exception. It is never retried, and the setup file fails the test file. Cases with page steps skip the check for unexpected digits in the final text, since an action may put any text in the field.
 
 ## Starting from existing content
 

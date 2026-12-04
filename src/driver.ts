@@ -359,22 +359,36 @@ export async function runOnDevice(
       try {
         context.signal.throwIfAborted()
         const result = await collectInto(details, resolved.out, () =>
-          runOnSimulator(context, resolved, (taps, records) => {
-            run.taps = taps
-            if (records.some((record) => record.status !== 'done')) {
-              details.records = records
-            }
-          }),
+          runOnSimulator(
+            context,
+            resolved,
+            (taps, records) => {
+              run.taps = taps
+              if (records.some((record) => record.status !== 'done')) {
+                details.records = records
+              }
+            },
+            // Recorded the moment the step failed, so an abort during the failure's diagnostics and
+            // cleanup cannot turn it into one, as on Android. An abort before the failure still wins.
+            (thrownInPage) => {
+              if (run.state === 'driving' && !context.signal.aborted) {
+                run.state = 'page-exception'
+                run.pageException = GUARDED_INSPECTION.message(thrownInPage)
+              }
+            },
+          ),
         )
         run.state = 'complete'
         return result
       } catch (error) {
-        run.state = context.signal.aborted
-          ? 'aborted'
-          : run.taps?.some((step) => step.keys.length > 0)
-            ? 'inconclusive'
-            : 'faulted'
-        run.reason = GUARDED_INSPECTION.describe(error)
+        if (run.state !== 'page-exception') {
+          run.state = context.signal.aborted
+            ? 'aborted'
+            : run.taps?.some((step) => step.keys.length > 0)
+              ? 'inconclusive'
+              : 'faulted'
+          run.reason = GUARDED_INSPECTION.describe(error)
+        }
         recordFault(details, error)
         throw error
       }

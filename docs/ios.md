@@ -36,9 +36,11 @@ thumbjar does not set up Xcode, the simulator or Appium for you, and it has no p
 
 The iOS backend drives compose steps with lowercase `a` to `z` in `letters`, committed with Space or a required Japanese candidate. On Japanese, a Space commit taps Space and then Return. A missing candidate fails the step.
 
+Page steps run as on Android (see [cases.md](cases.md#page-steps)). The driver starts the action in Safari's page over WebDriver and waits up to 10 seconds for it to settle. An unknown action or a handler that throws is a page exception.
+
 These skip the whole test before a session opens.
 
-- `enter`, `backspace` and `page` steps.
+- `enter` and `backspace` steps.
 - Compose steps with `text`.
 - `commit: 'none'`.
 - Candidates on English. Autocorrect and QuickType never appeared on the iOS Simulator.
