@@ -6,6 +6,7 @@ import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {pyRepr, recordArtifact, sleep, writeArtifact} from '../device/util.ts'
 import {slug} from '../driver.ts'
+import {unsupportedReason} from '../gboard/support.ts'
 import {
   FIELD_BOUNDARY,
   FIELD_MISSING,
@@ -74,10 +75,10 @@ const PAGE_ACTION_OUTCOME =
 type PageActionOutcome = {settled: boolean; error?: string} | null
 
 /**
- * How long an enter step waits after tapping Return before it records the page, whatever the page did,
- * as Android's `settle` in `src/gboard/typing.ts` waits 1.5 seconds after each step.
+ * How long an enter or backspace step waits after its last tap before it records the page, whatever the
+ * page did, as Android's `settle` in `src/gboard/typing.ts` waits 1.5 seconds after each step.
  */
-const ENTER_SETTLE_MS = 1500
+const SETTLE_MS = 1500
 
 /**
  * Drive `options` in Mobile Safari through Appium. `onPageException` hears a step's page exception as
@@ -292,7 +293,12 @@ export async function runOnSimulator(
           // No page event is required: a single-line field, a keydown handler or the keyboard itself may
           // consume Return. The boundary below records what the page did.
           await tap('Return')
-          await pause(ENTER_SETTLE_MS)
+          await pause(SETTLE_MS)
+        } else if (step.type === 'backspace') {
+          for (let press = 0; press < (step.times ?? 1); press++) {
+            await tap('delete')
+          }
+          await pause(SETTLE_MS)
         } else {
           if (step.type !== 'compose' || step.letters === undefined) {
             throw new Error('Unsupported iOS step')
@@ -434,22 +440,28 @@ export function simulatorUnsupportedNote(
   options: ResolvedRunOptions,
 ): string | undefined {
   const unsupported = options.steps.flatMap((step, index) => {
+    if (step.type === 'page' || step.type === 'enter') {
+      return []
+    }
+    if (step.type === 'backspace') {
+      // The same `times` rule as Android, so a case skips on both platforms or on neither.
+      const reason = unsupportedReason(step, options.keyboard)
+      return reason === undefined
+        ? []
+        : [`step ${index + 1} (backspace): ${reason}`]
+    }
     const reason =
-      step.type === 'page' || step.type === 'enter'
-        ? undefined
-        : step.type !== 'compose'
-          ? `iOS simulator does not support ${step.type}`
-          : step.letters === undefined
-            ? 'iOS simulator does not support compose with text'
-            : !/^[a-z]*$/.test(step.letters)
-              ? 'iOS simulator supports lowercase a-z letter keys only'
-              : step.commit === 'none'
-                ? 'iOS simulator does not support uncommitted composition'
-                : options.keyboard === 'ja' && step.letters === ''
-                  ? 'iOS simulator: Japanese words need letters'
-                  : options.keyboard === 'en' && typeof step.commit === 'object'
-                    ? 'English candidates: autocorrect and QuickType never appeared on the iOS Simulator'
-                    : undefined
+      step.letters === undefined
+        ? 'iOS simulator does not support compose with text'
+        : !/^[a-z]*$/.test(step.letters)
+          ? 'iOS simulator supports lowercase a-z letter keys only'
+          : step.commit === 'none'
+            ? 'iOS simulator does not support uncommitted composition'
+            : options.keyboard === 'ja' && step.letters === ''
+              ? 'iOS simulator: Japanese words need letters'
+              : options.keyboard === 'en' && typeof step.commit === 'object'
+                ? 'English candidates: autocorrect and QuickType never appeared on the iOS Simulator'
+                : undefined
     return reason === undefined
       ? []
       : [`step ${index + 1} (${step.type}): ${reason}`]
