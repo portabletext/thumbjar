@@ -154,6 +154,12 @@ li code {
   letter-spacing: -0.01em;
 }
 
+.subtitle {
+  margin-top: var(--s2);
+  font-size: 22px;
+  font-weight: 600;
+}
+
 .lede {
   margin-top: var(--s3);
   font-size: 20px;
