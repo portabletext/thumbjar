@@ -318,8 +318,6 @@ let previousRun: Promise<void> = Promise.resolve()
  *
  * test('Scenario: Pressing Enter while kyou is composing', async (context) => {
  *   const run = await runOnDevice(context, {
- *     url: 'http://localhost:8765/editor.html',
- *     keyboard: 'en',
  *     steps: [
  *       {type: 'compose', letters: 'kyou', commit: 'none'},
  *       {type: 'enter'},
