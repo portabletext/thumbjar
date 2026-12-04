@@ -24,6 +24,12 @@ const device = vi.hoisted(() => ({
   text: '',
   taps: [] as string[],
   dropped: false,
+  /** The events the page records when the keyboard's Return key is tapped. */
+  returnEvents: [] as PageEvent[],
+  /** The text that the keyboard's Return key adds to the field, apart from the events it records. */
+  returnText: '\n',
+  /** Replaces the Return key's default events and text when set. */
+  onReturn: undefined as (() => void) | undefined,
   keyboard: 'ja',
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
@@ -66,6 +72,12 @@ beforeEach(() => {
   device.candidate.mockReset().mockReturnValue(false)
   vi.mocked(sleep).mockClear()
   device.dropped = false
+  device.returnEvents = [
+    {type: 'beforeinput', inputType: 'insertParagraph'},
+    {type: 'input', inputType: 'insertParagraph'},
+  ]
+  device.returnText = '\n'
+  device.onReturn = undefined
   device.keyboard = 'ja'
   device.window = {__state: () => ({}), __field: () => ({})}
   device.outcomePolls = []
@@ -85,6 +97,23 @@ beforeEach(() => {
       ) as string
       device.taps.push(name)
       if (device.dropped && device.taps.length === 1) {
+        return
+      }
+      if (name === 'Return') {
+        if (device.onReturn) {
+          device.onReturn()
+          return
+        }
+        // A prevented `beforeinput` keeps Return's text out of the field, as in a browser.
+        if (
+          !device.returnEvents.some(
+            (event) =>
+              event.type === 'beforeinput' && event.defaultPrevented === true,
+          )
+        ) {
+          device.text += device.returnText
+        }
+        device.events.push(...device.returnEvents)
         return
       }
       device.text += name
@@ -204,7 +233,6 @@ function safariError<T extends Error>(error: T, at: string): T {
 test('skips the whole case before opening a session when a later step is unsupported', async (context) => {
   device.keyboard = 'en'
   for (const step of [
-    {type: 'enter'},
     {type: 'backspace'},
     {type: 'compose', text: 'foo'},
     {type: 'compose', letters: 'foo', commit: 'none'},
@@ -958,4 +986,241 @@ test('runs cases with page steps on the simulator', () => {
       out: process.env.THUMBJAR_OUT_DIR!,
     }),
   ).toEqual(undefined)
+})
+
+test('an enter step taps Return after an English word and records its boundary', async (context) => {
+  device.keyboard = 'en'
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [
+      {type: 'compose', letters: 'foo', commit: 'space'},
+      {type: 'enter'},
+    ],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(device.taps).toEqual(['f', 'o', 'o', 'space', 'Return'])
+  expect(run.steps[1]).toEqual({
+    type: 'enter',
+    status: 'done',
+    textAfter: 'foospace\n',
+    selectionAfter: {anchor: 9, focus: 9},
+    focusedAfter: true,
+    stateAfter: {foo: 'bar'},
+    events: [
+      {type: 'beforeinput', inputType: 'insertParagraph'},
+      {type: 'input', inputType: 'insertParagraph'},
+    ],
+    keys: ['Return'],
+  })
+})
+
+test('an enter step whose Return the page records no event for still succeeds after settling 1.5 seconds', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  // As in a single-line field, Return changes nothing and the page records nothing.
+  device.returnEvents = []
+  device.returnText = ''
+  let tappedAt = 0
+  device.onReturn = () => {
+    tappedAt = Date.now()
+  }
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'enter'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).then((run) => ({run, at: Date.now()}))
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {run, at} = await ended
+  expect({taps: device.taps, settled: at - tappedAt}).toEqual({
+    taps: ['Return'],
+    settled: 1500,
+  })
+  expect(run.steps).toEqual([
+    {
+      type: 'enter',
+      status: 'done',
+      textAfter: '',
+      selectionAfter: {anchor: 0, focus: 0},
+      focusedAfter: true,
+      stateAfter: {foo: 'bar'},
+      events: [],
+      keys: ['Return'],
+    },
+  ])
+})
+
+test('an enter step records a line break the page prevented, and the text stays unchanged', async (context) => {
+  device.keyboard = 'en'
+  device.returnEvents = [
+    {type: 'beforeinput', inputType: 'insertLineBreak', defaultPrevented: true},
+  ]
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'enter'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(
+    run.steps.map(({status, textAfter, events, keys}) => ({
+      status,
+      textAfter,
+      events,
+      keys,
+    })),
+  ).toEqual([
+    {
+      status: 'done',
+      textAfter: '',
+      events: [
+        {
+          type: 'beforeinput',
+          inputType: 'insertLineBreak',
+          defaultPrevented: true,
+        },
+      ],
+      keys: ['Return'],
+    },
+  ])
+})
+
+test('an enter step after a committed Japanese word taps Return once', async (context) => {
+  device.candidate.mockReturnValue(true)
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja',
+    steps: [
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+      {type: 'enter'},
+    ],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(device.taps).toEqual(['k', 'y', 'o', 'u', '今日', 'Return'])
+  expect(
+    run.steps.map(({type, status, keys}) => ({type, status, keys})),
+  ).toEqual([
+    {type: 'compose', status: 'done', keys: ['k', 'y', 'o', 'u', '今日']},
+    {type: 'enter', status: 'done', keys: ['Return']},
+  ])
+})
+
+test('an enter step after a Japanese word committed by Space and Return taps Return once more', async (context) => {
+  let returns = 0
+  // The first Return commits the conversion; the enter step's Return emits nothing here.
+  device.onReturn = () => {
+    returns++
+    if (returns === 1) {
+      device.events.push({type: 'compositionend'})
+    }
+  }
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja',
+    steps: [{type: 'compose', letters: 'kyou'}, {type: 'enter'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(device.taps).toEqual(['k', 'y', 'o', 'u', 'space', 'Return', 'Return'])
+  expect(
+    run.steps.map(({type, status, keys}) => ({type, status, keys})),
+  ).toEqual([
+    {
+      type: 'compose',
+      status: 'done',
+      keys: ['k', 'y', 'o', 'u', 'space', 'Return'],
+    },
+    {type: 'enter', status: 'done', keys: ['Return']},
+  ])
+})
+
+test('aborting during an enter step stops its settle at once with the abort reason, and taps nothing more', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 5000ms.')
+  let tappedAt = 0
+  device.onReturn = () => {
+    tappedAt = Date.now()
+    setTimeout(() => controller.abort(reason), 250)
+  }
+  const ended = runOnSimulator(
+    {...context, signal: controller.signal},
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [
+        {type: 'enter'},
+        {type: 'compose', letters: 'foo', commit: 'space'},
+      ],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    },
+  ).then(
+    () => {
+      throw new Error('the enter step passed')
+    },
+    (thrown: Error) => ({error: thrown, at: Date.now()}),
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {error, at} = await ended
+  expect({
+    cause: error.cause,
+    taps: device.taps,
+    endedAfter: at - tappedAt,
+  }).toEqual({cause: reason, taps: ['Return'], endedAfter: 250})
+})
+
+test('aborting while the Return tap is in flight ends the enter step without waiting to settle', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 5000ms.')
+  let tappedAt = 0
+  device.onReturn = () => {
+    tappedAt = Date.now()
+    controller.abort(reason)
+  }
+  const ended = runOnSimulator(
+    {...context, signal: controller.signal},
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [
+        {type: 'enter'},
+        {type: 'compose', letters: 'foo', commit: 'space'},
+      ],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    },
+  ).then(
+    () => {
+      throw new Error('the enter step passed')
+    },
+    (thrown: Error) => ({error: thrown, at: Date.now()}),
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  const {error, at} = await ended
+  expect({
+    cause: error.cause,
+    taps: device.taps,
+    endedAfter: at - tappedAt,
+  }).toEqual({cause: reason, taps: ['Return'], endedAfter: 0})
+})
+
+test('runs cases with enter steps on the simulator, and still skips backspace', () => {
+  const note = (steps: Step[]) =>
+    simulatorUnsupportedNote({
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'ja',
+      steps,
+      out: process.env.THUMBJAR_OUT_DIR!,
+    })
+  expect({
+    enter: note([
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+      {type: 'enter'},
+    ]),
+    backspace: note([{type: 'enter'}, {type: 'backspace'}]),
+  }).toEqual({
+    enter: undefined,
+    backspace: 'step 2 (backspace): iOS simulator does not support backspace',
+  })
 })
