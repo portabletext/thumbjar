@@ -2,6 +2,7 @@ import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import type {TestContext} from 'vitest'
 import {remote} from 'webdriverio'
+import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {pyRepr, recordArtifact, sleep, writeArtifact} from '../device/util.ts'
 import {slug} from '../driver.ts'
@@ -13,16 +14,75 @@ import {
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
-import type {PageEvent, ResolvedRunOptions, Run, StepRecord} from '../steps.ts'
+import type {
+  Json,
+  PageEvent,
+  ResolvedRunOptions,
+  Run,
+  StepRecord,
+} from '../steps.ts'
 import {safariCapabilities} from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
 
+/** How long a page step waits for its action, as on Android. */
+const PAGE_ACTION_SECONDS = 10
+
+/** How often a page step polls its action's outcome. */
+const PAGE_ACTION_POLL_MS = 100
+
+/**
+ * Starts `window.__action(arguments[0], arguments[1])` and keeps its outcome on `window` for
+ * `PAGE_ACTION_OUTCOME` to poll, so the step depends neither on whether Safari's WebDriver awaits a
+ * returned promise nor on an async callback. Each start replaces the outcome, so an earlier action that
+ * settles late cannot settle a later step.
+ *
+ * A rejection is described as close to Chrome's DevTools description as Safari allows: an `Error`'s
+ * stack, after its `String` when the stack does not start with it, as Safari's does not, else the thrown
+ * value's `String`.
+ */
+const START_PAGE_ACTION = `
+const outcome = {settled: false}
+window.__thumbjarAction = outcome
+new Promise((resolve) => resolve(window.__action(arguments[0], arguments[1]))).then(
+  () => {
+    outcome.settled = true
+  },
+  (error) => {
+    try {
+      const header = String(error)
+      const stack = error instanceof Error ? error.stack : undefined
+      outcome.error =
+        typeof stack !== 'string' || stack === ''
+          ? header
+          : stack.startsWith(header)
+            ? stack
+            : header + '\\n' + stack
+    } catch {
+      outcome.error = 'no description'
+    }
+    outcome.settled = true
+  },
+)
+return true`
+
+/** The started action's outcome, `null` when the page no longer holds one. */
+const PAGE_ACTION_OUTCOME =
+  'return JSON.stringify(window.__thumbjarAction ?? null)'
+
+type PageActionOutcome = {settled: boolean; error?: string} | null
+
+/**
+ * Drive `options` in Mobile Safari through Appium. `onPageException` hears a step's page exception as
+ * soon as the step fails, before the failure's diagnostics and the session's cleanup, which a later abort
+ * can interrupt.
+ */
 export async function runOnSimulator(
   context: TestContext,
   options: ResolvedRunOptions,
   onTaps?: (taps: StepTaps[], records: StepRecord[]) => void,
+  onPageException?: (error: PageExceptionError) => void,
 ): Promise<Run> {
   context.signal.throwIfAborted()
   const records: StepRecord[] = []
@@ -80,6 +140,66 @@ export async function runOnSimulator(
       state: reply.state,
       selection: graphemeSelection(reply.selection),
       focused: typeof reply.focused === 'boolean' ? reply.focused : null,
+    }
+  }
+  /** Wait `milliseconds`, rejecting at once with the test's abort reason when it aborts. */
+  function pause(milliseconds: number) {
+    const {signal} = context
+    return new Promise<void>((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer)
+        reject(signal.reason)
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort)
+        resolve()
+      }, milliseconds)
+      signal.addEventListener('abort', onAbort, {once: true})
+    })
+  }
+  /**
+   * Poll the started action's outcome every {@link PAGE_ACTION_POLL_MS} until it settled or the page lost
+   * it, for up to {@link PAGE_ACTION_SECONDS}. Unlike `browser.waitUntil`, which keeps polling through a
+   * failed poll until its timeout, it stops with the test's abort reason as soon as the test aborts.
+   */
+  async function pollPageAction(action: string): Promise<PageActionOutcome> {
+    const deadline = Date.now() + PAGE_ACTION_SECONDS * 1000
+    for (;;) {
+      context.signal.throwIfAborted()
+      const serialized: unknown = await browser.execute(PAGE_ACTION_OUTCOME)
+      context.signal.throwIfAborted()
+      const outcome: PageActionOutcome =
+        typeof serialized === 'string' ? JSON.parse(serialized) : null
+      if (outcome === null || outcome.settled) {
+        return outcome
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        throw new Error(
+          `page action ${pyRepr(action)} did not settle within ${PAGE_ACTION_SECONDS} seconds`,
+        )
+      }
+      await pause(Math.min(PAGE_ACTION_POLL_MS, remaining))
+    }
+  }
+  /**
+   * Await the page's `action` with `args`. It fails with a `PageExceptionError` when the action throws or
+   * the page has none by that name.
+   */
+  async function pageAction(action: string, args: Json) {
+    await web()
+    await browser.execute(START_PAGE_ACTION, action, args)
+    const settled = await pollPageAction(action)
+    if (settled === null) {
+      throw new Error(
+        `page action ${pyRepr(action)} lost its outcome: the page navigated while it ran`,
+      )
+    }
+    if (settled.error !== undefined) {
+      const expression = `window.__action(${JSON.stringify(action)}, ${JSON.stringify(args)})`
+      throw new PageExceptionError(
+        `Uncaught in \`${expression.slice(0, 60)}\`: ${settled.error}`,
+      )
     }
   }
   async function tap(name: string) {
@@ -151,68 +271,74 @@ export async function runOnSimulator(
     let last = await boundary()
     const firstEvent = last.state.events.length
     for (const [index, step] of options.steps.entries()) {
-      if (step.type !== 'compose' || step.letters === undefined) {
-        throw new Error('Unsupported iOS step')
-      }
-      const word = {
-        letters: step.letters,
-        candidate:
-          typeof step.commit === 'object' ? step.commit.candidate : undefined,
-      }
       const previousEvents = last.state.events.length
       const keys: string[] = []
       activeKeys = keys
       try {
-        for (const letter of word.letters) {
-          await tap(letter)
-        }
-        await native()
-        const candidate =
-          word.candidate === undefined
-            ? undefined
-            : browser.$(
-                `-ios predicate string:type == "XCUIElementTypeCell" AND name == ${JSON.stringify(word.candidate)}`,
-              )
-        let candidateExists = candidate ? await candidate.isExisting() : false
-        if (candidate) {
-          for (let check = 0; check < 6 && !candidateExists; check++) {
-            await sleep(0.5)
-            context.signal.throwIfAborted()
-            candidateExists = await candidate.isExisting()
-          }
-        }
-        if (candidate && candidateExists) {
-          keys.push(word.candidate!)
-          await candidate.click()
-        } else if (word.candidate !== undefined) {
-          const candidates = await browser
-            .$$('//XCUIElementTypeCell')
-            .map((cell) => cell.getAttribute('name'))
-          throw new Error(
-            `iOS keyboard did not offer the candidate ${pyRepr(word.candidate)} in step ${index + 1}, candidates ${pyRepr(candidates)}`,
-          )
+        if (step.type === 'page') {
+          await pageAction(step.action, step.args ?? null)
         } else {
-          await tap('space')
-          if (options.keyboard === 'ja' && word.letters.length > 0) {
-            // Japanese Space selects a conversion; Return commits it on the simulator.
-            await tap('Return')
+          if (step.type !== 'compose' || step.letters === undefined) {
+            throw new Error('Unsupported iOS step')
           }
+          const word = {
+            letters: step.letters,
+            candidate:
+              typeof step.commit === 'object'
+                ? step.commit.candidate
+                : undefined,
+          }
+          for (const letter of word.letters) {
+            await tap(letter)
+          }
+          await native()
+          const candidate =
+            word.candidate === undefined
+              ? undefined
+              : browser.$(
+                  `-ios predicate string:type == "XCUIElementTypeCell" AND name == ${JSON.stringify(word.candidate)}`,
+                )
+          let candidateExists = candidate ? await candidate.isExisting() : false
+          if (candidate) {
+            for (let check = 0; check < 6 && !candidateExists; check++) {
+              await sleep(0.5)
+              context.signal.throwIfAborted()
+              candidateExists = await candidate.isExisting()
+            }
+          }
+          if (candidate && candidateExists) {
+            keys.push(word.candidate!)
+            await candidate.click()
+          } else if (word.candidate !== undefined) {
+            const candidates = await browser
+              .$$('//XCUIElementTypeCell')
+              .map((cell) => cell.getAttribute('name'))
+            throw new Error(
+              `iOS keyboard did not offer the candidate ${pyRepr(word.candidate)} in step ${index + 1}, candidates ${pyRepr(candidates)}`,
+            )
+          } else {
+            await tap('space')
+            if (options.keyboard === 'ja' && word.letters.length > 0) {
+              // Japanese Space selects a conversion; Return commits it on the simulator.
+              await tap('Return')
+            }
+          }
+          await browser.waitUntil(
+            async () => {
+              const events = (await state()).events.slice(previousEvents)
+              return options.keyboard === 'ja'
+                ? events.some((event) => event.type === 'compositionend')
+                : events.filter(
+                    (event) =>
+                      event.type === 'input' ||
+                      (event.type === 'beforeinput' &&
+                        event.defaultPrevented === true),
+                  ).length >=
+                    word.letters.length + 1
+            },
+            {timeout: 5000},
+          )
         }
-        await browser.waitUntil(
-          async () => {
-            const events = (await state()).events.slice(previousEvents)
-            return options.keyboard === 'ja'
-              ? events.some((event) => event.type === 'compositionend')
-              : events.filter(
-                  (event) =>
-                    event.type === 'input' ||
-                    (event.type === 'beforeinput' &&
-                      event.defaultPrevented === true),
-                ).length >=
-                  word.letters.length + 1
-          },
-          {timeout: 5000},
-        )
         last = await boundary()
         records.push({
           type: step.type,
@@ -227,6 +353,9 @@ export async function runOnSimulator(
           keys: [...keys],
         })
       } catch (error) {
+        if (error instanceof PageExceptionError) {
+          onPageException?.(error)
+        }
         const after = await boundary().catch(() => undefined)
         const failed = failedStepRecords(
           options.steps,
@@ -290,19 +419,21 @@ export function simulatorUnsupportedNote(
 ): string | undefined {
   const unsupported = options.steps.flatMap((step, index) => {
     const reason =
-      step.type !== 'compose'
-        ? `iOS simulator does not support ${step.type}`
-        : step.letters === undefined
-          ? 'iOS simulator does not support compose with text'
-          : !/^[a-z]*$/.test(step.letters)
-            ? 'iOS simulator supports lowercase a-z letter keys only'
-            : step.commit === 'none'
-              ? 'iOS simulator does not support uncommitted composition'
-              : options.keyboard === 'ja' && step.letters === ''
-                ? 'iOS simulator: Japanese words need letters'
-                : options.keyboard === 'en' && typeof step.commit === 'object'
-                  ? 'English candidates: autocorrect and QuickType never appeared on the iOS Simulator'
-                  : undefined
+      step.type === 'page'
+        ? undefined
+        : step.type !== 'compose'
+          ? `iOS simulator does not support ${step.type}`
+          : step.letters === undefined
+            ? 'iOS simulator does not support compose with text'
+            : !/^[a-z]*$/.test(step.letters)
+              ? 'iOS simulator supports lowercase a-z letter keys only'
+              : step.commit === 'none'
+                ? 'iOS simulator does not support uncommitted composition'
+                : options.keyboard === 'ja' && step.letters === ''
+                  ? 'iOS simulator: Japanese words need letters'
+                  : options.keyboard === 'en' && typeof step.commit === 'object'
+                    ? 'English candidates: autocorrect and QuickType never appeared on the iOS Simulator'
+                    : undefined
     return reason === undefined
       ? []
       : [`step ${index + 1} (${step.type}): ${reason}`]
