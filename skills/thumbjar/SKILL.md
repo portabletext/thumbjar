@@ -5,6 +5,8 @@ description: Write, run and debug thumbjar device tests, which type on real Gboa
 
 # thumbjar
 
+Nothing is simulated except the finger.
+
 thumbjar is a Vitest library and CLI that taps keys on Gboard in an Android emulator (or the iOS keyboard in the iOS Simulator) into a page you build, and returns the text, selection and every input and composition event to your test. A test is a `runOnDevice` call with a list of keyboard and page steps, and its assertions are about what your editor ended up with.
 
 ## Check the version first

@@ -2,7 +2,9 @@
 
 # thumbjar
 
-> Test rich text editors against a real Android or iOS keyboard.
+> Nothing is simulated except the finger.
+
+Test rich text editors against a real Android or iOS keyboard.
 
 Write a Vitest test that types on a real phone keyboard into your page and get back what your editor ended up with. thumbjar taps Gboard keys in an Android emulator, or the iOS keyboard in the iOS Simulator, and returns the text, the selection and every input and composition event to your test.
 
