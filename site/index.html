@@ -4,11 +4,12 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>
-      thumbjar: test rich text editors against a real phone keyboard
+      Nothing is simulated except the finger. Test rich text editors against a
+      real Android or iOS keyboard.
     </title>
     <meta
       name="description"
-      content="Test rich text editors against a real Android or iOS keyboard."
+      content="Nothing is simulated except the finger. Test rich text editors against a real Android or iOS keyboard."
     />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="logo-small.png" type="image/png" />
@@ -167,6 +168,12 @@
         font-size: 22px;
         font-weight: 650;
         letter-spacing: -0.01em;
+      }
+
+      .subtitle {
+        margin-top: var(--s2);
+        font-size: 22px;
+        font-weight: 600;
       }
 
       .lede {
@@ -402,7 +409,10 @@
         <img src="logo.png" alt="" width="32" height="40" />
         <span>thumbjar</span>
       </p>
-      <h1>Test rich text editors against a real Android or iOS keyboard.</h1>
+      <h1>Nothing is simulated except the finger.</h1>
+      <p class="subtitle">
+        Test rich text editors against a real Android or iOS keyboard.
+      </p>
       <p class="lede">
         Write a Vitest test that types on Gboard in an Android emulator, or the
         iOS keyboard in the Simulator. Get back the text, the selection and
