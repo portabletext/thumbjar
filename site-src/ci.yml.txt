@@ -5,9 +5,10 @@ steps:
       node-version: 24
   - run: npm ci
   - run: npm run build
-  - name: Run on emulator
-    timeout-minutes: 143
-    uses: portabletext/thumbjar/android@v1
+  - run: npx thumbjar setup --with-kvm
+  - run: npx thumbjar run tests/ja.test.ts
+  - if: always()
+    uses: actions/upload-artifact@v7
     with:
-      test: tests/ja.test.ts
-      keyboard: ja
+      name: thumbjar
+      path: out/
