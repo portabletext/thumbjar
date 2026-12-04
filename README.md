@@ -82,6 +82,14 @@ In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
   with: {name: thumbjar, path: out/}
 ```
 
+## Agent skill
+
+For coding agents that write and run thumbjar tests in your project, install the thumbjar skill:
+
+```sh
+npx skills add portabletext/thumbjar
+```
+
 ## Docs
 
 - [Setting up the page](docs/page.md): `recordInput`, the field and what gets recorded.
