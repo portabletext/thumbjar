@@ -13,7 +13,7 @@ export default defineConfig({
         device: 'ios',
         keyboard: 'ja',
         page: 'dist/editor.html',
-        include: ['tests/*.test.ts'],
+        include: ['tests/ios/*.test.ts'],
       }),
     ],
   },
@@ -25,6 +25,15 @@ export default defineConfig({
 - macOS with Xcode and a booted iOS Simulator.
 - The optional `webdriverio` peer dependency: `npm install --save-dev webdriverio`.
 - An Appium server with the XCUITest driver, listening on `127.0.0.1:4723`.
+- For `keyboard: 'ja'`, the Japanese Romaji (QWERTY) keyboard enabled in the simulator.
+
+To enable the Japanese keyboard, run this with the simulator's UDID from `xcrun simctl list devices booted`, then shut the simulator down and boot it again. Or add it in the simulator's Settings > General > Keyboard > Keyboards > Add New Keyboard > Japanese > Romaji.
+
+```sh
+xcrun simctl spawn "$UDID" defaults write -g AppleKeyboards -array 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic' 'en_US@sw=QWERTY;hw=Automatic'
+xcrun simctl shutdown "$UDID"
+xcrun simctl boot "$UDID"
+```
 
 The `UDID` and `IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
 
