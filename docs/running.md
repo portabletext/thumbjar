@@ -1,6 +1,6 @@
 # Running tests
 
-The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` boots the `thumbjar` AVD when no device is running, see [the device](#the-device). In CI, run `thumbjar setup --with-kvm` and `thumbjar run` as plain steps, see [ci.md](ci.md#the-steps).
+The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` uses the device `ANDROID_SERIAL` names, else a running `thumbjar` AVD, else boots that AVD, see [the device](#the-device). In CI, run `thumbjar setup --with-kvm` and `thumbjar run` as plain steps, see [ci.md](ci.md#the-steps).
 
 `thumbjar setup` (see [host.md](host.md#thumbjar-setup)), `thumbjar run` and `thumbjar serve` are the commands for you. `thumbjar run` calls the others internally, and they may change in any release.
 
@@ -17,19 +17,19 @@ Finds the device project that includes the file, serves its page, prepares the d
 
 - `<file>` is the test file to run, relative to the working directory.
 - `--config` is the Vitest config file. It defaults to `vitest.config.ts`.
-- `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL it prepares against, reverses it to the device and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
+- `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL, forwards that port on the device to your machine with `adb reverse`, so Chrome on the device reaches the page at `localhost`, and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
 
 `run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests, and closes it again. It takes the projects made with `deviceProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. It fails before any device work when none does, when more than one does, when the match is an iOS project, when the project's page does not exist, or when Vitest does not resolve the config within 60 seconds.
 
 The project's `page` is resolved against the Vitest root, the config's `root` or the working directory, even for a project with a `root` of its own. `run` serves the page's directory and opens the page by its file name. Everything `run` and the tests write goes to `out/` under the same root, which `run` empties before it writes anything, so `out/` holds that run's files only. An `out/` that is a symlink it leaves as it is, naming that in a phase line, rather than delete through the link.
 
-`run` resolves Vitest from the working directory's package and runs exactly that file in that project through Vitest's Node API, as `vitest run --config <config> --project <project>` would run it. Unlike a file filter on the command line, this never also runs a file whose path starts with the given one.
+`run` uses the Vitest installed in the working directory's package and runs exactly the file you give, in that project, as `vitest run --config <config> --project <project>` would.
 
 If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the emulator and could not close it. After a retry, see [the retry](#the-retry), it exits with the retry's status.
 
 ### What you see
 
-In a terminal, `run` prints a line for each stage you wait on, the device it chose, the preparation and the test file, and then Vitest's own report. Preparation's output goes to `prepare.log` in `out/` instead of the terminal, and the `PHASE` lines go to `phases.log` as they always do. Only the `PHASE` lines that say a stage went as it should are kept back: every other one is printed, so no failure is lost. A failed preparation prints its reason and then everything it had written to `prepare.log`, and a run that fails ends by naming the `out/` directory holding the rest. Off a terminal, in CI and through a pipe, `run` prints every line as before: it decides on `process.stdout.isTTY` alone, with no flag or environment variable.
+In a terminal, `run` prints a line for each stage you wait on, the device it chose, the preparation and the test file, and then Vitest's own report. Preparation's output goes to `prepare.log` in `out/` instead of the terminal, and the `PHASE` lines go to `phases.log`. Only the `PHASE` lines that say a stage went as it should are kept back: every other one is printed, so no failure is lost. A failed preparation prints its reason and then everything it had written to `prepare.log`, and a run that fails ends by naming the `out/` directory holding the rest. Off a terminal, in CI and through a pipe, `run` prints every line, preparation's output included.
 
 ### The device
 
@@ -37,11 +37,11 @@ In a terminal, `run` prints a line for each stage you wait on, the device it cho
 
 1. `ANDROID_SERIAL`, when set. `adb devices` must list it as `device`, or `run` fails before any device work.
 2. A running emulator of the `thumbjar` AVD. With more than one, the first `adb devices` lists, and `run` says so.
-3. Otherwise `run` boots the `thumbjar` AVD with `-no-snapshot -noaudio -no-boot-anim` and `-port` set to the first console port from 5554 that `adb devices` does not list. It adds `-gpu swiftshader_indirect` on Apple Silicon, and `-no-window -gpu swiftshader_indirect` on Linux when `DISPLAY` is not set, as on GitHub's hosted runners; otherwise the emulator opens a window. It waits up to 360 seconds for the emulator to come online, finish booting and take `input keyevent 82` and `settings put global` `window_animation_scale`, `transition_animation_scale` and `animator_duration_scale` set to `0`, which wake the screen and turn off animations. It gives the emulator the directory `thumbjar setup` created the AVD in as `ANDROID_AVD_HOME`: `ANDROID_AVD_HOME` itself, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. It appends its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is in neither the Android SDK nor `PATH`, that directory does not exist, which would lead the emulator to look elsewhere, or the AVD is not in it. The 360 seconds cover all of it; a run that runs out of them says whether Android never finished booting or which command after boot had not returned.
+3. Otherwise `run` boots the `thumbjar` AVD with `-no-snapshot -noaudio -no-boot-anim` and `-port` set to the first console port from 5554 that `adb devices` does not list. It adds `-gpu swiftshader_indirect` on Apple Silicon, and `-no-window -gpu swiftshader_indirect` on Linux when `DISPLAY` is not set, as on GitHub's hosted runners; otherwise the emulator opens a window. It waits up to 360 seconds for the emulator to come online, finish booting, wake the screen and turn off animations. It gives the emulator the directory `thumbjar setup` created the AVD in as `ANDROID_AVD_HOME`: `ANDROID_AVD_HOME` itself, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. It appends its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is in neither the Android SDK nor `PATH`, that directory does not exist, which would lead the emulator to look elsewhere, or the AVD is not in it. The 360 seconds cover all of it; a run that runs out of them says whether Android never finished booting or which command after boot had not returned.
 
 `run` uses the `adb` and `emulator` of the Android SDK at `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, and those on `PATH` only when the SDK has none. Every stage of the run, the preparation and the tests included, uses the same `adb`. Without `adb` in either place, `run` fails before any device work.
 
-`run` ignores every other device, and never closes a device it did not boot. It closes an emulator it booted when the run ends, whether the tests pass or fail, preparation fails, or you press Ctrl-C or send SIGTERM. It never talks to the emulator's console, which another emulator could hold, and only signals the process group it started, first SIGTERM, then SIGKILL, and checks that it is gone. If it is still running, `run` says so and exits with `1`.
+`run` ignores every other device, and never closes a device it did not boot. It closes an emulator it booted when the run ends, whether the tests pass or fail, preparation fails, or you press Ctrl-C or send SIGTERM. If the emulator is still running after it tried to close it, `run` says so and exits with `1`.
 
 `BOOTED` in `timing.txt` and the 360-second wait for the Japanese dictionary count from when the emulator `run` booted came online, or from the start of the run on a device that was already running.
 

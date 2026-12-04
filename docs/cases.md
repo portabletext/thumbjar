@@ -22,7 +22,7 @@ test('compose and clear', async (context) => {
 
 ## runOnDevice
 
-`runOnDevice(context, options)` takes the Vitest context of the test that calls it. That test owns the call's timeout, skip and artifact names. For parameterized tests use `test.for`, which passes the context. `test.each` does not.
+`runOnDevice(context, options)` takes the Vitest context of the test that calls it. The call counts against that test's timeout, skips that test when it cannot drive a step, and names its artifacts after that test. For parameterized tests use `test.for`, which passes the context. `test.each` does not.
 
 The keyboard and page URL come from the device project's provided context. The options are these.
 
@@ -34,7 +34,7 @@ Calls drive the device one at a time, in the order they were made. Time spent wa
 ## Steps
 
 - `{type: 'compose', letters, commit?}` taps letter keys. `letters` names keys by their lowercase letter `a` to `z`, on either layout. Gboard decides whether a key types a capital. On Japanese, pass romaji such as `kyou`.
-- `{type: 'compose', text, commit?}` types text. On English it types `a` to `z` and `A` to `Z` on the letters in the case given, tapping Shift when Gboard's letters show the other case, as at the start of a field, where Gboard capitalises by itself, and any other character on Gboard's symbol page, which has the digits, space and `@ # $ _ & - + ( ) / * " ' : ; ! ? , .`. On Japanese it types no letter, and any other character on the number pad or the 記号キーボード panel's 一般 tab, which have the digits, space and ``( . ! @ # $ % ^ & * ) ' " = _ ` : ; ? ~ | - \ / [ ] { } < > “ ” ‘ ’ ・ ¡ ¿ € £ ¢ © ® ™ ℃ ° § † ‡ ‥ … ‰``, scrolling the panel to a key it cuts off. The panel opens on its 履歴 tab once a key on it has typed, so a character the shown tab lacks is looked for on the tab that had it, then on the panel's other tabs. A step that fails still takes Gboard back to the letters, so the next step or test starts there. A key labelled with its character, or with a name thumbjar knows, types it: the panel's `円記号`, `華氏` and `数記号` are not used, since their names do not say which character they type. A case with a letter beyond `a` to `z` in either case, a letter on Japanese or a control character is unsupported, and a character no page has a key for fails the step.
+- `{type: 'compose', text, commit?}` types text. On English it types `a` to `z`, `A` to `Z`, the digits, space and `@ # $ _ & - + ( ) / * " ' : ; ! ? , .`. It taps Shift when needed, such as at the start of a field, where Gboard capitalises by itself. On Japanese, `text` types no letters of any script, so type romaji with `letters` instead. It types the digits, space and these symbols, from the number pad or the general tab (一般) of the symbol panel (記号キーボード): ``( . ! @ # $ % ^ & * ) ' " = _ ` : ; ? ~ | - \ / [ ] { } < > “ ” ‘ ’ ・ ¡ ¿ € £ ¢ © ® ™ ℃ ° § † ‡ ‥ … ‰``. The panel opens on its 履歴 tab once a key on it has typed, so a character the shown tab lacks is looked for on the tab that had it, then on the panel's other tabs. A step that fails still takes Gboard back to the letters, so the next step or test starts there. A key labelled with its character, or with a name thumbjar knows, types it: the panel's `円記号`, `華氏` and `数記号` are not used, since their names do not say which character they type. A case with a letter beyond `a` to `z` in either case, a letter on Japanese or a control character is unsupported, and a character no page has a key for fails the step.
 - `{type: 'enter'}` taps the action key.
 - `{type: 'backspace', times?}` taps Delete, once by default.
 - `{type: 'page', action, args?}` awaits a page action.
@@ -45,17 +45,17 @@ A compose step's `commit` says how it ends.
 - `'none'` leaves the composition open for the next step.
 - `{candidate: '今日'}` taps that conversion candidate. The step fails if Gboard does not offer it.
 
-Before touching the device, `runOnDevice` checks that it can drive every step. If it cannot, it skips the test with a note naming each step and why. A case never runs halfway.
+Before touching the device, `runOnDevice` checks that it can drive every step. If it cannot, it skips the test with a note naming each step and why, before any step runs. A step that fails while running ends the attempt, see [failed steps](#failed-steps).
 
 ## Page steps
 
-A page step awaits the handler registered under `action` in `recordInput({actions})`. The page names its actions, and thumbjar defines none. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol on Android, and in Safari over WebDriver on iOS, and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and the keyboard (Gboard on Android, the iOS keyboard on iOS) sees the DOM, as soon as it resolves.
+A page step awaits the handler registered under `action` in `recordInput({actions})`. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol on Android, and in Safari over WebDriver on iOS, and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and the keyboard (Gboard on Android, the iOS keyboard on iOS) sees the DOM, as soon as it resolves.
 
-An unknown action fails with `Unknown page action: <name>`, and a handler that throws fails with its error. Either is a page exception. It is never retried, and the setup file fails the test file. Cases with page steps skip the check for unexpected digits in the final text, since an action may put any text in the field.
+An unknown action fails with `Unknown page action: <name>`, and a handler that throws fails with its error. Either is a page exception. It is never retried, and the setup file fails the test file. An action may put any text in the field, so cases with page steps skip the mistap check for digits that no step typed, see [retries](#retries).
 
 ## Starting from existing content
 
-`runOnDevice` has no starting-text option. Type the text with a `compose` step, create it in the page when it loads, or load it with a page step (see [page.md](page.md#starting-text)). A page with a `load` action:
+Type the starting text with a `compose` step, create it in the page when it loads, or load it with a page step (see [page.md](page.md#starting-text)). A page with a `load` action:
 
 ```ts
 recordInput({
@@ -80,7 +80,7 @@ steps: [
 ]
 ```
 
-The driver taps the field before the first step, so the action runs after the field has focus, and the selection it sets is the one Gboard types at. The load is `run.steps[0]`, and the typing starts at `run.steps[1]`.
+The driver taps the field before the first step, so the action runs after the field has focus, and the selection it sets is the one Gboard types at.
 
 Loaded text starts cold for Gboard: it has no word in progress, no suggestions and nothing learned, unlike text it typed. The check for unexpected digits allows any digit the field held before the first step.
 
@@ -106,7 +106,7 @@ Loaded text starts cold for Gboard: it has no word in progress, no suggestions a
 
 ## Boundaries
 
-The driver reads the page at boundaries. Each boundary reads the text, state, selection, focus and event count in one page evaluation. The first boundary comes after the field is focused. Each later boundary comes after a step.
+The driver reads the page at boundaries. Each boundary reads the text, state, selection, focus and event count. The first boundary comes after the field is focused. Each later boundary comes after a step.
 
 A step's `events` are the events between the boundary before it and the boundary after it. Events from loading the page or focusing the field are in no step.
 
