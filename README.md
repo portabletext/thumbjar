@@ -72,12 +72,14 @@ Build the page into `dist`, then run the file. `thumbjar run` finds the device p
 npx thumbjar run tests/ja.test.ts
 ```
 
-In GitHub Actions, the Android action boots the emulator and runs the file for you. See [docs/ci.md](docs/ci.md).
+In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
 
 ```yaml
-- uses: portabletext/thumbjar/android@v2
-  with:
-    test: tests/ja.test.ts
+- run: npx thumbjar setup --with-kvm
+- run: npx thumbjar run tests/ja.test.ts
+- if: always()
+  uses: actions/upload-artifact@v7
+  with: {name: thumbjar, path: out/}
 ```
 
 ## Docs
@@ -86,9 +88,9 @@ In GitHub Actions, the Android action boots the emulator and runs the file for y
 - [Configuring Vitest](docs/vitest.md): `deviceProject`, global setup, the setup file and `runSuite`.
 - [Writing cases](docs/cases.md): `runOnDevice`, steps, `Run` and `StepRecord`, retries.
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
-- [CI on GitHub Actions](docs/ci.md): the `portabletext/thumbjar/android@v2` action and its inputs, the manual emulator job, time budgets and flakes.
+- [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps, KVM, the pinned emulator, the retry, time budgets and flakes.
 - [iOS Simulator](docs/ios.md): the Appium backend and what it supports.
-- [Host setup](docs/host.md): Linux, macOS and the emulator image.
+- [Host setup](docs/host.md): `thumbjar setup`, KVM on Linux, macOS and the emulator image.
 
 ## License
 

@@ -1,8 +1,8 @@
 # Running tests
 
-The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` boots the `thumbjar` AVD when no device is running, see [the device](#the-device). In CI, the [Android action](ci.md#the-github-action) sets up the SDK and runs `thumbjar run` for you.
+The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` boots the `thumbjar` AVD when no device is running, see [the device](#the-device). In CI, run `thumbjar setup --with-kvm` and `thumbjar run` as plain steps, see [ci.md](ci.md#the-steps).
 
-`thumbjar setup` (see [host.md](host.md#thumbjar-setup)), `thumbjar run` and `thumbjar serve` are the commands for you. The action and `thumbjar run` call the others internally, and they may change in any release.
+`thumbjar setup` (see [host.md](host.md#thumbjar-setup)), `thumbjar run` and `thumbjar serve` are the commands for you. `thumbjar run` calls the others internally, and they may change in any release.
 
 ## thumbjar run
 

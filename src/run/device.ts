@@ -254,7 +254,7 @@ export async function chooseDevice(
               },
               sleep,
             })
-            // What the Android action's emulator runner used to do after boot: wake the screen, then turn off the
+            // What thumbjar's CI emulator runner used to do after boot: wake the screen, then turn off the
             // animations, so a transition is never what a step's dump catches. Bounded by the boot's deadline alone,
             // not an adb read's, so a hung adb counts against the boot and the deadline names it.
             for (const args of AFTER_BOOT) {
@@ -341,7 +341,7 @@ export async function chooseDevice(
 
 const BOOT_COMPLETED = ['shell', 'getprop', 'sys.boot_completed']
 
-/** The adb shell commands that make a booted emulator ready, in order, as the Android action's emulator runner used to run them. */
+/** The adb shell commands that make a booted emulator ready, in order, as thumbjar's CI emulator runner used to run them. */
 const AFTER_BOOT = [
   ['shell', 'input', 'keyevent', '82'],
   ...[
@@ -370,7 +370,7 @@ function emulatorArgs(port: number, dependencies: Dependencies) {
     '-no-boot-anim',
     ...(headless ? ['-no-window'] : []),
     // Apple Silicon's host GPU path, and a headless Linux host's lack of one, need the software renderer, which the
-    // Android action's emulator runner used to give CI too.
+    // emulator runner thumbjar's CI used before gave it too.
     ...((platform === 'darwin' && arch === 'arm64') || headless
       ? ['-gpu', 'swiftshader_indirect']
       : []),

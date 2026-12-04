@@ -1,7 +1,7 @@
-// `thumbjar setup`: checks what it cannot install, then installs into the Android SDK what `thumbjar run` boots, the
-// pinned emulator, platform-tools and the Play Store system image, and creates the `thumbjar` AVD. The Android action
-// runs it too, so CI boots the same AVD. Each item already in place is only checked, so a second run changes nothing.
-// A system image the Android action restored from its cache is in place, so it is not installed again.
+// `thumbjar setup`: checks what it cannot install, KVM on Linux among them, then installs into the Android SDK what
+// `thumbjar run` boots, the pinned emulator, platform-tools and the Play Store system image, creates the `thumbjar` AVD
+// and fetches the uiautomator2 server jar the driver installs on the device. CI runs it as a plain step, so CI boots the
+// same AVD. Each item already in place is only checked, so a second run changes nothing.
 
 import {
   accessSync,
@@ -14,12 +14,20 @@ import {
 } from 'node:fs'
 import {homedir} from 'node:os'
 import {delimiter, dirname, join, relative, resolve} from 'node:path'
-import {COMMAND_KILL_SECONDS} from '../device/budget.ts'
+import {
+  COMMAND_KILL_SECONDS,
+  U2_JAR_ATTEMPTS,
+  U2_JAR_RETRY_SECONDS,
+} from '../device/budget.ts'
+import {ensureJar} from '../device/u2-jar.ts'
+import {errorRepr} from '../device/util.ts'
 import {execute} from '../process.ts'
+import {emulatorMismatch} from './emulator-check.ts'
 import {
   emulatorPin,
   installEmulator as installPinnedEmulator,
 } from './install-emulator.mjs'
+import {type KvmAccess, type Sudo, kvm} from './kvm.ts'
 import {registerEmulator} from './register-emulator.ts'
 
 /** The AVD `thumbjar setup` creates, and `thumbjar run` reuses when one of its emulators is running and boots when none is. */
@@ -43,8 +51,8 @@ export function avdHome(): string {
 }
 
 /**
- * The device profile, RAM, cores and VM heap of the AVD, those the Android action gave its emulator runner before it
- * used this AVD. The emulator reads the heap as `vm.heapSize`.
+ * The device profile, RAM, cores and VM heap of the AVD, those thumbjar's CI gave its emulator runner before it used
+ * this AVD. The emulator reads the heap as `vm.heapSize`.
  */
 const PROFILE = 'pixel_6'
 const AVD_CONFIG = {
@@ -73,13 +81,17 @@ type Dependencies = {
   installEmulator?: typeof installPinnedEmulator
   sdkmanagerSeconds?: number
   avdmanagerSeconds?: number
+  kvmAccess?: () => KvmAccess
+  sudo?: Sudo
+  jar?: () => Promise<{path: string; downloaded: boolean}>
+  jarRetrySeconds?: number
   stdout?: (text: string) => void
   stderr?: (text: string) => void
 }
 
 /** Sets up the host for `thumbjar run` and resolves with the exit status. */
 export async function setup(
-  options: {api: string},
+  options: {api: string; withKvm: boolean},
   dependencies: Dependencies = {},
 ): Promise<number> {
   const platform = dependencies.platform ?? process.platform
@@ -142,6 +154,23 @@ export async function setup(
   } else {
     ok(`sdkmanager ${tools.sdkmanager}`)
     ok(`avdmanager ${tools.avdmanager}`)
+  }
+  // KVM, on Linux. With --with-kvm, setup changes the host here, before anything else, so a failed change leaves the
+  // SDK untouched.
+  const kvmReady = await kvm(
+    {platform, withKvm: options.withKvm},
+    {
+      ...(dependencies.kvmAccess === undefined
+        ? {}
+        : {access: dependencies.kvmAccess}),
+      ...(dependencies.sudo === undefined ? {} : {sudo: dependencies.sudo}),
+      out,
+      ok,
+      fail,
+    },
+  )
+  if (!kvmReady) {
+    blocked = true
   }
   // The pinned emulator comes as a zip archive, unpacked with `unzip`, so its absence is found before the download.
   const pinned = emulatorPin(platform, arch)
@@ -213,10 +242,14 @@ export async function setup(
       `Installing ${emulator}${build === undefined ? '' : ` in place of build ${build}`}\n`,
     )
     await installEmulator({sdk, pinned, log: (line) => out(`${line}\n`)})
-    if (emulatorBuild(sdk) !== pinned.build) {
-      fail([
-        `${join(sdk, 'emulator')} is not build ${pinned.build} after installing it.`,
-      ])
+    // Nothing installs an emulator after setup, so this is the check `thumbjar run` boots on.
+    const properties = join(sdk, 'emulator', 'source.properties')
+    const mismatch = emulatorMismatch(
+      existsSync(properties) ? readFileSync(properties, 'utf8') : undefined,
+      pinned.build,
+    )
+    if (mismatch !== undefined) {
+      fail([`${join(sdk, 'emulator')} after installing it: ${mismatch}.`])
       return 1
     }
     ok(emulator)
@@ -287,6 +320,30 @@ export async function setup(
     )
   }
   ok(`AVD ${AVD} (${image})`)
+
+  // The uiautomator2 server jar, which the driver pushes to the device, into the calling package's cache, so no test
+  // pays for its download. The driver fetches it itself when it is missing, so a run without setup still works.
+  const jar = dependencies.jar ?? (() => ensureJar())
+  const retrySeconds = dependencies.jarRetrySeconds ?? U2_JAR_RETRY_SECONDS
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const {path, downloaded} = await jar()
+      ok(`uiautomator2 server jar ${path}${downloaded ? ', downloaded' : ''}`)
+      break
+    } catch (error) {
+      if (attempt >= U2_JAR_ATTEMPTS) {
+        fail([
+          `The uiautomator2 server jar did not download after ${U2_JAR_ATTEMPTS} tries: ${errorRepr(error)}`,
+        ])
+        return 1
+      }
+      out(
+        `u2.jar download failed (${attempt}): ${errorRepr(error)}, retrying\n`,
+      )
+      // The host's 504s come several in a row, so the next try waits past them.
+      await new Promise((resolve) => setTimeout(resolve, retrySeconds * 1000))
+    }
+  }
 
   return 0
 }

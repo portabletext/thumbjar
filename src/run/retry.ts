@@ -1,5 +1,5 @@
 // `timing.txt` holds one block of lines per emulator run, the retry's after the `RETRY` line that
-// `thumbjar ci android retry` writes when it decides to retry. `thumbjar run` writes `BOOTED` once its emulator is up,
+// `thumbjar run` writes when it decides to retry. `thumbjar run` writes `BOOTED` once its emulator is up,
 // the prep's last `PREP FAILED: <reason>` line when the prep failed, `PREP DICTIONARY_NOT_LOADED` when
 // `thumbjar prepare` exits with status 3, and one `CHECKED <verdict>` line once its last stage has ended:
 // `skipped` when no check was needed, or the device check's `device` or `lost` after a failed stage. A

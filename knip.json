@@ -12,5 +12,5 @@
     "e2e/vitest.config.ts!",
     "e2e/tests/*.test.ts"
   ],
-  "ignoreBinaries": ["adb", "script"]
+  "ignoreBinaries": ["adb", "script", "thumbjar"]
 }

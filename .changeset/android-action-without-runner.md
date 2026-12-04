@@ -2,12 +2,7 @@
 'thumbjar': minor
 ---
 
-feat: the Android action boots the emulator itself, without android-emulator-runner
-
-The Android action now sets up the SDK with `thumbjar setup` and lets
-`thumbjar run` boot a headless emulator, so it no longer uses
-reactivecircus/android-emulator-runner. Its inputs and outputs are the same,
-and your workflow needs no change.
+feat: `thumbjar run` boots a headless emulator in CI and retries once on infrastructure failures
 
 `thumbjar run` now retries once by itself on a fresh emulator when the
 emulator it booted never came up, adb lost it, or Gboard's Japanese setup
@@ -15,7 +10,7 @@ failed or its dictionary never loaded, also outside CI. A test failure on a
 working device is never retried. On Linux with no `DISPLAY` it boots the
 emulator without a window, and after every boot it turns off the device's
 animations. `runStepWorstSeconds` now counts the run's own boot and close of
-the emulator instead of the emulator runner's setup.
+the emulator.
 
 Before the retry, `thumbjar run` moves the first run's files to
 `out/attempt-1/`, all but `timing.txt`, `phases.log` and `emulator.log`, which

@@ -721,33 +721,7 @@ async function stages(
   }
 }
 
-/**
- * The directory `thumbjar run` with this config writes to, `out` under the Vitest root, for the Android action's
- * steps that read the run's `timing.txt` and upload its diagnostics. Resolves the config as the run on `port` does,
- * in the same environment, so a config that does not resolve gives the working directory's `out`, where the run then
- * writes too.
- */
-export async function outDirectory(
-  config: string,
-  port: string,
-): Promise<string> {
-  const stop = termination()
-  try {
-    const read = await readConfig([config], {
-      env: runEnvironment(port),
-      seconds: PAGE_URL_READ_SECONDS,
-      signal: stop.signal,
-    })
-    return outOf(projectAnswer(read.stdout).root)
-  } finally {
-    stop.dispose()
-  }
-}
-
-/**
- * The environment `thumbjar run` on `port` gives its children, the config reader among them, so the steps that look
- * for its `out` read the config as it did.
- */
+/** The environment `thumbjar run` on `port` gives its children, the config reader among them. */
 function runEnvironment(port: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
