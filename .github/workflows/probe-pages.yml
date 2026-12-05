@@ -15,6 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         lang: [en, ja]
+        detect: [dump, shot]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -35,11 +36,12 @@ jobs:
         working-directory: e2e
         env:
           PROBE_KEYBOARD: ${{ matrix.lang }}
+          PROBE_DETECT: ${{ matrix.detect }}
         run: npx --no thumbjar run probe/pages.test.ts --config probe/vitest.config.ts 2>&1 | tee out-probe.log; exit ${PIPESTATUS[0]}
       - if: always()
         run: mkdir -p e2e/out && cp e2e/out-probe.log e2e/out/ || true
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: probe-pages-${{ matrix.lang }}-${{ github.run_attempt }}
+          name: probe-pages-${{ matrix.lang }}-${{ matrix.detect }}-${{ github.run_attempt }}
           path: e2e/out/
