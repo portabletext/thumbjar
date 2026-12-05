@@ -1026,6 +1026,14 @@ describe(languageKey.name, () => {
       ].map((nodes) => languageKey(nodes)?.label),
     ).toEqual(['Следующий язык', 'Next language', '次の言語', undefined])
   })
+
+  test("is not the candidate strip's question mark, which Gboard puts under the language key's id while composing", () => {
+    expect(
+      ['ja-strip-kana.xml', 'ja-strip-kanji.xml'].map(
+        (fixture) => languageKey(fixtureNodes(fixture))?.label,
+      ),
+    ).toEqual([undefined, undefined])
+  })
 })
 
 describe(graphemeOffset.name, () => {

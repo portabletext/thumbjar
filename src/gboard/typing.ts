@@ -1230,12 +1230,17 @@ const LANGUAGE_KEY_IDS = [
  */
 const IME_SWITCHER_ID = 'android:id/input_method_nav_ime_switcher'
 
+/** The id of the candidate strip's button to show more candidates, there only while letters are composing. */
+const MORE_CANDIDATES_ID = 'key_pos_show_more_candidates'
+
 /**
  * Gboard's key to its next language, `undefined` when the dump shows none. With one language Gboard puts
- * its emoji key in the language key's place under the same id, and Android shows no switcher button.
+ * its emoji key in the language key's place under the same id, and Android shows no switcher button. While
+ * Japanese letters are composing, the candidate strip shows and Gboard puts a question mark key there.
  */
 export function languageKey(nodes: PackageNode[]): PackageNode | undefined {
-  return nodes.some((node) => node.id === IME_SWITCHER_ID)
+  return nodes.some((node) => node.id === IME_SWITCHER_ID) &&
+    !nodes.some((node) => node.id === MORE_CANDIDATES_ID)
     ? nodes.find((node) => LANGUAGE_KEY_IDS.includes(node.id))
     : undefined
 }
