@@ -153,6 +153,34 @@ test('each recorded layout dump shows its own layout and no other', () => {
   }
 })
 
+test('each layout is read off the resource ids of its keys, whatever language labels them', () => {
+  const russian: Record<string, string> = {
+    key_pos_switch_to_symbol: 'Клавиатура символов',
+    key_pos_back_to_prime: 'Буквенная клавиатура',
+    key_pos_switch_hiragana_alphabet: 'Цифровая клавиатура',
+  }
+  const relabelled = (fixture: string) =>
+    nodes(fixture).map((node) => ({
+      ...node,
+      label: russian[node.id] ?? node.label,
+    }))
+
+  expect(
+    (
+      [
+        ['en', 'en-keyboard.xml'],
+        ['en', 'en-symbols.xml'],
+        ['ja', 'ja-keyboard.xml'],
+        ['ja', 'ja-alphabet.xml'],
+        ['ja', 'ja-numbers.xml'],
+        ['ja', 'ja-rich-symbols.xml'],
+      ] as const
+    ).map(([keyboard, fixture]) =>
+      shownLayout(LAYOUTS[keyboard], relabelled(fixture)),
+    ),
+  ).toEqual(['letters', 'symbols', 'letters', 'alphabet', 'pad', 'richSymbols'])
+})
+
 test("the 記号キーボード panel's tabs are read off its tab strip, the one the grid shows marked selected, and no other layout has tabs", () => {
   const read = (fixture: string) =>
     panelTabs(
@@ -190,7 +218,7 @@ function spaceKeyboard(returns: boolean) {
   let stale: string | undefined
   const taps: string[] = []
   const xml = (page: string) =>
-    `<hierarchy><node package="com.google.android.inputmethod.latin" content-desc="${page === 'letters' ? 'Symbol keyboard' : 'Letter keyboard'}" bounds="[0,0][100,100]"/><node package="com.google.android.inputmethod.latin" content-desc="Space" bounds="[100,0][200,100]"/></hierarchy>`
+    `<hierarchy><node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/${page === 'letters' ? 'key_pos_switch_to_symbol' : 'key_pos_back_to_prime'}" content-desc="${page === 'letters' ? 'Symbol keyboard' : 'Letter keyboard'}" bounds="[0,0][100,100]"/><node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_space" content-desc="Space" bounds="[100,0][200,100]"/></hierarchy>`
   const device = {
     dumpHierarchy: () => {
       const page = stale ?? layout

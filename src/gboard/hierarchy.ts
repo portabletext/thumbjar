@@ -8,8 +8,13 @@ export function packageKeys(
   xml: string,
   packageName: string,
 ): Map<string, [number, number]> {
+  return nodeKeys(packageNodes(xml, packageName))
+}
+
+/** Map of each node's label to its center. First wins. */
+export function nodeKeys(nodes: PackageNode[]): Map<string, [number, number]> {
   const keys = new Map<string, [number, number]>()
-  for (const node of packageNodes(xml, packageName)) {
+  for (const node of nodes) {
     if (!keys.has(node.label)) {
       keys.set(node.label, node.center)
     }

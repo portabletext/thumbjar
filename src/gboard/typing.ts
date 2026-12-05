@@ -53,7 +53,7 @@ import type {
   StepRecord,
 } from '../steps.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
-import {packageKeys, packageNodes, type PackageNode} from './hierarchy.ts'
+import {nodeKeys, packageNodes, type PackageNode} from './hierarchy.ts'
 import {LETTERS} from './support.ts'
 import {POPUPS, typedOffLetters, typeSymbols} from './symbols.ts'
 
@@ -63,6 +63,8 @@ const GBOARD = 'com.google.android.inputmethod.latin'
 const CHROME = 'com.android.chrome'
 
 type Keys = Map<string, [number, number]>
+/** The resource id of each control key the attempt tapped, by the label the step records name it with. */
+type Controls = Map<string, string>
 type PageState = {
   state?: unknown
   text: string | null
@@ -125,6 +127,7 @@ export async function runInChrome(
   }
   let run: Run
   let initialText: string | null = null
+  const controls: Controls = new Map()
   try {
     const device = await openKeyboard(
       name,
@@ -139,6 +142,7 @@ export async function runInChrome(
       out,
       hooks,
       onTaps,
+      controls,
     })
     initialText = outcome.initialText
     run = {
@@ -188,7 +192,7 @@ export async function runInChrome(
     )
   }
   for (const record of records) {
-    throwOnSymbolMistap(record, keyboard)
+    throwOnSymbolMistap(record, keyboard, controls)
   }
   return run
 }
@@ -388,10 +392,12 @@ async function runSteps(
     out,
     hooks,
     onTaps,
+    controls,
   }: {
     records: StepRecord[]
     keyboard: ResolvedRunOptions['keyboard']
     out: string
+    controls: Controls
     hooks?: AttemptHooks | undefined
     /** Called with the list of steps once the first begins. Each step's keys are added as they are tapped and its events once it is read, so the list holds the steps so far when one throws. */
     onTaps?: ((taps: StepTaps[]) => void) | undefined
@@ -429,6 +435,7 @@ async function runSteps(
         out,
         hooks,
         entry.keys,
+        controls,
       )
       last = await readBoundary()
       after = last.state
@@ -527,11 +534,15 @@ async function runStep(
   out: string,
   hooks: AttemptHooks | undefined,
   sent: string[],
+  controls: Controls,
 ): Promise<void> {
-  const tap = (label: string, center: [number, number]) => {
+  const tap = (label: string, center: [number, number], id?: string) => {
     sent.push(label)
+    if (id !== undefined) {
+      controls.set(label, id)
+    }
     // A Shift tap types nothing, so a fault after it still leaves the page as it was.
-    if (hooks !== undefined && !SHIFT_LABELS.includes(label)) {
+    if (hooks !== undefined && id !== SHIFT_ID) {
       hooks.inputSent = true
     }
     return device.click(...center)
@@ -593,10 +604,11 @@ function throwOnUnexpectedDigit(text: string | null, inputs: string): void {
 function throwOnSymbolMistap(
   record: StepRecord,
   keyboard: ResolvedRunOptions['keyboard'],
+  controls: Controls,
 ): void {
   // A Shift tap types nothing, so it has no `beforeinput` to pair with.
   const keys = (record.keys ?? []).filter(
-    (label) => !SHIFT_LABELS.includes(label),
+    (label) => controls.get(label) !== SHIFT_ID,
   )
   const beforeinputs = record.events.filter(
     (event) => event.type === 'beforeinput',
@@ -613,7 +625,7 @@ function throwOnSymbolMistap(
     return
   }
   const pairs = keys.map((label, index) => {
-    const key = SPACE_KEYS.includes(label) ? ' ' : label
+    const key = controls.get(label) === ROLE_IDS.space ? ' ' : label
     const entry = POPUPS[keyboard][key]
     return {key, entry, data: beforeinputs[index]!.data}
   })
@@ -859,13 +871,13 @@ export function isJapanese(keys: Iterable<string>): boolean {
 
 export type KeyboardState = 'japanese-qwerty' | 'banner' | 'other' | 'partial'
 
-const SPACE_KEYS = ['Space', 'space', 'スペース']
-
 /**
- * What a Gboard dump shows. A whole layout has every letter key and a space key, and anything less is a
- * dump taken mid-redraw. The new-language banner covers the keyboard, so it counts as shown on its own.
+ * What a Gboard dump's nodes show. A whole layout has every letter key and a space key, and anything less
+ * is a dump taken mid-redraw. The new-language banner covers the keyboard, so it counts as shown on its
+ * own.
  */
-export function keyboardState(keys: Keys): KeyboardState {
+export function keyboardState(nodes: PackageNode[]): KeyboardState {
+  const keys = nodeKeys(nodes)
   if (
     [...keys.keys()].some((label) =>
       label.toLowerCase().startsWith('close the new language'),
@@ -876,7 +888,7 @@ export function keyboardState(keys: Keys): KeyboardState {
   const whole =
     LETTERS.every(
       (letter) => keys.has(letter) || keys.has(letter.toUpperCase()),
-    ) && SPACE_KEYS.some((label) => keys.has(label))
+    ) && roleKey(nodes, 'space') !== undefined
   if (!whole) {
     return 'partial'
   }
@@ -1064,25 +1076,30 @@ async function waitUntilGone(
   }
 }
 
+/** Map of content-desc/text -> bounds center for every node in Gboard's window, from `gboardNodes`. */
+export async function gboardKeys(device: Device): Promise<Keys> {
+  return nodeKeys(await gboardNodes(device))
+}
+
 /**
- * Map of content-desc/text -> bounds center for every node in Gboard's window.
+ * Every labelled node in Gboard's window.
  *
  * A dump taken mid-redraw can hold only part of the keyboard, or no Gboard nodes at all, so dump again
  * until it holds a whole layout or the new-language banner. After eight dumps, return the last one.
  */
-export async function gboardKeys(device: Device): Promise<Keys> {
-  let keys: Keys = new Map()
+export async function gboardNodes(device: Device): Promise<PackageNode[]> {
+  let nodes: PackageNode[] = []
   for (let attempt = 0; attempt < 8; attempt++) {
-    keys = packageKeys(await device.dumpHierarchy(), GBOARD)
-    if (keyboardState(keys) !== 'partial') {
-      return keys
+    nodes = packageNodes(await device.dumpHierarchy(), GBOARD)
+    if (keyboardState(nodes) !== 'partial') {
+      return nodes
     }
     phase(
-      `a11y dump incomplete, ${keys.size} Gboard nodes (attempt ${attempt + 1}), retrying`,
+      `a11y dump incomplete, ${nodeKeys(nodes).size} Gboard nodes (attempt ${attempt + 1}), retrying`,
     )
     await sleep(1.5)
   }
-  return keys
+  return nodes
 }
 
 /** Wait until Gboard shows `wanted` after a tap that switches its layout. `ensureLanguage` checks the result. */
@@ -1091,7 +1108,7 @@ async function waitForKeyboardState(
   wanted: KeyboardState,
 ): Promise<void> {
   for (let check = 0; check < 10; check++) {
-    if (keyboardState(await gboardKeys(device)) === wanted) {
+    if (keyboardState(await gboardNodes(device)) === wanted) {
       return
     }
     await sleep(0.5)
@@ -1126,9 +1143,6 @@ async function tapKey(
 /** The id of Gboard's Shift key, labelled `Shift` while it is off and `Shift enabled` while it is on. */
 const SHIFT_ID = 'key_pos_shift'
 
-/** The labels of Gboard's English Shift key, off and on, as the step records name a Shift tap. */
-const SHIFT_LABELS = ['Shift', 'Shift enabled']
-
 /** How many dumps Gboard's letters get to show the case a Shift tap switched them to, half a second apart. */
 const SHIFT_DUMPS = 8
 
@@ -1159,7 +1173,7 @@ export function shifted(keys: Keys): boolean | undefined {
 async function typeLetter(
   device: Device,
   letter: string,
-  tap: (label: string, center: [number, number]) => Promise<void>,
+  tap: (label: string, center: [number, number], id?: string) => Promise<void>,
   afterCapital: boolean,
 ): Promise<void> {
   const capital = letter !== letter.toLowerCase()
@@ -1196,7 +1210,7 @@ async function typeLetter(
           `no Gboard Shift key to type ${pyRepr(letter)}, labels: ${pyRepr(pySorted(keys.keys()).slice(0, 80))}`,
         )
       }
-      await tap(shift.label, shift.center)
+      await tap(shift.label, shift.center, shift.id)
       tapped = true
     }
     previous = state
@@ -1204,8 +1218,27 @@ async function typeLetter(
   }
 }
 
-/** Gboard's key to its next language, by the English and Japanese labels its layouts give it. */
-export const LANGUAGE_KEY = /^(次の言語|next language|switch to|globe)/i
+/** The ids Gboard gives its key to the next language, on the Japanese QWERTY layout and on the others. */
+const LANGUAGE_KEY_IDS = [
+  'key_pos_qwerty_globe',
+  'key_pos_switch_to_next_language',
+]
+
+/**
+ * The id of Android's own button to switch input methods, which its navigation bar under the keyboard shows
+ * only while there is another input method or language to switch to.
+ */
+const IME_SWITCHER_ID = 'android:id/input_method_nav_ime_switcher'
+
+/**
+ * Gboard's key to its next language, `undefined` when the dump shows none. With one language Gboard puts
+ * its emoji key in the language key's place under the same id, and Android shows no switcher button.
+ */
+export function languageKey(nodes: PackageNode[]): PackageNode | undefined {
+  return nodes.some((node) => node.id === IME_SWITCHER_ID)
+    ? nodes.find((node) => LANGUAGE_KEY_IDS.includes(node.id))
+    : undefined
+}
 
 const LANGUAGE_NAMES = {en: 'English', ja: 'Japanese'} as const
 
@@ -1221,7 +1254,8 @@ export async function ensureLanguage(
 ): Promise<Keys> {
   const language = LANGUAGE_NAMES[keyboard]
   for (let attempt = 0; attempt < 6; attempt++) {
-    const keys = await gboardKeys(device)
+    const nodes = await gboardNodes(device)
+    const keys = nodeKeys(nodes)
     // Gboard v15 shows a "Japanese is now installed" banner over the keyboard. Its text mentions the
     // globe key, so close it first and only ever tap the language key itself.
     const banner = [...keys.keys()].filter((label) =>
@@ -1246,17 +1280,15 @@ export async function ensureLanguage(
       await waitForKeyboardState(device, 'other')
       continue
     }
-    const languageKeys = [...keys.keys()].filter((label) =>
-      LANGUAGE_KEY.test(label),
-    )
+    const next = languageKey(nodes)
     phase(
-      `not ${language.toLowerCase()} yet, language keys ${pyRepr(languageKeys)}, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
+      `not ${language.toLowerCase()} yet, language key ${pyRepr(next?.label ?? null)}, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
     )
-    if (languageKeys.length) {
-      await device.click(...keys.get(languageKeys[0]!)!)
+    if (next) {
+      await device.click(...next.center)
     } else {
       // The space bar cycles languages on a long swipe, and long-press opens the picker.
-      const space = keys.get('Space') ?? keys.get('space')
+      const space = roleKey(nodes, 'space')?.center
       if (!space) {
         break
       }
@@ -1300,7 +1332,7 @@ async function compose(
     commit: Commit
     position: number
     out: string
-    tap: (label: string, center: [number, number]) => Promise<void>
+    tap: (label: string, center: [number, number], id?: string) => Promise<void>
   },
 ): Promise<void> {
   // A run of symbols is typed in one trip off the letter layout, so Space between them is the symbol
@@ -1360,9 +1392,16 @@ async function compose(
       `Gboard did not offer the candidate ${pyRepr(wanted)} in step ${position} with ${pyRepr(composed)} composing, candidates ${pyRepr(result[`candidates${position}`])}`,
     )
   } else {
-    keys = await gboardKeys(device)
-    // The Japanese layout labels its space key スペース.
-    await tapKey(device, keys.has('スペース') ? 'スペース' : 'Space', tap)
+    const nodes = await gboardNodes(device)
+    const space = roleKey(nodes, 'space')
+    if (!space) {
+      throw new Error(
+        `no Gboard space key, labels: ${pyRepr(pySorted(nodeKeys(nodes).keys()).slice(0, 80))}`,
+      )
+    }
+    await tap(space.label, space.center, space.id)
+    // Paces taps at a typist's speed, as `tapKey` does.
+    await sleep(0.4)
     result[`picked${position}`] = 'space'
   }
   await settle(device, name, out, position)
@@ -1391,35 +1430,30 @@ async function settle(
   await device.screenshot(`${out}/${name}-after${position}`)
 }
 
-/** A Gboard key that plays the same role on every layout, whatever its label says there. */
-export type KeyRole = 'enter' | 'delete'
+/**
+ * A Gboard key that plays the same role on every layout, whatever its label says there: the action key's
+ * label follows the field's `enterkeyhint`, and the others' the layout's language.
+ */
+export type KeyRole = 'enter' | 'delete' | 'space'
 
 const ROLE_IDS: Record<KeyRole, string> = {
   enter: 'key_pos_ime_action',
   delete: 'key_pos_del',
+  space: 'key_pos_space',
 }
 
-// The action key's label follows the field's `enterkeyhint`, and the delete key's the layout's language.
-const ROLE_LABELS: Record<KeyRole, RegExp> = {
-  enter: /^(enter|done|go|search|next|send|return)$/i,
-  delete: /^(delete|backspace|削除)$/i,
-}
-
-/** The Gboard node that plays `role`, by resource id first and label second. */
+/** The Gboard node that plays `role`, by its resource id. */
 export function roleKey(
   nodes: PackageNode[],
   role: KeyRole,
 ): PackageNode | undefined {
-  return (
-    nodes.find((node) => node.id === ROLE_IDS[role]) ??
-    nodes.find((node) => ROLE_LABELS[role].test(node.label))
-  )
+  return nodes.find((node) => node.id === ROLE_IDS[role])
 }
 
 async function tapRole(
   device: Device,
   role: KeyRole,
-  tap: (label: string, center: [number, number]) => Promise<void>,
+  tap: (label: string, center: [number, number], id?: string) => Promise<void>,
 ): Promise<void> {
   // Waits for a whole layout first, so a dump taken mid-redraw does not read as a missing key.
   await gboardKeys(device)
@@ -1432,7 +1466,7 @@ async function tapRole(
       )}`,
     )
   }
-  await tap(key.label, key.center)
+  await tap(key.label, key.center, key.id)
   // Paces taps at a typist's speed, as `tapKey` does.
   await sleep(0.4)
 }
