@@ -219,6 +219,29 @@ describe(scratchKeyboard.name, () => {
     ).toEqual(['tap Next language'])
   })
 
+  test('taps the language key by its id when Gboard labels it in a third language', async () => {
+    const russian = GBOARD_KEYS.englishWithLanguageKey.replace(
+      'content-desc="Next language"',
+      'content-desc="Следующий язык"',
+    )
+    const device = fakeDevice({
+      dumps: [russian],
+      onTap: (label) =>
+        label === 'Следующий язык' ? [GBOARD_KEYS.japanese] : undefined,
+    })
+
+    await scratchKeyboard(
+      device.device,
+      process.env.THUMBJAR_OUT_DIR!,
+    ).switchToJapanese()
+
+    expect(
+      fake.timeline.filter(
+        (entry) => entry.startsWith('tap') || entry.startsWith('swipe'),
+      ),
+    ).toEqual(['tap Следующий язык'])
+  })
+
   test('refuses a Japanese layout that is not romaji QWERTY', async () => {
     const device = fakeDevice({
       dumps: [GBOARD_KEYS.englishWithLanguageKey],

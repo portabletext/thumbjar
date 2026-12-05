@@ -123,19 +123,30 @@ export const POPUPS: Record<
   ja: {'-': {label: 'ダッシュ', popup: ['・', '–', '_', '—']}},
 }
 
+// The resource ids of Gboard's keys that lead from one layout to another, the same in every language while
+// their labels follow the layout's language. One id can lead to different layouts on different layouts.
+const SWITCH_TO_SYMBOL = 'key_pos_switch_to_symbol'
+const BACK_TO_PRIME = 'key_pos_back_to_prime'
+const SWITCH_HIRAGANA_ALPHABET = 'key_pos_switch_hiragana_alphabet'
+
 /**
- * Gboard's layouts on each keyboard, from the recorded dumps, by the key that leads to each layout next to
- * it. A dump shows a layout when it has every one of those keys. `letters` is the letter layout the step
- * starts and ends on. A layout with `types` types the characters `keyCharacter` reads off its live dump's keys.
- * English opens its symbol layout with `Symbol keyboard`, and `Letter keyboard` closes it. Japanese QWERTY
- * reaches the numeric pad through the ASCII alphabet layout, whose own keys type nothing here. The pad's
- * `記号キーボード` opens the rich symbol panel, the panel's `文字キーボード` leads back to the pad, and the
- * pad's `かな入力キーボード` leads back to romaji. A key in `returns` opens that layout when tapped once
- * another key typed on this visit to the layout, as English `Space` does: Gboard returns to the letters
- * by itself after `- ` (the fail dump of a device run shows the letter layout and the page text `- `), and
- * stays on the symbols after a Space it typed first (a device run's fail dump after `Hello ` shows the
- * symbols), as AOSP's keyboard switcher does. A first Space, and any other layout change after a key, is
- * read off the next dump.
+ * Gboard's layouts on each keyboard, from the recorded dumps, by the resource id of the key that leads to
+ * each layout next to it. A dump shows a layout when it has every one of those keys and every key in
+ * `shows`, which tells apart Japanese layouts whose keys to the next layouts share their ids. `letters` is
+ * the letter layout the step starts and ends on. A layout with `types` types the characters `keyCharacter`
+ * reads off its live dump's keys. English opens its symbol layout with `key_pos_switch_to_symbol`, labelled
+ * `Symbol keyboard`, and `key_pos_back_to_prime`, `Letter keyboard`, closes it. Japanese QWERTY, with its
+ * `key_pos_qwerty_globe`, reaches the numeric pad through the ASCII alphabet layout, whose own keys type
+ * nothing here: its `key_pos_switch_to_symbol` (`アルファベット入力キーボード`) opens the alphabet, which has a
+ * Shift key, and the alphabet's `key_pos_switch_hiragana_alphabet` (`数字キーボード`) opens the pad, with its
+ * twelve `key_pos_ja_12keys_*` keys. The pad's `key_pos_switch_to_symbol` (`記号キーボード`) opens the rich
+ * symbol panel, the panel's `key_pos_back_to_prime` (`文字キーボード`) leads back to the pad, and the pad's
+ * `key_pos_switch_hiragana_alphabet` (`かな入力キーボード`) leads back to romaji. A key in `returns` opens
+ * that layout when tapped once another key typed on this visit to the layout, as English Space does: Gboard
+ * returns to the letters by itself after `- ` (the fail dump of a device run shows the letter layout and the
+ * page text `- `), and stays on the symbols after a Space it typed first (a device run's fail dump after
+ * `Hello ` shows the symbols), as AOSP's keyboard switcher does. A first Space, and any other layout change
+ * after a key, is read off the next dump.
  */
 export const LAYOUTS: Record<
   Keyboard,
@@ -143,27 +154,35 @@ export const LAYOUTS: Record<
     string,
     {
       next: Record<string, string>
+      shows?: string[]
       types?: true
       returns?: Record<string, string>
     }
   >
 > = {
   en: {
-    letters: {next: {symbols: 'Symbol keyboard'}},
+    letters: {next: {symbols: SWITCH_TO_SYMBOL}},
     symbols: {
-      next: {letters: 'Letter keyboard'},
+      next: {letters: BACK_TO_PRIME},
       types: true,
-      returns: {Space: 'letters'},
+      returns: {key_pos_space: 'letters'},
     },
   },
   ja: {
-    letters: {next: {alphabet: 'アルファベット入力キーボード'}},
-    alphabet: {next: {pad: '数字キーボード'}},
+    letters: {
+      next: {alphabet: SWITCH_TO_SYMBOL},
+      shows: ['key_pos_qwerty_globe'],
+    },
+    alphabet: {
+      next: {pad: SWITCH_HIRAGANA_ALPHABET},
+      shows: ['key_pos_shift'],
+    },
     pad: {
-      next: {richSymbols: '記号キーボード', letters: 'かな入力キーボード'},
+      next: {richSymbols: SWITCH_TO_SYMBOL, letters: SWITCH_HIRAGANA_ALPHABET},
+      shows: ['key_pos_ja_12keys_1'],
       types: true,
     },
-    richSymbols: {next: {pad: '文字キーボード'}, types: true},
+    richSymbols: {next: {pad: BACK_TO_PRIME}, types: true},
   },
 }
 
@@ -396,7 +415,7 @@ export async function typeSymbols(
     nodes.some((node) => keyCharacter(keyboard, node.label) === character)
   const moveTowards = async (nodes: PackageNode[], target: string) => {
     const [step] = routeTo(layouts, layout, (name) => name === target)
-    const key = nodes.find((node) => node.label === step!.key)!
+    const key = nodes.find((node) => node.id === step!.key)!
     await device.click(...key.center)
     layout = step!.to
     switched = true
@@ -433,7 +452,7 @@ export async function typeSymbols(
         }
         if (key !== undefined) {
           await tap(character, key.center)
-          const returned = layouts[layout]!.returns?.[key.label]
+          const returned = layouts[layout]!.returns?.[key.id]
           if (returned === undefined) {
             typedHere = true
           } else if (typedHere) {
@@ -578,15 +597,16 @@ function routeTo(
   throw new Error(`no recorded Gboard layout from ${pyRepr(from)} has the key`)
 }
 
-/** The layout a dump's nodes show, by the keys that lead on from it, or `undefined` for none. */
+/** The layout a dump's nodes show, by the ids of the keys that lead on from it, or `undefined` for none. */
 export function shownLayout(
   layouts: (typeof LAYOUTS)[Keyboard],
   nodes: PackageNode[],
 ): string | undefined {
   return Object.keys(layouts).find((name) =>
-    Object.values(layouts[name]!.next).every((label) =>
-      nodes.some((node) => node.label === label),
-    ),
+    [
+      ...Object.values(layouts[name]!.next),
+      ...(layouts[name]!.shows ?? []),
+    ].every((id) => nodes.some((node) => node.id === id)),
   )
 }
 

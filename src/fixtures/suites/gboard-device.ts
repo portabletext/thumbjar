@@ -14,15 +14,20 @@ import {packageNodes, parseXml} from '../../gboard/hierarchy.ts'
 // and every `adb` call runs the real `adb` module on a fake process that writes its stdout and its stderr
 // apart, so a scripted failure or timeout is the error adb's own would be.
 //
-// The English letters open the symbols with `Symbol keyboard`, closed by `Letter keyboard`. Japanese
-// QWERTY opens the ASCII alphabet layout with `アルファベット入力キーボード`, whose `数字キーボード` opens the
-// numeric pad. The pad's `記号キーボード` opens the rich symbol panel, whose `文字キーボード` leads back to
-// the pad, and its `かな入力キーボード` leads back to romaji. Japanese letters compose, and Space, Enter or
-// the candidate the strip offers commits them. The fake converts no romaji. The Japanese layout's
-// `次の言語` leads to the English letters. The panel's key grid scrolls: its recorded dump cuts the last
-// row off at the grid's bottom edge, and a swipe on the grid moves its rows up to that row's full height,
-// and shows each key cut to the grid as uiautomator does. The panel has tabs. It opens on 一般 until a key
-// on it has typed, and on 履歴 after that, as a device run's fail dump shows. 履歴 shows that recorded
+// Gboard acts on a key by its resource id, as the real one names its control keys by the same ids in every
+// language and labels them in the layout's. The English letters open the symbols with
+// `key_pos_switch_to_symbol` (`Symbol keyboard`), closed by `key_pos_back_to_prime` (`Letter keyboard`).
+// Japanese QWERTY opens the ASCII alphabet layout with its `key_pos_switch_to_symbol`
+// (`アルファベット入力キーボード`), whose `key_pos_switch_hiragana_alphabet` (`数字キーボード`) opens the
+// numeric pad. The pad's `key_pos_switch_to_symbol` (`記号キーボード`) opens the rich symbol panel, whose
+// `key_pos_back_to_prime` (`文字キーボード`) leads back to the pad, and its
+// `key_pos_switch_hiragana_alphabet` (`かな入力キーボード`) leads back to romaji. Japanese letters compose,
+// and Space, Enter or the candidate the strip offers commits them. The fake converts no romaji. The
+// Japanese layout's `key_pos_qwerty_globe` (`次の言語`) leads to the English letters, and only while the
+// strip shows no candidates, which put `疑問符` on that key. The panel's key grid scrolls: its recorded dump
+// cuts the last row off at the grid's bottom edge, and a swipe on the grid moves its rows up to that row's
+// full height, and shows each key cut to the grid as uiautomator does. The panel has tabs. It opens on 一般
+// until a key on it has typed, and on 履歴 after that, as a device run's fail dump shows. 履歴 shows that recorded
 // dump, with its keys `@`, `*` and `#`. A tab no dump was recorded of shows no keys. English Space on
 // the symbol layout returns Gboard to the letters only once another key typed on that visit to the
 // layout: a device run's fail dump after `- ` shows the letters, and the one after `Hello ` shows the
@@ -168,20 +173,29 @@ const kanjiStrip = fixture('ja-strip-kanji.xml')
 
 const GBOARD = 'com.google.android.inputmethod.latin'
 
-/** The layout a tap on each layout key opens. */
-const LAYOUT_KEYS: Record<string, Layout> = {
-  'Symbol keyboard': 'symbols',
-  'Letter keyboard': 'letters',
-  'アルファベット入力キーボード': 'alphabet',
-  '数字キーボード': 'numbers',
-  '記号キーボード': 'richSymbols',
-  'かな入力キーボード': 'letters',
-  '文字キーボード': 'numbers',
+/** The layout a tap on each layout key opens, by the key's resource id and the layout it is on. */
+const LAYOUT_KEYS: Record<
+  'en' | 'ja',
+  Partial<Record<Layout, Record<string, Layout>>>
+> = {
+  en: {
+    letters: {key_pos_switch_to_symbol: 'symbols'},
+    symbols: {key_pos_back_to_prime: 'letters'},
+  },
+  ja: {
+    letters: {key_pos_switch_to_symbol: 'alphabet'},
+    alphabet: {key_pos_switch_hiragana_alphabet: 'numbers'},
+    numbers: {
+      key_pos_switch_to_symbol: 'richSymbols',
+      key_pos_switch_hiragana_alphabet: 'letters',
+    },
+    richSymbols: {key_pos_back_to_prime: 'numbers'},
+  },
 }
 
-/** The language a tap on each language key opens, on its letters. */
+/** The language a tap on each language key opens, on its letters, by the key's resource id. */
 const LANGUAGE_KEYS: Record<string, 'en' | 'ja'> = {
-  次の言語: 'en',
+  key_pos_qwerty_globe: 'en',
 }
 
 /** What a tap on a key types, for a key not labelled with what it types. */
@@ -574,17 +588,18 @@ function press(xCoordinate: number, yCoordinate: number): void {
     }
     return
   }
-  if (!(key.label in LAYOUT_KEYS) && !(key.label in LANGUAGE_KEYS)) {
+  // The language key holds `疑問符` while the strip shows candidates, and types it.
+  const language = device.composing === '' ? LANGUAGE_KEYS[key.id] : undefined
+  const opened = LAYOUT_KEYS[device.keyboard][device.layout]?.[key.id]
+  if (language === undefined && opened === undefined) {
     // Any key that types ends a tapped Shift, and Gboard decides again.
     device.shiftTapped = undefined
   }
-  const language = LANGUAGE_KEYS[key.label]
   if (language !== undefined) {
     device.keyboard = language
     device.layout = 'letters'
     return
   }
-  const opened = LAYOUT_KEYS[key.label]
   if (opened !== undefined) {
     device.staleLayout = device.laggingLayoutDump ? device.layout : undefined
     device.layout = opened

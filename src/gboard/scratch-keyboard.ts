@@ -21,8 +21,9 @@ import {
   dismissAnr,
   ensureLanguage,
   gboardKeys,
+  gboardNodes,
   isJapanese,
-  LANGUAGE_KEY,
+  languageKey,
   openKeyboard,
   roleKey,
 } from './typing.ts'
@@ -103,14 +104,14 @@ export function scratchKeyboard(device: Device, out: string): ScratchKeyboard {
     isJapanese: async () => isJapanese((await gboardKeys(device)).keys()),
     leaveJapanese: async () => {
       await dismissAnr(device)
-      const keys = await gboardKeys(device)
-      const key = [...keys.keys()].find((label) => LANGUAGE_KEY.test(label))
+      const nodes = await gboardNodes(device)
+      const key = languageKey(nodes)
       if (key === undefined) {
         throw new Error(
-          `no language key on the Japanese layout, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
+          `no language key on the Japanese layout, labels ${pyRepr(pySorted(new Set(nodes.map((node) => node.label))).slice(0, 60))}`,
         )
       }
-      await device.click(...keys.get(key)!)
+      await device.click(...key.center)
       for (let check = 0; check < 10; check++) {
         if (!isJapanese((await gboardKeys(device)).keys())) {
           return

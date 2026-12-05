@@ -23,6 +23,7 @@ import {
   graphemeOffset,
   isJapanese,
   keyboardState,
+  languageKey,
   openInChrome,
   roleKey,
   runInChrome,
@@ -136,22 +137,35 @@ describe(keyboardState.name, () => {
         'ja-next-language.xml',
         'ja-keyboard.xml',
         'no-gboard.xml',
-      ].map((fixture) => keyboardState(fixtureKeys(fixture))),
+      ].map((fixture) => keyboardState(fixtureNodes(fixture))),
     ).toEqual(['other', 'banner', 'other', 'japanese-qwerty', 'partial'])
   })
 
   test('a Japanese dump taken mid-redraw, with its space key and hints but without every letter, is partial', () => {
-    const keys = fixtureKeys('ja-keyboard.xml')
-    keys.delete('k')
+    const nodes = fixtureNodes('ja-keyboard.xml').filter(
+      (node) => node.label !== 'k',
+    )
 
-    expect(keyboardState(keys)).toEqual('partial')
+    expect(keyboardState(nodes)).toEqual('partial')
+  })
+
+  test('a layout whose space key is labelled in a third language is whole, by its id', () => {
+    const nodes = fixtureNodes('en-keyboard.xml').map((node) =>
+      node.id === 'key_pos_space' ? {...node, label: 'Пробел'} : node,
+    )
+
+    expect([
+      keyboardState(nodes),
+      keyboardState(nodes.filter((node) => node.id !== 'key_pos_space')),
+    ]).toEqual(['other', 'partial'])
   })
 
   test('an English dump that lost a toolbar label is still the English layout, not a switch', () => {
-    const keys = fixtureKeys('en-keyboard.xml')
-    keys.delete('Clipboard')
+    const nodes = fixtureNodes('en-keyboard.xml').filter(
+      (node) => node.label !== 'Clipboard',
+    )
 
-    expect(keyboardState(keys)).toEqual('other')
+    expect(keyboardState(nodes)).toEqual('other')
   })
 })
 
@@ -958,6 +972,24 @@ describe(runInChrome.name, () => {
 })
 
 describe(roleKey.name, () => {
+  test('finds Enter, Delete and Space by resource id when their labels are in a third language', () => {
+    const russian: Record<string, string> = {
+      key_pos_ime_action: 'Ввод',
+      key_pos_del: 'Удалить',
+      key_pos_space: 'Пробел',
+    }
+    const nodes = fixtureNodes('en-keyboard.xml').map((node) => ({
+      ...node,
+      label: russian[node.id] ?? node.label,
+    }))
+
+    expect(
+      (['enter', 'delete', 'space'] as const).map(
+        (role) => roleKey(nodes, role)?.label,
+      ),
+    ).toEqual(['Ввод', 'Удалить', 'Пробел'])
+  })
+
   test('finds Enter and Delete by resource id on both layouts', () => {
     expect(
       ['en-keyboard.xml', 'ja-keyboard.xml'].map((fixture) => {
@@ -975,17 +1007,24 @@ describe(roleKey.name, () => {
       ],
     ])
   })
+})
 
-  test('falls back to the label when the dump has no resource ids', () => {
-    const nodes = fixtureNodes('ja-keyboard.xml').map((node) => ({
-      ...node,
-      id: '',
-    }))
+describe(languageKey.name, () => {
+  test("is Gboard's next-language key by its id on every layout that has one, whatever its label, and not the emoji key in its place", () => {
+    const russian = fixtureNodes('ja-next-language.xml').map((node) =>
+      node.id === 'key_pos_switch_to_next_language'
+        ? {...node, label: 'Следующий язык'}
+        : node,
+    )
 
-    expect([roleKey(nodes, 'enter'), roleKey(nodes, 'delete')]).toEqual([
-      {label: 'Enter', id: '', center: [994, 2196]},
-      {label: '削除', id: '', center: [994, 2040]},
-    ])
+    expect(
+      [
+        russian,
+        fixtureNodes('ja-next-language.xml'),
+        fixtureNodes('ja-keyboard.xml'),
+        fixtureNodes('en-keyboard.xml'),
+      ].map((nodes) => languageKey(nodes)?.label),
+    ).toEqual(['Следующий язык', 'Next language', '次の言語', undefined])
   })
 })
 
@@ -1427,6 +1466,72 @@ describe(runInChrome.name, () => {
       'en lowercase': ['tap 110,60', 'tap 860,1885'],
       'ja lowercase': ['tap 110,60', 'tap 807,1885'],
     })
+  })
+
+  test('Enter, Delete and Space are tapped by resource id when Gboard labels them in a third language', async () => {
+    fake.opened = () =>
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', (xml) =>
+        relabel(xml, {
+          key_pos_ime_action: 'Ввод',
+          key_pos_del: 'Удалить',
+          key_pos_space: 'Пробел',
+        }),
+      )
+
+    const run = await runInChrome(
+      'russian-labels',
+      {
+        ...runOptions,
+        steps: [
+          {type: 'enter'},
+          {type: 'backspace'},
+          {type: 'compose', letters: 'k'},
+        ],
+      },
+      connectGboard,
+    )
+
+    expect(run.steps.map((step) => step.keys)).toEqual([
+      ['Ввод'],
+      ['Удалить'],
+      ['K', 'Пробел'],
+    ])
+  })
+
+  test('Shift is tapped by resource id when Gboard labels it in a third language', async () => {
+    // Russian Gboard labels its Shift key `Shift` too, so `Регистр` stands for any other label. The recorded
+    // dump shows capitals, so a lowercase letter takes a Shift tap, after which Gboard shows lowercase.
+    fake.opened = () => {
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', (xml) =>
+        relabel(xml, {key_pos_shift: 'Регистр'}),
+      )
+      const shift = packageNodes(
+        gboard.dump,
+        'com.google.android.inputmethod.latin',
+      ).find((node) => node.id === 'key_pos_shift')!
+      const tapKey = gboard.tap
+      gboard.tap = (x, y) => {
+        if (x === shift.center[0] && y === shift.center[1]) {
+          gboard.dump = gboard.dump.replace(
+            /content-desc="([A-Z])"/g,
+            (_label, letter: string) =>
+              `content-desc="${letter.toLowerCase()}"`,
+          )
+        }
+        tapKey(x, y)
+      }
+    }
+
+    const run = await runInChrome(
+      'russian-shift',
+      {
+        ...runOptions,
+        steps: [{type: 'compose', text: 'k', commit: 'none'}],
+      },
+      connectGboard,
+    )
+
+    expect(run.steps[0]!.keys).toEqual(['Регистр', 'k'])
   })
 
   test('a case with no steps returns the text and selection of the boundary read after the field is focused', async () => {
@@ -2008,6 +2113,15 @@ function deviceShellArguments(args: string[]): string[] {
     status: 0,
   })
   return stdout.split('\0').slice(0, -1)
+}
+
+/** `xml` with the Gboard keys of each resource id in `labels` labelled as it says, as another language labels them. */
+function relabel(xml: string, labels: Record<string, string>): string {
+  return xml.replace(
+    /(resource-id="com\.google\.android\.inputmethod\.latin:id\/(key_pos_\w+)"[^>]*content-desc=")[^"]*"/g,
+    (tag, start: string, id: string) =>
+      labels[id] === undefined ? tag : `${start}${labels[id]}"`,
+  )
 }
 
 function fixtureNodes(fixture: string) {
