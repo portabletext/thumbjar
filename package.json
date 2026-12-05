@@ -1,6 +1,6 @@
 {
   "name": "thumbjar",
-  "version": "1.2.1",
+  "version": "2.0.0",
   "description": "Nothing is simulated except the finger. Test rich text editors against a real Android or iOS keyboard.",
   "keywords": [
     "android",
