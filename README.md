@@ -12,7 +12,7 @@ Rich text editors break on mobile keyboards in ways desktop tests never see. Gbo
 
 ## How it works
 
-![On your machine, a Vitest test calls runOnDevice, which drives one of two devices. In an Android emulator, uiautomator2 finds each Gboard key in the accessibility tree and taps its centre; Gboard sends input and composition events to your page in Chrome, where recordInput records them, and the driver reads the page over the Chrome DevTools Protocol after each step. For the iOS Simulator, the test talks to an Appium XCUITest server on your machine at 127.0.0.1:4723, which drives WebDriverAgent inside the simulator; WebDriverAgent taps each key of the iOS keyboard by its name, the keyboard sends the events to your page in Safari, and the driver reads the page over WebDriver.](assets/architecture.svg)
+![A Vitest test on your machine calls runOnDevice. On Android, it taps Gboard keys through uiautomator2 and reads the page in Chrome over the Chrome DevTools Protocol. On iOS, it goes through an Appium XCUITest server on your machine, which taps the iOS keyboard through WebDriverAgent and reads the page in Safari over WebDriver.](assets/architecture.svg)
 
 Your test, your page and `recordInput` are the same on both devices. The Vitest project you add in [A first test](#a-first-test) picks the device.
 
