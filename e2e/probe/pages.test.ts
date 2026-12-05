@@ -74,7 +74,7 @@ type Reading = Awaited<ReturnType<typeof keyboard>> & {
 type ClassifiedKey = Pick<KeyNode, 'id' | 'desc'> & {
   effect: 'types' | 'edge' | 'inert'
   typed?: string
-  to?: string
+  to?: string[]
 }
 type Page = {
   fingerprint: string
@@ -152,12 +152,13 @@ test('Classify every reachable Gboard key by its effect', async () => {
         return path
       }
       for (const key of pages.get(at)?.keys.values() ?? []) {
-        if (
-          key.effect === 'edge' &&
-          key.to !== undefined &&
-          !paths.has(key.to)
-        ) {
-          paths.set(key.to, [...path, key])
+        if (key.effect !== 'edge') {
+          continue
+        }
+        for (const destination of key.to ?? []) {
+          if (!paths.has(destination)) {
+            paths.set(destination, [...path, key])
+          }
         }
       }
     }
@@ -179,7 +180,18 @@ test('Classify every reachable Gboard key by its effect', async () => {
     timing.taps++
     try {
       await device.click(...key.center)
-      return await read()
+      let reading = await read()
+      while (reading.fingerprint !== live.fingerprint) {
+        const confirmed = await read()
+        if (
+          confirmed.fingerprint === reading.fingerprint &&
+          confirmed.text === reading.text
+        ) {
+          return confirmed
+        }
+        reading = confirmed
+      }
+      return reading
     } finally {
       timing.dumpSeconds += dumpSeconds
       timing.otherSeconds += seconds(began) - dumpSeconds
@@ -199,30 +211,41 @@ test('Classify every reachable Gboard key by its effect', async () => {
 
   async function prepare(target: Page) {
     live = await clear()
-    let path = route(live.fingerprint, target.fingerprint)
-    if (!path) {
-      await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
-      device = await open()
-      live = await clear()
-      path = route(live.fingerprint, target.fingerprint)
-    }
-    if (!path || live.text) {
-      throw new Error(
-        `No recorded empty-field route to ${target.name} from ${pages.get(live.fingerprint)?.name ?? 'the reset page'}`,
-      )
-    }
-    for (const edge of path) {
+    while (true) {
+      remember(live, 'clear')
+      let path = route(live.fingerprint, target.fingerprint)
+      if (!path || live.text) {
+        await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
+        device = await open()
+        live = await clear()
+        remember(live, 'reset')
+        path = route(live.fingerprint, target.fingerprint)
+      }
+      if (!path || live.text) {
+        throw new Error(
+          `No recorded empty-field route to ${target.name} from ${pages.get(live.fingerprint)!.name}`,
+        )
+      }
+      const [edge] = path
+      if (!edge) {
+        return
+      }
       const key = live.nodes.find(
         ({id, desc}) => id === edge.id && desc === edge.desc,
-      )
-      if (!key) {
-        throw new Error(`Missing route key ${edge.id}`)
-      }
+      )!
+      const source = pages.get(live.fingerprint)!
       live = await tap(key)
-      if (live.fingerprint !== edge.to || live.text) {
-        throw new Error(
-          `Route key ${edge.id} did not reach its expected page with an empty field`,
-        )
+      if (live.fingerprint !== source.fingerprint) {
+        remember(live, edge.desc || edge.id)
+        if (!edge.to!.includes(live.fingerprint)) {
+          edge.to!.push(live.fingerprint)
+        }
+        if (!live.text) {
+          await exploreLanding(source, edge.id)
+        }
+      }
+      if (live.text) {
+        live = await clear()
       }
     }
   }
@@ -255,9 +278,16 @@ test('Classify every reachable Gboard key by its effect', async () => {
       desc,
       effect,
       ...(typed !== undefined ? {typed} : {}),
-      ...(moved ? {to: landed} : {}),
+      ...(moved ? {to: [landed]} : {}),
     })
-    if (effect === 'edge' && !queued.has(landed)) {
+    if (effect === 'edge') {
+      await exploreLanding(target, id)
+    }
+  }
+
+  async function exploreLanding(target: Page, id: string) {
+    const landed = live.fingerprint
+    if (!queued.has(landed)) {
       queued.add(landed)
       const next = pages.get(landed)!
       // Test likely switches first. Their effects still come from individual taps.
