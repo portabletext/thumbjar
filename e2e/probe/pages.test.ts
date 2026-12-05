@@ -17,16 +17,20 @@ const EXCLUDED = new Set([
   'key_pos_switch_to_next_language',
 ])
 const isHeader = (id: string) => id.startsWith('key_pos_header_')
-const singleOnly = process.env.PROBE_SINGLE_ONLY === '1'
 const segmenter = new Intl.Segmenter()
 const isCharacter = (text: string) => [...segmenter.segment(text)].length === 1
 
 type KeyNode = {id: string; desc: string; center: [number, number]}
 
-async function keyboard(device: Device) {
+const seconds = (since: number) => (performance.now() - since) / 1000
+
+async function keyboard(device: Device, recordDump: (seconds: number) => void) {
   // Emoji and other non-letter panels can lack a space key.
   for (let attempt = 0; attempt < 6; attempt++) {
-    const xml = await device.dumpHierarchy()
+    const started = performance.now()
+    const xml = await device
+      .dumpHierarchy()
+      .finally(() => recordDump(seconds(started)))
     const nodes = parseXml(xml).flatMap((node): KeyNode[] => {
       const resourceId = node.attrs['resource-id'] ?? ''
       if (
@@ -76,13 +80,16 @@ type Page = {
   fingerprint: string
   name: string
   nodes: KeyNode[]
-  keys: ClassifiedKey[]
+  keys: Map<KeyNode, ClassifiedKey>
 }
 
-async function settled(device: Device): Promise<Reading> {
+async function settled(
+  device: Device,
+  recordDump: (seconds: number) => void,
+): Promise<Reading> {
   let previous: Reading | undefined
   for (let attempt = 0; attempt < 8; attempt++) {
-    const dump = await keyboard(device)
+    const dump = await keyboard(device, recordDump)
     const state = (await cdpEval('window.__state()')) as {text: string | null}
     const current = {
       ...dump,
@@ -107,11 +114,10 @@ test('Classify every reachable Gboard key by its effect', async () => {
   mkdirSync(out, {recursive: true})
   const pages = new Map<string, Page>()
   const queued = new Set<string>()
-  const timings: Array<{
-    name: string
-    batchSeconds: number
-    singleSeconds: number
-  }> = []
+  const timings = new Map<
+    string,
+    {taps: number; dumpSeconds: number; otherSeconds: number}
+  >()
   const open = () =>
     openKeyboard(
       'probe',
@@ -121,15 +127,20 @@ test('Classify every reachable Gboard key by its effect', async () => {
     )
   let device = await open()
   const started = performance.now()
-  const seconds = (since: number) => (performance.now() - since) / 1000
   let taps = 0
+  let dumpSeconds = 0
+  let began = started
+  const read = () =>
+    settled(device, (elapsed) => {
+      dumpSeconds += elapsed
+    })
 
   function remember(reading: Reading, via: string) {
     const {fingerprint: fp, xml, nodes} = reading
     if (!pages.has(fp)) {
       const slug = via.replace(/[^\p{L}\p{N}]+/gu, '_').slice(0, 30)
       const name = `p${pages.size}-${slug}`
-      pages.set(fp, {fingerprint: fp, name, nodes, keys: []})
+      pages.set(fp, {fingerprint: fp, name, nodes, keys: new Map()})
       writeFileSync(`${out}/page-${name}.xml`, xml)
     }
   }
@@ -140,8 +151,12 @@ test('Classify every reachable Gboard key by its effect', async () => {
       if (at === to) {
         return path
       }
-      for (const key of pages.get(at)?.keys ?? []) {
-        if (key.to !== undefined && !paths.has(key.to)) {
+      for (const key of pages.get(at)?.keys.values() ?? []) {
+        if (
+          key.effect === 'edge' &&
+          key.to !== undefined &&
+          !paths.has(key.to)
+        ) {
           paths.set(key.to, [...path, key])
         }
       }
@@ -149,17 +164,33 @@ test('Classify every reachable Gboard key by its effect', async () => {
     return undefined
   }
 
-  async function tap({center}: KeyNode) {
-    if (taps >= 400) {
-      throw new Error('Reached the 400 keyboard-tap limit')
+  async function tap(key: KeyNode) {
+    if (taps >= 600) {
+      throw new Error('Reached the 600 keyboard-tap limit')
     }
+    const name = pages.get(live.fingerprint)!.name
+    const timing = timings.get(name) ?? {
+      taps: 0,
+      dumpSeconds: 0,
+      otherSeconds: 0,
+    }
+    timings.set(name, timing)
     taps++
-    await device.click(...center)
+    timing.taps++
+    try {
+      await device.click(...key.center)
+      return await read()
+    } finally {
+      timing.dumpSeconds += dumpSeconds
+      timing.otherSeconds += seconds(began) - dumpSeconds
+      dumpSeconds = 0
+      began = performance.now()
+    }
   }
 
   const clear = async () => {
     await cdpEval("window.__action('load', '')")
-    return settled(device)
+    return read()
   }
   let live = await clear()
   const start = live.fingerprint
@@ -170,15 +201,14 @@ test('Classify every reachable Gboard key by its effect', async () => {
     live = await clear()
     let path = route(live.fingerprint, target.fingerprint)
     if (!path) {
-      // A newly reached page may have no recorded exit yet.
       await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
       device = await open()
       live = await clear()
       path = route(live.fingerprint, target.fingerprint)
     }
-    if (!path) {
+    if (!path || live.text) {
       throw new Error(
-        `No recorded route to ${target.name} from ${pages.get(live.fingerprint)?.name ?? 'the reset page'}`,
+        `No recorded empty-field route to ${target.name} from ${pages.get(live.fingerprint)?.name ?? 'the reset page'}`,
       )
     }
     for (const edge of path) {
@@ -188,95 +218,83 @@ test('Classify every reachable Gboard key by its effect', async () => {
       if (!key) {
         throw new Error(`Missing route key ${edge.id}`)
       }
-      await tap(key)
-      live = await settled(device)
-      remember(live, edge.desc || edge.id)
-      if (live.fingerprint !== edge.to) {
-        throw new Error(`Route key ${edge.id} changed its landing page`)
+      live = await tap(key)
+      if (live.fingerprint !== edge.to || live.text) {
+        throw new Error(
+          `Route key ${edge.id} did not reach its expected page with an empty field`,
+        )
       }
-    }
-    if (live.text) {
-      live = await clear()
-    }
-    if (live.text || live.fingerprint !== target.fingerprint) {
-      throw new Error(`Could not prepare ${target.name} with an empty field`)
     }
   }
 
-  async function classify(target: Page, keys: KeyNode[]) {
-    await prepare(target)
-    const before = live
-    // Resolve every coordinate from the same pre-tap dump.
-    for (const key of keys) {
-      const node = before.nodes.find(
-        ({id, desc, center}) =>
-          id === key.id &&
-          desc === key.desc &&
-          center[0] === key.center[0] &&
-          center[1] === key.center[1],
-      )
-      if (!node) {
-        throw new Error(`Could not locate ${key.id} on ${target.name}`)
-      }
-      await tap(node)
-    }
-    live = await settled(device)
-    const moved = live.fingerprint !== before.fingerprint
-    remember(live, keys[0]!.desc || keys[0]!.id)
-    if (keys.length > 1) {
-      if (!moved && live.text === keys.map(({desc}) => desc).join('')) {
-        for (const {id, desc} of keys) {
-          target.keys.push({id, desc, effect: 'types', typed: desc})
-        }
-      } else {
-        const mid = Math.floor(keys.length / 2)
-        await classify(target, keys.slice(0, mid))
-        await classify(target, keys.slice(mid))
-      }
-      return
-    }
+  const pageKeys = (target: Page) =>
+    target.nodes.filter(({id}) => !isHeader(id) && !EXCLUDED.has(id))
 
-    const {id, desc} = keys[0]!
-    if (moved) {
-      queued.add(live.fingerprint)
+  async function classify(target: Page, key: KeyNode) {
+    await prepare(target)
+    const node = live.nodes.find(
+      ({id, desc, center}) =>
+        id === key.id &&
+        desc === key.desc &&
+        center[0] === key.center[0] &&
+        center[1] === key.center[1],
+    )
+    if (!node) {
+      throw new Error(`Could not locate ${key.id} on ${target.name}`)
     }
+    const before = live
+    live = await tap(node)
+    const landed = live.fingerprint
+    const moved = landed !== before.fingerprint
     const typed = live.text !== before.text ? live.text : undefined
-    target.keys.push({
+    const {id, desc} = key
+    const effect = typed !== undefined ? 'types' : moved ? 'edge' : 'inert'
+    remember(live, desc || id)
+    target.keys.set(key, {
       id,
       desc,
-      effect: typed !== undefined ? 'types' : moved ? 'edge' : 'inert',
+      effect,
       ...(typed !== undefined ? {typed} : {}),
-      ...(moved ? {to: live.fingerprint} : {}),
+      ...(moved ? {to: landed} : {}),
     })
+    if (effect === 'edge' && !queued.has(landed)) {
+      queued.add(landed)
+      const next = pages.get(landed)!
+      // Test likely switches first. Their effects still come from individual taps.
+      const priority = (candidate: KeyNode) => {
+        if (candidate.id === id) {
+          return 0
+        }
+        if (
+          /^key_pos_(?:shift|switch_|back_to_|non_prime_category_)/.test(
+            candidate.id,
+          )
+        ) {
+          return 1
+        }
+        return isCharacter(candidate.desc) ? 3 : 2
+      }
+      const candidates = pageKeys(next).sort(
+        (a, b) => priority(a) - priority(b),
+      )
+      for (const candidate of candidates) {
+        if (route(landed, target.fingerprint)) {
+          break
+        }
+        if (!next.keys.has(candidate)) {
+          await classify(next, candidate)
+        }
+      }
+    }
   }
 
   try {
-    // The queue grows as individual taps establish edges.
     for (const fp of queued) {
       const target = pages.get(fp)!
-      const keys = target.nodes.filter(
-        ({id}) => !isHeader(id) && !EXCLUDED.has(id),
-      )
-      const batch = singleOnly ? [] : keys.filter(({desc}) => isCharacter(desc))
-      const timing = {name: target.name, batchSeconds: 0, singleSeconds: 0}
-      timings.push(timing)
-      if (batch.length) {
-        const began = performance.now()
-        try {
-          await classify(target, batch)
-        } finally {
-          timing.batchSeconds = seconds(began)
+      for (const key of pageKeys(target)) {
+        if (!target.keys.has(key)) {
+          await classify(target, key)
         }
-      }
-      const began = performance.now()
-      try {
-        for (const key of keys) {
-          if (!batch.includes(key)) {
-            await classify(target, [key])
-          }
-        }
-      } finally {
-        timing.singleSeconds = seconds(began)
       }
     }
   } finally {
@@ -290,7 +308,7 @@ test('Classify every reachable Gboard key by its effect', async () => {
       if (!path) {
         continue
       }
-      for (const {id, desc, typed} of target.keys) {
+      for (const {id, desc, typed} of target.keys.values()) {
         if (
           typed !== undefined &&
           isCharacter(typed) &&
@@ -312,11 +330,21 @@ test('Classify every reachable Gboard key by its effect', async () => {
       pages: [...pages.values()].map(({fingerprint, name, keys}) => ({
         fingerprint,
         name,
-        keys,
+        keys: [...keys.values()],
       })),
       characters: Object.fromEntries(characters),
     })
-    save('timing', {singleOnly, totalSeconds, taps, pages: timings})
+    const perPage = [...timings].map(([name, timing]) => ({name, ...timing}))
+    save('timing', {
+      totalSeconds,
+      taps,
+      dumpSeconds: perPage.reduce((sum, timing) => sum + timing.dumpSeconds, 0),
+      otherSeconds: perPage.reduce(
+        (sum, timing) => sum + timing.otherSeconds,
+        0,
+      ),
+      pages: perPage,
+    })
     phase(`Gboard ${lang}: ${totalSeconds.toFixed(2)}s over ${taps} taps`)
   }
 }, 3_600_000)
