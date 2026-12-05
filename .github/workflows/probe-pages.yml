@@ -1,11 +1,8 @@
-name: Probe ru
-
-# Throwaway probe on branch probe/russian-generic only: adds Gboard Russian from its Intl name and drives it by
-# resource ids and content-desc. See e2e/probe/ru.test.ts.
+name: Probe Gboard pages
 
 on:
   push:
-    branches: [probe/russian-generic]
+    branches: [probe/map-pages]
 
 permissions:
   contents: read
@@ -14,6 +11,10 @@ jobs:
   probe:
     runs-on: ubuntu-latest
     timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        lang: [en, ja]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -32,11 +33,13 @@ jobs:
       - name: Run probe
         timeout-minutes: 80
         working-directory: e2e
-        run: npx --no thumbjar run probe/ru.test.ts --config probe/vitest.config.ts 2>&1 | tee out-probe.log; exit ${PIPESTATUS[0]}
+        env:
+          PROBE_KEYBOARD: ${{ matrix.lang }}
+        run: npx --no thumbjar run probe/pages.test.ts --config probe/vitest.config.ts 2>&1 | tee out-probe.log; exit ${PIPESTATUS[0]}
       - if: always()
         run: mkdir -p e2e/out && cp e2e/out-probe.log e2e/out/ || true
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: probe-ru-${{ github.run_attempt }}
+          name: probe-pages-${{ matrix.lang }}-${{ github.run_attempt }}
           path: e2e/out/
