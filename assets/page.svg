@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="50 50 1820 970" width="1820" height="970" role="img">
-  <title>How the page under test records input with recordInput, and how the driver reads it from Chrome on Android or Safari on iOS</title>
+  <title>How the page under test records input with recordInput, and how the driver calls it in Chrome on Android or Safari on iOS</title>
   <defs>
     <marker id="ink" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0,0 L12,6 L0,12 z" fill="#171717"/>
@@ -28,7 +28,8 @@
 
   <!-- call arrow -->
   <line fill="none" stroke="#171717" stroke-width="3" x1="500" y1="600" x2="500" y2="664" marker-end="url(#ink)"/>
-  <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#171717" x="536" y="645" font-size="29">recordInput({getText, getState, actions})</text>
+  <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#171717" x="536" y="630" font-size="29">recordInput({getText,</text>
+  <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#171717" x="554" y="664" font-size="29">getState, actions})</text>
 
   <!-- recordInput -->
   <rect fill="#ffffff" stroke="#171717" stroke-width="2" x="150" y="680" width="920" height="250" rx="12"/>
@@ -45,7 +46,7 @@
   <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#6b6b6b" x="1620" y="840" font-size="28" text-anchor="middle">runOnDevice()</text>
 
   <!-- CDP -->
-  <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="716" font-size="27" text-anchor="middle">reads them over</text>
+  <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="716" font-size="27" text-anchor="middle">calls them over</text>
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="752" font-size="27" text-anchor="middle">Chrome DevTools</text>
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="788" font-size="27" text-anchor="middle">Protocol, or</text>
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="824" font-size="27" text-anchor="middle">WebDriver on iOS</text>
