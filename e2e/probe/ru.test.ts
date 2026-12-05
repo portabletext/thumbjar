@@ -1,10 +1,11 @@
 // thumbjar-test-count: 3
 // Throwaway probe, branch probe/russian-generic only. Can Gboard drive a non-composing language with no
-// language-specific data? Everything below is derived from the locale tag `PROBE_LOCALE` (default `ru`), Gboard's
+// language-specific data? Everything below is derived from the locale tag `PROBE_LOCALE` (default `ru-RU`), Gboard's
 // resource ids, and what the page receives. `thumbjar-test-count: 3` above only widens `thumbjar run`'s cap.
 //
 // Artifacts in out/probe-<locale>/: NN-<name>.xml + .jpg for every screen, <page>.keys.json for every keyboard page,
-// dumpsys-*.txt, findings.json.
+// dumpsys-*.txt, findings.json. Keyboard pages are found live: each page is fingerprinted by its key ids and descs,
+// and the walk learns which switch key leads from which page to which, checking where every tap actually lands.
 
 import {mkdirSync, writeFileSync} from 'node:fs'
 import {inject, test} from 'vitest'
@@ -16,13 +17,20 @@ import {phase, sleep} from '../../src/device/util.ts'
 import {nodeBounds, parseXml} from '../../src/gboard/hierarchy.ts'
 import {openKeyboard} from '../../src/gboard/typing.ts'
 
-const LOCALE = process.env.PROBE_LOCALE ?? 'ru'
+const LOCALE = process.env.PROBE_LOCALE ?? 'ru-RU'
+const LANGUAGE = new Intl.Locale(LOCALE).language
 const TARGET = process.env.PROBE_TEXT ?? 'Привет, мир! 123'
-// The two names the settings list can show, both from the tag alone.
-const ENGLISH_NAME = new Intl.DisplayNames('en', {type: 'language'}).of(LOCALE)!
-const NATIVE_NAME = new Intl.DisplayNames(LOCALE, {type: 'language'}).of(
-  LOCALE,
+// The names the settings list can show, all from the tag alone: the bare language, then the full tag as a fallback.
+const ENGLISH_NAME = new Intl.DisplayNames('en', {type: 'language'}).of(
+  LANGUAGE,
 )!
+const NATIVE_NAME = new Intl.DisplayNames(LANGUAGE, {type: 'language'}).of(
+  LANGUAGE,
+)!
+const FULL_NAMES = [
+  new Intl.DisplayNames('en', {type: 'language'}).of(LOCALE)!,
+  new Intl.DisplayNames(LANGUAGE, {type: 'language'}).of(LOCALE)!,
+]
 const GBOARD = 'com.google.android.inputmethod.latin'
 const ID = `${GBOARD}:id/`
 const out = `${inject('thumbjarOutDir') ?? 'out'}/probe-${LOCALE}`
@@ -129,32 +137,54 @@ async function keyboard(): Promise<KeyNode[]> {
   return nodes
 }
 
-async function tapId(id: string): Promise<boolean> {
-  const node = (await keyboard()).find((candidate) => candidate.id === id)
-  if (!node) {
-    return false
-  }
-  await device.click(...node.center)
-  await sleep(0.8)
-  return true
-}
-
 async function fieldText(): Promise<string> {
   const state = (await cdpEval('window.__state()')) as {text: string | null}
   return (state.text ?? '').replaceAll(' ', ' ')
 }
 
-// Paths from the letter layout to each page, by control key ids only.
-const BASE_PAGES: Record<string, string[]> = {
-  'letters': [],
-  'letters-shift': ['key_pos_shift'],
-  'symbols': ['key_pos_switch_to_symbol'],
-  'symbols-more': ['key_pos_switch_to_symbol', 'key_pos_shift'],
+// Keys that change page. `shift` on letters toggles case, on symbols it shows more symbols.
+const SWITCH_ID =
+  /^key_pos_(switch_to_symbol|shift|back_to_prime|non_prime_category_\d+)$/
+const CONTROL_IDS = new Set([
+  'key_pos_del',
+  'key_pos_ime_action',
+  ...NEXT_LANGUAGE_IDS,
+])
+const isTyping = (node: KeyNode) =>
+  !SWITCH_ID.test(node.id) &&
+  !CONTROL_IDS.has(node.id) &&
+  !node.id.startsWith('key_pos_header_')
+const isNamed = (node: KeyNode) =>
+  isTyping(node) && graphemes(node.desc).length !== 1
+
+// Header keys come and go with the suggestion strip, so they are not part of a page.
+const fingerprint = (nodes: KeyNode[]) =>
+  nodes
+    .filter((node) => !node.id.startsWith('key_pos_header_'))
+    .map((node) => `${node.id}=${node.desc}`)
+    .sort()
+    .join('|')
+
+// What the walk has seen: every page by fingerprint, and the page each switch key led to from it.
+const pageNodes = new Map<string, KeyNode[]>()
+const pageName = new Map<string, string>()
+const edges = new Map<string, Map<string, string>>()
+
+async function remember(nodes: KeyNode[], via: string): Promise<string> {
+  const fp = fingerprint(nodes)
+  if (!pageNodes.has(fp)) {
+    const name = `p${pageNodes.size}-${slug(via)}`
+    pageNodes.set(fp, nodes)
+    pageName.set(fp, name)
+    edges.set(fp, new Map())
+    writeFileSync(`${out}/${name}.keys.json`, JSON.stringify(nodes, null, 2))
+    await snap(`page-${name}`)
+  }
+  return fp
 }
-const pages: Record<string, string[]> = {...BASE_PAGES}
 
 async function goHome(): Promise<void> {
-  for (let tap = 0; tap < 3; tap++) {
+  for (let tap = 0; tap < 4; tap++) {
     const nodes = await keyboard()
     if (nodes.some((node) => node.id === 'key_pos_switch_to_symbol')) {
       return
@@ -172,19 +202,91 @@ async function goHome(): Promise<void> {
   }
 }
 
-async function visit(path: string[]): Promise<KeyNode[]> {
-  await goHome()
-  for (const id of path) {
-    if (!(await tapId(id))) {
-      throw new Error(`no ${id} on the way along ${path.join(' > ')}`)
+// The first switch key to tap from `from`: towards the nearest known page `want` accepts, else towards the nearest
+// page with a switch key not yet tried. Undefined when the known graph has neither.
+function plan(
+  from: string,
+  want: (nodes: KeyNode[]) => unknown,
+): string | undefined {
+  const untried = (fp: string) =>
+    pageNodes
+      .get(fp)!
+      .find((node) => SWITCH_ID.test(node.id) && !edges.get(fp)!.has(node.id))
+  const parent = new Map<string, [string, string] | null>([[from, null]])
+  const firstStep = (fp: string) => {
+    let at = fp
+    for (;;) {
+      const [prev, id] = parent.get(at)!
+      if (prev === from) {
+        return id
+      }
+      at = prev
     }
   }
-  return keyboard()
+  const queue = [from]
+  let nearestUntried: string | undefined
+  while (queue.length) {
+    const fp = queue.shift()!
+    if (fp !== from && want(pageNodes.get(fp)!)) {
+      return firstStep(fp)
+    }
+    if (nearestUntried === undefined && untried(fp)) {
+      nearestUntried = fp
+    }
+    for (const [id, to] of edges.get(fp)!) {
+      if (!parent.has(to)) {
+        parent.set(to, [fp, id])
+        queue.push(to)
+      }
+    }
+  }
+  if (nearestUntried === undefined) {
+    return undefined
+  }
+  return nearestUntried === from ? untried(from)!.id : firstStep(nearestUntried)
+}
+
+// Walk the keyboard until `want` picks a key on the live page. Every tap is checked against the page it lands on,
+// so a wrong guess only costs a re-plan. With a `want` that never matches, this maps every reachable page.
+async function seek(
+  want: (nodes: KeyNode[]) => KeyNode | undefined,
+  maxTaps = 60,
+): Promise<{node: KeyNode; page: string} | undefined> {
+  let nodes = await keyboard()
+  let fp = await remember(nodes, 'start')
+  let wentHome = false
+  for (let taps = 0; taps < maxTaps; taps++) {
+    const node = want(nodes)
+    if (node) {
+      return {node, page: pageName.get(fp)!}
+    }
+    const id = plan(fp, want)
+    const key = id && nodes.find((candidate) => candidate.id === id)
+    if (!key) {
+      if (wentHome) {
+        return undefined
+      }
+      await goHome()
+      wentHome = true
+      nodes = await keyboard()
+      fp = await remember(nodes, 'home')
+      continue
+    }
+    wentHome = false
+    await device.click(...key.center)
+    await sleep(0.8)
+    nodes = await keyboard()
+    const to = await remember(nodes, key.desc || key.id)
+    edges.get(fp)!.set(key.id, to)
+    fp = to
+  }
+  return undefined
 }
 
 test(`Probe: add ${LOCALE} through Gboard settings by its Intl name`, async () => {
   device = await Device.connect()
   findings.dumpsysInitial = subtypeLines(await dumpsys('00-initial'))
+  const enabledBefore = await enabledSubtypes()
   await adb([
     'shell',
     'am',
@@ -214,30 +316,43 @@ test(`Probe: add ${LOCALE} through Gboard settings by its Intl name`, async () =
   }
   // `input text` takes ASCII only, which an English display name is for most tags.
   await adb(['shell', 'input', 'text', ENGLISH_NAME.replaceAll(' ', '%s')])
-  const names = `${escape(ENGLISH_NAME)}|${escape(NATIVE_NAME)}`
-  const row = device.find({
-    resourceId: 'android:id/title',
-    textMatches: `(?i)^(${names})( .*)?$`,
-  })
-  await row.wait(5)
-  await snap('search-typed')
-  if (!(await row.exists())) {
+  await device.find({resourceId: 'android:id/title'}).wait(5)
+  await sleep(1)
+  let rows = searchRows(await snap('search-typed'))
+  if (!rows.some((row) => rank(row.text) >= 0)) {
+    // The IME may cover the list; hide it and look again.
     await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
-    await row.wait(3)
-    await snap('search-after-back')
+    await sleep(1)
+    rows = searchRows(await snap('search-after-back'))
   }
-  const rowText = await row.getText()
-  findings.searchRow = rowText
-  phase(`PROBE search row ${JSON.stringify(rowText)}`)
-  await row.click()
+  findings.searchRows = rows.map((row) => row.text)
+  // The bare language first (`Russian` / `русский`), else the full tag's name (`русский (Россия)`), never another region.
+  const row = rows
+    .filter((candidate) => rank(candidate.text) >= 0)
+    .sort((x, y) => rank(x.text) - rank(y.text))[0]
+  if (!row) {
+    throw new Error(
+      `no search row named ${[ENGLISH_NAME, NATIVE_NAME, ...FULL_NAMES].join(' / ')} in ${JSON.stringify(findings.searchRows)}`,
+    )
+  }
+  findings.searchRow = row.text
+  save()
+  phase(`PROBE search row ${JSON.stringify(row.text)}`)
+  await device.click(...row.center)
   await sleep(2)
   const layoutsXml = await snap('layouts')
-  findings.layoutTiles = parseXml(layoutsXml)
-    .filter((node) => node.attrs['content-desc'])
+  // Each layout is a clickable tile named by its content-desc; the preselected one is the default, which stays.
+  findings.layouts = parseXml(layoutsXml)
+    .filter(
+      (node) =>
+        node.attrs.package === GBOARD &&
+        node.attrs.clickable === 'true' &&
+        node.attrs['content-desc'] &&
+        node.attrs['content-desc'] !== 'Navigate up',
+    )
     .map((node) => ({
-      desc: node.attrs['content-desc'],
-      selected: node.attrs.selected,
-      checked: node.attrs.checked,
+      name: node.attrs['content-desc'],
+      selected: node.attrs.selected === 'true',
     }))
   save()
   const done = device.find({textMatches: '(?i)^(Done|Add)$'})
@@ -246,7 +361,31 @@ test(`Probe: add ${LOCALE} through Gboard settings by its Intl name`, async () =
   await sleep(2)
   await snap('after-done')
   findings.dumpsysAfterAdd = subtypeLines(await dumpsys('01-after-add'))
+  // Done enables the subtype; it may or may not also select it. Check what it enabled, and what is selected.
+  const enabledAfter = await enabledSubtypes()
+  const added = await Promise.all(
+    enabledAfter
+      .filter((hash) => !enabledBefore.includes(hash))
+      .map(async (hash) => ({hash, tag: await subtypeTag(hash)})),
+  )
+  const selected = await selectedSubtype()
+  findings.addedSubtypes = added
+  findings.selectedAfterAdd = selected
   save()
+  phase(
+    `PROBE added ${JSON.stringify(added)}, selected ${JSON.stringify(selected)}`,
+  )
+  const target = added.find((subtype) => subtype.tag === LOCALE)
+  if (!target && selected.tag !== LOCALE) {
+    throw new Error(
+      `added ${JSON.stringify(added)} and selected ${JSON.stringify(selected)}, none is ${LOCALE}`,
+    )
+  }
+  if (added.some((subtype) => subtype.tag !== LOCALE)) {
+    throw new Error(
+      `also added ${JSON.stringify(added)}, wanted only ${LOCALE}`,
+    )
+  }
   await adb(['shell', 'input', 'keyevent', 'KEYCODE_HOME'])
 }, 600_000)
 
@@ -271,7 +410,9 @@ test(`Probe: switch to ${LOCALE} by resource id and map every page`, async () =>
         !/[a-z]/i.test(node.desc),
     ).length
     switches.push({attempt, active, nonLatinLetterKeys: cyrillicish})
-    if (active.some((line) => matchesLocale(line))) {
+    const selected = await selectedSubtype()
+    switches.push({selected})
+    if (selected.tag === LOCALE) {
       break
     }
     // A "new language" banner covers the keyboard after an install; close it by its close button.
@@ -302,52 +443,36 @@ test(`Probe: switch to ${LOCALE} by resource id and map every page`, async () =>
   }
   findings.switches = switches
   findings.dumpsysAfterSwitch = subtypeLines(await dumpsys('04-after-switch'))
+  findings.selectedAfterSwitch = await selectedSubtype()
   save()
-
-  // Every page, its keys and the ids that lead on from it.
-  const keyPages: Record<string, KeyNode[]> = {}
-  const queue = Object.keys(BASE_PAGES)
-  while (queue.length) {
-    const name = queue.shift()!
-    let nodes: KeyNode[]
-    try {
-      nodes = await visit(pages[name]!)
-    } catch (error) {
-      keyPages[name] = []
-      phase(`PROBE page ${name} unreachable: ${String(error)}`)
-      continue
-    }
-    keyPages[name] = nodes
-    await snap(`page-${name}`)
-    writeFileSync(`${out}/${name}.keys.json`, JSON.stringify(nodes, null, 2))
-    for (const node of nodes) {
-      if (/^key_pos_non_prime_category_[1-9]$/.test(node.id)) {
-        const next = `cat-${node.id.replace('key_pos_non_prime_category_', '')}-${slug(node.desc)}`
-        if (!pages[next]) {
-          pages[next] = [...pages[name]!, node.id]
-          queue.push(next)
-        }
-      }
-    }
+  if (
+    (findings.selectedAfterSwitch as {tag: string | undefined}).tag !== LOCALE
+  ) {
+    throw new Error(
+      `selected subtype is ${JSON.stringify(findings.selectedAfterSwitch)} after switching, wanted ${LOCALE}`,
+    )
   }
+
+  // Every reachable page: a search that never matches walks until no switch key is left untried.
+  await goHome()
+  await seek(() => undefined, 80)
   await goHome()
   findings.pages = Object.fromEntries(
-    Object.entries(keyPages).map(([name, nodes]) => [
-      name,
+    [...pageNodes].map(([fp, nodes]) => [
+      pageName.get(fp)!,
       {
-        path: pages[name],
+        leadsTo: Object.fromEntries(
+          [...edges.get(fp)!].map(([id, to]) => [id, pageName.get(to)]),
+        ),
         controls: nodes
-          .filter((node) => !TYPING_ID.test(node.id))
+          .filter((node) => !isTyping(node))
           .map((node) => `${node.id}=${node.desc || node.text}`),
         typing: nodes
-          .filter((node) => TYPING_ID.test(node.id))
+          .filter((node) => isTyping(node) && !isNamed(node))
           .map((node) => node.desc || node.text),
         // Typing keys whose content-desc is not one grapheme: a spoken name, or none.
         named: nodes
-          .filter(
-            (node) =>
-              TYPING_ID.test(node.id) && graphemes(node.desc).length !== 1,
-          )
+          .filter((node) => isNamed(node))
           .map(
             (node) =>
               `${node.id}=${JSON.stringify(node.desc)} text=${JSON.stringify(node.text)}`,
@@ -366,75 +491,83 @@ test(`Probe: learn named keys by tapping, then type ${JSON.stringify(TARGET)}`, 
     desc: string
     typed: string
   }> = []
-  for (const [name, path] of Object.entries(pages)) {
-    if (name.startsWith('letters')) {
-      continue
-    }
-    const named = (await visit(path)).filter(
-      (node) => TYPING_ID.test(node.id) && graphemes(node.desc).length !== 1,
-    )
-    for (const key of named) {
-      const nodes = await visit(path)
-      const fresh = nodes.find((node) => node.id === key.id)
-      if (!fresh) {
+  const seen = new Set<string>()
+  for (const [fp, nodes] of [...pageNodes]) {
+    for (const key of nodes.filter((node) => isNamed(node))) {
+      const tag = `${key.id}=${key.desc}`
+      if (seen.has(tag)) {
         continue
       }
-      const before = await fieldText()
-      await device.click(...fresh.center)
-      await sleep(0.7)
-      const after = await fieldText()
-      const typed = after.startsWith(before)
-        ? after.slice(before.length)
-        : `!${after}`
-      learned.push({page: name, id: key.id, desc: key.desc, typed})
-      for (let del = 0; del < Math.max(1, graphemes(typed).length); del++) {
-        if ((await fieldText()) === before) {
-          break
-        }
-        await tapId('key_pos_del')
+      seen.add(tag)
+      await cdpEval("window.__action('load', '')")
+      // Any page with this key will do: the letters page's autocap state alone changes its fingerprint.
+      const found = await seek((live) =>
+        live.find((node) => node.id === key.id && node.desc === key.desc),
+      )
+      if (!found) {
+        learned.push({
+          page: pageName.get(fp)!,
+          id: key.id,
+          desc: key.desc,
+          typed: '!unreachable',
+        })
+        continue
       }
+      await device.click(...found.node.center)
+      await sleep(0.7)
+      const typed = await fieldText()
+      learned.push({page: found.page, id: key.id, desc: key.desc, typed})
+      save()
     }
   }
+  await cdpEval("window.__action('load', '')")
   findings.learned = learned
+  // The same desc on two pages may type the same thing; that is fine, the first wins below.
+  const typedBy = new Map<string, string>()
+  for (const entry of learned) {
+    if (graphemes(entry.typed).length === 1 && !typedBy.has(entry.typed)) {
+      typedBy.set(entry.typed, entry.desc)
+    }
+  }
+  findings.namedKeys = Object.fromEntries(
+    learned.map((entry) => [entry.desc, entry.typed]),
+  )
   save()
 
+  await goHome()
   await cdpEval("window.__action('load', '')")
   const typedChars: unknown[] = []
   for (const char of graphemes(TARGET).map((segment) => segment.segment)) {
-    if (char === ' ') {
-      await tapId('key_pos_space')
-      typedChars.push({char, id: 'key_pos_space'})
+    const name = typedBy.get(char)
+    // The digit pad's key_pos_space types 0, so a space key is only one whose desc is a name.
+    const found = await seek((nodes) =>
+      nodes.find(
+        (node) =>
+          isTyping(node) &&
+          (node.desc === char ||
+            (name !== undefined && node.desc === name) ||
+            (char === ' ' &&
+              name === undefined &&
+              node.id === 'key_pos_space' &&
+              isNamed(node))),
+      ),
+    )
+    if (!found) {
+      typedChars.push({char, missing: true})
+      findings.typed = typedChars
+      save()
       continue
     }
-    let done = false
-    for (const [name, path] of Object.entries(pages)) {
-      const nodes = await visit(path)
-      const byDesc = nodes.find(
-        (node) => TYPING_ID.test(node.id) && node.desc === char,
-      )
-      const byLearned = byDesc
-        ? undefined
-        : learned.find((entry) => entry.page === name && entry.typed === char)
-      const node =
-        byDesc ?? nodes.find((candidate) => candidate.id === byLearned?.id)
-      if (node) {
-        await device.click(...node.center)
-        await sleep(0.6)
-        typedChars.push({
-          char,
-          page: name,
-          id: node.id,
-          desc: node.desc,
-          via: byDesc ? 'content-desc' : 'learned-by-tap',
-          textAfter: await fieldText(),
-        })
-        done = true
-        break
-      }
-    }
-    if (!done) {
-      typedChars.push({char, missing: true})
-    }
+    await device.click(...found.node.center)
+    await sleep(0.6)
+    typedChars.push({
+      char,
+      page: found.page,
+      id: found.node.id,
+      desc: found.node.desc,
+      via: found.node.desc === char ? 'content-desc' : 'learned-by-tap',
+      textAfter: await fieldText(),
+    })
     findings.typed = typedChars
     save()
   }
@@ -451,10 +584,6 @@ test(`Probe: learn named keys by tapping, then type ${JSON.stringify(TARGET)}`, 
     )
   }
 }, 600_000)
-
-function escape(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
 
 function slug(text: string): string {
   return text.replace(/[^\p{L}\p{N}]+/gu, '_').slice(0, 30)
@@ -480,9 +609,66 @@ function activeLocaleLines(dump: string): string[] {
     )
 }
 
-function matchesLocale(line: string): boolean {
-  return new RegExp(
-    `(locale=|languageTag=|mSubtypeLocale=)${LOCALE}\\b|${escape(NATIVE_NAME)}|${escape(ENGLISH_NAME)}`,
-    'i',
-  ).test(line)
+type Row = {text: string; center: [number, number]}
+
+function searchRows(xml: string): Row[] {
+  return parseXml(xml)
+    .filter((node) => node.attrs['resource-id'] === 'android:id/title')
+    .map((node) => {
+      const [left, top, right, bottom] = nodeBounds(node)
+      return {
+        text: node.attrs.text ?? '',
+        center: [
+          Math.floor((left + right) / 2),
+          Math.floor((top + bottom) / 2),
+        ] as [number, number],
+      }
+    })
+}
+
+// 0 for the bare language name, 1 for the full tag's name, -1 for anything else.
+function rank(label: string): number {
+  const folded = label.trim().toLocaleLowerCase(LANGUAGE)
+  const is = (names: string[]) =>
+    names.some((name) => name.toLocaleLowerCase(LANGUAGE) === folded)
+  if (is([ENGLISH_NAME, NATIVE_NAME])) {
+    return 0
+  }
+  return is(FULL_NAMES) ? 1 : -1
+}
+
+async function secure(key: string): Promise<string> {
+  return (await adbOutput(['shell', 'settings', 'get', 'secure', key])).trim()
+}
+
+// Gboard's enabled subtype hashes, from `enabled_input_methods` (`ime;hash;hash:ime2;...`).
+async function enabledSubtypes(): Promise<string[]> {
+  const gboard = (await secure('enabled_input_methods'))
+    .split(':')
+    .find((entry) => entry.startsWith(`${GBOARD}/`))
+  return gboard?.split(';').slice(1) ?? []
+}
+
+// The BCP 47 tag `dumpsys input_method` gives the subtype with this hash code.
+async function subtypeTag(hash: string): Promise<string | undefined> {
+  const dump = await adbOutput(['shell', 'dumpsys', 'input_method'])
+  // A hash can appear twice: in Gboard's static list (no tag) and as an added subtype (with a tag).
+  const lines = dump
+    .split(/\r?\n/)
+    .filter((candidate) => candidate.includes(`mSubtypeHashCode=${hash}`))
+  const tag = lines
+    .map((line) => line.match(/mSubtypeLanguageTag=(\S+)/)?.[1])
+    .find(Boolean)
+  const locale = lines
+    .map((line) => line.match(/mSubtypeLocale=(\S+)/)?.[1])
+    .find(Boolean)
+  return tag ?? locale?.replaceAll('_', '-')
+}
+
+async function selectedSubtype(): Promise<{
+  hash: string
+  tag: string | undefined
+}> {
+  const hash = await secure('selected_input_method_subtype')
+  return {hash, tag: await subtypeTag(hash)}
 }
