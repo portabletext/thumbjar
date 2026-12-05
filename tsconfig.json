@@ -20,6 +20,6 @@
     "allowJs": true,
     "checkJs": true
   },
-  "include": ["src/**/*.ts", "vitest.config.ts"],
+  "include": ["src/**/*.ts", "vitest.config.ts", "site-src/build.ts"],
   "exclude": ["src/page.ts"]
 }

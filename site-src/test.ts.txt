@@ -1,0 +1,7 @@
+test('kyou converts to 今日', async (context) => {
+  const run = await runOnDevice(context, {
+    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+  })
+
+  expect(run.text).toEqual('今日')
+})
