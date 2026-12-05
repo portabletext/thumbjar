@@ -1,8 +1,8 @@
 # Setting up the page
 
-thumbjar types into a page you build and serve. That page calls `recordInput` from `thumbjar/page` once. The driver then reads the page's text, selection and events over the Chrome DevTools protocol.
+thumbjar types into a page you build and serve. That page calls `recordInput` from `thumbjar/page` once. The driver then reads the page's text, selection and events, from Chrome over the Chrome DevTools Protocol on Android and from Safari over WebDriver on iOS.
 
-![Your page, running in Chrome on the emulator, calls recordInput from thumbjar/page. recordInput records beforeinput, input and composition events and installs window.__state and window.__action, which the driver on your machine calls over the Chrome DevTools Protocol.](../assets/page.svg)
+![Your page, in Chrome on Android or Safari on iOS, calls recordInput from thumbjar/page. recordInput records beforeinput, input and composition events and installs window.__state and window.__action, which the driver on your machine calls over the Chrome DevTools Protocol or, on iOS, WebDriver.](../assets/page.svg)
 
 ## recordInput
 
@@ -32,7 +32,7 @@ recordInput({
 `recordInput` takes these options.
 
 - `getText` returns the text your test asserts on, as a string or `null`. Read it from your editor's model when it has one.
-- `getState` is optional and returns more state, such as your editor's document. Keep it JSON-serializable so it can cross the DevTools connection.
+- `getState` is optional and returns more state, such as your editor's document. Keep it JSON-serializable so it can reach the driver.
 - `actions` is optional and maps names to handlers that page steps await. See [cases.md](cases.md#page-steps).
 - `field` is optional and names the element to type into and record on.
 
