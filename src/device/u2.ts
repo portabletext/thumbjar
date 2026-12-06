@@ -653,7 +653,8 @@ async function checkAlive(): Promise<boolean> {
 }
 
 async function setupJar(): Promise<void> {
-  const {path: local} = await ensureJar()
+  const local =
+    process.env.THUMBJAR_GBOARD_EVENTS_JAR ?? (await ensureJar()).path
   const md5 = createHash('md5').update(readFileSync(local)).digest('hex')
   let output = await deviceShell(shellQuote(['toybox', 'md5sum', DEVICE_JAR]))
   throwIfAborted()

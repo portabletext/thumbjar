@@ -1,16 +1,6 @@
-name: Device tests
-
-# Types on real Gboard in an Android emulator into the pages in `e2e/page`, so thumbjar's own CI
-# shows it both passes a correct page and catches a page with a planted input bug. Each job runs thumbjar from this
-# checkout as plain steps, as docs/ci.md shows: `thumbjar setup --with-kvm`, then `thumbjar run` for that row's test file
-# in the device project of `e2e/vitest.config.ts` that includes it, then the upload of `e2e/out/`. `thumbjar run` boots
-# a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard's Japanese setup or dictionary
-# load. Not a required check.
+name: Gboard accessibility events
 
 on:
-  pull_request:
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -22,22 +12,10 @@ permissions:
 
 jobs:
   android:
-    name: Android (${{ matrix.lang }})
+    if: github.ref == 'refs/heads/probe/gboard-events'
+    name: Gboard accessibility events
     runs-on: ubuntu-latest
-    # The `en` row's step caps, 46 + 162 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 234
-
-    strategy:
-      fail-fast: false
-      matrix:
-        # One run is `runStepWorstSeconds` from `thumbjar/vitest` for the row's file, its own boot and close of the
-        # emulator included: 4259 seconds, 71 minutes, for `ja` with 4 tests and 4853, 81 minutes, for `en` with 5.
-        # `thumbjar run` retries once on a fresh emulator in the same step, so `runMinutes` is two runs. thumbjar bounds
-        # every stage itself, so the caps are backstops that must not cut a step off before thumbjar says which stage
-        # hung.
-        include:
-          - {lang: ja, runMinutes: 142}
-          - {lang: en, runMinutes: 162}
+    timeout-minutes: 300
 
     steps:
       - uses: actions/checkout@v7
@@ -65,16 +43,64 @@ jobs:
         working-directory: e2e
         run: npx --no thumbjar setup --with-kvm
 
-      - name: Run on emulator
-        timeout-minutes: ${{ matrix.runMinutes }}
-        working-directory: e2e
-        run: npx --no thumbjar run tests/${{ matrix.lang }}.test.ts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: "17"
 
-      # Whatever the run ended with, so a failure's diagnostics are there to read.
-      - name: Upload the diagnostics
+      - name: Build the uiautomator2 event recorder
+        timeout-minutes: 20
+        run: |
+          yes | sdkmanager --licenses > /dev/null || test "${PIPESTATUS[1]}" = 0
+          sdkmanager "platforms;android-34" "build-tools;30.0.3"
+          jar="$RUNNER_TEMP/u2-events.jar"
+          bash e2e/gboard-events/build-u2.sh "$jar"
+          echo "THUMBJAR_GBOARD_EVENTS_JAR=$jar" >> "$GITHUB_ENV"
+
+      - name: Probe English Gboard
+        id: en
+        timeout-minutes: 100
+        working-directory: e2e
+        env:
+          THUMBJAR_GBOARD_EVENTS_LANGUAGE: en
+        run: |
+          trap 'if [ -d out/gboard-events ]; then cp -r out/gboard-events "$RUNNER_TEMP/gboard-events-en"; fi' EXIT
+          npx --no thumbjar run tests/gboard-events.test.ts --config vitest.gboard-events.config.ts
+
+      - name: Probe Japanese Gboard
+        if: ${{ !cancelled() && (steps.en.outcome == 'success' || steps.en.outcome == 'failure') }}
+        timeout-minutes: 100
+        working-directory: e2e
+        env:
+          THUMBJAR_GBOARD_EVENTS_LANGUAGE: ja
+        run: |
+          trap 'if [ -d out/gboard-events ]; then cp -r out/gboard-events "$RUNNER_TEMP/gboard-events-ja"; fi' EXIT
+          npx --no thumbjar run tests/gboard-events.test.ts --config vitest.gboard-events.config.ts
+
+      - name: Assemble probe artifacts
+        if: always()
+        working-directory: e2e
+        run: |
+          mkdir -p out/gboard-events
+          temp_summary="$(mktemp)"
+          for lang in en ja; do
+            results="$RUNNER_TEMP/gboard-events-$lang"
+            if [ -f "$results/$lang.jsonl" ]; then
+              cp "$results/$lang.jsonl" out/gboard-events/
+            fi
+            if [ -f "$results/summary.txt" ]; then
+              cat "$results/summary.txt" >> "$temp_summary"
+              printf '\n' >> "$temp_summary"
+            else
+              printf '%s: no probe summary produced\n\n' "$lang" >> "$temp_summary"
+            fi
+          done
+          mv "$temp_summary" out/gboard-events/summary.txt
+
+      - name: Upload the probe data
         if: always()
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-android-${{ matrix.lang }}-${{ github.run_attempt }}
-          path: e2e/out/
+          name: gboard-events-${{ github.run_attempt }}
+          path: e2e/out/gboard-events/

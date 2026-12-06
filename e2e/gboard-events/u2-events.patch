@@ -1,0 +1,100 @@
+diff --git a/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java b/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java
+index c6a8db9..852563c 100644
+--- a/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java
++++ b/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java
+@@ -82,6 +82,15 @@ public interface AutomatorService {
+      */
+     boolean click(int x, int y);
+
++    long[] probeClick(int x, int y);
++
++    Object[] probeSnapshot();
++
++    Object[] probeEvents(long tapStarted);
++
++    long[] probeEventTotals();
++
++
+     /**
+      * Perform a click at arbitrary coordinates specified by the user
+      *
+diff --git a/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java b/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java
+index e515511..275709e 100644
+--- a/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java
++++ b/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java
+@@ -123,6 +123,67 @@ public class AutomatorServiceImpl implements AutomatorService {
+     ClipboardManager clipboardManager;
+     private String lastToastMessage;
+
++    private static final String GBOARD = "com.google.android.inputmethod.latin";
++    private final java.util.ArrayList<Object[]> probeEvents = new java.util.ArrayList<>();
++    private long probeTapStarted = -1;
++    private long allEventCount;
++    private long gboardEventCount;
++
++    private void recordProbeEvent(AccessibilityEvent event) {
++        long received = SystemClock.uptimeMillis();
++        CharSequence packageName = event.getPackageName();
++        synchronized (probeEvents) {
++            allEventCount++;
++            if (packageName != null && GBOARD.contentEquals(packageName)) {
++                gboardEventCount++;
++                if (probeTapStarted >= 0 && event.getEventTime() >= probeTapStarted) {
++                    probeEvents.add(new Object[]{AccessibilityEvent.eventTypeToString(event.getEventType()),
++                            event.getEventTime(), received});
++                }
++            }
++        }
++    }
++
++    @Override
++    public long[] probeEventTotals() {
++        synchronized (probeEvents) {
++            return new long[]{allEventCount, gboardEventCount};
++        }
++    }
++
++    @Override
++    public long[] probeClick(int x, int y) {
++        final long started;
++        synchronized (probeEvents) {
++            probeEvents.clear();
++            started = SystemClock.uptimeMillis();
++            probeTapStarted = started;
++        }
++        long wallTime = System.currentTimeMillis();
++        if (!click(x, y)) {
++            throw new IllegalStateException("Probe tap was not injected");
++        }
++        return new long[]{started, wallTime};
++    }
++
++    @Override
++    public Object[] probeSnapshot() {
++        long started = SystemClock.uptimeMillis();
++        String xml = dumpWindowHierarchy(false, 50);
++        return new Object[]{started, SystemClock.uptimeMillis(), xml};
++    }
++
++    @Override
++    public Object[] probeEvents(long tapStarted) {
++        synchronized (probeEvents) {
++            if (probeTapStarted != tapStarted) {
++                throw new IllegalStateException("Probe tap lost (server restarted or capture replaced)");
++            }
++            probeTapStarted = -1;
++            return probeEvents.toArray();
++        }
++    }
++
+     public AutomatorServiceImpl() {
+         // Reset Configurator Wait Timeout
+         Configurator configurator = Configurator.getInstance();
+@@ -138,6 +199,7 @@ public class AutomatorServiceImpl implements AutomatorService {
+         // configurator.setUiAutomationFlags(configurator.getUiAutomationFlags() | AccessibilityServiceInfoCompat.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY);
+
+         uiAutomation.setOnAccessibilityEventListener(event -> {
++            recordProbeEvent(event);
+             if (event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+                     && Objects.requireNonNull(event.getClassName()).toString().contains(android.widget.Toast.class.getName())) {
+                 Ln.i("detect toast:" + event.getText());
