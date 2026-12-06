@@ -1,0 +1,4 @@
+<hierarchy>
+  <node package="com.android.chrome" resource-id="ed" text="" content-desc="" bounds="[21,296][1063,1406]" focused="true" />
+  <node package="com.android.chrome" resource-id="com.android.chrome:id/url_bar" text="localhost:8765/editor.html" content-desc="" bounds="[210,136][670,267]" focused="false" />
+</hierarchy>

@@ -55,7 +55,12 @@ import type {
 } from '../steps.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {nodeKeys, packageNodes, type PackageNode} from './hierarchy.ts'
-import {typeMappedText} from './key-map.ts'
+import {
+  prepareMappedText,
+  refreshKeyMap,
+  restoreLetterPage,
+  typeMappedText,
+} from './key-map.ts'
 import {LETTERS} from './support.ts'
 
 export {adbLostDevice, type AdbLoss} from '../device/adb.ts'
@@ -128,6 +133,14 @@ export async function runInChrome(
   let run: Run
   let initialText: string | null = null
   try {
+    const texts = keyMap
+      ? steps.flatMap((step) =>
+          step.type === 'compose' && step.text !== undefined ? [step.text] : [],
+        )
+      : []
+    if (keyMap && texts.length) {
+      refreshKeyMap(keyMap, out)
+    }
     const device = await openKeyboard(
       name,
       {url: pageUrl, keyboard, out},
@@ -135,6 +148,21 @@ export async function runInChrome(
       result,
       hooks?.previousChrome,
     )
+    if (keyMap && texts.length) {
+      try {
+        await prepareMappedText(device, keyMap, texts, out)
+      } catch (error) {
+        records.push(
+          ...failedStepRecords(
+            steps,
+            0,
+            guardedErrorRepr(thrownValue(error)),
+            [],
+          ),
+        )
+        throw error
+      }
+    }
     const outcome = await runSteps(device, name, result, steps, {
       records,
       out,
@@ -366,8 +394,8 @@ export async function openKeyboard(
     throw new Error('Gboard window did not appear')
   }
   phase('keyboard visible')
-  // The input method window shows before Gboard has drawn its keys.
-  await gboardKeys(device)
+  // Normalize a symbol layout left by an earlier attempt before checking the language.
+  await gboardNodes(device, keyboard !== undefined)
 
   writeArtifact(`${out}/${name}-keyboard.xml`, await device.dumpHierarchy())
   if (screenshots) {
@@ -1040,10 +1068,17 @@ export async function gboardKeys(device: Device): Promise<Keys> {
  * A dump taken mid-redraw can hold only part of the keyboard, or no Gboard nodes at all, so dump again
  * until it holds a whole layout or the new-language banner. After eight dumps, return the last one.
  */
-export async function gboardNodes(device: Device): Promise<PackageNode[]> {
+export async function gboardNodes(
+  device: Device,
+  lettersPage = false,
+): Promise<PackageNode[]> {
   let nodes: PackageNode[] = []
   for (let attempt = 0; attempt < 8; attempt++) {
-    nodes = packageNodes(await device.dumpHierarchy(), GBOARD)
+    const xml = await device.dumpHierarchy()
+    nodes = packageNodes(
+      lettersPage ? await restoreLetterPage(device, xml) : xml,
+      GBOARD,
+    )
     if (keyboardState(nodes) !== 'partial') {
       return nodes
     }

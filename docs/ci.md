@@ -12,13 +12,13 @@ Run thumbjar as plain workflow steps: `thumbjar setup --with-kvm` prepares the r
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 316
+    timeout-minutes: 353
     strategy:
       fail-fast: false
       matrix:
         include:
-          - {lang: ja, runMinutes: 142}
-          - {lang: en, runMinutes: 162}
+          - {lang: ja, runMinutes: 199}
+          - {lang: en, runMinutes: 199}
     steps:
       - uses: actions/checkout@v7
 
@@ -92,7 +92,7 @@ A test failure on a reachable device is never retried, and a retry is never retr
 thumbjar bounds every stage itself, and when one runs out of time it fails naming the stage that hung, see [time budgets](#time-budgets). `timeout-minutes` on the steps is an optional backstop. If you set it, set it at or above thumbjar's own bounds, so it never cuts a step off before thumbjar can say which stage hung.
 
 - Allow 128 minutes for setup, including time for work outside its timed stages.
-- The run step: two runs, the first and the retry. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 5,950 seconds for `ja` with 5 tests and 5,944 seconds for `en` with 6 tests. Use 199 minutes for the two runs in either row.
+- The run step: two runs, the first and the retry. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 5,950 seconds for `ja` with 5 tests and 5,944 seconds for `en` with 6 tests. Thumbjar's own workflow allows 199 minutes for the two runs in each job.
 - The job: the steps' caps plus room for checkout, Node, the install and the build.
 
 ## Time budgets
