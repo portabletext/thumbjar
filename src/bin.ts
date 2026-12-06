@@ -14,7 +14,7 @@ const USAGE = `Usage:
       that AVD booted for the run and closed when it ends.
   thumbjar setup [--api 36] [--with-kvm]
       Check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open, install
-      the pinned emulator, platform-tools and the API <api> Play Store system image for this host's CPU, create the
+      the pinned emulator, platform-tools and a pinned Play Store system image for API 34, 35 or 36, create the
       thumbjar AVD that thumbjar run boots and fetch the uiautomator2 server jar. Anything already in place is left
       as it is. With --with-kvm on Linux, when this user cannot open /dev/kvm, install a udev rule with sudo -n that
       lets every user open it. Runs on macOS arm64 and Linux x86_64.

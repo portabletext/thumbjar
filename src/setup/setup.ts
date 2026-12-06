@@ -27,6 +27,12 @@ import {
   emulatorPin,
   installEmulator as installPinnedEmulator,
 } from './install-emulator.mjs'
+import {
+  imageRevision,
+  installSystemImage,
+  registerSystemImage,
+  systemImagePin,
+} from './install-system-image.ts'
 import {type KvmAccess, type Sudo, kvm} from './kvm.ts'
 import {registerEmulator} from './register-emulator.ts'
 
@@ -65,8 +71,7 @@ const AVD_CONFIG = {
 const JAVA_VERSION_SECONDS = 30
 
 /**
- * The `sdkmanager` call that installs platform-tools and the system image: about 1.5 GB to download on a cold cache,
- * plus the time a person takes to read and accept the licences it asks about.
+ * The `sdkmanager` call that installs platform-tools, including time to accept licences.
  */
 const SDKMANAGER_SECONDS = 1800
 
@@ -79,6 +84,7 @@ type Dependencies = {
   platform?: NodeJS.Platform
   arch?: string
   installEmulator?: typeof installPinnedEmulator
+  imageRetrySeconds?: number
   sdkmanagerSeconds?: number
   avdmanagerSeconds?: number
   kvmAccess?: () => KvmAccess
@@ -111,14 +117,23 @@ export async function setup(
     ])
     return 1
   }
-  const abi = host === 'darwin-arm64' ? 'arm64-v8a' : 'x86_64'
-  const image = `system-images;android-${options.api};google_apis_playstore;${abi}`
+  const imagePin = systemImagePin(options.api, host)
+  if (imagePin === undefined) {
+    fail([
+      `Android API ${options.api} has no pinned Play Store image. Use --api 34, 35 or 36.`,
+    ])
+    return 1
+  }
+  const image = imagePin.name
   const sdk =
     process.env.ANDROID_HOME ||
     process.env.ANDROID_SDK_ROOT ||
     (host === 'darwin-arm64'
       ? join(homedir(), 'Library', 'Android', 'sdk')
       : join(homedir(), 'Android', 'Sdk'))
+  const imageDirectory = join(sdk, ...image.split(';'))
+  const installedRevision = imageRevision(imageDirectory)
+  const imageMatches = installedRevision === String(imagePin.revision)
   const env = {...process.env, ANDROID_HOME: sdk, ANDROID_SDK_ROOT: sdk}
 
   // What thumbjar cannot install: Java and the SDK's command-line tools. Every one missing is listed before it stops.
@@ -172,12 +187,15 @@ export async function setup(
   if (!kvmReady) {
     blocked = true
   }
-  // The pinned emulator comes as a zip archive, unpacked with `unzip`, so its absence is found before the download.
+  // Check for unzip before downloading either pinned archive.
   const pinned = emulatorPin(platform, arch)
-  if (emulatorBuild(sdk) !== pinned.build && onPath('unzip') === undefined) {
+  if (
+    (!imageMatches || emulatorBuild(sdk) !== pinned.build) &&
+    onPath('unzip') === undefined
+  ) {
     blocked = true
     fail([
-      'unzip is missing (thumbjar unpacks the emulator archive with it). Install it with:',
+      'unzip is missing (thumbjar unpacks the Android archives with it). Install it with:',
       `  ${UNZIP_INSTALL[host]}`,
     ])
   }
@@ -185,23 +203,12 @@ export async function setup(
     return 1
   }
 
-  // The SDK packages, installed in one `sdkmanager` call, which asks to accept any licence not yet accepted.
-  const packages = [
-    {name: 'platform-tools', file: join(sdk, 'platform-tools', 'adb')},
-    {name: image, file: join(sdk, ...image.split(';'), 'system.img')},
-  ]
-  const missing = packages.filter(({file}) => !existsSync(file))
-  for (const {name} of packages) {
-    if (!missing.some((item) => item.name === name)) {
-      ok(name)
-    }
-  }
-  if (missing.length > 0) {
-    const names = missing.map(({name}) => name)
-    out(`Installing ${list(names)} with sdkmanager\n`)
+  const adb = join(sdk, 'platform-tools', 'adb')
+  if (!existsSync(adb)) {
+    out('Installing platform-tools with sdkmanager\n')
     const result = await execute(
       tools.sdkmanager,
-      [`--sdk_root=${sdk}`, ...names],
+      [`--sdk_root=${sdk}`, 'platform-tools'],
       // Guarded, so a call that runs out of time is stopped with every process its launcher started, the JVM of its
       // `java -version` check among them, and not only the launcher.
       {
@@ -216,23 +223,19 @@ export async function setup(
     )
     if (result.timedOut) {
       fail([
-        `sdkmanager did not finish within ${duration(sdkmanagerSeconds)} installing ${list(names)}, so thumbjar stopped it.`,
+        `sdkmanager did not finish within ${duration(sdkmanagerSeconds)} installing platform-tools, so thumbjar stopped it.`,
       ])
       return 1
     }
-    const still = missing.filter(({file}) => !existsSync(file))
-    if (still.length > 0) {
+    if (!existsSync(adb)) {
       fail([
-        `sdkmanager exited with ${result.status}, and ${sdk} still lacks ${list(still.map(({name}) => name))}. Its output above says why.`,
+        `sdkmanager exited with ${result.status}, and ${sdk} still lacks platform-tools. Its output above says why.`,
       ])
       return 1
-    }
-    for (const name of names) {
-      ok(name)
     }
   }
+  ok('platform-tools')
 
-  // The pinned emulator goes in after the packages, so it replaces any emulator `sdkmanager` installed for the image.
   const emulator = `emulator ${pinned.version} (build ${pinned.build})`
   const build = emulatorBuild(sdk)
   if (build === pinned.build) {
@@ -256,6 +259,26 @@ export async function setup(
   }
   // Also when the pinned build was already there, so an SDK an earlier setup left unregistered can create the AVD.
   registerEmulator(sdk, pinned.version)
+
+  const imageLabel = `${image} (revision ${imagePin.revision})`
+  if (!imageMatches) {
+    out(
+      `Installing ${imageLabel}${installedRevision === undefined ? '' : ` in place of revision ${installedRevision}`}\n`,
+    )
+    try {
+      await installSystemImage(
+        imageDirectory,
+        imagePin,
+        (line) => out(`${line}\n`),
+        dependencies.imageRetrySeconds,
+      )
+    } catch (error) {
+      fail([`Could not install ${imageLabel}. ${errorRepr(error)}`])
+      return 1
+    }
+  }
+  registerSystemImage(imageDirectory, imagePin)
+  ok(imageLabel)
 
   // The AVD. One that already exists is never changed, only checked to be on the image `thumbjar run` expects.
   const avds = avdHome()
@@ -447,12 +470,6 @@ function executable(file: string): boolean {
   } catch {
     return false
   }
-}
-
-function list(names: string[]): string {
-  return names.length === 1
-    ? names[0]!
-    : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
 /** `seconds` in whole minutes when it is, else in seconds. */

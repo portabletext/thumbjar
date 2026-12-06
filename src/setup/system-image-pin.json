@@ -1,0 +1,50 @@
+{
+  "36": {
+    "revision": 7,
+    "extension": 17,
+    "archives": {
+      "darwin-arm64": {
+        "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/arm64-v8a-36_r07.zip",
+        "size": 1886527965,
+        "sha256": "ddb0feff5c23db9f42ceabd28f6542e8ffec639abf818bf6831a2658e6cf7905"
+      },
+      "linux-x64": {
+        "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/x86_64-36_r07.zip",
+        "size": 1924689206,
+        "sha256": "279c419c2829627e2bb95104f47e6de02ca9d14774506195d5db93d71bd583c8"
+      }
+    }
+  },
+  "35": {
+    "revision": 9,
+    "extension": 13,
+    "archives": {
+      "darwin-arm64": {
+        "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/arm64-v8a-35_r09.zip",
+        "size": 1789211399,
+        "sha256": "97cbd9b347a92ce6cfeb9817504cca162d9a0f230ee38cd216e21920ae91fea8"
+      },
+      "linux-x64": {
+        "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/x86_64-35_r09.zip",
+        "size": 1762061559,
+        "sha256": "1fb5e5fd1c4b1b54bfe5558f6f361d6c10e13786acff630153e0542df356dfe6"
+      }
+    }
+  },
+  "34": {
+    "revision": 14,
+    "extension": 7,
+    "archives": {
+      "linux-x64": {
+        "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/x86_64-34_r14.zip",
+        "size": 1510752654,
+        "sha256": "22e7797a7e14d346bc6ed867d84ed423beaf4364db567edaa97f85a99558cf80"
+      },
+      "darwin-arm64": {
+        "url": "https://dl.google.com/android/repository/sys-img/google_apis_playstore/arm64-v8a-34_r14.zip",
+        "size": 1548905381,
+        "sha256": "8359fc54b9c91465b8cbc74816e581d143d63deeeded445a2761738b74ea6f67"
+      }
+    }
+  }
+}
