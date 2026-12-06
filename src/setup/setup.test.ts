@@ -17,7 +17,7 @@ import {afterEach, expect, test, vi} from 'vitest'
 import {hangingLauncher} from '../process.test-support.ts'
 import {TIMED_STAGES_SECONDS} from './install-system-image.ts'
 import type {KvmAccess} from './kvm.ts'
-import {AVD, setup} from './setup.ts'
+import {AVD, SETUP_WORST_SECONDS, setup} from './setup.ts'
 
 vi.setConfig({testTimeout: 30_000})
 
@@ -117,9 +117,9 @@ console.error('openjdk version "${given.java ?? '21.0.5'}" 2024-10-15')`,
     )
   }
   const tools = given.tools ?? ['sdkmanager', 'avdmanager', 'unzip']
+  mkdirSync(join(sdk, 'licenses'), {recursive: true})
+  writeFileSync(join(sdk, 'licenses', 'android-sdk-license'), 'accepted')
   if (given.imageLicence !== false) {
-    mkdirSync(join(sdk, 'licenses'), {recursive: true})
-    writeFileSync(join(sdk, 'licenses', 'android-sdk-license'), 'accepted')
     writeFileSync(
       join(sdk, 'licenses', 'android-sdk-arm-dbt-license'),
       'accepted',
@@ -134,6 +134,7 @@ if(args[1]==='--licenses'){
   process.exit(0)
 }
 if(args[1]!=='platform-tools'||args.length!==2)process.exit(1)
+if(!fs.existsSync(path.join(sdk,'licenses','android-sdk-license')))process.exit(1)
 put(path.join(sdk,'platform-tools','adb'),'adb')
 console.log('done')`,
       sdkTools,
@@ -1027,4 +1028,17 @@ test('restores the installed image after an interrupted swap', async () => {
 
 test('budgets 3030 seconds for the timed image install stages', () => {
   expect(TIMED_STAGES_SECONDS).toBe(3030)
+})
+
+test('budgets both sdkmanager calls when macOS has neither platform-tools nor the ARM licence', async () => {
+  const f = fixture({imageLicence: false, acceptImageLicence: true})
+
+  expect(await f.run({platform: 'darwin', arch: 'arm64'})).toBe(0)
+  expect(f.calls().filter((call) => call.startsWith('sdkmanager '))).toEqual([
+    `sdkmanager --sdk_root=${f.sdk} platform-tools`,
+    `sdkmanager --sdk_root=${f.sdk} --licenses`,
+  ])
+  expect(SETUP_WORST_SECONDS).toBe(
+    37 + 86 + 1807 + 1807 + 510 + 3030 + 127 + 165,
+  )
 })

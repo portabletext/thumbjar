@@ -16,6 +16,8 @@ import {homedir} from 'node:os'
 import {delimiter, dirname, join, relative, resolve} from 'node:path'
 import {
   COMMAND_KILL_SECONDS,
+  FETCH_U2_JAR_WORST_SECONDS,
+  KILL_GRACE_SECONDS,
   U2_JAR_ATTEMPTS,
   U2_JAR_RETRY_SECONDS,
 } from '../device/budget.ts'
@@ -24,16 +26,18 @@ import {errorRepr} from '../device/util.ts'
 import {execute} from '../process.ts'
 import {emulatorMismatch} from './emulator-check.ts'
 import {
+  TIMED_STAGES_SECONDS as EMULATOR_INSTALL_SECONDS,
   emulatorPin,
   installEmulator as installPinnedEmulator,
 } from './install-emulator.mjs'
 import {
+  TIMED_STAGES_SECONDS as IMAGE_INSTALL_SECONDS,
   imageRevision,
   installSystemImage,
   registerSystemImage,
   systemImagePin,
 } from './install-system-image.ts'
-import {type KvmAccess, type Sudo, kvm} from './kvm.ts'
+import {type KvmAccess, type Sudo, KVM_WORST_SECONDS, kvm} from './kvm.ts'
 import {registerEmulator} from './register-emulator.ts'
 
 /** The AVD `thumbjar setup` creates, and `thumbjar run` reuses when one of its emulators is running and boots when none is. */
@@ -77,6 +81,17 @@ const SDKMANAGER_SECONDS = 1800
 
 /** `avdmanager create avd`, which only writes the AVD's files. */
 const AVDMANAGER_SECONDS = 120
+
+/** Timed setup stages across supported hosts, including the optional KVM rule. */
+export const SETUP_WORST_SECONDS =
+  JAVA_VERSION_SECONDS +
+  2 * SDKMANAGER_SECONDS +
+  AVDMANAGER_SECONDS +
+  4 * (COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+  KVM_WORST_SECONDS +
+  EMULATOR_INSTALL_SECONDS +
+  IMAGE_INSTALL_SECONDS +
+  FETCH_U2_JAR_WORST_SECONDS
 
 type Host = 'darwin-arm64' | 'linux-x64'
 
