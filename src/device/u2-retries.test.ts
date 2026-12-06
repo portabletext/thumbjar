@@ -6,7 +6,7 @@ import {GUARDED_INSPECTION, runInspecting} from './util.ts'
 const SOCKET_LOSS = 'the adb server answered FAIL: device offline'
 
 const JAR_MD5 =
-  '87c8ac9505970d42aa5922baa90114808fda6f47f9e5fbd4caa0f621c2c8d30d'
+  '11e167cc063f3f6b3f7ff88a6069944387e58b9a67a5357ca4713c3540fb8e23'
 
 const server = vi.hoisted(() => ({
   /** Each request in order: `GET /ping`, a JSON-RPC method, `shell <command>` or `launch`. */

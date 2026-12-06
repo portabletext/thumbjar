@@ -30,7 +30,9 @@
   },
   "files": [
     "bin",
-    "dist"
+    "dist",
+    "vendor/u2/u2.jar",
+    "vendor/u2/NOTICES.txt"
   ],
   "type": "module",
   "types": "./dist/index.d.ts",
@@ -86,9 +88,6 @@
     "prepublishOnly": "pnpm build",
     "release": "pnpm build && changeset publish",
     "test:unit": "vitest run"
-  },
-  "dependencies": {
-    "find-cache-directory": "^6.0.0"
   },
   "devDependencies": {
     "@changesets/changelog-github": "^1.0.1",

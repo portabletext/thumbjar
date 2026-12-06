@@ -1,6 +1,6 @@
 // `thumbjar setup`: checks what it cannot install, KVM on Linux among them, then installs into the Android SDK what
 // `thumbjar run` boots, the pinned emulator, platform-tools and the Play Store system image, creates the `thumbjar` AVD
-// and fetches the uiautomator2 server jar the driver installs on the device. CI runs it as a plain step, so CI boots the
+// and checks the uiautomator2 server jar the driver installs on the device. CI runs it as a plain step, so CI boots the
 // same AVD. Each item already in place is only checked, so a second run changes nothing.
 
 import {
@@ -14,14 +14,8 @@ import {
 } from 'node:fs'
 import {homedir} from 'node:os'
 import {delimiter, dirname, join, relative, resolve} from 'node:path'
-import {
-  COMMAND_KILL_SECONDS,
-  FETCH_U2_JAR_WORST_SECONDS,
-  KILL_GRACE_SECONDS,
-  U2_JAR_ATTEMPTS,
-  U2_JAR_RETRY_SECONDS,
-} from '../device/budget.ts'
-import {ensureJar} from '../device/u2-jar.ts'
+import {COMMAND_KILL_SECONDS, KILL_GRACE_SECONDS} from '../device/budget.ts'
+import {packagedJar} from '../device/u2-jar.ts'
 import {errorRepr} from '../device/util.ts'
 import {execute} from '../process.ts'
 import {emulatorMismatch} from './emulator-check.ts'
@@ -90,8 +84,7 @@ export const SETUP_WORST_SECONDS =
   4 * (COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
   KVM_WORST_SECONDS +
   EMULATOR_INSTALL_SECONDS +
-  IMAGE_INSTALL_SECONDS +
-  FETCH_U2_JAR_WORST_SECONDS
+  IMAGE_INSTALL_SECONDS
 
 type Host = 'darwin-arm64' | 'linux-x64'
 
@@ -104,8 +97,7 @@ type Dependencies = {
   avdmanagerSeconds?: number
   kvmAccess?: () => KvmAccess
   sudo?: Sudo
-  jar?: () => Promise<{path: string; downloaded: boolean}>
-  jarRetrySeconds?: number
+  jar?: () => string
   stdout?: (text: string) => void
   stderr?: (text: string) => void
 }
@@ -403,28 +395,13 @@ export async function setup(
   }
   ok(`AVD ${AVD} (${image})`)
 
-  // The uiautomator2 server jar, which the driver pushes to the device, into the calling package's cache, so no test
-  // pays for its download. The driver fetches it itself when it is missing, so a run without setup still works.
-  const jar = dependencies.jar ?? (() => ensureJar())
-  const retrySeconds = dependencies.jarRetrySeconds ?? U2_JAR_RETRY_SECONDS
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const {path, downloaded} = await jar()
-      ok(`uiautomator2 server jar ${path}${downloaded ? ', downloaded' : ''}`)
-      break
-    } catch (error) {
-      if (attempt >= U2_JAR_ATTEMPTS) {
-        fail([
-          `The uiautomator2 server jar did not download after ${U2_JAR_ATTEMPTS} tries: ${errorRepr(error)}`,
-        ])
-        return 1
-      }
-      out(
-        `u2.jar download failed (${attempt}): ${errorRepr(error)}, retrying\n`,
-      )
-      // The host's 504s come several in a row, so the next try waits past them.
-      await new Promise((resolve) => setTimeout(resolve, retrySeconds * 1000))
-    }
+  // The uiautomator2 server jar in thumbjar's package, which the driver pushes to the device.
+  const jar = dependencies.jar ?? packagedJar
+  try {
+    ok(`uiautomator2 server jar ${jar()}`)
+  } catch (error) {
+    fail([error instanceof Error ? error.message : String(error)])
+    return 1
   }
 
   return 0

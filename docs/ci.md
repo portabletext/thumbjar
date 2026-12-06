@@ -51,7 +51,7 @@ Run setup after checkout, Node setup, the install that brings in `thumbjar` and 
 - installs the pinned emulator build after checking its archive's size and SHA-256, see [the pinned emulator](#the-pinned-emulator);
 - installs the pinned Play Store system image if needed, after checking its licence acceptance and verifying the archive’s size and SHA-256. The download is 1.5–1.9 GB;
 - creates the `thumbjar` AVD;
-- fetches the uiautomator2 server jar into the package's cache.
+- checks the uiautomator2 server jar that thumbjar ships.
 
 `thumbjar run` finds the device project in the Vitest config that includes the file and takes the keyboard and page from it, see [running.md](running.md#thumbjar-run). It boots the `thumbjar` AVD with `-no-window -gpu swiftshader_indirect`, since the hosted runner sets no `DISPLAY`, runs the file, closes the emulator, and retries once on a fresh one when the first fails as infrastructure, see [the retry](#the-retry). One run step runs one file. Run several files as a matrix, one job each, and give each artifact its own name: two uploads of the same name in one workflow run fail the second.
 

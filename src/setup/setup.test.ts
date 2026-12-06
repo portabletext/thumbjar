@@ -44,7 +44,7 @@ vi.mock(import('./install-system-image.ts'), async (importOriginal) => {
   }
 })
 
-const JAR = '/project/node_modules/.cache/thumbjar/u2.jar'
+const JAR = '/thumbjar/vendor/u2/u2.jar'
 /** The `package.xml` that registers the pinned emulator with the SDK, as setup writes it. */
 const REGISTERED =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><ns2:repository xmlns:ns2="http://schemas.android.com/repository/android/common/02" xmlns:ns5="http://schemas.android.com/repository/android/generic/02"><localPackage path="emulator" obsolete="false"><type-details xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="ns5:genericDetailsType"/><revision><major>37</major><minor>2</minor><micro>12</micro></revision><display-name>Android Emulator</display-name></localPackage></ns2:repository>\n'
@@ -220,8 +220,8 @@ put(path.join(image,'system.img'),'image')
   const stderr: string[] = []
   /** What /dev/kvm answers in turn, then `usable`. */
   const kvmAccess: KvmAccess[] = []
-  /** What each fetch of the jar gives in turn, then the jar already in place. */
-  const jar: ({path: string; downloaded: boolean} | Error)[] = []
+  /** What each check of the jar gives in turn, then the jar's path. */
+  const jar: (string | Error)[] = []
   const run = (
     options: {
       api?: string
@@ -242,12 +242,12 @@ put(path.join(image,'system.img'),'image')
         },
         jar: () => {
           writeFileSync(calls, 'jar\n', {flag: 'a'})
-          const next = jar.shift() ?? {path: JAR, downloaded: false}
-          return next instanceof Error
-            ? Promise.reject(next)
-            : Promise.resolve(next)
+          const next = jar.shift() ?? JAR
+          if (next instanceof Error) {
+            throw next
+          }
+          return next
         },
-        jarRetrySeconds: 0,
         imageRetrySeconds: 0,
         platform: options.platform ?? 'linux',
         arch: options.arch ?? 'x64',
@@ -807,51 +807,23 @@ test('on macOS, --with-kvm notes it does nothing, and /dev/kvm is not checked', 
   expect(stdout).not.toContain('✓ /dev/kvm')
 })
 
-test('fetches the uiautomator2 server jar last, saying when it downloaded it rather than found it in place', async () => {
-  const f = fixture({installed: true})
-  f.jar.push({path: JAR, downloaded: true})
-
-  expect(await f.run()).toEqual(0)
-  expect(f.stdout()).toContain(
-    `✓ AVD thumbjar (${IMAGE})\n✓ uiautomator2 server jar ${JAR}, downloaded\n`,
-  )
-})
-
-test('retries a failed jar download twice, logging each failure, and fails naming the last after three', async () => {
+test('checks the uiautomator2 server jar last and fails with what was wrong with it', async () => {
   const f = fixture({installed: true})
   f.jar.push(
     new Error(
-      'u2.jar download failed: 504 Gateway Timeout from https://github.com/x',
+      'The uiautomator2 server jar /thumbjar/vendor/u2/u2.jar is missing. Reinstall thumbjar.',
     ),
-    {
-      path: JAR,
-      downloaded: true,
-    },
   )
 
-  expect(await f.run()).toEqual(0)
-  expect(f.calls().filter((line) => line === 'jar')).toEqual(['jar', 'jar'])
-  expect(f.stdout()).toContain(
-    'u2.jar download failed (1): Error: u2.jar download failed: 504 Gateway Timeout from https://github.com/x, retrying\n',
-  )
-
-  f.jar.push(
-    new Error('a'),
-    new Error('b'),
-    new Error('u2.jar sha256 abc, expected def'),
-  )
   expect(await f.run()).toEqual(1)
-  expect(f.calls().filter((line) => line === 'jar')).toEqual([
-    'jar',
-    'jar',
-    'jar',
-  ])
+  expect(f.calls().filter((line) => line === 'jar')).toEqual(['jar'])
+  expect(f.stdout()).toContain(`✓ AVD thumbjar (${IMAGE})\n`)
   expect(f.stderr()).toEqual(
-    '✗ The uiautomator2 server jar did not download after 3 tries: Error: u2.jar sha256 abc, expected def\n',
+    '✗ The uiautomator2 server jar /thumbjar/vendor/u2/u2.jar is missing. Reinstall thumbjar.\n',
   )
 })
 
-test('does not fetch the jar when an earlier stage failed', async () => {
+test('does not check the jar when an earlier stage failed', async () => {
   const f = fixture({
     installed: true,
     avd: 'system-images/android-35/google_apis_playstore/x86_64/',
@@ -1077,7 +1049,5 @@ test('budgets both sdkmanager calls when macOS has neither platform-tools nor th
     `sdkmanager --sdk_root=${f.sdk} platform-tools`,
     `sdkmanager --sdk_root=${f.sdk} --licenses`,
   ])
-  expect(SETUP_WORST_SECONDS).toBe(
-    37 + 86 + 1807 + 1807 + 510 + 3030 + 127 + 165,
-  )
+  expect(SETUP_WORST_SECONDS).toBe(37 + 86 + 1807 + 1807 + 510 + 3030 + 127)
 })

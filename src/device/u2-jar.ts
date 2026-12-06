@@ -1,70 +1,35 @@
-// The uiautomator2 server jar's download into the calling package's cache and its hash check.
-// `u2-jar.json` pins the URL and the hash. `thumbjar setup` fetches it, and the driver fetches it on first use
-// when setup has not.
+// The uiautomator2 server jar thumbjar ships in `vendor/u2/u2.jar`, built from upstream with `vendor/u2/events.patch`
+// as `vendor/u2/README.md` describes, and its hash check before the driver pushes it to the device.
 
 import {createHash} from 'node:crypto'
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
-import {dirname, join} from 'node:path'
-import findCacheDirectory from 'find-cache-directory'
-import {U2_JAR_ATTEMPT_SECONDS} from './budget.ts'
-import jar from './u2-jar.json' with {type: 'json'}
+import {existsSync, readFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
 
-/**
- * Download u2.jar into the calling package's cache unless it is already there with its pinned hash,
- * and check the hash of a download. `downloaded` says which.
- */
-export async function ensureJar({
-  path = jarPath(),
-  url = jar.url,
-  sha256: expected = jar.sha256,
-}: {path?: string; url?: string; sha256?: string} = {}): Promise<{
-  path: string
-  downloaded: boolean
-}> {
-  if (existsSync(path) && sha256(readFileSync(path)) === expected) {
-    return {path, downloaded: false}
-  }
-  const response = await fetch(url, {
-    signal: AbortSignal.timeout(U2_JAR_ATTEMPT_SECONDS * 1000),
-  })
-  if (!response.ok) {
+/** The sha256 of `vendor/u2/u2.jar`. */
+export const JAR_SHA256 =
+  '11e167cc063f3f6b3f7ff88a6069944387e58b9a67a5357ca4713c3540fb8e23'
+
+/** The sha256 of the `vendor/u2/events.patch` that `vendor/u2/u2.jar` was built from. */
+export const PATCH_SHA256 =
+  '740571f79766b84c99bb8cca42121a2d55ccd148a76502e46b62f82913fec774'
+
+/** The path of the jar in thumbjar's package, after checking that its sha256 is the pinned one. */
+export function packagedJar({
+  path = fileURLToPath(
+    new URL('vendor/u2/u2.jar', import.meta.resolve('thumbjar/package.json')),
+  ),
+  sha256: expected = JAR_SHA256,
+}: {path?: string; sha256?: string} = {}): string {
+  if (!existsSync(path)) {
     throw new Error(
-      `u2.jar download failed: ${response.status} ${response.statusText} from ${answeringUrl(response)}`,
+      `The uiautomator2 server jar ${path} is missing. Reinstall thumbjar.`,
     )
   }
-  const data = Buffer.from(await response.arrayBuffer())
-  const hash = sha256(data)
+  const hash = createHash('sha256').update(readFileSync(path)).digest('hex')
   if (hash !== expected) {
-    throw new Error(`u2.jar sha256 ${hash}, expected ${expected}`)
-  }
-  mkdirSync(dirname(path), {recursive: true})
-  writeFileSync(path, data)
-  return {path, downloaded: true}
-}
-
-function jarPath(): string {
-  const cwd = process.cwd()
-  const cacheDirectory = findCacheDirectory({name: 'thumbjar', cwd})
-  if (cacheDirectory === undefined) {
     throw new Error(
-      `Cannot find a cache directory from cwd ${cwd}; run inside a package or set CACHE_DIR`,
+      `The uiautomator2 server jar ${path} has sha256 ${hash}, expected ${expected}. Reinstall thumbjar.`,
     )
   }
-  return join(cacheDirectory, 'u2.jar')
-}
-
-function sha256(data: Buffer): string {
-  return createHash('sha256').update(data).digest('hex')
-}
-
-/**
- * The URL that answered, after redirects: github.com or the release-assets host it redirects to. The query
- * is dropped, since the release-assets redirect carries a signature and a token there.
- */
-function answeringUrl(response: Response): string {
-  if (response.url === '') {
-    return '(no URL)'
-  }
-  const url = new URL(response.url)
-  return `${url.origin}${url.pathname}`
+  return path
 }
