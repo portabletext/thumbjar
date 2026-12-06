@@ -7,11 +7,13 @@ import {
   classifyKey,
   followKeyRoute,
   invalidateKeyMap,
+  KeyWalkStrandedError,
   pageIdentity,
   routeToCharacter,
   verifyTyped,
   walkKeyboard,
   writeKeyMap,
+  type Key,
   type KeyPage,
 } from './key-map.ts'
 
@@ -262,6 +264,71 @@ test('fails when a walk cannot return to its start page', async () => {
       reset: () => Promise.resolve(),
     }),
   ).rejects.toThrow('could not return to its start page')
+})
+
+test('reports the stranded page and its pending keys when discovery cannot return', async () => {
+  const shift = {id: 'shift', label: 'Shift', slot: 0}
+  const shiftOn = {id: 'shift', label: 'Shift enabled', slot: 0}
+  const upperA = {id: 'a', label: 'A', slot: 1}
+  const a = {id: 'a', label: 'a', slot: 1}
+  const b = {id: 'b', label: 'b', slot: 2}
+  const c = {id: 'c', label: 'c', slot: 3}
+  const grids = {
+    upper: [shift, upperA],
+    lower: [shift, a, b, c],
+    transient: [shiftOn, a, b, c],
+  }
+  let page: keyof typeof grids = 'upper'
+  let text = ''
+  let injected = false
+  const backend = {
+    read: () => Promise.resolve({keys: grids[page], name: page, text}),
+    tap(key: Key) {
+      if (key.id === 'shift') {
+        page = page === 'upper' ? 'lower' : 'upper'
+      } else {
+        text = page === 'upper' ? 'A' : key.label
+      }
+      return Promise.resolve()
+    },
+    clear() {
+      text = ''
+      if (!injected && page === 'lower') {
+        injected = true
+        page = 'transient'
+      } else if (page === 'transient') {
+        page = 'lower'
+      }
+      return Promise.resolve()
+    },
+    reset() {
+      page = 'upper'
+      text = ''
+      return Promise.resolve()
+    },
+  }
+  let thrown: unknown
+  try {
+    await walkKeyboard(backend)
+  } catch (error) {
+    thrown = error
+  }
+  expect(thrown).toBeInstanceOf(KeyWalkStrandedError)
+  const {detail} = thrown as KeyWalkStrandedError
+  const strandedId = pageIdentity(grids.transient)
+  const stranded = detail.pages.find(({id}) => id === strandedId)
+  expect(stranded).toEqual({
+    id: strandedId,
+    name: 'transient',
+    observedKeys: 1,
+    pendingKeys: ['a', 'b', 'c'],
+    scrollable: false,
+    exhausted: false,
+  })
+  expect(detail.goAttempts.some(({target}) => target === strandedId)).toBe(true)
+  expect(detail.pages.find(({name}) => name === 'lower')?.pendingKeys).toEqual(
+    [],
+  )
 })
 
 test('resumes deferred discovery and scans beyond the first grid view before declaring a miss', async () => {
