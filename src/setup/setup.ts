@@ -71,7 +71,7 @@ const AVD_CONFIG = {
 const JAVA_VERSION_SECONDS = 30
 
 /**
- * The `sdkmanager` call that installs platform-tools, including time to accept licences.
+ * The limit per `sdkmanager` call, including time to accept licences.
  */
 const SDKMANAGER_SECONDS = 1800
 
@@ -203,23 +203,23 @@ export async function setup(
     return 1
   }
 
+  // Stop the launcher and the processes it started when sdkmanager reaches its deadline.
+  const sdkmanagerOptions = {
+    env,
+    collect: false,
+    seconds: sdkmanagerSeconds,
+    killAfter: COMMAND_KILL_SECONDS,
+    stdin: 'inherit' as const,
+    stdout: (chunk: Buffer) => out(chunk.toString()),
+    stderr: (chunk: Buffer) => err(chunk.toString()),
+  }
   const adb = join(sdk, 'platform-tools', 'adb')
   if (!existsSync(adb)) {
     out('Installing platform-tools with sdkmanager\n')
     const result = await execute(
       tools.sdkmanager,
       [`--sdk_root=${sdk}`, 'platform-tools'],
-      // Guarded, so a call that runs out of time is stopped with every process its launcher started, the JVM of its
-      // `java -version` check among them, and not only the launcher.
-      {
-        env,
-        collect: false,
-        seconds: sdkmanagerSeconds,
-        killAfter: COMMAND_KILL_SECONDS,
-        stdin: 'inherit',
-        stdout: (chunk) => out(chunk.toString()),
-        stderr: (chunk) => err(chunk.toString()),
-      },
+      sdkmanagerOptions,
     )
     if (result.timedOut) {
       fail([
@@ -262,6 +262,29 @@ export async function setup(
 
   const imageLabel = `${image} (revision ${imagePin.revision})`
   if (!imageMatches) {
+    const licence = join(sdk, 'licenses', imagePin.licence)
+    if (!existsSync(licence)) {
+      out(
+        `Reviewing Android SDK licences with sdkmanager for ${imagePin.licence}\n`,
+      )
+      const result = await execute(
+        tools.sdkmanager,
+        [`--sdk_root=${sdk}`, '--licenses'],
+        sdkmanagerOptions,
+      )
+      if (result.timedOut) {
+        fail([
+          `sdkmanager did not finish within ${duration(sdkmanagerSeconds)} reviewing ${imagePin.licence}, so thumbjar stopped it.`,
+        ])
+        return 1
+      }
+      if (!existsSync(licence)) {
+        fail([
+          `Installing ${imageLabel} requires the Android SDK licence ${imagePin.licence}. Run setup again and accept it when sdkmanager prompts.`,
+        ])
+        return 1
+      }
+    }
     out(
       `Installing ${imageLabel}${installedRevision === undefined ? '' : ` in place of revision ${installedRevision}`}\n`,
     )
