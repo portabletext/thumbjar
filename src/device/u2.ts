@@ -190,22 +190,27 @@ export class Device {
       try {
         return await jsonrpcOnce(method, params, timeout)
       } catch (error) {
-        if (
-          !(
-            isInstance(error, HTTPError) ||
-            isInstance(error, UiAutomationNotConnectedError)
-          )
-        ) {
-          throw error
-        }
-        throwIfAborted()
-        throwIfStrictLoss(error)
-        await this.stopServer()
-        await this.startServer()
-        throwIfAborted()
+        await this.#restartAfter(error)
         return await jsonrpcOnce(method, params, timeout)
       }
     })
+  }
+
+  /** Restart the server after a call failed because it died. Any other error is thrown again. */
+  async #restartAfter(error: unknown): Promise<void> {
+    if (
+      !(
+        isInstance(error, HTTPError) ||
+        isInstance(error, UiAutomationNotConnectedError)
+      )
+    ) {
+      throw error
+    }
+    throwIfAborted()
+    throwIfStrictLoss(error)
+    await this.stopServer()
+    await this.startServer()
+    throwIfAborted()
   }
 
   info(): Promise<Record<string, unknown>> {
@@ -247,13 +252,7 @@ export class Device {
     toY: number,
     duration: number,
   ): Promise<void> {
-    await this.rpc('swipe', [
-      fromX,
-      fromY,
-      toX,
-      toY,
-      Math.max(2, Math.trunc(duration * 200)),
-    ])
+    await this.rpc('swipe', [fromX, fromY, toX, toY, swipeSteps(duration)])
   }
 
   /**
@@ -420,6 +419,11 @@ export class UiObject {
       await this.device.rpc('scrollForward', [this.selector, true, steps]),
     )
   }
+}
+
+/** uiautomator's steps for a swipe of `duration` seconds, one about every 5ms. */
+function swipeSteps(duration: number): number {
+  return Math.max(2, Math.trunc(duration * 200))
 }
 
 function selector(fields: SelectorFields): Record<string, unknown> {
