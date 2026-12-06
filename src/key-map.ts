@@ -114,6 +114,28 @@ export function routeToPage(
 
 export class KeyUnavailableError extends Error {}
 
+export type KeyWalkStrandedDetail = {
+  currentPage: string
+  pages: {
+    id: string
+    name: string
+    observedKeys: number
+    pendingKeys: string[]
+    scrollable: boolean
+    exhausted: boolean
+  }[]
+  edges: {from: string; label: string; to: string[]}[]
+  goAttempts: {target: string; kind: 'route' | 'reset'; landing: string}[]
+}
+
+export class KeyWalkStrandedError extends Error {
+  readonly detail: KeyWalkStrandedDetail
+  constructor(detail: KeyWalkStrandedDetail) {
+    super('Gboard key discovery could not return to its remaining pages.')
+    this.detail = detail
+  }
+}
+
 function typesCharacter(key: ClassifiedKey, character: string): boolean {
   return (
     key.effect === 'types' &&
@@ -238,6 +260,7 @@ export async function walkKeyboard(
     }
     return live
   }
+  let goAttempts: KeyWalkStrandedDetail['goAttempts'] = []
   async function go(target: string) {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) {
@@ -275,6 +298,11 @@ export async function walkKeyboard(
           return page
         },
       )
+      goAttempts.push({
+        target,
+        kind: attempt === 0 ? 'route' : 'reset',
+        landing,
+      })
       if (landing === target) {
         return true
       }
@@ -296,6 +324,7 @@ export async function walkKeyboard(
         page.scrollable && !exhausted.has(page.id)
       const hasWork = (page: (typeof candidates)[number]) =>
         page.pending.length || canScroll(page) || unvisited.has(page.id)
+      goAttempts = []
       let target: (typeof candidates)[number] | undefined
       for (const candidate of candidates) {
         if (hasWork(candidate) && (await go(candidate.id))) {
@@ -308,9 +337,27 @@ export async function walkKeyboard(
           continue
         }
         if (candidates.some(hasWork)) {
-          throw new Error(
-            'Gboard key discovery could not return to its remaining pages.',
-          )
+          throw new KeyWalkStrandedError({
+            currentPage: live.page,
+            pages: [...pages.values()].map((page) => ({
+              id: page.id,
+              name: page.name,
+              observedKeys: page.keys.length,
+              pendingKeys: page.pending.map(({label}) => label),
+              scrollable: Boolean(page.scrollable),
+              exhausted: exhausted.has(page.id),
+            })),
+            edges: [...pages.values()].flatMap((page) =>
+              page.keys
+                .filter((key) => key.effect === 'edge')
+                .map((key) => ({
+                  from: page.id,
+                  label: key.label,
+                  to: [...key.to],
+                })),
+            ),
+            goAttempts,
+          })
         }
         complete = true
         break

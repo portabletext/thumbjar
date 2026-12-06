@@ -1,3 +1,4 @@
+import {writeFileSync} from 'node:fs'
 import {createServer} from 'node:http'
 import {join} from 'node:path'
 import {adb} from '../device/adb.ts'
@@ -6,7 +7,12 @@ import {Device} from '../device/u2.ts'
 import {phase, sleep} from '../device/util.ts'
 import {androidKeyboardWalk, isRichPanelSwitch} from '../gboard/key-map.ts'
 import {closeChrome, openKeyboard} from '../gboard/typing.ts'
-import {readKeyMap, walkKeyboard, writeKeyMap} from '../key-map.ts'
+import {
+  KeyWalkStrandedError,
+  readKeyMap,
+  walkKeyboard,
+  writeKeyMap,
+} from '../key-map.ts'
 import {avdHome} from '../setup/setup.ts'
 
 const PACKAGE = 'com.google.android.inputmethod.latin'
@@ -70,14 +76,22 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
       undefined,
       false,
     )
-    const map = {
-      ...(await walkKeyboard(androidKeyboardWalk(device), {
+    let walked
+    try {
+      walked = await walkKeyboard(androidKeyboardWalk(device), {
         defer: isRichPanelSwitch,
         pause: () => sleep(0.15),
-      })),
-      keyboard,
-      layout,
+      })
+    } catch (error) {
+      if (error instanceof KeyWalkStrandedError) {
+        writeFileSync(
+          join(out, 'key-discovery-failure.json'),
+          JSON.stringify(error.detail, null, 2),
+        )
+      }
+      throw error
     }
+    const map = {...walked, keyboard, layout}
     if (cacheFile) {
       writeKeyMap(cacheFile, map)
     }
