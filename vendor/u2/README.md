@@ -45,7 +45,7 @@ This writes `out/u2.jar` and `out/NOTICES.txt`.
 
 1. Merge the change to `vendor/u2` first, so the release is built from a commit on `main`.
 2. Run the "u2.jar" workflow from `main` with the next unused tag: `u2-<upstream version>-events.<n>`, `n` counting up from 1 for each published build of that upstream version. A tag that already exists fails the run. A published jar is never replaced, because thumbjar versions already released pin its hash.
-3. In `src/device/u2-jar.json`, set `url` to the release asset, `sha256` from `u2.jar.sha256`, `upstreamCommit` to the commit in `build.sh`, and `patchSha256` to the sha256 of `events.patch` (the release notes give both hashes). The unit tests fail while `patchSha256` and `events.patch` disagree.
+3. In `src/device/u2-jar.json`, set `url` to the release asset, `sha256` from `u2.jar.sha256`, `upstreamCommit` to `UPSTREAM_COMMIT` in `upstream.sh`, and `patchSha256` to the sha256 of `events.patch` (the release notes give both hashes). The unit tests fail while `patchSha256` and `events.patch` disagree.
 4. Release that change with a changeset, after the nightly device run passes with the new jar.
 
 The hash pins the published file. Two local builds of the same patch gave the same bytes, but nothing checks that a CI build matches a local one, so the published file is the reference. The workflow's `timeout-minutes` are backstops for this workflow alone. They are not part of `src/device/budget.ts`, since no thumbjar command builds the jar.
