@@ -218,6 +218,43 @@ export async function setup(
     return 1
   }
 
+  // Check the existing AVD before installing anything it could boot.
+  const avds = avdHome()
+  const config = join(avds, `${AVD}.avd`, 'config.ini')
+  const sysdir = `${image.split(';').join('/')}/`
+  const avdExists = existsSync(join(avds, `${AVD}.ini`))
+  // An AVD folder without its .ini, left by an interrupted create or delete, is not listed by the emulator and
+  // avdmanager cannot delete it.
+  if (!avdExists && existsSync(join(avds, `${AVD}.avd`))) {
+    fail([
+      `${join(avds, `${AVD}.avd`)} has no ${AVD}.ini beside it, so the emulator does not list it and avdmanager cannot delete it.`,
+      'Remove it and run thumbjar setup again:',
+      `  rm -r ${join(avds, `${AVD}.avd`)}`,
+    ])
+    return 1
+  }
+  if (avdExists) {
+    const found = existsSync(config)
+      ? /^image\.sysdir\.1\s*=\s*(.*)$/m.exec(readFileSync(config, 'utf8'))?.[1]
+      : undefined
+    const mismatch =
+      found?.trim() !== sysdir
+        ? `AVD ${AVD} is on ${found?.trim() || 'no system image'}, not ${image}.`
+        : imageMatches
+          ? undefined
+          : installedRevision === undefined
+            ? `The system image revision used by AVD ${AVD} could not be verified. Setup requires revision ${imagePin.revision}.`
+            : `The data for AVD ${AVD} was created on system image revision ${installedRevision}. Setup requires revision ${imagePin.revision}.`
+    if (mismatch !== undefined) {
+      fail([
+        mismatch,
+        'Delete it and run thumbjar setup again:',
+        `  ANDROID_AVD_HOME=${avds} avdmanager delete avd --name ${AVD}`,
+      ])
+      return 1
+    }
+  }
+
   // Stop the launcher and the processes it started when sdkmanager reaches its deadline.
   const sdkmanagerOptions = {
     env,
@@ -318,23 +355,7 @@ export async function setup(
   registerSystemImage(imageDirectory, imagePin)
   ok(imageLabel)
 
-  // The AVD. One that already exists is never changed, only checked to be on the image `thumbjar run` expects.
-  const avds = avdHome()
-  const config = join(avds, `${AVD}.avd`, 'config.ini')
-  const sysdir = `${image.split(';').join('/')}/`
-  if (existsSync(join(avds, `${AVD}.ini`))) {
-    const found = existsSync(config)
-      ? /^image\.sysdir\.1\s*=\s*(.*)$/m.exec(readFileSync(config, 'utf8'))?.[1]
-      : undefined
-    if (found?.trim() !== sysdir) {
-      fail([
-        `AVD ${AVD} is on ${found?.trim() || 'no system image'}, not ${image}.`,
-        'Delete it and run thumbjar setup again:',
-        `  ANDROID_AVD_HOME=${avds} avdmanager delete avd --name ${AVD}`,
-      ])
-      return 1
-    }
-  } else {
+  if (!avdExists) {
     out(
       `Creating AVD ${AVD}: ${PROFILE}, ${AVD_CONFIG['hw.ramSize']} MB RAM, ${AVD_CONFIG['hw.cpu.ncore']} cores\n`,
     )
