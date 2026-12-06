@@ -58,7 +58,7 @@ jobs:
           pnpm build:e2e
 
       # Lets the runner's user open /dev/kvm with a udev rule and sudo, installs the pinned emulator, platform-tools and
-      # the system image, creates the `thumbjar` AVD and fetches the uiautomator2 jar. Its timed stages total 7569 seconds, including
+      # the system image, creates the `thumbjar` AVD and checks the packaged uiautomator2 jar. Its timed stages total 7404 seconds, including
       # 3030 for the image install and 1807 each for installing platform-tools and reviewing image licences with sdkmanager.
       - name: Set up the Android SDK
         timeout-minutes: 128
