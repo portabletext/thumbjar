@@ -31,6 +31,8 @@ jobs:
       contents: read
     outputs:
       patch-sha256: ${{ steps.build.outputs.patch-sha256 }}
+      upstream-tag: ${{ steps.upstream.outputs.tag }}
+      upstream-commit: ${{ steps.upstream.outputs.commit }}
     env:
       # Temurin 17, the JDK upstream builds 0.4.1 with. From api.adoptium.net, `checksum` of the release's asset.
       JDK_URL: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz
@@ -55,6 +57,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Check the tag's upstream version
+        id: upstream
+        run: |
+          source vendor/u2/upstream.sh
+          if [[ $TAG != "u2-$UPSTREAM_TAG-events."* ]]; then
+            echo "::error::Tag $TAG is not for upstream $UPSTREAM_TAG, which vendor/u2/upstream.sh builds: use u2-$UPSTREAM_TAG-events.<n>"
+            exit 1
+          fi
+          echo "tag=$UPSTREAM_TAG" >>"$GITHUB_OUTPUT"
+          echo "commit=$UPSTREAM_COMMIT" >>"$GITHUB_OUTPUT"
 
       - name: Install the JDK
         run: |
@@ -102,6 +115,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PATCH_SHA256: ${{ needs.build.outputs.patch-sha256 }}
+          UPSTREAM_TAG: ${{ needs.build.outputs.upstream-tag }}
+          UPSTREAM_COMMIT: ${{ needs.build.outputs.upstream-commit }}
         run: |
           sha256sum --check u2.jar.sha256
           # The jar's licences require their notices to go with it.
@@ -119,7 +134,7 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "$TAG" \
             --latest=false \
-            --notes "uiautomator2 server jar for thumbjar: openatx/android-uiautomator-server-jar 0.4.1 (1ebbe916835be9be298e619ffb859ddf157d09d1) with vendor/u2/events.patch, built from $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID.
+            --notes "uiautomator2 server jar for thumbjar: openatx/android-uiautomator-server-jar $UPSTREAM_TAG ($UPSTREAM_COMMIT) with vendor/u2/events.patch, built from $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID.
 
           u2.jar contains components under separate licences. NOTICES.txt lists them with their licence texts and notices, and must be distributed with the jar.
 

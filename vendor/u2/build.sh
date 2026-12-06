@@ -7,9 +7,9 @@
 # is deleted on exit.
 set -euo pipefail
 
-UPSTREAM_REPO=https://github.com/openatx/android-uiautomator-server-jar
-UPSTREAM_TAG=0.4.1
-UPSTREAM_COMMIT=1ebbe916835be9be298e619ffb859ddf157d09d1
+vendor_dir=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=upstream.sh
+source "$vendor_dir/upstream.sh"
 # Upstream's own release of the tag, whose file shape the output must match.
 UPSTREAM_JAR_URL=$UPSTREAM_REPO/releases/download/$UPSTREAM_TAG/u2.jar
 UPSTREAM_JAR_SHA256=87c8ac9505970d42aa5922baa90114808fda6f47f9e5fbd4caa0f621c2c8d30d
@@ -17,7 +17,6 @@ UPSTREAM_JAR_SHA256=87c8ac9505970d42aa5922baa90114808fda6f47f9e5fbd4caa0f621c2c8
 GRADLE_DISTRIBUTION_SHA256=b586e04868a22fd817c8971330fec37e298f3242eb85c374181b12d637f80302
 BUILD_TOOLS=30.0.3
 
-vendor_dir=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=checks.sh
 source "$vendor_dir/checks.sh"
 # shellcheck source=notices.sh
