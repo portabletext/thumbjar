@@ -77,7 +77,6 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
       })),
       keyboard,
       layout,
-      ...(version && {version}),
     }
     if (cacheFile) {
       writeKeyMap(cacheFile, map)

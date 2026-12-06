@@ -25,7 +25,6 @@ export type KeyMap = {
   pages: KeyPage[]
   keyboard: string
   layout: string
-  version?: string
   panelComplete?: boolean
   cacheFile?: string
 }
