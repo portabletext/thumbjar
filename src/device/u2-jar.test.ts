@@ -1,3 +1,4 @@
+import {spawnSync} from 'node:child_process'
 import {createHash} from 'node:crypto'
 import {
   existsSync,
@@ -9,6 +10,7 @@ import {
 } from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import jar from './u2-jar.json' with {type: 'json'}
 import {ensureJar} from './u2-jar.ts'
@@ -233,3 +235,19 @@ test.skipIf(pinned.patchSha256 === undefined)(
     )
   },
 )
+
+test("`vendor/u2/build.sh`'s archive checks fail when a reader fails", () => {
+  const result = spawnSync(
+    'bash',
+    [fileURLToPath(new URL('../../vendor/u2/checks.test.sh', import.meta.url))],
+    {encoding: 'utf8'},
+  )
+
+  expect({
+    status: result.status,
+    failed: result.stdout
+      .split('\n')
+      .filter((line) => line.startsWith('not ok')),
+    stderr: result.stderr,
+  }).toEqual({status: 0, failed: [], stderr: ''})
+})
