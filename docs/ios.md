@@ -53,8 +53,10 @@ These skip the whole test before a session opens.
 
 - Compose steps with `text`.
 - `commit: 'none'`.
-- Candidates on English. Autocorrect and QuickType never appeared on the iOS Simulator.
+- Candidates on English.
 - Letters other than lowercase `a` to `z`.
+
+Autocorrect and predictive text are on, as on a person's phone, so Space can replace a misspelled word, for example `teh` with `The` at the start of a field. A test fails before it types if the simulator doesn't turn them on.
 
 Each call makes one attempt. There are no driver retries on iOS. The test timeout is 1200 seconds, which covers the first WebDriverAgent launch.
 
