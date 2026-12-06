@@ -427,6 +427,7 @@ async function runSteps(
     if (taps.length === 1) {
       onTaps?.(taps)
     }
+    const beforeText = last.state.text
     let after: PageState
     try {
       await runStep(
@@ -442,6 +443,9 @@ async function runSteps(
       )
       last = await readBoundary()
       after = last.state
+      if (keyMap && step.type === 'compose' && step.letters !== undefined) {
+        throwOnUnexpectedDigit(after.text, (beforeText ?? '') + step.letters)
+      }
       result[`after${position}`] = after
     } catch (error) {
       // A step whose `type` throws when read again leaves the records of the steps before it, so the
@@ -559,13 +563,11 @@ async function runStep(
         literal: step.text !== undefined,
         keyMap,
         mappedTap: (key, typed) => {
-          if (typed !== undefined) {
-            return tap(typed, key.center)
+          if (typed === undefined) {
+            sent.push(key.label)
+            return device.click(...key.center)
           }
-          if (key.id === SHIFT_ID) {
-            return tap(key.label, key.center, SHIFT_ID)
-          }
-          return device.click(...key.center)
+          return tap(key.id === 'key_pos_space' ? 'Space' : typed, key.center)
         },
         commit: step.commit ?? 'space',
         position,
@@ -1294,7 +1296,7 @@ async function compose(
   },
 ): Promise<void> {
   if (literal && keyMap) {
-    await typeMappedText(device, keyMap, letters, mappedTap)
+    await typeMappedText(device, keyMap, letters, mappedTap, out)
   } else {
     let afterCapital = false
     for (const key of letters) {

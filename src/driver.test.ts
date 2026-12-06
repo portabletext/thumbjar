@@ -1,4 +1,4 @@
-import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -1332,13 +1332,13 @@ describe('a page exception in the read of a failed step', () => {
             type: 'compose',
             status: 'failed',
             reason: 'Error: injected tap 2 was rejected',
-            keys: [],
+            keys: ['Symbol keyboard'],
             events: [],
             textAfter: null,
           },
           taps: [
             {keys: 0, events: 0},
-            {keys: 0, events: 0},
+            {keys: 1, events: 0},
           ],
           artifacts: name.includes('retry') ? 6 : 3,
         })),
@@ -1372,7 +1372,7 @@ describe('a page exception in the read of a failed step', () => {
           outcome: 'passed',
           taps: [
             {keys: 0, events: 0},
-            {keys: 1, events: 0},
+            {keys: 3, events: 0},
           ],
           artifacts: 5,
         },
@@ -1945,43 +1945,51 @@ test.each([EN_CONTEXT, JA_CONTEXT])(
   60_000,
 )
 
-test('types with the provided key map and invalidates a stale cache', async () => {
-  const cache = join(mkdtempSync(join(tmpdir(), 'thumbjar-keys-')), 'keys.json')
-  const result = await runSuite({
-    root,
-    file: 'src/fixtures/suites/mapped-input.ts',
-    setupFiles: ['src/fixtures/suites/gboard-device.ts'],
-    testTimeout: 15_000,
-    provide: {
-      ...EN_CONTEXT,
-      thumbjarKeys: {...fixtureKeyMap, cacheFile: cache},
+test.each([
+  {name: 'English map', context: EN_CONTEXT, map: fixtureKeyMap},
+  {name: 'Japanese map', context: JA_CONTEXT, map: fixtureJapaneseKeyMap},
+  {
+    name: 'Japanese text pages',
+    context: JA_CONTEXT,
+    map: {
+      ...fixtureJapaneseKeyMap,
+      panelComplete: false,
+      pages: fixtureJapaneseKeyMap.pages.slice(0, 3).map((page) => ({
+        ...page,
+        keys: page.keys.filter(({label}) => label !== '記号キーボード'),
+      })),
     },
-  })
-  expect({file: result.file, errors: result.errors}).toEqual({
-    file: 'passed',
-    errors: [],
-  })
-}, 60_000)
-
-test('uses the Japanese symbol grid and routes through the history tab', async () => {
-  const result = await runSuite({
-    root,
-    file: 'src/fixtures/suites/mapped-input.ts',
-    setupFiles: ['src/fixtures/suites/gboard-device.ts'],
-    testTimeout: 15_000,
-    provide: {...JA_CONTEXT, thumbjarKeys: fixtureJapaneseKeyMap},
-  })
-  expect(result).toEqual({
-    file: 'passed',
-    errors: [],
-    tests: [
-      {
-        name: 'scrolls a clipped symbol row and reopens the general grid from history',
-        state: 'passed',
-      },
-    ],
-  })
-}, 60_000)
+  },
+  {name: 'no map', context: EN_CONTEXT, map: undefined},
+  {name: 'wrong keyboard map', context: EN_CONTEXT, map: fixtureJapaneseKeyMap},
+])(
+  'mapped literal input with $name',
+  async ({context, map}) => {
+    const directory = mkdtempSync(join(tmpdir(), 'thumbjar-keys-'))
+    try {
+      vi.stubEnv('ANDROID_AVD_HOME', directory)
+      const cacheFile = join(
+        directory,
+        'test.thumbjar-keys-v1-test-qwerty.json',
+      )
+      const result = await runSuite({
+        root,
+        file: 'src/fixtures/suites/mapped-input.ts',
+        setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+        testTimeout: 15_000,
+        provide: {...context, ...(map && {thumbjarKeys: {...map, cacheFile}})},
+      })
+      expect(result.errors).toEqual([])
+      expect(result.tests.length).toBeGreaterThan(0)
+      expect(result.tests.filter(({state}) => state !== 'passed')).toEqual([])
+      expect(result.file).toBe('passed')
+    } finally {
+      vi.unstubAllEnvs()
+      rmSync(directory, {force: true, recursive: true})
+    }
+  },
+  60_000,
+)
 
 test('test.fails cannot hide repeated mistaps', async () => {
   const result = await runSuite({

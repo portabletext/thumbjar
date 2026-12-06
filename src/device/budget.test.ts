@@ -179,7 +179,17 @@ describe(runStepWorstSeconds.name, () => {
       en1: runStepWorstSeconds('en', 1),
       ja4: runStepWorstSeconds('ja', 4),
       en5: runStepWorstSeconds('en', 5),
-    }).toEqual({en9: 7927, ja3: 4628, en1: 2639, ja4: 5289, en5: 5283})
+      en6: runStepWorstSeconds('en', 6),
+      ja5: runStepWorstSeconds('ja', 5),
+    }).toEqual({
+      en9: 7927,
+      ja3: 4628,
+      en1: 2639,
+      ja4: 5289,
+      en5: 5283,
+      en6: 5944,
+      ja5: 5950,
+    })
   })
 })
 

@@ -50,6 +50,13 @@ type ProcessAnswer =
   | 'hangs'
   | 'outlives SIGKILL'
 
+type FakeInputEvent = {
+  type: string
+  inputType: string
+  data: string
+  isComposing?: boolean
+}
+
 const device = vi.hoisted(() => {
   const initial = () => ({
     keyboard: 'en' as 'en' | 'ja',
@@ -65,10 +72,13 @@ const device = vi.hoisted(() => {
     beforeinputEvents: undefined as
       | Array<{type: string; inputType: string; data: string}>
       | undefined,
-    events: [] as Array<{type: string; inputType: string; data: string}>,
+    events: [] as FakeInputEvent[],
     typedOverrides: [] as Array<string | undefined>,
     /** What one key types instead of its own character, by its label, on the attempt at that index. */
     typedByLabel: [] as Array<Record<string, string> | undefined>,
+    scratchField: undefined as
+      | {text: string; composing: string; events: FakeInputEvent[]}
+      | undefined,
     rewrittenText: undefined as string | undefined,
     /** The text the page creates in its field each time it loads. */
     pageText: '',
@@ -627,6 +637,7 @@ function press(xCoordinate: number, yCoordinate: number): void {
       type: 'beforeinput',
       inputType: 'insertText',
       data: separator,
+      isComposing: false,
     })
     device.text += device.composing === '' ? separator : device.composing
     device.composing = ''
@@ -656,6 +667,7 @@ function press(xCoordinate: number, yCoordinate: number): void {
     type: 'beforeinput',
     inputType: 'insertText',
     data: typed,
+    isComposing: false,
   })
   if (device.keyboard === 'ja' && device.layout === 'letters') {
     device.composing += typed.toLowerCase()
@@ -686,6 +698,28 @@ function untilAborted(): Promise<never> {
 }
 
 function pageReply(expression: string): unknown {
+  if (expression.includes("document.createElement('iframe')")) {
+    const {text, composing, events} = device
+    device.scratchField = {text, composing, events}
+    device.calls.push('probe field')
+    device.text = ''
+    device.composing = ''
+    device.events = []
+    return undefined
+  }
+  if (expression.includes('thumbjar-key-discovery')) {
+    if (expression.includes('.remove()')) {
+      Object.assign(device, device.scratchField)
+      device.scratchField = undefined
+    } else if (expression.includes("value = ''")) {
+      device.text = ''
+      device.composing = ''
+    } else if (expression.endsWith('.value')) {
+      return device.text + device.composing
+    }
+    return undefined
+  }
+
   if (
     expression.includes("events.filter(event => event.type === 'beforeinput')")
   ) {
@@ -694,7 +728,7 @@ function pageReply(expression: string): unknown {
       events: device.recordEvents
         ? device.events
             .filter((event) => event.type === 'beforeinput')
-            .map((event) => event.data)
+            .map(({inputType, data}) => ({inputType, data}))
         : [],
     }
   }
