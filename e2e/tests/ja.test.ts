@@ -78,9 +78,10 @@ test.fails('Scenario: Composing kyou in a field that handles input in beforeinpu
   }).toEqual({text: 'きょう', nested: 0, compositionstartPerStep: [1]})
 })
 
-test('Scenario: Typing ！「 from Gboard symbol pages', async (context) => {
+// The 一般 tab labels these keys by glyph. Full-width punctuation such as `！` and `「` has no key on Japanese Gboard.
+test('Scenario: Typing €℃™ from the 一般 tab of the symbol panel', async (context) => {
   const run = await runOnDevice(context, {
-    steps: [{type: 'compose', text: '！「', commit: 'none'}],
+    steps: [{type: 'compose', text: '€℃™', commit: 'none'}],
   })
-  expect(run.text).toBe('！「')
+  expect(run.text).toBe('€℃™')
 })
