@@ -5,7 +5,7 @@
 
 import {accessSync, constants, existsSync} from 'node:fs'
 import {delimiter, join} from 'node:path'
-import {COMMAND_KILL_SECONDS} from '../device/budget.ts'
+import {COMMAND_KILL_SECONDS, KILL_GRACE_SECONDS} from '../device/budget.ts'
 import {execute} from '../process.ts'
 
 export type KvmAccess = 'usable' | 'denied' | 'missing'
@@ -43,6 +43,10 @@ const SETTLE_SECONDS = 5
 
 /** Each sudo call: `tee` and `udevadm` take well under a second. With 5 to stop and 2 of kill grace, the fix takes at most 3 × 27 + 5 seconds. */
 const SUDO_SECONDS = 20
+
+export const KVM_WORST_SECONDS =
+  STEPS.length * (SUDO_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+  SETTLE_SECONDS
 
 function shown(sudo: string): string[] {
   return STEPS.map(({shown}) => `  ${shown.replace('SUDO ', sudo)}`)
