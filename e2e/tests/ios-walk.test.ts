@@ -148,7 +148,10 @@ test(
       const driver = (browser = await remote({
         hostname: '127.0.0.1',
         port: 4723,
-        capabilities: safariCapabilities(),
+        capabilities: {
+          ...safariCapabilities(),
+          'appium:webviewConnectTimeout': 30_000,
+        },
         logLevel: 'warn',
         connectionRetryTimeout: 600_000,
         connectionRetryCount: 0,
@@ -258,12 +261,16 @@ test(
         await driver.$('textarea').click()
         await driver.switchContext('NATIVE_APP')
         const keyboard = driver.$('//XCUIElementTypeKeyboard')
-        if (!(await keyboard.isExisting())) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          if (await keyboard.isExisting()) {
+            break
+          }
           await driver
             .$('(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]')
             .click()
+          await keyboard.waitForExist({timeout: 10_000}).catch(() => {})
         }
-        await keyboard.waitForExist({timeout: 15_000})
+        await keyboard.waitForExist({timeout: 5_000})
         const state = await read()
         if (
           !state.page ||
