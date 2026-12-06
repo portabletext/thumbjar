@@ -12,13 +12,13 @@ Run thumbjar as plain workflow steps: `thumbjar setup --with-kvm` prepares the r
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 353
+    timeout-minutes: 375
     strategy:
       fail-fast: false
       matrix:
         include:
           - {lang: ja, runMinutes: 199}
-          - {lang: en, runMinutes: 199}
+          - {lang: en, runMinutes: 221}
     steps:
       - uses: actions/checkout@v7
 
@@ -92,7 +92,7 @@ A test failure on a reachable device is never retried, and a retry is never retr
 thumbjar bounds every stage itself, and when one runs out of time it fails naming the stage that hung, see [time budgets](#time-budgets). `timeout-minutes` on the steps is an optional backstop. If you set it, set it at or above thumbjar's own bounds, so it never cuts a step off before thumbjar can say which stage hung.
 
 - Allow 128 minutes for setup, including time for work outside its timed stages.
-- The run step: two runs, the first and the retry. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 5,950 seconds for `ja` with 5 tests and 5,944 seconds for `en` with 6 tests. Thumbjar's own workflow allows 199 minutes for the two runs in each job.
+- The run step: two runs, the first and the retry. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 5,950 seconds for `ja` with 5 tests and 6,605 seconds for `en` with 7 tests. Thumbjar's own workflow allows 199 minutes for the two `ja` runs and 221 for the two `en` runs.
 - The job: the steps' caps plus room for checkout, Node, the install and the build.
 
 ## Time budgets
@@ -118,7 +118,7 @@ These bounds assume adb processes exit after SIGKILL. When one does not, no late
 // thumbjar-test-count: 13
 ```
 
-One run must cover the boot of the emulator, the read of the project's page URL, preparation, the test file, the final diagnostics and the close of the emulator. For a run step with one retry, double `runStepWorstSeconds(keyboard, testCount)` before converting to minutes and rounding up. Each added test adds up to 661 seconds to each run. Thumbjar's workflow allows 271 minutes per job, including 199 for the run step.
+One run must cover the boot of the emulator, the read of the project's page URL, preparation, the test file, the final diagnostics and the close of the emulator. For a run step with one retry, double `runStepWorstSeconds(keyboard, testCount)` before converting to minutes and rounding up. Each added test adds up to 661 seconds to each run. Thumbjar's workflow allows 375 minutes for the `en` job, including 221 for the run step.
 
 ## Failures and flakes
 
