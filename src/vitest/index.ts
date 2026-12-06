@@ -1,6 +1,7 @@
 import {fileURLToPath} from 'node:url'
 import type {TestProjectInlineConfiguration} from 'vitest/config'
 import {DEVICE_TEST_TIMEOUT_SECONDS} from '../device/budget.ts'
+import type {KeyMap} from '../key-map.ts'
 
 const IOS_TEST_TIMEOUT_SECONDS = 1200
 
@@ -21,6 +22,7 @@ declare module 'vitest' {
     }
     /** The project's `out` directory, which the global setup provides. */
     thumbjarOutDir?: string
+    thumbjarKeys?: KeyMap
   }
 }
 

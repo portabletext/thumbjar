@@ -77,3 +77,10 @@ test.fails('Scenario: Composing kyou in a field that handles input in beforeinpu
     compositionstartPerStep: compositionstartPerStep(run),
   }).toEqual({text: 'きょう', nested: 0, compositionstartPerStep: [1]})
 })
+
+test('Scenario: Typing ！「 from Gboard symbol pages', async (context) => {
+  const run = await runOnDevice(context, {
+    steps: [{type: 'compose', text: '！「', commit: 'none'}],
+  })
+  expect(run.text).toBe('！「')
+})

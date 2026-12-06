@@ -8,6 +8,7 @@ import {
   GLOBAL_SETUP_PAGE_SECONDS,
 } from '../device/budget.ts'
 import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
+import {readKeyMap} from '../key-map.ts'
 
 /**
  * Remove the `verdict.json` an earlier run left in the out directory, then fail before any test
@@ -55,6 +56,10 @@ export default async function setup(
       )
     }
   } else {
+    const keys = readKeyMap(join(outDir, 'thumbjar-keys.json'))
+    if (keys) {
+      project.provide?.('thumbjarKeys', keys)
+    }
     const state = await adb(['get-state'], GLOBAL_SETUP_ADB_SECONDS).then(
       (stdout) => stdout.trim(),
       (error: NodeJS.ErrnoException) =>

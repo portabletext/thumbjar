@@ -1,21 +1,19 @@
 import {test, vi} from 'vitest'
 import {runOnDevice} from '../../driver.ts'
 
-for (const typed of ['_', '7']) {
-  test.fails(`Scenario: inconclusive ${typed} cannot be an expected failure`, async (context) => {
-    vi.useFakeTimers()
-    gboardDevice.reset()
-    gboardDevice.recordEvents = true
-    gboardDevice.typedOverrides = [typed, typed]
-    const typing = runOnDevice(context, {
-      steps: [{type: 'compose', text: '-', commit: 'none'}],
-    })
-    const rejected = typing.catch((error: unknown) => {
-      throw error
-    })
-    void rejected.catch(() => {})
-    await vi.runAllTimersAsync()
-    await rejected
-    throw new Error('editor assertion failed')
+test.fails('Scenario: inconclusive 7 cannot be an expected failure', async (context) => {
+  vi.useFakeTimers()
+  gboardDevice.reset()
+  gboardDevice.recordEvents = true
+  gboardDevice.typedOverrides = ['7', '7']
+  const typing = runOnDevice(context, {
+    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
   })
-}
+  const rejected = typing.catch((error: unknown) => {
+    throw error
+  })
+  void rejected.catch(() => {})
+  await vi.runAllTimersAsync()
+  await rejected
+  throw new Error('editor assertion failed')
+})

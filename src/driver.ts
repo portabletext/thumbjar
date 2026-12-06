@@ -2,8 +2,7 @@
 //
 // A device test calls `runOnDevice` and asserts on what it returns. It goes through
 // `drive`, which retries only driver faults, the way `strictRetry` allows. A
-// classified mistap is a digit absent from the inputs in the typed text or a symbol popup character
-// recorded in the tapped key's own `beforeinput` event.
+// classified mistap is a digit absent from the inputs in the typed text.
 
 import {mkdirSync} from 'node:fs'
 import {relative} from 'node:path'
@@ -59,6 +58,7 @@ import {
   type AdbLoss,
   type AttemptHooks,
 } from './gboard/typing.ts'
+import {KeyUnavailableError, StaleKeyMapError} from './key-map.ts'
 import type {
   ResolvedRunOptions,
   Run,
@@ -415,7 +415,12 @@ export async function runOnDevice(
       throw error
     }
   }
-  const note = unsupportedNote(resolved.steps, resolved.keyboard)
+  const keyMap = inject('thumbjarKeys')
+  const note = unsupportedNote(
+    resolved.steps,
+    resolved.keyboard,
+    keyMap !== undefined,
+  )
   if (note !== undefined) {
     context.skip(note)
   }
@@ -461,6 +466,7 @@ export async function runOnDevice(
               run.taps = taps
             }
           },
+          keyMap,
         ).catch((error: unknown) => {
           attempt.thrown = {error}
           throw error
@@ -944,6 +950,21 @@ function terminalOutcome(
         number === 1 && unstoppedProcesses().length === 0
           ? undefined
           : {state: 'inconclusive', reason: inspection.message(fault)},
+      lost,
+    }
+  }
+  if (
+    isInstance(fault, StaleKeyMapError) ||
+    isInstance(fault, KeyUnavailableError)
+  ) {
+    return {
+      ended: {
+        state:
+          hooks.inputSent || isInstance(fault, StaleKeyMapError)
+            ? 'inconclusive'
+            : 'faulted',
+        reason: inspection.message(fault),
+      },
       lost,
     }
   }

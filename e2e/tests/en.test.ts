@@ -50,3 +50,10 @@ test('Scenario: Typing hello as text at the start of an empty field, where Gboar
 
   expect(run.text).toEqual('hello')
 })
+
+test('Scenario: Typing =€ from Gboard symbol pages', async (context) => {
+  const run = await runOnDevice(context, {
+    steps: [{type: 'compose', text: '=€', commit: 'none'}],
+  })
+  expect(run.text).toBe('=€')
+})

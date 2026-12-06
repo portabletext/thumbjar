@@ -4,6 +4,11 @@ export default defineConfig({
   tsconfig: 'tsconfig.dist.json',
   bundles: [
     {
+      source: './src/prepare/keys.ts',
+      import: './dist/prepare/keys.js',
+      runtime: 'node',
+    },
+    {
       source: './src/prepare/warmup.ts',
       import: './dist/prepare/warmup.js',
       runtime: 'node',
