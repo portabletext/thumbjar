@@ -22,7 +22,7 @@ import type {
   Run,
   StepRecord,
 } from '../steps.ts'
-import {safariCapabilities} from './capabilities.ts'
+import {keyboardSettings, safariCapabilities} from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
@@ -231,6 +231,21 @@ export async function runOnSimulator(
       connectionRetryTimeout: 600_000,
       capabilities: safariCapabilities(),
     })
+    await browser.updateSettings(keyboardSettings)
+    const settings = (await browser.getSettings()) as Record<string, unknown>
+    const unapplied = Object.entries(keyboardSettings).filter(
+      ([name, value]) => settings[name] !== value,
+    )
+    if (unapplied.length > 0) {
+      throw new Error(
+        `WebDriverAgent did not apply the keyboard settings: ${unapplied
+          .map(
+            ([name, value]) =>
+              `${name} is ${String(settings[name])}, not ${String(value)}`,
+          )
+          .join(', ')}`,
+      )
+    }
     await web()
     await browser.url(openedPageUrl(options.url))
     let field: WebdriverIO.Element | null = null
@@ -460,7 +475,7 @@ export function simulatorUnsupportedNote(
             : options.keyboard === 'ja' && step.letters === ''
               ? 'iOS simulator: Japanese words need letters'
               : options.keyboard === 'en' && typeof step.commit === 'object'
-                ? 'English candidates: autocorrect and QuickType never appeared on the iOS Simulator'
+                ? 'iOS backend does not pick English candidates'
                 : undefined
     return reason === undefined
       ? []

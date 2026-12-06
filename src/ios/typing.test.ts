@@ -28,6 +28,12 @@ const device = vi.hoisted(() => ({
   returnEvents: [] as PageEvent[],
   /** The text that the keyboard's Return key adds to the field, apart from the events it records. */
   returnText: '\n',
+  /** WebDriverAgent's settings, as `getSettings` reports them. */
+  settings: {} as Record<string, unknown>,
+  /** Whether `updateSettings` changes `settings`, as WebDriverAgent does. */
+  appliesSettings: true,
+  /** The session's calls that come before typing, in order. */
+  calls: [] as string[],
   /** Replaces the Return key's default events and text when set. */
   onReturn: undefined as (() => void) | undefined,
   /** The events the page records when the keyboard's Delete key is tapped. */
@@ -98,6 +104,7 @@ beforeEach(() => {
     getAttribute: () => (device.keyboard === 'ja' ? '削除' : 'Delete'),
     isExisting: device.candidate,
     click: () => {
+      device.calls.push('click')
       if (typeof selector !== 'string' || !selector.includes('name ==')) {
         return
       }
@@ -146,10 +153,25 @@ beforeEach(() => {
       device.events.push({type: name === '今日' ? 'compositionend' : 'input'})
     },
   })
+  device.settings = {keyboardAutocorrection: false, keyboardPrediction: false}
+  device.appliesSettings = true
+  device.calls = []
   device.remote.mockResolvedValue({
+    updateSettings: (settings: Record<string, unknown>) => {
+      device.calls.push('updateSettings')
+      if (device.appliesSettings) {
+        Object.assign(device.settings, settings)
+      }
+    },
+    getSettings: () => {
+      device.calls.push('getSettings')
+      return {...device.settings}
+    },
     getContexts: () => ['WEBVIEW_1'],
     switchContext: () => {},
-    url: () => {},
+    url: () => {
+      device.calls.push('url')
+    },
     // A function and a page action's script run against the stubbed page `window`, as Safari runs them
     // against the page's. Other scripts read the page's state.
     execute: (script: unknown, ...args: unknown[]) =>
@@ -467,6 +489,37 @@ test('an iOS session fault before a typing tap ends faulted', async (context) =>
   ).rejects.toThrow('session failed')
   expect(driverRuns.at(-1)?.state).toEqual('faulted')
   expect(device.taps).toEqual([])
+})
+
+test('an iOS session turns on autocorrect and predictive text before typing', async (context) => {
+  device.keyboard = 'en'
+  await runOnDevice(context, {
+    steps: [{type: 'compose', letters: 'foo'}],
+  })
+  expect(device.settings).toEqual({
+    keyboardAutocorrection: true,
+    keyboardPrediction: true,
+  })
+  // Before the page opens and the field is focused, so the keyboard comes up with them on.
+  expect(device.calls.slice(0, 3)).toEqual([
+    'updateSettings',
+    'getSettings',
+    'url',
+  ])
+})
+
+test('an iOS session that WebDriverAgent leaves with autocorrect off ends faulted before a typing tap', async (context) => {
+  device.keyboard = 'en'
+  device.appliesSettings = false
+  await expect(
+    runOnDevice(context, {
+      steps: [{type: 'compose', letters: 'foo'}],
+    }),
+  ).rejects.toThrow(
+    'WebDriverAgent did not apply the keyboard settings: keyboardAutocorrection is false, not true, keyboardPrediction is false, not true',
+  )
+  expect(driverRuns.at(-1)?.state).toEqual('faulted')
+  expect(device.calls).toEqual(['updateSettings', 'getSettings'])
 })
 
 test('an iOS fault after a typing tap ends inconclusive', async (context) => {

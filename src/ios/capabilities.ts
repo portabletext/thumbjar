@@ -1,3 +1,12 @@
+/**
+ * The iOS keyboard's autocorrect and predictive text, on as on a person's phone. They are WebDriverAgent settings, not
+ * capabilities, and WebDriverAgent turns both off when it starts, so the session applies them after it opens.
+ */
+export const keyboardSettings = {
+  keyboardAutocorrection: true,
+  keyboardPrediction: true,
+} as const
+
 export function safariCapabilities() {
   return {
     'platformName': 'iOS',
@@ -7,8 +16,6 @@ export function safariCapabilities() {
     'appium:platformVersion': process.env.IOS_VERSION,
     'appium:nativeWebTap': true,
     'appium:connectHardwareKeyboard': false,
-    'appium:keyboardAutocorrection': true,
-    'appium:keyboardPrediction': true,
     'appium:wdaLaunchTimeout': 900_000,
     'appium:newCommandTimeout': 300,
     'appium:webviewConnectTimeout': 30_000,
