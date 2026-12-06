@@ -1,0 +1,5 @@
+JUnit 4.12 is distributed in u2.jar in object code under the Eclipse Public License 1.0, whose text follows. Its
+source code is available from its contributors under the same licence, at
+https://repo1.maven.org/maven2/junit/junit/4.12/junit-4.12-sources.jar and at the r4.12 tag of
+https://github.com/junit-team/junit4. Any provisions of the Eclipse Public License that differ from those of thumbjar's
+or upstream's licences are offered by the JUnit contributors alone, not by thumbjar or upstream.

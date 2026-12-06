@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds thumbjar's u2.jar: openatx/android-uiautomator-server-jar at a pinned commit with events.patch applied.
 # Usage: build.sh <output u2.jar>
+# Writes the jar and, next to it, NOTICES.txt: the licences and notices of everything in the jar (see notices.sh).
 # Needs JDK 17 as `java` (or JAVA_HOME) and an Android SDK in ANDROID_HOME with its licences accepted. Gradle
 # downloads the rest into GRADLE_USER_HOME. The clone goes in U2_WORK_DIR (default: a new temporary directory) and
 # is deleted on exit.
@@ -19,9 +20,12 @@ BUILD_TOOLS=30.0.3
 vendor_dir=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=checks.sh
 source "$vendor_dir/checks.sh"
+# shellcheck source=notices.sh
+source "$vendor_dir/notices.sh"
 
 [[ $# -eq 1 ]] || fail "usage: build.sh <output u2.jar>"
 output=$(realpath -m "$1")
+notices=$(dirname "$output")/NOTICES.txt
 
 [[ -n ${ANDROID_HOME:-} ]] || fail "ANDROID_HOME is not set"
 java_bin=${JAVA_HOME:+$JAVA_HOME/bin/}java
@@ -53,7 +57,9 @@ grep -qx 'distributionUrl=https\\://services.gradle.org/distributions/gradle-7.3
   fail "the wrapper no longer fetches Gradle 7.3.3, update GRADLE_DISTRIBUTION_SHA256"
 echo "distributionSha256Sum=$GRADLE_DISTRIBUTION_SHA256" >>"$wrapper_properties"
 
-(cd "$clone" && bash ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug)
+gradle_notices=$work_dir/notices
+(cd "$clone" && bash ./gradlew --no-daemon --init-script "$vendor_dir/notices.gradle" \
+  "-Pu2NoticesDir=$gradle_notices" :app:testDebugUnitTest :app:assembleDebug :app:u2Notices)
 
 results=$clone/app/build/test-results/testDebugUnitTest/TEST-com.wetest.uia2.stub.EventRingTest.xml
 [[ -f $results ]] || fail "no JUnit results for EventRingTest"
@@ -94,5 +100,8 @@ for prefix in 'Lcom/android/permission/' 'Lcom/android/floatwindowpermission/'; 
 done
 
 mkdir -p "$(dirname "$output")"
+rm -f "$output" "$notices"
+write_notices "$notices" "$clone" "$gradle_notices"
+[[ -s $notices ]] || fail "wrote no $notices"
 cp "$apk" "$output"
 echo "$(sha256sum "$output" | cut -d ' ' -f 1)  $(basename "$output")"

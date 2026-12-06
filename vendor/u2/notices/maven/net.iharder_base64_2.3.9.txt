@@ -1,0 +1,6 @@
+Base64 by Robert Harder (http://iharder.net/base64) is in the public domain. Its source, net/iharder/Base64.java in
+https://repo1.maven.org/maven2/net/iharder/base64/2.3.9/base64-2.3.9-sources.jar, says:
+
+  I am placing this code in the Public Domain. Do with it as you will.
+  This software comes with no guarantees or warranties but with
+  plenty of well-wishing instead!

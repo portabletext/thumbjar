@@ -1,0 +1,5 @@
+okhttp3/internal/publicsuffix/publicsuffixes.gz, which u2.jar contains, is compiled from the Public Suffix List
+(https://publicsuffix.org/list/public_suffix_list.dat) and is subject to the terms of the Mozilla Public License,
+v. 2.0, whose text is in "Licence texts" below. Its source form is that list, and the file itself is in
+https://repo1.maven.org/maven2/com/squareup/okhttp3/okhttp/3.11.0/okhttp-3.11.0-sources.jar. OkHttp states this in
+the NOTICE file next to it from 3.12 on; 3.11.0's own artifact carries no NOTICE.
