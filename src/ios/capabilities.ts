@@ -11,6 +11,7 @@ export function safariCapabilities() {
     'appium:keyboardPrediction': true,
     'appium:wdaLaunchTimeout': 900_000,
     'appium:newCommandTimeout': 300,
+    'appium:webviewConnectTimeout': 30_000,
     'appium:safariIgnoreFraudWarning': true,
   } as WebdriverIO.Capabilities
 }
