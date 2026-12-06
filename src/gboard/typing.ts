@@ -61,6 +61,7 @@ import {
   restoreLetterPage,
   typeMappedText,
 } from './key-map.ts'
+import {romajiProbe} from './romaji-probe.ts'
 import {LETTERS} from './support.ts'
 
 export {adbLostDevice, type AdbLoss} from '../device/adb.ts'
@@ -580,6 +581,13 @@ async function runStep(
   }
   switch (step.type) {
     case 'page':
+      if (step.action === 'romajiProbe') {
+        if (hooks !== undefined) {
+          hooks.inputSent = true
+        }
+        await romajiProbe(device, out, String(step.args))
+        return
+      }
       await cdpEval(
         `window.__action(${JSON.stringify(step.action)}, ${JSON.stringify(step.args ?? null)})`,
         false,

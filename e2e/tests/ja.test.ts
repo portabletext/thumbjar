@@ -78,9 +78,30 @@ test.fails('Scenario: Composing kyou in a field that handles input in beforeinpu
   }).toEqual({text: 'きょう', nested: 0, compositionstartPerStep: [1]})
 })
 
-test.only('Scenario: Typing ！「 from Gboard symbol pages', async (context) => {
+test('Scenario: Typing ！「 from Gboard symbol pages', async (context) => {
   const run = await runOnDevice(context, {
     steps: [{type: 'compose', text: '！「', commit: 'none'}],
   })
   expect(run.text).toBe('！「')
 })
+
+// Probe for #64 on probe/ja-romaji: each case drives one sequence of `src/gboard/romaji-probe.ts` and writes
+// its captures to `out/romaji-probe/` and `out/romaji-probe.log`. The assertion only records the final text.
+for (const sequence of [
+  'bang',
+  'bracket',
+  'a-bang',
+  'a-bracket',
+  'kakko-tab',
+  'kana-popups',
+  'adb-a-bang',
+  'adb-a-bracket',
+]) {
+  test.only(`Scenario: Romaji probe ${sequence}`, async (context) => {
+    const run = await runOnDevice(context, {
+      steps: [{type: 'page', action: 'romajiProbe', args: sequence}],
+    })
+    console.warn(`romaji probe ${sequence}: ${JSON.stringify(run.text)}`)
+    expect(run.steps[0]?.status).toBe('done')
+  })
+}
