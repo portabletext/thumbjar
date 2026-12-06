@@ -1,8 +1,13 @@
 import {join} from 'node:path'
-import {adb} from '../device/adb.ts'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
-import {sleep} from '../device/util.ts'
+import {
+  DeadlineError,
+  remainingDeadlineSeconds,
+  sleep,
+  throwIfAborted,
+  withDeadline,
+} from '../device/util.ts'
 import {
   followKeyRoute,
   invalidateKeyMap,
@@ -10,6 +15,7 @@ import {
   pageIdentity,
   hasCharacter,
   KeyUnavailableError,
+  StaleKeyMapError,
   readKeyMap,
   routeToCharacter,
   routeToPage,
@@ -190,17 +196,17 @@ export function androidKeyboardWalk(
   let keys: AndroidKey[] = []
   return {
     async read() {
-      const text = (await cdpEval(`${field}.value`)) as string
-      if (!text || !keys.length) {
-        for (let attempt = 0; attempt < 6; attempt++) {
-          xml = await device.dumpHierarchy()
-          keys = keyboardGrid(xml)
-          if (keys.length) {
-            break
-          }
-          await sleep(0.15)
+      for (let attempt = 0; attempt < 6; attempt++) {
+        xml = await device.dumpHierarchy()
+        keys = keyboardGrid(xml)
+        if (keys.length) {
+          break
         }
+        await sleep(0.15)
       }
+      // A one-shot Shift can disappear in the hierarchy as the tap delivers
+      // text. Read the field after the dump before treating that as an edge.
+      const text = (await cdpEval(`${field}.value`)) as string
       if (keys.length) {
         const tab = keys.find(({id}) => id === 'selected-tab')
         const name =
@@ -232,6 +238,12 @@ export function androidKeyboardWalk(
       const next = await moveGrid(device, xml, 'up')
       return gridPosition(xml) !== gridPosition(next)
     },
+    matchesWanted(key, character) {
+      return (
+        key.kind === 'cell' &&
+        key.label === (character === '§' ? '節記号' : character)
+      )
+    },
     async clear() {
       await cdpEval(`(() => {
         const field = ${field}
@@ -241,12 +253,14 @@ export function androidKeyboardWalk(
       })()`)
     },
     async reset() {
-      await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
-      await cdpEval(`${field}.blur(); ${field}.value = ''`)
-      if (document !== 'window.document') {
-        await cdpEval(`${field}.focus({preventScroll: true})`)
-        return
-      }
+      await restoreLetterPage(device)
+      await this.clear()
+      // A return switch can leave an already-open letter page unchanged.
+      // Restart the scratch input session to recover its initial Shift state.
+      await cdpEval(`${field}.blur()`)
+      // Chrome can complete an IME hide after DOM focus changes. A native
+      // tap requests the IME for the new input session. The scratch iframe
+      // starts at the top-left of the viewport and has no border.
       const rect = (await cdpEval(
         FIELD_RECT.replaceAll('window.__field()', field),
       )) as {
@@ -263,7 +277,6 @@ export function androidKeyboardWalk(
             rect.devicePixelRatio,
         ),
       )
-      await sleep(0.5)
     },
   }
 }
@@ -287,6 +300,42 @@ export function gridForMap(keys: AndroidKey[]): AndroidKey[] {
         Number(b.id === 'key_pos_back_to_prime') -
         Number(a.id === 'key_pos_back_to_prime'),
     )
+}
+
+/**
+ * Leave symbol layouts through Gboard's own switches. Android Back can reach
+ * Chrome if the IME has hidden, sending the entire activity to the background.
+ */
+export async function restoreLetterPage(
+  device: Device,
+  first?: string,
+): Promise<string> {
+  let previous: string | undefined
+  let lastSwitch: string | undefined
+  for (let poll = 0; poll < 12; poll++) {
+    const xml = (poll === 0 && first) || (await device.dumpHierarchy())
+    const keys = keyboardGrid(xml)
+    const page = pageIdentity(keys)
+    const back = keys.find(
+      ({id, label}) =>
+        id === 'key_pos_back_to_prime' ||
+        (id === 'key_pos_switch_hiragana_alphabet' &&
+          (label === '数字キーボード' || label === 'かな入力キーボード')),
+    )
+    if (
+      !back &&
+      ((poll === 0 && first) || (keys.length && page === previous))
+    ) {
+      return xml
+    }
+    if (back && page === previous && lastSwitch !== page) {
+      await device.click(...back.center)
+      lastSwitch = page
+    }
+    previous = page
+    await sleep(0.15)
+  }
+  throw new Error('Gboard did not return to the letters page.')
 }
 
 const READ_TAP_INPUT = `(() => {
@@ -339,36 +388,127 @@ function typedSince(before: TapInput, after: TapInput): string {
   return newText.slice(start, newEnd)
 }
 
-async function extendMap(device: Device, map: KeyMap, wanted: string[]) {
-  const frame = "document.getElementById('thumbjar-key-discovery')"
-  await cdpEval(`(() => {
-    const frame = document.createElement('iframe')
-    frame.id = 'thumbjar-key-discovery'
-    frame.style = 'position:fixed;top:0;left:0;width:95vw;height:40vh;opacity:0;z-index:2147483647;border:0'
-    document.body.append(frame)
-    const doc = frame.contentDocument
-    const scratch = doc.createElement('textarea')
-    scratch.style = 'width:90%;height:25vh'
-    doc.body.append(scratch)
-    scratch.focus({preventScroll: true})
-  })()`)
-  try {
-    return await walkKeyboard(
-      androidKeyboardWalk(
-        device,
-        `${frame}.contentDocument.querySelector('textarea')`,
-        `${frame}.contentDocument`,
-      ),
-      {
-        known: map.pages,
-        wanted,
-        defer: ({label}) => label === '絵文字キーボード',
-        pause: () => sleep(0.15),
-      },
+const SEARCH_SECONDS = 90
+const SEARCH_LABEL = 'Gboard symbol search'
+const AFTER_SEARCH_SECONDS = 30
+
+function graphemes(text: string): string[] {
+  return Array.from(new Intl.Segmenter().segment(text), ({segment}) => segment)
+}
+
+function mapCache(map: KeyMap): string | undefined {
+  return map.cacheFile && isKeyMapCache(map.cacheFile, avdHome())
+    ? map.cacheFile
+    : undefined
+}
+
+export function refreshKeyMap(map: KeyMap, out: string): void {
+  const cacheFile = mapCache(map)
+  const latest = readKeyMap(cacheFile ?? join(out, 'thumbjar-keys.json'))
+  if (latest?.keyboard === map.keyboard && latest.layout === map.layout) {
+    Object.assign(map, latest)
+  } else if (cacheFile) {
+    throw new StaleKeyMapError(
+      'Gboard key map out of date, run thumbjar again.',
     )
-  } finally {
-    await cdpEval(
-      `document.getElementById('thumbjar-key-discovery').remove(); window.__field().focus({preventScroll: true})`,
+  }
+}
+
+export async function prepareMappedText(
+  device: Device,
+  map: KeyMap,
+  texts: string[],
+  out: string,
+): Promise<void> {
+  const cacheFile = mapCache(map)
+  const artifact = join(out, 'thumbjar-keys.json')
+  const wanted = [...new Set(texts.flatMap(graphemes))]
+  const missing = () =>
+    wanted.find((character) => !hasCharacter(map.pages, character))
+  const persist = () => {
+    if (cacheFile) {
+      writeKeyMap(cacheFile, map)
+    }
+    writeKeyMap(artifact, map)
+  }
+
+  if (!map.panelComplete && missing() !== undefined) {
+    const frame = "document.getElementById('thumbjar-key-discovery')"
+    let visited: string[] = []
+    const seconds = Math.max(
+      0,
+      Math.min(
+        SEARCH_SECONDS,
+        Math.floor(remainingDeadlineSeconds() - AFTER_SEARCH_SECONDS),
+      ),
+    )
+    const timeout = () =>
+      new KeyUnavailableError(
+        `Gboard search for ${JSON.stringify(missing() ?? wanted.join(''))} timed out after ${seconds}s. Pages searched: ${visited.filter(Boolean).join(', ') || 'none'}. Run thumbjar again to continue the search.`,
+      )
+    if (!seconds) {
+      throw timeout()
+    }
+    const cleanup = () =>
+      cdpEval(
+        `window.__field().focus({preventScroll: true}); ${frame}?.remove()`,
+        false,
+      )
+    try {
+      await withDeadline(SEARCH_LABEL, seconds, async () => {
+        await cdpEval(`(() => {
+          const frame = document.createElement('iframe')
+          frame.id = 'thumbjar-key-discovery'
+          frame.style = 'position:fixed;top:0;left:0;width:95vw;height:40vh;opacity:0;z-index:2147483647;border:0'
+          document.body.append(frame)
+          const doc = frame.contentDocument
+          const scratch = doc.createElement('textarea')
+          scratch.style = 'width:90%;height:25vh'
+          doc.body.append(scratch)
+          scratch.focus({preventScroll: true})
+        })()`)
+        Object.assign(
+          map,
+          await walkKeyboard(
+            androidKeyboardWalk(
+              device,
+              `${frame}.contentDocument.querySelector('textarea')`,
+              `${frame}.contentDocument`,
+            ),
+            {
+              known: map.pages,
+              wanted,
+              defer: ({label}) => label === '絵文字キーボード',
+              pause: () => sleep(0.15),
+              savePartial: (pages, searched) => {
+                map.pages = pages
+                delete map.panelComplete
+                visited = searched
+                persist()
+              },
+            },
+          ),
+        )
+        persist()
+      })
+    } catch (error) {
+      throwIfAborted()
+      // Scratch cleanup uses the attempt signal after the search signal expires.
+      await cleanup().catch(() => {})
+      if (
+        error instanceof DeadlineError &&
+        error.message === `${SEARCH_LABEL} timed out after ${seconds}s`
+      ) {
+        throw timeout()
+      }
+      throw error
+    }
+    await cleanup()
+  }
+  const unavailable = missing()
+  if (unavailable !== undefined) {
+    throw new KeyUnavailableError(
+      `Gboard has no key for ${JSON.stringify(unavailable)}.`,
     )
   }
 }
@@ -380,15 +520,9 @@ export async function typeMappedText(
   tap: (key: AndroidKey, typed?: string) => Promise<void>,
   out: string,
 ): Promise<void> {
-  const characters = Array.from(
-    new Intl.Segmenter().segment(text),
-    ({segment}) => segment,
-  )
+  const characters = graphemes(text)
   const directory = avdHome()
-  const cacheFile =
-    map.cacheFile && isKeyMapCache(map.cacheFile, directory)
-      ? map.cacheFile
-      : undefined
+  const cacheFile = mapCache(map)
   const artifact = join(out, 'thumbjar-keys.json')
   const invalidate = () => {
     invalidateKeyMap(cacheFile, directory)
@@ -397,18 +531,6 @@ export async function typeMappedText(
     writeKeyMap(artifact, map)
   }
   let state = await readGrid()
-  const latest = readKeyMap(cacheFile ?? artifact)
-  if (
-    latest &&
-    latest.keyboard === map.keyboard &&
-    latest.layout === map.layout
-  ) {
-    Object.assign(map, latest)
-  } else if (cacheFile) {
-    // The cache may have been removed by an earlier test sharing this provided copy.
-    map.pages = []
-    map.panelComplete = false
-  }
 
   const isLetters = (keys: Key[]) =>
     keys.some(({id, label}) =>
@@ -512,55 +634,20 @@ export async function typeMappedText(
     ]
   }
 
-  let recoveryPages = map.pages
+  const recoveryPages = map.pages
   try {
-    if (map.pages.length && !map.pages.some(({id}) => id === state.page)) {
-      invalidate()
-    }
-    const missing = () =>
-      characters.find((character) => !hasCharacter(map.pages, character))
-    if (!map.panelComplete && missing() !== undefined) {
-      try {
-        Object.assign(map, await extendMap(device, map, characters))
-      } catch (error) {
-        if (map.pages.length) {
-          invalidate()
-        }
-        throw error
-      }
-      recoveryPages = map.pages
-      if (cacheFile) {
-        writeKeyMap(cacheFile, map)
-      }
-      writeKeyMap(artifact, map)
-      state = await readGrid()
-    }
-    const unavailable = missing()
-    if (unavailable !== undefined) {
-      throw new KeyUnavailableError(
-        `Gboard has no key for ${JSON.stringify(unavailable)}.`,
+    for (const character of characters) {
+      await followKeyRoute(
+        state.page,
+        (page, tried) =>
+          routeToCharacter(
+            pagesWithLivePanel(map.pages),
+            page,
+            character,
+            tried,
+          ),
+        tapMapped,
       )
-    }
-
-    try {
-      for (const character of characters) {
-        await followKeyRoute(
-          state.page,
-          (page, tried) =>
-            routeToCharacter(
-              pagesWithLivePanel(map.pages),
-              page,
-              character,
-              tried,
-            ),
-          tapMapped,
-        )
-      }
-    } catch (error) {
-      if (error instanceof KeyUnavailableError) {
-        invalidate()
-      }
-      throw error
     }
   } catch (error) {
     await restoreLetters(true).catch(() => {})
@@ -576,33 +663,19 @@ export async function typeMappedText(
       return
     }
     const pages = map.pages.length ? map.pages : recoveryPages
-    try {
-      await followKeyRoute(
-        state.page,
-        (page, tried) =>
-          routeToPage(
-            pagesWithLivePanel(pages),
-            page,
-            (end) => isLetters(end.keys),
-            tried,
-          ),
-        tapMapped,
-      )
-    } finally {
-      if (!isLetters(state.keys)) {
-        await resetToLetters()
-      }
-    }
-  }
-
-  async function resetToLetters() {
-    await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
-    await cdpEval(
-      'window.__field().blur(); window.__field().focus({preventScroll: true})',
+    await followKeyRoute(
+      state.page,
+      (page, tried) =>
+        routeToPage(
+          pagesWithLivePanel(pages),
+          page,
+          (end) => isLetters(end.keys),
+          tried,
+        ),
+      tapMapped,
     )
-    state = await readGrid()
     if (!isLetters(state.keys)) {
-      throw new Error('Gboard did not return to the letters page.')
+      await restoreLetterPage(device)
     }
   }
 }

@@ -2,10 +2,10 @@
 'thumbjar': minor
 ---
 
-feat: type symbols from Gboard's discovered keys
+feat: Type symbols from Gboard's discovered keys
 
-Use `compose` with `text: '=€'` on English Gboard or `text: '！「'` on Japanese Gboard. Literal characters are checked against the keys Gboard offers, including Japanese letters and non-ASCII letters on English. A symbol-popup mistap ends the attempt without a retry.
+A `compose` step with `text` can type symbols that were previously skipped. Use `text: '=€'` on English Gboard or `text: '！「'` on Japanese Gboard. If there is no key for a character, the step fails and names it. For kana, pass romaji as `letters`.
 
-A CI run on a fresh emulator maps the text layouts on every run. Allow up to 7 minutes for the English walk and 17 minutes for the Japanese walk, plus 10 seconds to stop. A step that needs a rich symbol can discover it during the test.
+Allow up to 7 minutes for thumbjar to map the English keyboard on a fresh emulator, or 17 minutes for Japanese. A rich-symbol search takes up to 90 seconds of the 180-second attempt. If time runs out, the error names the character and the pages searched, and the next run reuses the keys found so far.
 
-Raise your CI `timeout-minutes` using `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest`. For one retry, allow 199 minutes for the run step with 6 English or 5 Japanese tests. Thumbjar’s workflow gives each job 271 minutes, including setup, the run step and diagnostics.
+For a CI run step with one retry, set `timeout-minutes` to `Math.ceil(2 * runStepWorstSeconds(keyboard, testCount) / 60)`, using your file’s test count and importing `runStepWorstSeconds` from `thumbjar/vitest`.

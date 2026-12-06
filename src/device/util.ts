@@ -9,6 +9,7 @@ let phaseClockStart = Date.now()
 
 // The signal of the attempt the current call belongs to.
 const attemptSignal = new AsyncLocalStorage<AbortSignal>()
+const deadlines = new WeakMap<AbortSignal, number>()
 
 /** Run `run` so every later `sleep`, `tracked` and transport call in it stops once `signal` aborts. */
 export function runAbortable<T>(
@@ -43,6 +44,13 @@ export function recordArtifact(path: string): void {
 /** The signal of the attempt the current call belongs to, if any. */
 export function currentSignal(): AbortSignal | undefined {
   return attemptSignal.getStore()
+}
+
+/** Time left under the enclosing deadline, or infinity outside a deadline. */
+export function remainingDeadlineSeconds(): number {
+  const signal = currentSignal()
+  const deadline = (signal && deadlines.get(signal)) ?? Infinity
+  return (deadline - Date.now()) / 1000
 }
 
 /** Throw the attempt's abort reason once it aborted. Call it after every await that precedes a device side effect. */
@@ -92,6 +100,11 @@ export async function withDeadline<T>(
   run: () => Promise<T>,
 ): Promise<T> {
   const controller = new AbortController()
+  const now = Date.now()
+  deadlines.set(
+    controller.signal,
+    now + 1000 * Math.min(seconds, remainingDeadlineSeconds()),
+  )
   const timer = setTimeout(
     () =>
       controller.abort(

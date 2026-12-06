@@ -1,7 +1,9 @@
-import {existsSync} from 'node:fs'
+import {existsSync, unlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {beforeEach, expect, inject, test, vi} from 'vitest'
+import {Device} from '../../device/u2.ts'
 import {driverRuns, runOnDevice} from '../../driver.ts'
+import {androidKeyboardWalk} from '../../gboard/key-map.ts'
 import {readKeyMap, writeKeyMap} from '../../key-map.ts'
 
 beforeEach(() => {
@@ -34,7 +36,46 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
     expect([artifact?.keyboard, artifact?.layout]).toEqual(['en', 'qwerty'])
   })
 } else if (inject('thumbjar')?.keyboard === 'ja') {
+  test('discovery reset uses Gboard switches instead of Android Back', async () => {
+    gboardDevice.layout = 'richSymbols'
+    const device = await Device.connect()
+    const reset = androidKeyboardWalk(device).reset()
+    await vi.runAllTimersAsync()
+    await reset
+    expect(gboardDevice.calls).not.toContain(
+      'shell input keyevent KEYCODE_BACK',
+    )
+    expect(gboardDevice.layout).toBe('letters')
+  })
+
+  test('starts from romaji when an earlier aborted attempt left the panel open', async (context) => {
+    gboardDevice.layout = 'richSymbols'
+    const run = runOnDevice(context, {
+      steps: [{type: 'compose', letters: 'k', commit: 'none'}],
+    })
+    void run.catch(() => {})
+    await vi.runAllTimersAsync()
+    expect((await run).text).toBe('k')
+  })
+
   if (!provided.panelComplete) {
+    test('saves partial discovery and names the missing symbol on timeout', async (context) => {
+      gboardDevice.hungProbeLabel = '節記号'
+      const run = runOnDevice(context, {
+        steps: [{type: 'compose', text: '@§', commit: 'none'}],
+      }).catch((error: Error) => error.message)
+      await vi.runAllTimersAsync()
+      expect(await run).toMatch(/search for "§".*一般/i)
+      expect(gboardDevice.attempt).toBe(1)
+      const saved = readKeyMap(provided.cacheFile!)
+      expect(saved?.panelComplete).not.toBe(true)
+      expect(
+        saved?.pages
+          .find(({name}) => name === '一般')
+          ?.keys.some((key) => key.effect === 'types' && key.typed === '@'),
+      ).toBe(true)
+    })
+
     test('discovers a clipped symbol on demand and reuses it', async (context) => {
       gboardDevice.pageText = 'prefix'
       const run = runOnDevice(context, {
@@ -59,6 +100,36 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
       ).toBe(true)
     })
   } else {
+    test('checks the new suffix of a growing composition', async (context) => {
+      gboardDevice.composeMappedSymbols = true
+      const run = runOnDevice(context, {
+        steps: [{type: 'compose', text: '§§', commit: 'none'}],
+      })
+      void run.catch(() => {})
+      await vi.runAllTimersAsync()
+      const result = await run
+      expect(result.text).toBe('§§')
+      expect(
+        result.events
+          .filter(({type}) => type === 'beforeinput')
+          .map(({inputType, data}) => [inputType, data]),
+      ).toEqual([
+        ['insertCompositionText', '§'],
+        ['insertCompositionText', '§§'],
+      ])
+    })
+
+    test('reopens romaji before retrying an attempt that timed out entering the panel', async (context) => {
+      gboardDevice.hungTaps = [4]
+      const run = runOnDevice(context, {
+        steps: [{type: 'compose', text: '§', commit: 'none'}],
+      })
+      void run.catch(() => {})
+      await vi.runAllTimersAsync()
+      expect((await run).text).toBe('§')
+      expect(gboardDevice.attempt).toBe(2)
+    })
+
     test('a failed symbol tap returns Gboard to romaji', async (context) => {
       gboardDevice.typedByLabel = [{節記号: '_'}]
       const run = runOnDevice(context, {
@@ -85,6 +156,16 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
     })
   }
 } else {
+  test('reports a missing provided cache before attempting to type', async (context) => {
+    unlinkSync(provided.cacheFile!)
+    const run = runOnDevice(context, {
+      steps: [{type: 'compose', text: '-', commit: 'none'}],
+    }).catch((error: Error) => error.message)
+    await vi.runAllTimersAsync()
+    expect(await run).toMatch(/key map out of date.*run thumbjar again/i)
+    expect(gboardDevice.calls).not.toContain('probe field')
+  })
+
   test('routes literal input and returns to letters for the next step', async (context) => {
     gboardDevice.returningKeys = ['Dash']
     gboardDevice.laggingLayoutDump = true
