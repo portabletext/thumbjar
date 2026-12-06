@@ -67,8 +67,8 @@ export function registerSystemImage(
   )
 }
 
-const ARCHIVE_ATTEMPT_SECONDS = 900
-const UNPACK_SECONDS = 300
+export const ARCHIVE_ATTEMPT_SECONDS = 900
+export const UNPACK_SECONDS = 300
 
 export const TIMED_STAGES_SECONDS =
   ARCHIVE_ATTEMPTS * ARCHIVE_ATTEMPT_SECONDS +

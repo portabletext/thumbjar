@@ -39,7 +39,7 @@ const STEPS: {args: string[]; stdin?: string; shown: string}[] = [
 ]
 
 /** How long a check after the trigger waits for udev to apply the rule, polling each second. */
-const SETTLE_SECONDS = 5
+export const SETTLE_SECONDS = 5
 
 /** Each sudo call: `tee` and `udevadm` take well under a second. With 5 to stop and 2 of kill grace, the fix takes at most 3 × 27 + 5 seconds. */
 const SUDO_SECONDS = 20

@@ -72,20 +72,23 @@ const AVD_CONFIG = {
 }
 
 /** `java -version` answers at once; this bounds a stub that hangs. */
-const JAVA_VERSION_SECONDS = 30
+export const JAVA_VERSION_SECONDS = 30
 
 /**
  * The limit per `sdkmanager` call, including time to accept licences.
  */
-const SDKMANAGER_SECONDS = 1800
+export const SDKMANAGER_SECONDS = 1800
+
+/** Install platform-tools and accept the system image licence. */
+export const SDKMANAGER_CALL_COUNT = 2
 
 /** `avdmanager create avd`, which only writes the AVD's files. */
-const AVDMANAGER_SECONDS = 120
+export const AVDMANAGER_SECONDS = 120
 
 /** Timed setup stages across supported hosts, including the optional KVM rule. */
 export const SETUP_WORST_SECONDS =
   JAVA_VERSION_SECONDS +
-  2 * SDKMANAGER_SECONDS +
+  SDKMANAGER_CALL_COUNT * SDKMANAGER_SECONDS +
   AVDMANAGER_SECONDS +
   4 * (COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
   KVM_WORST_SECONDS +

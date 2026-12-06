@@ -23,7 +23,7 @@ const CAPTURE_STALE_SECONDS = 60
  * and never loaded after it, so a retry that does load comes within seconds. 20 seconds, ten reads, leaves
  * room for that and costs a file that stays broken 20 seconds, not the 360 the wait would take.
  */
-const MMAP_GRACE_SECONDS = 20
+export const MMAP_GRACE_SECONDS = 20
 
 export type CaptureLine = {time: number; text: string}
 
