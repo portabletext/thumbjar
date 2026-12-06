@@ -51,8 +51,9 @@ jobs:
       - name: Build the uiautomator2 event recorder
         timeout-minutes: 20
         run: |
-          yes | sdkmanager --licenses > /dev/null || test "${PIPESTATUS[1]}" = 0
-          sdkmanager "platforms;android-34" "build-tools;30.0.3"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || test "${PIPESTATUS[1]}" = 0
+          "$sdkmanager" "platforms;android-34" "build-tools;30.0.3"
           jar="$RUNNER_TEMP/u2-events.jar"
           bash e2e/gboard-events/build-u2.sh "$jar"
           echo "THUMBJAR_GBOARD_EVENTS_JAR=$jar" >> "$GITHUB_ENV"
