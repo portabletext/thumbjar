@@ -1,8 +1,9 @@
 name: u2.jar
 
 # Builds thumbjar's uiautomator2 server jar from `vendor/u2` (upstream's 0.4.1 tag with `events.patch`) and publishes
-# it as a GitHub release holding `u2.jar` and `u2.jar.sha256`. `vendor/u2/README.md` says when to run it and what to
-# pin afterwards. A tag that already exists fails the run: a published jar is never replaced.
+# it as a GitHub release holding `u2.jar`, `u2.jar.sha256` and `NOTICES.txt`, the licences and notices of everything
+# in the jar. `vendor/u2/README.md` says when to run it and what to pin afterwards. A tag that already exists fails the
+# run: a published jar is never replaced.
 
 on:
   workflow_dispatch:
@@ -72,6 +73,7 @@ jobs:
         run: |
           mkdir -p dist
           vendor/u2/build.sh dist/u2.jar
+          [[ -s dist/NOTICES.txt ]] || { echo "::error::build.sh wrote no dist/NOTICES.txt"; exit 1; }
           (cd dist && sha256sum u2.jar >u2.jar.sha256 && cat u2.jar.sha256)
           echo "patch-sha256=$(sha256sum vendor/u2/events.patch | cut -d ' ' -f 1)" >>"$GITHUB_OUTPUT"
 
@@ -102,6 +104,8 @@ jobs:
           PATCH_SHA256: ${{ needs.build.outputs.patch-sha256 }}
         run: |
           sha256sum --check u2.jar.sha256
+          # The jar's licences require their notices to go with it.
+          [[ -s NOTICES.txt ]] || { echo "::error::The build's artifact has no NOTICES.txt"; exit 1; }
           # Checked again after the build: `gh release create` would attach a release to a tag pushed meanwhile.
           if found=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" 2>&1); then
             echo "::error::Tag $TAG already exists. A published u2.jar is never replaced: pick the next tag."
@@ -111,11 +115,13 @@ jobs:
             exit 1
           fi
           sha256=$(cut -d ' ' -f 1 u2.jar.sha256)
-          gh release create "$TAG" u2.jar u2.jar.sha256 \
+          gh release create "$TAG" u2.jar u2.jar.sha256 NOTICES.txt \
             --target "$GITHUB_SHA" \
             --title "$TAG" \
             --latest=false \
             --notes "uiautomator2 server jar for thumbjar: openatx/android-uiautomator-server-jar 0.4.1 (1ebbe916835be9be298e619ffb859ddf157d09d1) with vendor/u2/events.patch, built from $GITHUB_SHA by run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID.
+
+          u2.jar contains components under separate licences. NOTICES.txt lists them with their licence texts and notices, and must be distributed with the jar.
 
           u2.jar sha256: $sha256
           events.patch sha256: $PATCH_SHA256"
