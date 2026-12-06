@@ -1105,7 +1105,7 @@ exit 0
       warmupStub,
       `import {registerHooks} from 'node:module'
 registerHooks({load(url, context, nextLoad) {
-  return url === ${JSON.stringify(new URL('warmup.ts', import.meta.url).href)}
+  return ${JSON.stringify(['warmup.ts', 'keys.ts'].map((file) => new URL(file, import.meta.url).href))}.includes(url)
     ? {format: 'module', source: '', shortCircuit: true}
     : nextLoad(url, context)
 }})
@@ -1311,7 +1311,7 @@ process.exitCode = await prepare({
   booted: Number(process.env.THUMBJAR_BOOTED),
 }, {
   node: ${JSON.stringify(join(directory, 'bin/node'))},
-  setup: 'setup-ja.js', dictionary: 'dictionary.js', warmup: 'warmup.js',
+  setup: 'setup-ja.js', dictionary: 'dictionary.js', warmup: 'warmup.js', keys: false,
   sleep: async () => {}, request: async () => true,
   deadline: undefined,
 })
@@ -1585,6 +1585,7 @@ async function controlledPrepare(
         setup: 'setup-ja.js',
         dictionary: 'dictionary.js',
         warmup: 'warmup.js',
+        keys: false,
         // A macrotask, so a deadline can fire between polls.
         sleep: () => new Promise((resolve) => setImmediate(resolve)),
         ...(http ? {deadline: 5} : {request: () => Promise.resolve(true)}),
