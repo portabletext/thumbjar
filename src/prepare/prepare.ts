@@ -38,6 +38,8 @@ import {
   CAPTURE_KILL_WAIT_SECONDS,
   EMULATOR_BOOT_SECONDS,
   BOOT_POLL_SECONDS,
+  KEY_WALK_SECONDS,
+  KEY_WALK_KILL_SECONDS,
 } from '../device/budget.ts'
 import {
   Deadline,
@@ -104,6 +106,7 @@ export async function prepare(
     booted: number
     /** Whether the device is an emulator `thumbjar run` found running, whose boot's log lines may be gone. */
     reused?: boolean
+    discoverKeys?: boolean
   },
   dependencies: {
     node?: string
@@ -624,6 +627,20 @@ export async function prepare(
                   ? reason
                   : `English Gboard warm-up: ${reason}`,
             )
+          }
+        }
+        if (options.discoverKeys && (keyboard === 'en' || keyboard === 'ja')) {
+          log('Gboard key discovery')
+          const result = await node(
+            entry('prepare/keys'),
+            [keyboard, out],
+            KEY_WALK_SECONDS[keyboard],
+            KEY_WALK_KILL_SECONDS,
+            'key-discovery.log',
+            signal,
+          )
+          if (result.status !== 0) {
+            fail('Gboard key discovery, see key-discovery.log')
           }
         }
       },

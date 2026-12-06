@@ -11,6 +11,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import {GLOBAL_SETUP_ADB_SECONDS, JOIN_GRACE_SECONDS} from '../device/budget.ts'
+import {writeKeyMap} from '../key-map.ts'
 import globalSetup from './global-setup.ts'
 
 // Half a second instead of 30. The typed `vi.mock(import(...))` form rejects it, as the export's type
@@ -161,6 +162,28 @@ describe('the global setup', () => {
       }),
     ).rejects.toThrow('adb is not on PATH')
     expect(provided).toEqual({thumbjarOutDir: join(root, 'out')})
+  })
+
+  test('provides the keyboard map prepared in the Vitest output directory', async () => {
+    const root = directory
+    const out = join(root, 'out')
+    const map = {
+      start: 'letters',
+      pages: [{id: 'letters', name: 'letters', keys: []}],
+    }
+    writeKeyMap(join(out, 'thumbjar-keys.json'), map)
+    fakeAdb('#!/bin/sh\nprintf "device\\n"')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({status: 200}))
+    const provide = vi.fn()
+    await globalSetup({
+      globalConfig: {root},
+      getProvidedContext: () => ({thumbjar}),
+      provide,
+    })
+    expect(provide.mock.calls).toEqual([
+      ['thumbjarOutDir', out],
+      ['thumbjarKeys', map],
+    ])
   })
 
   test('keeps out under the Vitest root when the project has its own root', async () => {

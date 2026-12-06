@@ -686,6 +686,19 @@ function untilAborted(): Promise<never> {
 }
 
 function pageReply(expression: string): unknown {
+  if (
+    expression.includes("events.filter(event => event.type === 'beforeinput')")
+  ) {
+    return {
+      text: device.rewrittenText ?? device.text + device.composing,
+      events: device.recordEvents
+        ? device.events
+            .filter((event) => event.type === 'beforeinput')
+            .map((event) => event.data)
+        : [],
+    }
+  }
+
   if (expression === 'document.readyState') {
     const error = device.pageLoadErrors.shift()
     if (error !== undefined) {

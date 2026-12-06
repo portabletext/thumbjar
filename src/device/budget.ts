@@ -157,6 +157,10 @@ export const ENGLISH_WARMUP_SECONDS = 180
 /** How long the warm-up gets to stop once it ran past its deadline. */
 export const ENGLISH_WARMUP_KILL_SECONDS = 10
 
+/** The probe took 271 seconds for English and 455 for Japanese, before traversing the rich symbol tabs. */
+export const KEY_WALK_SECONDS = {en: 420, ja: 1020}
+export const KEY_WALK_KILL_SECONDS = 10
+
 /**
  * The longest `thumbjar prepare` runs for `keyboard`, its kill-after included, so the time a caller's prep
  * stage needs. English adds the warm-up to its stages and the Play Store block. Japanese adds the boot
@@ -171,7 +175,9 @@ export function prepWorstSeconds(keyboard: 'ja' | 'en'): number {
     SELF_UPDATE_BLOCK_SECONDS +
     KILL_GRACE_SECONDS +
     PREP_STAGES_SECONDS +
-    PREP_KILL_SECONDS
+    PREP_KILL_SECONDS +
+    KEY_WALK_SECONDS[keyboard] +
+    KEY_WALK_KILL_SECONDS
   if (keyboard === 'en') {
     return english + ENGLISH_WARMUP_SECONDS + ENGLISH_WARMUP_KILL_SECONDS
   }

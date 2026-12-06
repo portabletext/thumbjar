@@ -34,10 +34,12 @@ Calls drive the device one at a time, in the order they were made. Time spent wa
 ## Steps
 
 - `{type: 'compose', letters, commit?}` taps letter keys. `letters` names keys by their lowercase letter `a` to `z`, on either layout. Gboard decides whether a key types a capital. On Japanese, pass romaji such as `kyou`.
-- `{type: 'compose', text, commit?}` types text. On English it types `a` to `z`, `A` to `Z`, the digits, space and `@ # $ _ & - + ( ) / * " ' : ; ! ? , .`. It taps Shift when needed, such as at the start of a field, where Gboard capitalises by itself. On Japanese, `text` types no letters of any script, so type romaji with `letters` instead. It types the digits, space and these symbols, from the number pad or the general tab (一般) of the symbol panel (記号キーボード): ``( . ! @ # $ % ^ & * ) ' " = _ ` : ; ? ~ | - \ / [ ] { } < > “ ” ‘ ’ ・ ¡ ¿ € £ ¢ © ® ™ ℃ ° § † ‡ ‥ … ‰``. The panel opens on its 履歴 tab once a key on it has typed, so a character the shown tab lacks is looked for on the tab that had it, then on the panel's other tabs. A step that fails still takes Gboard back to the letters, so the next step or test starts there. A key labelled with its character, or with a name thumbjar knows, types it: the panel's `円記号`, `華氏` and `数記号` are not used, since their names do not say which character they type. A case with a letter beyond `a` to `z` in either case, a letter on Japanese or a control character is unsupported, and a character no page has a key for fails the step.
+- `{type: 'compose', text, commit?}` types the characters Gboard can enter with individual keys. For example, pass `text: '=€'` on English Gboard or `text: '！「'` on Japanese Gboard with `commit: 'none'`. If a character is unavailable, the error names it and lists the keyboard pages searched.
 - `{type: 'enter'}` taps the action key.
 - `{type: 'backspace', times?}` taps Delete, once by default.
 - `{type: 'page', action, args?}` awaits a page action.
+
+On the first `thumbjar run` for an emulator and Gboard version, prepare spends several minutes mapping the keyboard. Later runs reuse the map. If a tap produces different input from what the map recorded, the step fails with “key map out of date.” Run thumbjar again to rebuild the map.
 
 A compose step's `commit` says how it ends.
 
@@ -120,10 +122,10 @@ When a step of the final attempt threw, `runOnDevice` rejects with an error that
 
 ## Retries
 
-Assertions never retry. Only driver faults do, and only in these cases.
+Assertions never retry. The driver retries in these cases.
 
-- A fault before any keyboard input is retried once. The driver first stops Chrome and checks it restarted with a new process.
-- A classified mistap is retried once. That is an unexpected digit from a letter key's long press, or a recorded symbol popup. A second mistap ends the call as inconclusive.
+- A device fault before any keyboard input is retried once. The driver first stops Chrome and checks it restarted with a new process.
+- While tapping `letters`, an unexpected digit from a long press is retried once. A second mistap ends the call as inconclusive.
 
 Any other fault after input is not retried, since that input may still arrive. Each attempt has a 180-second deadline. An adb error that means the device is gone ends the call as device offline. A missing letter is not a retry signal, and the driver never retries to get a preferred candidate.
 

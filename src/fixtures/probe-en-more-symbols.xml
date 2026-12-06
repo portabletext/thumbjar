@@ -1,0 +1,39 @@
+<hierarchy>
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_header_access_points_menu" text="" content-desc="Open features menu" bounds="[5,1517][115,1633]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_header_power_key" text="" content-desc="Use voice typing" bounds="[965,1517][1075,1633]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_0" text="" content-desc="Tilde" bounds="[5,1654][112,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_1" text="" content-desc="grave accent" bounds="[112,1654][219,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_2" text="" content-desc="vertical line" bounds="[219,1654][326,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_3" text="" content-desc="bullet" bounds="[326,1654][433,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_4" text="" content-desc="square root" bounds="[433,1654][540,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_5" text="" content-desc="π" bounds="[540,1654][647,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_6" text="" content-desc="÷" bounds="[647,1654][754,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_7" text="" content-desc="×" bounds="[754,1654][861,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_8" text="" content-desc="section sign" bounds="[861,1654][968,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_9" text="" content-desc="Increment" bounds="[968,1654][1075,1808]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_0" text="" content-desc="£" bounds="[5,1808][112,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_1" text="" content-desc="cent sign" bounds="[112,1808][219,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_2" text="" content-desc="€" bounds="[219,1808][326,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_3" text="" content-desc="yen sign" bounds="[326,1808][433,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_4" text="" content-desc="circumflex accent" bounds="[433,1808][540,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_5" text="" content-desc="°" bounds="[540,1808][647,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_6" text="" content-desc="Equals" bounds="[647,1808][754,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_7" text="" content-desc="left curly bracket" bounds="[754,1808][861,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_8" text="" content-desc="right curly bracket" bounds="[861,1808][968,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_9" text="" content-desc="\" bounds="[968,1808][1075,1963]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_shift" text="" content-desc="Symbols" bounds="[5,1963][165,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_1" text="" content-desc="%" bounds="[165,1963][272,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_2" text="" content-desc="©" bounds="[272,1963][379,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_3" text="" content-desc="®" bounds="[379,1963][486,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_4" text="" content-desc="™" bounds="[486,1963][593,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_5" text="" content-desc="Check mark" bounds="[593,1963][700,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_6" text="" content-desc="Left square bracket" bounds="[700,1963][807,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_7" text="" content-desc="Right square bracket" bounds="[807,1963][914,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_del" text="" content-desc="Delete" bounds="[914,1963][1075,2118]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_back_to_prime" text="" content-desc="Letter keyboard" bounds="[5,2118][165,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_non_prime_symbol_1" text="" content-desc="less-than sign" bounds="[165,2118][272,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_non_prime_category_1" text="" content-desc="Digit keyboard" bounds="[272,2118][379,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_space" text="" content-desc="Space" bounds="[379,2118][807,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_non_prime_symbol_2" text="" content-desc="greater-than sign" bounds="[807,2118][914,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ime_action" text="" content-desc="Enter" bounds="[914,2118][1075,2274]" clickable="true" />
+</hierarchy>

@@ -62,7 +62,7 @@ describe('the worst case of a call', () => {
 })
 
 describe(prepWorstSeconds.name, () => {
-  test('gives English the 600 seconds of its stages, Play Store block and warm-up, 822 seconds with the kill-after', () => {
+  test('gives English the 600 seconds of its stages, Play Store block and warm-up, 1252 seconds with the kill-after', () => {
     expect({
       prep: prepWorstSeconds('en'),
       parts: {
@@ -72,12 +72,12 @@ describe(prepWorstSeconds.name, () => {
         kill: PREP_KILL_SECONDS,
       },
     }).toEqual({
-      prep: 822,
+      prep: 1252,
       parts: {stages: 600, warmup: 190, selfUpdateBlock: 22, kill: 10},
     })
   })
 
-  test('adds the boot capture and the Japanese dictionary wait and check for Japanese, whose 600 seconds of stages also cover the load window from boot, 889 seconds with the kill-after', () => {
+  test('adds the boot capture and the Japanese dictionary wait and check for Japanese, whose 600 seconds of stages also cover the load window from boot, 1919 seconds with the kill-after', () => {
     expect({
       prep: prepWorstSeconds('ja'),
       parts: {
@@ -92,7 +92,7 @@ describe(prepWorstSeconds.name, () => {
         kill: PREP_KILL_SECONDS,
       },
     }).toEqual({
-      prep: 889,
+      prep: 1919,
       parts: {
         stages: 600,
         bootCapture: 17,
@@ -105,7 +105,7 @@ describe(prepWorstSeconds.name, () => {
     })
   })
 
-  test('runs Japanese prep for 862 seconds after its 17-second boot capture and English prep for 812, each with its kill-after, and each new stage under the caps the prep sums', () => {
+  test('runs Japanese prep for 1892 seconds after its 17-second boot capture and English prep for 1242, each with its kill-after, and each new stage under the caps the prep sums', () => {
     expect({
       deadlines: [prepDeadlines.prep.ja, prepDeadlines.prep.en],
       prep: [prepDeadlines.prep.killAfter],
@@ -127,7 +127,7 @@ describe(prepWorstSeconds.name, () => {
         prepDeadlines.dictionaryCheck.seconds,
       ],
     }).toEqual({
-      deadlines: [862, 812],
+      deadlines: [1892, 1242],
       prep: [PREP_KILL_SECONDS],
       bootCapture: [KILL_GRACE_SECONDS, CAPTURE_SEED_SECONDS],
       selfUpdateBlock: [KILL_GRACE_SECONDS, SELF_UPDATE_BLOCK_SECONDS],
@@ -179,7 +179,7 @@ describe(runStepWorstSeconds.name, () => {
       en1: runStepWorstSeconds('en', 1),
       ja4: runStepWorstSeconds('ja', 4),
       en5: runStepWorstSeconds('en', 5),
-    }).toEqual({en9: 7497, ja3: 3598, en1: 2209, ja4: 4259, en5: 4853})
+    }).toEqual({en9: 7927, ja3: 4628, en1: 2639, ja4: 5289, en5: 5283})
   })
 })
 
@@ -199,7 +199,7 @@ test("counts thumbjar run's own boot and close of the emulator, where the emulat
 })
 
 test('includes the kill grace of the nine execute calls after the boot', () => {
-  expect(runStepWorstSeconds('en', 9) - 7041).toEqual(
+  expect(runStepWorstSeconds('en', 9) - 7471).toEqual(
     EMULATOR_START_WORST_SECONDS + 9 * KILL_GRACE_SECONDS,
   )
 })

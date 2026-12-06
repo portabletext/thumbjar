@@ -1,0 +1,107 @@
+import {createServer} from 'node:http'
+import {join} from 'node:path'
+import {adb} from '../device/adb.ts'
+import {purposePageUrl} from '../device/page-url.ts'
+import {Device} from '../device/u2.ts'
+import {phase} from '../device/util.ts'
+import {androidKeyboardWalk} from '../gboard/key-map.ts'
+import {closeChrome, openKeyboard} from '../gboard/typing.ts'
+import {readKeyMap, walkKeyboard, writeKeyMap} from '../key-map.ts'
+import {avdHome} from '../setup/setup.ts'
+
+const PACKAGE = 'com.google.android.inputmethod.latin'
+const FIELD = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
+<textarea id="field" style="width:95vw"></textarea>
+<script>
+const field = document.getElementById('field')
+window.__field = () => field
+window.__state = () => ({text: field.value})
+</script>`
+
+async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
+  const details = await adb(['shell', 'dumpsys', 'package', PACKAGE])
+  const version = /versionName=(\S+)/.exec(details)?.[1]
+  const avd = await adb(['emu', 'avd', 'name']).then(
+    (output) => output.trim().split(/\r?\n/)[0],
+    () => undefined,
+  )
+  const layout = keyboard === 'ja' ? 'romaji-qwerty' : 'qwerty'
+  const cacheFile =
+    version && avd && /^[\w.-]+$/.test(avd)
+      ? join(
+          avdHome(),
+          `${avd}.thumbjar-keys-v1-${encodeURIComponent(version)}-${keyboard}-${layout}.json`,
+        )
+      : undefined
+  const cached = cacheFile && readKeyMap(cacheFile)
+  if (cached) {
+    writeKeyMap(join(out, 'thumbjar-keys.json'), {...cached, cacheFile})
+    phase('Gboard key map loaded from cache')
+    return
+  }
+
+  const server = createServer((_request, response) => {
+    response.writeHead(200, {'content-type': 'text/html'})
+    response.end(FIELD)
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(0, '127.0.0.1', resolve)
+  })
+  const address = server.address()
+  if (!address || typeof address === 'string') {
+    throw new Error('The Gboard discovery page could not get a port.')
+  }
+  const url = purposePageUrl(
+    `http://localhost:${address.port}/`,
+    'key-discovery',
+  )
+  const devices: Device[] = []
+  try {
+    const device = await openKeyboard(
+      'key-discovery',
+      {url, keyboard, out},
+      async () => {
+        const device = await Device.connect()
+        devices.push(device)
+        return device
+      },
+      {},
+      undefined,
+      false,
+    )
+    const map = await walkKeyboard(androidKeyboardWalk(device))
+    if (cacheFile) {
+      writeKeyMap(cacheFile, map)
+    }
+    writeKeyMap(join(out, 'thumbjar-keys.json'), {
+      ...map,
+      ...(cacheFile && {cacheFile}),
+    })
+    phase(`Gboard key discovery mapped ${map.pages.length} pages`)
+  } finally {
+    server.close()
+    try {
+      await closeChrome()
+    } finally {
+      await Promise.all([
+        ...devices.map((device) => device.close()),
+        adb(['reverse', '--remove', `tcp:${address.port}`]).catch(() => {}),
+      ])
+    }
+  }
+}
+
+const [keyboard, out] = process.argv.slice(2)
+if ((keyboard !== 'en' && keyboard !== 'ja') || !out) {
+  throw new Error(
+    'Pass a keyboard tag and an output directory to Gboard key discovery.',
+  )
+}
+prepareKeys(keyboard, out).then(
+  () => process.exit(0),
+  (error: unknown) => {
+    console.error(error)
+    process.exit(1)
+  },
+)
