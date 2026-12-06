@@ -58,9 +58,9 @@ type Route = {key: Key; from: string; to: string}
 const keyIdentity = ({type, name, label, ordinal}: Key) =>
   JSON.stringify([type, name, label, ordinal])
 
-const keyNames = ({name, label}: Key) => [name, label]
+const keyNames = ({name, label}: Pick<Key, 'name' | 'label'>) => [name, label]
 
-const isGlobe = (key: Key) =>
+const isGlobe = (key: Pick<Key, 'name' | 'label'>) =>
   keyNames(key).some((name) =>
     /^(next keyboard|next language|globe|地球儀|次のキーボード|キーボードを切り替え|🌐)$/iu.test(
       name ?? '',
@@ -217,13 +217,31 @@ test(
         const keyboard = [
           ...tree.querySelectorAll('XCUIElementTypeKeyboard'),
         ].filter((node) => node.getAttribute('visible') !== 'false')
-        const ordinals = new Map<string, number>()
-        const keys = keyboard
-          .flatMap((node) => [
+        // iOS 26 can expose the globe in a separate input accessory container.
+        const keyNodes = new Set(
+          keyboard.flatMap((node) => [
             ...node.querySelectorAll(
               'XCUIElementTypeKey, XCUIElementTypeButton',
             ),
-          ])
+          ]),
+        )
+        for (const node of keyboard) {
+          const inputView = node.parentElement?.parentElement
+          for (const button of inputView?.querySelectorAll(
+            'XCUIElementTypeButton',
+          ) ?? []) {
+            if (
+              isGlobe({
+                name: button.getAttribute('name'),
+                label: button.getAttribute('label'),
+              })
+            ) {
+              keyNodes.add(button)
+            }
+          }
+        }
+        const ordinals = new Map<string, number>()
+        const keys = [...keyNodes]
           .filter((node) => node.getAttribute('visible') !== 'false')
           .flatMap((node) => {
             const name = node.getAttribute('name')
@@ -324,6 +342,11 @@ test(
       started = performance.now()
       let live = await open()
       save(false)
+      if (language === 'ja' && !live.keys.some(isGlobe)) {
+        throw new Error(
+          `Safari opened without a visible globe key (${live.page?.id}). Visible keys: ${JSON.stringify(live.keys.map(keyNames))}`,
+        )
+      }
 
       const tap = async (key: Key, purpose: Attempt['purpose']) => {
         const page = live.page
@@ -404,7 +427,7 @@ test(
         const page = await selectKeyboard(target)
         if (!page) {
           throw new Error(
-            `Could not find the ${target} keyboard using the globe key. Visible keys: ${JSON.stringify(live.keys.map(keyNames))}`,
+            `Could not find the ${target} keyboard using the globe key (${live.page?.id}). Visible keys: ${JSON.stringify(live.keys.map(keyNames))}`,
           )
         }
         return page
