@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {
   chmodSync,
   existsSync,
@@ -21,6 +22,27 @@ vi.setConfig({testTimeout: 30_000})
 
 const PINNED = 'Pkg.Revision=37.2.12\nPkg.Path=emulator\nPkg.BuildId=16428233\n'
 const IMAGE = 'system-images;android-36;google_apis_playstore;x86_64'
+const IMAGE_LABEL = `${IMAGE} (revision 7)`
+
+vi.mock(import('./install-system-image.ts'), async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    systemImagePin(api, host) {
+      const pin = actual.systemImagePin(api, host)
+      if (pin === undefined) {
+        return undefined
+      }
+      const body = `${pin.abi} ${pin.revision}`
+      return {
+        ...pin,
+        size: body.length,
+        sha256: createHash('sha256').update(body).digest('hex'),
+      }
+    },
+  }
+})
+
 const JAR = '/project/node_modules/.cache/thumbjar/u2.jar'
 /** The `package.xml` that registers the pinned emulator with the SDK, as setup writes it. */
 const REGISTERED =
@@ -45,15 +67,14 @@ afterEach(() => {
     cleanup()
   }
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
 })
 
 /**
  * Fake `java` and `unzip` on PATH, `sdkmanager` and `avdmanager` in the SDK, an SDK at `ANDROID_HOME`, and a home
  * directory with `XDG_CONFIG_HOME` set and no `ANDROID_AVD_HOME`, as on GitHub's ubuntu-24.04 runner, so the AVDs
- * the emulator reads are in `~/.android/avd`. Every call goes to `calls.log`. The fake `sdkmanager` writes the files
- * each package it is given installs, and the emulator an image depends on when the SDK has none, as the real one
- * does. The fake `avdmanager` writes the AVD with its stdin where the real one would, and like the real one fails
- * when the SDK's emulator has no `package.xml`.
+ * the emulator reads are in `~/.android/avd`. Every call goes to `calls.log`. The fake `sdkmanager` installs
+ * platform-tools, fake fetch and unzip provide the system image, and fake `avdmanager` requires both SDK packages.
  */
 function fixture(given: Fixture = {}) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-setup-')))
@@ -97,13 +118,8 @@ console.error('openjdk version "${given.java ?? '21.0.5'}" 2024-10-15')`,
     tool(
       'sdkmanager',
       `log('sdkmanager '+args.join(' '))
-for(const p of args.filter(a=>!a.startsWith('--'))){
-  if(p==='platform-tools')put(path.join(sdk,'platform-tools','adb'),'adb')
-  else if(p.startsWith('system-images;')){
-    put(path.join(sdk,...p.split(';'),'system.img'),'image')
-    if(!fs.existsSync(path.join(sdk,'emulator'))){put(path.join(sdk,'emulator','source.properties'),'Pkg.Revision=37.4.2\\nPkg.BuildId=16982698\\n');put(path.join(sdk,'emulator','package.xml'),'<emulator 37.4.2/>')}
-  }
-}
+if(args[1]!=='platform-tools'||args.length!==2)process.exit(1)
+put(path.join(sdk,'platform-tools','adb'),'adb')
 console.log('done')`,
       sdkTools,
     )
@@ -120,20 +136,42 @@ const isDirectory=(d)=>{try{return fs.statSync(d).isDirectory()}catch{return fal
 const given=process.env.ANDROID_AVD_HOME
 const home=given&&isDirectory(given)?given:path.join(process.env.ANDROID_USER_HOME||path.join(process.env.XDG_CONFIG_HOME||process.env.HOME,'.android'),'avd')
 const avd=path.join(home,args[args.indexOf('--name')+1])
-const image=args[args.indexOf('--package')+1].split(';').join('/')+'/'
+const pkg=args[args.indexOf('--package')+1]
+const image=pkg.split(';').join('/')+'/'
+const metadata=fs.readFileSync(path.join(sdk,image,'package.xml'),'utf8')
+if(!metadata.includes('path="'+pkg+'"')||!metadata.includes('sysImgDetailsType'))process.exit(1)
 put(avd+'.ini','path='+avd+'.avd\\n')
 put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+'\\nhw.ramSize=2048\\nvm.heapSize=228\\nhw.lcd.width=1080\\n')`,
       sdkTools,
     )
   }
   if (tools.includes('unzip')) {
-    tool('unzip', `log('unzip '+args.join(' '))`)
+    tool(
+      'unzip',
+      `const [abi, revision]=fs.readFileSync(args[1],'utf8').split(' ')
+log('unzip '+abi+' revision '+revision)
+const image=path.join(args[3],abi)
+put(path.join(image,'source.properties'),'Pkg.Revision='+revision+'\\n')
+put(path.join(image,'system.img'),'image')
+`,
+    )
   }
+  vi.stubGlobal('fetch', (url: string) => {
+    const image = /(arm64-v8a|x86_64)-\d+_r(\d+)\.zip$/.exec(url)
+    if (!image) {
+      throw new Error(`Unexpected archive ${url}`)
+    }
+    return Promise.resolve(new Response(`${image[1]} ${Number(image[2])}`))
+  })
   if (given.installed) {
     mkdirSync(join(sdk, 'platform-tools'))
     writeFileSync(join(sdk, 'platform-tools', 'adb'), 'adb')
     mkdirSync(join(sdk, ...IMAGE.split(';')), {recursive: true})
     writeFileSync(join(sdk, ...IMAGE.split(';'), 'system.img'), 'image')
+    writeFileSync(
+      join(sdk, ...IMAGE.split(';'), 'source.properties'),
+      'Pkg.Revision=7\n',
+    )
     mkdirSync(join(sdk, 'emulator'))
     writeFileSync(join(sdk, 'emulator', 'source.properties'), PINNED)
     writeFileSync(join(sdk, 'emulator', 'package.xml'), REGISTERED)
@@ -191,6 +229,7 @@ put(path.join(avd+'.avd','config.ini'),'hw.cpu.ncore=2\\nimage.sysdir.1='+image+
             : Promise.resolve(next)
         },
         jarRetrySeconds: 0,
+        imageRetrySeconds: 0,
         platform: options.platform ?? 'linux',
         arch: options.arch ?? 'x64',
         ...(options.sdkmanagerSeconds === undefined
@@ -251,8 +290,8 @@ test('with everything present it prints a ✓ for each item and installs nothing
       `✓ avdmanager ${f.sdk}/cmdline-tools/latest/bin/avdmanager`,
       '✓ /dev/kvm',
       '✓ platform-tools',
-      `✓ ${IMAGE}`,
       '✓ emulator 37.2.12 (build 16428233)',
+      `✓ ${IMAGE_LABEL}`,
       `✓ AVD thumbjar (${IMAGE})`,
       `✓ uiautomator2 server jar ${JAR}`,
       '',
@@ -267,8 +306,9 @@ test('with everything missing it installs the packages, then the pinned emulator
   expect(await f.run()).toEqual(0)
   expect(f.calls()).toEqual([
     'java -version',
-    `sdkmanager --sdk_root=${f.sdk} platform-tools ${IMAGE}`,
+    `sdkmanager --sdk_root=${f.sdk} platform-tools`,
     'install-emulator 16428233 https://dl.google.com/android/repository/emulator-linux_x64-16428233.zip',
+    'unzip x86_64 revision 7',
     `avdmanager create avd --name thumbjar --package ${IMAGE} --device pixel_6 < "no\\n"`,
     'jar',
   ])
@@ -278,12 +318,13 @@ test('with everything missing it installs the packages, then the pinned emulator
       `✓ sdkmanager ${f.sdk}/cmdline-tools/latest/bin/sdkmanager`,
       `✓ avdmanager ${f.sdk}/cmdline-tools/latest/bin/avdmanager`,
       '✓ /dev/kvm',
-      `Installing platform-tools and ${IMAGE} with sdkmanager`,
+      'Installing platform-tools with sdkmanager',
       'done',
       '✓ platform-tools',
-      `✓ ${IMAGE}`,
-      'Installing emulator 37.2.12 (build 16428233) in place of build 16982698',
+      'Installing emulator 37.2.12 (build 16428233)',
       '✓ emulator 37.2.12 (build 16428233)',
+      `Installing ${IMAGE_LABEL}`,
+      `✓ ${IMAGE_LABEL}`,
       'Creating AVD thumbjar: pixel_6, 4096 MB RAM, 4 cores',
       `✓ AVD thumbjar (${IMAGE})`,
       `✓ uiautomator2 server jar ${JAR}`,
@@ -314,8 +355,8 @@ test('with everything missing it installs the packages, then the pinned emulator
       `✓ avdmanager ${f.sdk}/cmdline-tools/latest/bin/avdmanager`,
       '✓ /dev/kvm',
       '✓ platform-tools',
-      `✓ ${IMAGE}`,
       '✓ emulator 37.2.12 (build 16428233)',
+      `✓ ${IMAGE_LABEL}`,
       `✓ AVD thumbjar (${IMAGE})`,
       `✓ uiautomator2 server jar ${JAR}`,
       '',
@@ -369,8 +410,10 @@ test('registers a pinned emulator already in place that has no package.xml and c
     `avdmanager create avd --name thumbjar --package ${IMAGE} --device pixel_6 < "no\\n"`,
     'jar',
   ])
-  expect(f.stdout()).toContain(
-    '✓ emulator 37.2.12 (build 16428233)\nCreating AVD thumbjar: pixel_6, 4096 MB RAM, 4 cores\n',
+  const output = f.stdout()
+  expect(output).toContain('✓ emulator 37.2.12 (build 16428233)\n')
+  expect(output).toContain(
+    'Creating AVD thumbjar: pixel_6, 4096 MB RAM, 4 cores\n',
   )
   expect(readFileSync(join(f.sdk, 'emulator', 'package.xml'), 'utf8')).toEqual(
     REGISTERED,
@@ -394,8 +437,9 @@ test('installs the arm64-v8a image and the macOS arm64 emulator on a Mac', async
   expect(await f.run({platform: 'darwin', arch: 'arm64'})).toEqual(0)
   expect(f.calls()).toEqual([
     'java -version',
-    `sdkmanager --sdk_root=${f.sdk} platform-tools system-images;android-36;google_apis_playstore;arm64-v8a`,
+    `sdkmanager --sdk_root=${f.sdk} platform-tools`,
     'install-emulator 16428233 https://dl.google.com/android/repository/emulator-darwin_aarch64-16428233.zip',
+    'unzip arm64-v8a revision 7',
     'avdmanager create avd --name thumbjar --package system-images;android-36;google_apis_playstore;arm64-v8a --device pixel_6 < "no\\n"',
     'jar',
   ])
@@ -407,7 +451,7 @@ test('--api picks the image and the AVD is created on it', async () => {
   expect(await f.run({api: '35'})).toEqual(0)
   expect(f.calls()).toEqual([
     'java -version',
-    `sdkmanager --sdk_root=${f.sdk} system-images;android-35;google_apis_playstore;x86_64`,
+    'unzip x86_64 revision 9',
     'avdmanager create avd --name thumbjar --package system-images;android-35;google_apis_playstore;x86_64 --device pixel_6 < "no\\n"',
     'jar',
   ])
@@ -474,7 +518,7 @@ test('fails before installing anything when the emulator needs installing and un
   expect(f.calls()).toEqual(['java -version'])
   expect(f.stderr()).toEqual(
     [
-      '✗ unzip is missing (thumbjar unpacks the emulator archive with it). Install it with:',
+      '✗ unzip is missing (thumbjar unpacks the Android archives with it). Install it with:',
       '    sudo apt install unzip',
       '',
     ].join('\n'),
@@ -496,7 +540,7 @@ test('lists every missing tool with the command that installs it and installs no
       '    brew install --cask android-commandlinetools',
       '    export ANDROID_HOME="$(brew --prefix)/share/android-commandlinetools"',
       `  or in Android Studio: Settings > Languages & Frameworks > Android SDK > SDK Tools > tick "Android SDK Command-line Tools (latest)" (SDK location ${f.sdk}).`,
-      '✗ unzip is missing (thumbjar unpacks the emulator archive with it). Install it with:',
+      '✗ unzip is missing (thumbjar unpacks the Android archives with it). Install it with:',
       '    brew install unzip',
       '',
     ].join('\n'),
@@ -806,4 +850,45 @@ test('fails naming the build it found when the install leaves another emulator b
   expect(readFileSync(join(f.sdk, 'stderr'), 'utf8')).toEqual(
     `✗ ${f.sdk}/emulator after installing it: the emulator is build 16982698 (version 37.4.2), not the pinned build 16428233.\n`,
   )
+})
+
+test('replaces an installed Play Store image at another revision', async () => {
+  const f = fixture({installed: true})
+  const image = join(f.sdk, ...IMAGE.split(';'))
+  writeFileSync(join(image, 'source.properties'), 'Pkg.Revision=8\n')
+  writeFileSync(join(image, 'package.xml'), '<old/>')
+  writeFileSync(join(image, 'old.img'), 'old')
+
+  expect(await f.run()).toEqual(0)
+  expect(existsSync(join(image, 'old.img'))).toBe(false)
+  expect(readFileSync(join(image, 'source.properties'), 'utf8')).toBe(
+    'Pkg.Revision=7\n',
+  )
+  expect(readFileSync(join(image, 'package.xml'), 'utf8')).toContain(
+    '<major>7</major>',
+  )
+})
+
+test('reports a system image checksum mismatch and keeps the installed image', async () => {
+  const f = fixture({installed: true})
+  const image = join(f.sdk, ...IMAGE.split(';'))
+  writeFileSync(join(image, 'source.properties'), 'Pkg.Revision=8\n')
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response('bad zip!')))
+
+  expect(await f.run()).toEqual(1)
+  expect(f.stderr()).toContain('Android system image archive sha256')
+  expect(f.calls()).toEqual(['java -version'])
+  expect(readFileSync(join(image, 'source.properties'), 'utf8')).toBe(
+    'Pkg.Revision=8\n',
+  )
+})
+
+test('reports the matching image revision without downloading it', async () => {
+  const f = fixture({installed: true})
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+
+  expect(await f.run()).toEqual(0)
+  expect(fetch).not.toHaveBeenCalled()
+  expect(f.stdout()).toContain(`✓ ${IMAGE} (revision 7)`)
 })
