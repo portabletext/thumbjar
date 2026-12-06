@@ -96,7 +96,11 @@ export async function installSystemImage(
         process.kill(Number(owner[1]), 0)
         continue
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code === 'EPERM') {
+          continue
+        }
+        if (code !== 'ESRCH') {
           throw error
         }
       }

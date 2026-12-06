@@ -24,8 +24,8 @@ jobs:
   android:
     name: Android (${{ matrix.lang }})
     runs-on: ubuntu-latest
-    # The `en` row's step caps, 128 + 162 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 316
+    # The `en` row's step caps, 98 + 162 + 5, plus 21 for checkout, Node, the install and the build.
+    timeout-minutes: 286
 
     strategy:
       fail-fast: false
@@ -58,10 +58,10 @@ jobs:
           pnpm build:e2e
 
       # Lets the runner's user open /dev/kvm with a udev rule and sudo, installs the pinned emulator, platform-tools and
-      # the system image, creates the `thumbjar` AVD and fetches the uiautomator2 jar. Its timed stages total 7569 seconds, including
-      # 3030 for the image install and up to two sdkmanager calls of 1807 seconds each.
+      # the system image, creates the `thumbjar` AVD and fetches the uiautomator2 jar. Its timed stages total 5762 seconds, including
+      # 3030 for the image install and one 1807-second sdkmanager call for platform-tools or the image licence.
       - name: Set up the Android SDK
-        timeout-minutes: 128
+        timeout-minutes: 98
         working-directory: e2e
         run: npx --no thumbjar setup --with-kvm
 

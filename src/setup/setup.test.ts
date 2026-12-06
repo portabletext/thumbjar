@@ -954,7 +954,9 @@ test.each([
     } else {
       expect(status).toBe(1)
       expect(fetch).not.toHaveBeenCalled()
-      expect(f.stderr()).toContain('android-sdk-arm-dbt-license')
+      const stderr = f.stderr()
+      expect(stderr).toContain('android-sdk-arm-dbt-license')
+      expect(stderr).toContain('yes | sdkmanager --licenses')
       expect(
         existsSync(join(f.sdk, 'licenses', 'android-sdk-arm-dbt-license')),
       ).toBe(false)
@@ -978,6 +980,49 @@ test('removes interrupted image staging before downloading', async () => {
     return respond(...args)
   })
   expect(await f.run()).toBe(0)
+})
+
+test('keeps image staging when its owner cannot be signalled', async () => {
+  const f = fixture()
+  const owner = 54321
+  const staging = join(
+    f.sdk,
+    ...IMAGE.split(';').slice(0, -1),
+    `.thumbjar-system-image-${owner}-active`,
+  )
+  mkdirSync(staging, {recursive: true})
+  const kill = process.kill
+  const liveness = vi
+    .spyOn(process, 'kill')
+    .mockImplementation((pid, signal) => {
+      if (pid === owner && signal === 0) {
+        throw Object.assign(new Error('kill EPERM'), {code: 'EPERM'})
+      }
+      return kill(pid, signal)
+    })
+  try {
+    expect(await f.run()).toBe(0)
+    expect(liveness).toHaveBeenCalledWith(owner, 0)
+    expect(existsSync(staging)).toBe(true)
+  } finally {
+    liveness.mockRestore()
+  }
+})
+
+test('restores the installed image after an interrupted swap', async () => {
+  const f = fixture({installed: true})
+  const image = join(f.sdk, ...IMAGE.split(';'))
+  const staging = join(image, '..', '.thumbjar-system-image-stale')
+  mkdirSync(staging)
+  renameSync(image, join(staging, 'previous'))
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response('bad zip!')))
+
+  expect(await f.run()).toBe(1)
+  expect(f.stderr()).toContain('Android system image archive sha256')
+  expect(existsSync(staging)).toBe(false)
+  expect(readFileSync(join(image, 'source.properties'), 'utf8')).toBe(
+    'Pkg.Revision=7\n',
+  )
 })
 
 test('budgets 3030 seconds for the timed image install stages', () => {
