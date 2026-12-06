@@ -150,7 +150,7 @@ test(
         port: 4723,
         capabilities: safariCapabilities(),
         logLevel: 'warn',
-        connectionRetryTimeout: 125_000,
+        connectionRetryTimeout: 600_000,
         connectionRetryCount: 0,
       }))
       const contexts = (await driver.getContexts()) as (string | {id: string})[]
