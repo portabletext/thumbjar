@@ -16,14 +16,12 @@ UPSTREAM_JAR_SHA256=87c8ac9505970d42aa5922baa90114808fda6f47f9e5fbd4caa0f621c2c8
 GRADLE_DISTRIBUTION_SHA256=b586e04868a22fd817c8971330fec37e298f3242eb85c374181b12d637f80302
 BUILD_TOOLS=30.0.3
 
-fail() {
-  echo "build.sh: $*" >&2
-  exit 1
-}
+vendor_dir=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=checks.sh
+source "$vendor_dir/checks.sh"
 
 [[ $# -eq 1 ]] || fail "usage: build.sh <output u2.jar>"
 output=$(realpath -m "$1")
-vendor_dir=$(cd "$(dirname "$0")" && pwd)
 
 [[ -n ${ANDROID_HOME:-} ]] || fail "ANDROID_HOME is not set"
 java_bin=${JAVA_HOME:+$JAVA_HOME/bin/}java
@@ -79,10 +77,7 @@ upstream_sha256=$(sha256sum "$upstream_jar" | cut -d ' ' -f 1)
 # upstream's `permission` module, whose licence is unknown and which nothing else in the server calls. That changes
 # what is inside the classes*.dex files but not which entries the APK has, so the only expected difference is that
 # its classes are gone.
-if ! entries=$(diff <(unzip -Z1 "$upstream_jar" | sort) <(unzip -Z1 "$apk" | sort)); then
-  fail "the built APK's entries differ from upstream's u2.jar (< upstream, > built):
-$entries"
-fi
+check_same_entries "$upstream_jar" "$apk"
 apksigner=$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner
 [[ -x $apksigner ]] || fail "no $apksigner"
 upstream_cert=$("$apksigner" verify --print-certs "$upstream_jar" | grep 'certificate SHA-256')
@@ -90,12 +85,12 @@ built_cert=$("$apksigner" verify --print-certs "$apk" | grep 'certificate SHA-25
 [[ $built_cert == "$upstream_cert" ]] ||
   fail "the built APK is signed by '$built_cert', upstream's u2.jar by '$upstream_cert'"
 for symbol in armEvents awaitEvents 'Lcom/wetest/uia2/stub/EventRing;'; do
-  unzip -p "$apk" 'classes*.dex' | grep -caF "$symbol" >/dev/null || fail "the built APK has no $symbol"
+  check_dex_has "$apk" "$symbol" "the built APK has no $symbol"
 done
-unzip -p "$upstream_jar" 'classes*.dex' | grep -caF 'Lcom/android/permission/FloatWindowManager;' >/dev/null ||
-  fail "upstream's u2.jar has no permission module, so the patch's removal of it needs another look"
+check_dex_has "$upstream_jar" 'Lcom/android/permission/FloatWindowManager;' \
+  "upstream's u2.jar has no permission module, so the patch's removal of it needs another look"
 for prefix in 'Lcom/android/permission/' 'Lcom/android/floatwindowpermission/'; do
-  ! unzip -p "$apk" 'classes*.dex' | grep -caF "$prefix" >/dev/null || fail "the built APK still has $prefix classes"
+  check_dex_lacks "$apk" "$prefix" "the built APK still has $prefix classes"
 done
 
 mkdir -p "$(dirname "$output")"
