@@ -25,21 +25,50 @@ defaults read com.apple.iphonesimulator | tee -a "$out/sim.txt"
 xcrun_boot simctl boot "$udid"
 xcrun_boot simctl bootstatus "$udid" -b > /dev/null
 sp() { xcrun simctl spawn "$udid" "$@"; }
+english='en_US@sw=QWERTY;hw=Automatic'
+romaji='ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
+kana='ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
+keyboards=("$english")
 if [ "$lang" = ja ]; then
-  sp defaults write -g AppleKeyboards -array 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic' 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic' 'en_US@sw=QWERTY;hw=Automatic'
-else
-  sp defaults write -g AppleKeyboards -array 'en_US@sw=QWERTY;hw=Automatic'
+  keyboards=("$romaji" "$kana" "$english")
 fi
-sp defaults write -g AppleKeyboardsExpanded -int 1
 for k in KeyboardAutocorrection KeyboardPrediction KeyboardAutocapitalization KeyboardCheckSpelling DidShowContinuousPathIntroduction KeyboardDidShowProductivityTutorial; do
   sp defaults write com.apple.Preferences "$k" -bool true
   sp defaults write com.apple.keyboard.preferences "$k" -bool true
 done
 sp defaults write com.apple.Preferences KeyboardContinuousPathEnabled -bool false
-sp defaults read -g AppleKeyboards | tee -a "$out/sim.txt"
-sp defaults read com.apple.Preferences | tee "$out/preferences.txt" > /dev/null
-# Reboot so keyboard daemons pick the preferences up.
+# Update the device plists while its preference daemon is stopped. Appium's
+# configureLocalization uses these same domains and also seeds the active keyboard.
+# https://github.com/appium/appium-ios-simulator/blob/7f0e5d4535fdab30351cda5eef363c76118357b9/lib/extensions/settings.ts#L200-L283
 xcrun simctl shutdown "$udid"
+prefs="$HOME/Library/Developer/CoreSimulator/Devices/$udid/data/Library/Preferences"
+global="$prefs/.GlobalPreferences.plist"
+keyboard_prefs="$prefs/com.apple.Preferences.plist"
+plutil() { bounded 30 /usr/bin/plutil "$@"; }
+set_pref() {
+  local plist=$1 key=$2
+  shift 2
+  if [ ! -f "$plist" ]; then
+    plutil -create xml1 "$plist"
+  fi
+  if plutil -extract "$key" xml1 -o /dev/null "$plist" 2>/dev/null; then
+    plutil -replace "$key" "$@" "$plist"
+  else
+    plutil -insert "$key" "$@" "$plist"
+  fi
+}
+enabled=$(jq -cn '$ARGS.positional' --args "${keyboards[@]}")
+set_pref "$global" AppleKeyboards -json "$enabled"
+set_pref "$global" AppleKeyboardsExpanded -integer 1
+if [ "$lang" = ja ]; then
+  set_pref "$global" AppleLanguages -json '["ja","en"]'
+  set_pref "$global" AppleLocale -string ja_JP
+fi
+set_pref "$keyboard_prefs" KeyboardsCurrentAndNext -json "$enabled"
+set_pref "$keyboard_prefs" KeyboardLastUsed -string "${keyboards[0]}"
+last_used=$(jq -cn --args '$ARGS.positional | map({key: split("@")[0], value: .}) | from_entries' "${keyboards[@]}")
+set_pref "$keyboard_prefs" KeyboardLastUsedForLanguage -json "$last_used"
+
 xcrun_boot simctl boot "$udid"
 xcrun_boot simctl bootstatus "$udid" -b > /dev/null
 # Appium restarts a booted device unless this exact Simulator.app is running.
@@ -50,4 +79,17 @@ for ((attempt = 1; attempt <= 60; attempt++)); do
   sleep 1
 done
 pgrep -fl "$sim_app" | tee -a "$out/sim.txt" || { echo "Simulator.app did not start within 60 s: $sim_app" >&2; exit 1; }
+if ! actual=$(plutil -extract AppleKeyboards json -o - "$global"); then
+  echo "Could not read AppleKeyboards from $global after boot" >&2
+  exit 1
+fi
+echo "AppleKeyboards after boot: $actual" | tee -a "$out/sim.txt"
+if [ "$lang" = ja ] && ! jq -e --arg romaji "$romaji" --arg kana "$kana" '
+  map(split(";")[0]) |
+  (index($romaji | split(";")[0]) != null and index($kana | split(";")[0]) != null)
+' <<< "$actual" > /dev/null; then
+  echo "Japanese keyboards missing after boot. Expected $romaji and $kana in $global, found $actual" >&2
+  exit 1
+fi
+sp defaults read com.apple.Preferences | tee "$out/preferences.txt" > /dev/null
 echo "SIM booted at $(date +%s)" | tee -a "$out/sim.txt"

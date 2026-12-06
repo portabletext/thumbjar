@@ -32,14 +32,16 @@ type Reading = {
 type Attempt = {
   page: string
   key: Key
-  purpose: 'classify' | 'retap' | 'route'
+  purpose: 'classify' | 'retap' | 'route' | 'select'
   value: string
   events: InputObservation[]
   focused: boolean
   landed: string | null
   afterClear: string | null
 }
+type Keyboard = 'English' | 'Japanese Romaji' | 'Japanese Kana' | 'unknown'
 type Page = {
+  keyboard: Keyboard
   id: string
   fingerprint: string
   walkable: boolean
@@ -55,6 +57,33 @@ type Route = {key: Key; from: string; to: string}
 
 const keyIdentity = ({type, name, label, ordinal}: Key) =>
   JSON.stringify([type, name, label, ordinal])
+
+const keyNames = ({name, label}: Key) => [name, label]
+
+const isGlobe = (key: Key) =>
+  keyNames(key).some((name) =>
+    /^(next keyboard|next language|globe|地球儀|次のキーボード|キーボードを切り替え|🌐)$/iu.test(
+      name ?? '',
+    ),
+  )
+
+function identifyKeyboard(keys: Key[]): Keyboard {
+  const names = new Set(
+    keys.flatMap(keyNames).map((name) => name?.toLowerCase()),
+  )
+  if (['あ', 'か', 'さ', 'た', 'な', 'は'].every((kana) => names.has(kana))) {
+    return 'Japanese Kana'
+  }
+  if (['q', 'w', 'e', 'r', 't', 'y'].every((letter) => names.has(letter))) {
+    if (['空白', 'スペース', '改行', '変換'].some((name) => names.has(name))) {
+      return 'Japanese Romaji'
+    }
+    if (names.has('space') && names.has('return')) {
+      return 'English'
+    }
+  }
+  return 'unknown'
+}
 
 // The ordering and geometry of the hierarchy do not contribute to the page identity.
 const fingerprint = (keys: Key[]) =>
@@ -79,6 +108,8 @@ test(
     const pages = new Map<string, Page>()
     const attempts: Attempt[] = []
     const routes: Route[] = []
+    const wanted = language === 'ja' ? 'Japanese Romaji' : 'English'
+    const starts: Partial<Record<Keyboard, string>> = {}
     let start: string | undefined
     let started: number | undefined
     let hierarchySeconds = 0
@@ -99,6 +130,7 @@ test(
       write('classified', {
         keyboard: language,
         start,
+        starts,
         complete,
         error,
         pages: [...pages.values()].map((page) => ({
@@ -167,7 +199,7 @@ test(
       const {DOMParser} = new JSDOM('').window
       const parser = new DOMParser()
 
-      const read = async () => {
+      const read = async (fallback: Keyboard = 'unknown') => {
         signal.throwIfAborted()
         await driver.switchContext('NATIVE_APP')
         const before = performance.now()
@@ -227,15 +259,19 @@ test(
           return result
         })
         const reading: Reading = JSON.parse(json)
+        const identified = identifyKeyboard(keys)
+        const layout = identified === 'unknown' ? fallback : identified
         let page: Page | null = null
         if (keyboard.length) {
-          const identity = fingerprint(keys)
+          const signature = fingerprint(keys)
+          const identity = JSON.stringify([layout, signature])
           page = pages.get(identity) ?? null
           if (!page) {
             const id = `page-${String(pages.size + 1).padStart(3, '0')}`
             page = {
               id,
-              fingerprint: identity,
+              keyboard: layout,
+              fingerprint: signature,
               walkable: false,
               keys,
               classified: [],
@@ -287,7 +323,6 @@ test(
 
       started = performance.now()
       let live = await open()
-      start = live.page!.id
       save(false)
 
       const tap = async (key: Key, purpose: Attempt['purpose']) => {
@@ -305,7 +340,9 @@ test(
         taps++
         await driver.execute('mobile: tap', {x: node.x, y: node.y})
         await delay(150, undefined, {signal})
-        const landed = await read()
+        // A globe tap may change input modes. Other controls stay in the
+        // same mode unless the destination exposes a different layout.
+        const landed = await read(isGlobe(node) ? 'unknown' : page.keyboard)
         const attempt: Attempt = {
           page: page.id,
           key: node,
@@ -318,7 +355,10 @@ test(
         }
         attempts.push(attempt)
         save(false)
-        live = landed.value || landed.events.length ? await read() : landed
+        live =
+          landed.value || landed.events.length
+            ? await read(landed.page?.keyboard ?? page.keyboard)
+            : landed
         if (live.value || (live.events.length && live !== landed)) {
           throw new Error(
             `Input arrived after the probe cleared the field: ${JSON.stringify({
@@ -344,8 +384,44 @@ test(
         return attempt
       }
 
+      const selectKeyboard = async (target: Keyboard) => {
+        const seen = new Set<string>()
+        while (live.focused && live.page && !seen.has(live.page.id)) {
+          if (identifyKeyboard(live.keys) === target) {
+            return live.page
+          }
+          seen.add(live.page.id)
+          const globe = live.keys.find(isGlobe)
+          if (!globe) {
+            break
+          }
+          await tap(globe, 'select')
+        }
+        return undefined
+      }
+
+      const requireKeyboard = async (target: Keyboard) => {
+        const page = await selectKeyboard(target)
+        if (!page) {
+          throw new Error(
+            `Could not find the ${target} keyboard using the globe key. Visible keys: ${JSON.stringify(live.keys.map(keyNames))}`,
+          )
+        }
+        return page
+      }
+
+      let initial = await requireKeyboard(wanted)
+      let kana: Page | undefined
+      if (language === 'ja') {
+        kana = await selectKeyboard('Japanese Kana')
+        initial = await requireKeyboard(wanted)
+      }
+      start = starts[wanted] = initial.id
+      save(false)
+
+      let walkingKana = false
       const pendingKey = (page: Page) =>
-        page.walkable
+        page.walkable && (walkingKana || page.keyboard !== 'Japanese Kana')
           ? page.keys.find(
               (key) =>
                 !page.classified.some(
@@ -375,62 +451,75 @@ test(
         }
       }
 
-      let movesWithoutProgress = 0
-      while ([...pages.values()].some(pendingKey)) {
-        signal.throwIfAborted()
-        const page = live.focused ? live.page : null
-        const key = page && pendingKey(page)
-        if (page && key) {
-          const firstIndex = attempts.length
-          let result = await tap(key, 'classify')
-          if (
-            !result.value &&
-            result.landed === page.id &&
-            result.afterClear === page.id &&
-            live.focused
-          ) {
-            result = await tap(key, 'retap')
-          }
-          page.classified.push({
-            key,
-            effect: result.value
-              ? 'typed'
-              : result.landed !== page.id ||
-                  result.afterClear !== page.id ||
-                  !result.focused
-                ? 'edge'
-                : 'inert',
-            value: result.value,
-            attempts: Array.from(
-              {length: attempts.length - firstIndex},
-              (_, i) => firstIndex + i,
-            ),
-          })
-          movesWithoutProgress = 0
-        } else {
-          if (++movesWithoutProgress > pages.size * 2 + 2) {
-            throw new Error(
-              'Could not return to a page with unclassified keys using the recorded routes',
-            )
-          }
-          const edge = page && routeToPending(page)
-          if (edge) {
-            await tap(edge.key, 'route')
-          } else {
-            resets++
-            live = await open()
+      const walk = async (target: Keyboard) => {
+        let movesWithoutProgress = 0
+        while ([...pages.values()].some(pendingKey)) {
+          signal.throwIfAborted()
+          const page = live.focused ? live.page : null
+          const key = page && pendingKey(page)
+          if (page && key) {
+            const firstIndex = attempts.length
+            let result = await tap(key, 'classify')
             if (
-              live.page &&
-              !pendingKey(live.page) &&
-              !routeToPending(live.page)
+              !result.value &&
+              result.landed === page.id &&
+              result.afterClear === page.id &&
+              live.focused
             ) {
+              result = await tap(key, 'retap')
+            }
+            page.classified.push({
+              key,
+              effect: result.value
+                ? 'typed'
+                : result.landed !== page.id ||
+                    result.afterClear !== page.id ||
+                    !result.focused
+                  ? 'edge'
+                  : 'inert',
+              value: result.value,
+              attempts: Array.from(
+                {length: attempts.length - firstIndex},
+                (_, i) => firstIndex + i,
+              ),
+            })
+            movesWithoutProgress = 0
+          } else {
+            if (++movesWithoutProgress > pages.size * 2 + 2) {
               throw new Error(
-                `Reopened at ${live.page.id}, with no recorded route to the remaining pages`,
+                'Could not return to a page with unclassified keys using the recorded routes',
               )
             }
+            const edge = page && routeToPending(page)
+            if (edge) {
+              await tap(edge.key, 'route')
+            } else {
+              resets++
+              live = await open()
+              await requireKeyboard(target)
+              if (
+                live.page &&
+                !pendingKey(live.page) &&
+                !routeToPending(live.page)
+              ) {
+                throw new Error(
+                  `Reopened at ${live.page.id}, with no recorded route to the remaining pages`,
+                )
+              }
+            }
           }
+          save(false)
         }
+      }
+
+      await walk(wanted)
+      if (kana) {
+        live = await open()
+        const kanaStart = await requireKeyboard('Japanese Kana')
+        starts['Japanese Kana'] = kanaStart.id
+        walkingKana = true
         save(false)
+        await walk('Japanese Kana')
       }
       save(true)
     } catch (cause) {
