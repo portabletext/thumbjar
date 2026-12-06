@@ -508,7 +508,7 @@ export async function prepareMappedText(
   const unavailable = missing()
   if (unavailable !== undefined) {
     throw new KeyUnavailableError(
-      `Gboard has no key for ${JSON.stringify(unavailable)}.`,
+      `Gboard has no key for ${JSON.stringify(unavailable)} on any page thumbjar can see.`,
     )
   }
 }
