@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>iOS keyboard walk</title>
+  <textarea aria-label="Keyboard probe" rows="5"></textarea>
+  <script>
+    window.probeEvents = []
+    for (const type of [
+      'beforeinput',
+      'input',
+      'compositionstart',
+      'compositionupdate',
+      'compositionend',
+    ]) {
+      document.querySelector('textarea').addEventListener(type, (event) => {
+        window.probeEvents.push({
+          type,
+          inputType: event.inputType,
+          data: event.data,
+          isComposing: event.isComposing,
+          value: event.target.value,
+        })
+      })
+    }
+  </script>
+</html>

@@ -1,80 +1,56 @@
-name: Device tests
-
-# Types on real Gboard in an Android emulator into the pages in `e2e/page`, so thumbjar's own CI
-# shows it both passes a correct page and catches a page with a planted input bug. Each job runs thumbjar from this
-# checkout as plain steps, as docs/ci.md shows: `thumbjar setup --with-kvm`, then `thumbjar run` for that row's test file
-# in the device project of `e2e/vitest.config.ts` that includes it, then the upload of `e2e/out/`. `thumbjar run` boots
-# a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard's Japanese setup or dictionary
-# load. Not a required check.
-
+name: iOS keyboard walk
 on:
-  pull_request:
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
-
-concurrency:
-  group: device-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  android:
-    name: Android (${{ matrix.lang }})
-    runs-on: ubuntu-latest
-    # The `en` row's step caps, 46 + 162 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 234
-
+  ios:
+    if: github.ref == 'refs/heads/probe/ios-walk'
+    name: iOS (${{ matrix.lang }})
+    runs-on: macos-15
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        # One run is `runStepWorstSeconds` from `thumbjar/vitest` for the row's file, its own boot and close of the
-        # emulator included: 4259 seconds, 71 minutes, for `ja` with 4 tests and 4853, 81 minutes, for `en` with 5.
-        # `thumbjar run` retries once on a fresh emulator in the same step, so `runMinutes` is two runs. thumbjar bounds
-        # every stage itself, so the caps are backstops that must not cut a step off before thumbjar says which stage
-        # hung.
-        include:
-          - {lang: ja, runMinutes: 142}
-          - {lang: en, runMinutes: 162}
-
+        lang: [en, ja]
     steps:
       - uses: actions/checkout@v7
-
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-
-      - name: Install project dependencies
-        timeout-minutes: 8
-        run: pnpm install
-
-      - name: Build thumbjar and the test pages
-        timeout-minutes: 5
+      - name: Select Xcode 16.4
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Install Appium and XCUITest
         run: |
-          pnpm build
-          pnpm build:e2e
-
-      # Lets the runner's user open /dev/kvm with a udev rule and sudo, installs the pinned emulator, platform-tools and
-      # the system image, creates the `thumbjar` AVD and fetches the uiautomator2 jar. Its bound: 2481 seconds for the
-      # SDK and the AVD, 165 for the jar and 86 for the KVM rule, 2732 seconds, 46 minutes.
-      - name: Set up the Android SDK
-        timeout-minutes: 46
+          npm install --prefix "$RUNNER_TEMP/appium" appium@4.0.0
+          "$RUNNER_TEMP/appium/node_modules/.bin/appium" driver install xcuitest@13.1.3
+      - name: Boot simulator
+        timeout-minutes: 30
+        run: bash .github/scripts/ios-setup.sh ${{ matrix.lang }} e2e/out
+      - name: Start Appium and page server
         working-directory: e2e
-        run: npx --no thumbjar setup --with-kvm
-
-      - name: Run on emulator
-        timeout-minutes: ${{ matrix.runMinutes }}
+        run: |
+          npx --no thumbjar serve page --port 8765 > out/http.log 2>&1 &
+          "$RUNNER_TEMP/appium/node_modules/.bin/appium" --keep-alive-timeout 1800 --log out/appium.log --log-level info > /dev/null 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:4723/status > /dev/null && curl -sfI http://localhost:8765/ios-walk.html > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - name: Warm Safari
+        timeout-minutes: 6
+        run: |
+          /usr/bin/perl -e 'alarm 90; exec @ARGV' xcrun simctl openurl "$UDID" http://localhost:8765/ios-walk.html || echo "warm: openurl did not return in 90 s; continuing cold"
+          sleep 20
+      - name: Walk the keyboard
+        timeout-minutes: 25
         working-directory: e2e
-        run: npx --no thumbjar run tests/${{ matrix.lang }}.test.ts
-
-      # Whatever the run ended with, so a failure's diagnostics are there to read.
-      - name: Upload the diagnostics
+        run: npx --no vitest run --config vitest.ios.config.ts --project ios-${{ matrix.lang }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        timeout-minutes: 5
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-android-${{ matrix.lang }}-${{ github.run_attempt }}
+          name: ios-walk-${{ matrix.lang }}-${{ github.run_attempt }}
           path: e2e/out/
