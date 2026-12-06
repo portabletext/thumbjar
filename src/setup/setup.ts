@@ -280,7 +280,7 @@ export async function setup(
       }
       if (!existsSync(licence)) {
         fail([
-          `Installing ${imageLabel} requires the Android SDK licence ${imagePin.licence}. Run setup again and accept it when sdkmanager prompts.`,
+          `Installing ${imageLabel} requires the Android SDK licence ${imagePin.licence}. Run setup again and accept it when sdkmanager prompts. In CI, run \`yes | sdkmanager --licenses\` first.`,
         ])
         return 1
       }

@@ -14,10 +14,10 @@ Runs on macOS arm64 and Linux x86_64 and fails on any other host. It first check
 
 - Java 17 or later (`JAVA_HOME`, else `java` on `PATH`).
 - The Android SDK command-line tools, `sdkmanager` and `avdmanager`.
-- `unzip`, when the pinned emulator is not installed yet.
+- `unzip`, when setup needs to install the pinned emulator or system image.
 - On Linux, a `/dev/kvm` this user can read and write.
 
-Then it installs into the SDK (`ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux): platform-tools and the API 36 Play Store system image (about 1.5 GB), the pinned emulator build, the `thumbjar` AVD, and the uiautomator2 server jar. Anything already in place prints `✓` and is left alone, so running it again is safe.
+Then it installs into the SDK (`ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux): platform-tools and the pinned API 36 Play Store system image (about 1.9 GB), the pinned emulator build, the `thumbjar` AVD, and the uiautomator2 server jar. Anything already in place prints `✓` and is left alone, so running it again is safe.
 
 `--with-kvm` installs a udev rule with non-interactive `sudo -n` so every user can open `/dev/kvm`. Use it on GitHub's hosted Linux runners. Don't use it on a developer's machine without asking; there, suggest adding the user to the `kvm` group. On macOS it only prints a note.
 
