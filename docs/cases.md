@@ -34,7 +34,7 @@ Calls drive the device one at a time, in the order they were made. Time spent wa
 ## Steps
 
 - `{type: 'compose', letters, commit?}` taps letter keys. `letters` names keys by their lowercase letter `a` to `z`, on either layout. Gboard decides whether a key types a capital. On Japanese, pass romaji such as `kyou`.
-- `{type: 'compose', text, commit?}` types the characters Gboard can enter with individual keys. For example, pass `text: '=€'` on English Gboard or `text: '！「'` on Japanese Gboard with `commit: 'none'`. If a character is unavailable, the error names it.
+- `{type: 'compose', text, commit?}` types the characters Gboard can enter with individual keys. For example, pass `text: '=€'` on English Gboard or `text: '€℃'` on Japanese Gboard with `commit: 'none'`. If a character is unavailable, the error names it. On Japanese Gboard, some full-width punctuation such as `！` and `「` has no key, so no step can type it.
 - `{type: 'enter'}` taps the action key.
 - `{type: 'backspace', times?}` taps Delete, once by default.
 - `{type: 'page', action, args?}` awaits a page action.
