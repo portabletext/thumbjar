@@ -3,74 +3,10 @@ import {driverRuns, runOnDevice} from '../../driver.ts'
 import * as typing from '../../gboard/typing.ts'
 
 const contextKeyboard = () => inject('thumbjar')?.keyboard ?? 'en'
-const dashLabel = () => (contextKeyboard() === 'ja' ? 'ダッシュ' : 'Dash')
-
 beforeEach(() => {
   gboardDevice.reset()
   gboardDevice.keyboard = contextKeyboard()
   vi.useFakeTimers()
-})
-
-for (const keyboard of ['en', 'ja'] as const) {
-  test(`Scenario: ${keyboard} retries a symbol popup`, async (context) => {
-    if (inject('thumbjar')?.keyboard !== keyboard) {
-      return context.skip(`needs ${keyboard}`)
-    }
-    gboardDevice.recordEvents = true
-    gboardDevice.keyboard = keyboard
-    gboardDevice.typedOverrides = [keyboard === 'en' ? '_' : '—']
-    const typing = runOnDevice(context, {
-      steps: [{type: 'compose', text: '- ', commit: 'none'}],
-    })
-    await vi.runAllTimersAsync()
-    expect((await typing).text).toEqual('- ')
-    expect(driverRuns.at(-1)?.mistapRetries).toEqual(1)
-    expect(gboardDevice.attempt).toEqual(2)
-    expect(gboardDevice.nextPid).toEqual(102)
-  })
-}
-
-test('Scenario: en retries a Space-committed Dash mistap', async (context) => {
-  gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', text: '-'}],
-  })
-  await vi.runAllTimersAsync()
-  expect((await typing).text).toEqual('- ')
-  expect(driverRuns.at(-1)?.mistapRetries).toEqual(1)
-  expect(gboardDevice.attempt).toEqual(2)
-})
-
-test('Scenario: en retries a Dash mistap in a step whose capital took a Shift tap, which types nothing', async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
-    return context.skip('needs en')
-  }
-  gboardDevice.recordEvents = true
-  gboardDevice.typedByLabel = [{Dash: '_'}]
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', text: 'A-', commit: 'none'}],
-  })
-  await vi.runAllTimersAsync()
-  expect((await typing).text).toEqual('A-')
-  expect(driverRuns.at(-1)?.mistapRetries).toEqual(1)
-  expect(gboardDevice.attempt).toEqual(2)
-})
-
-test('Scenario: a Space tap with non-space insertText cannot classify a symbol', async (context) => {
-  gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
-  gboardDevice.beforeinputEvents = [
-    {type: 'beforeinput', inputType: 'insertText', data: '_'},
-    {type: 'beforeinput', inputType: 'insertText', data: '　'},
-  ]
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', text: '-'}],
-  })
-  await vi.runAllTimersAsync()
-  expect((await typing).text).toEqual('_ ')
-  expect(driverRuns.at(-1)?.mistapRetries).toEqual(undefined)
-  expect(gboardDevice.attempt).toEqual(1)
 })
 
 test('Scenario: retries a digit', async (context) => {
@@ -85,76 +21,27 @@ test('Scenario: retries a digit', async (context) => {
   expect(driverRuns.at(-1)?.mistapRetries).toEqual(1)
 })
 
-for (const typed of ['_', '7']) {
-  test(`Scenario: repeated ${typed} is inconclusive`, async (context) => {
-    gboardDevice.recordEvents = true
-    gboardDevice.typedOverrides = [typed, typed]
-    const typing = runOnDevice(context, {
-      steps: [{type: 'compose', text: '-', commit: 'none'}],
-    }).catch((error: Error) => error.message)
-    await vi.runAllTimersAsync()
-    expect(typeof (await typing)).toEqual('string')
-    expect(gboardDevice.attempt).toEqual(2)
-    expect(gboardDevice.nextPid).toEqual(102)
-    expect(driverRuns.at(-1)?.state).toEqual('inconclusive')
-    expect(driverRuns.at(-1)?.reason).toEqual(
-      typed === '7'
-        ? "mistap: digit 7 in typed text '7' that neither the starting text nor the letters hold"
-        : `mistap: key '${dashLabel()}' typed '_' instead of '-'`,
-    )
-  })
-}
-
-for (const [name, data, text] of [
-  ['an editor that rewrites - as _ keeps its text', '-', '_ '],
-  ['an editor that rewrites - as ~ keeps its text', '-', '~ '],
-  ['an unrecorded ~ keeps the editor text', '~', '~ '],
-]) {
-  test(`Scenario: ${name}`, async (context) => {
-    gboardDevice.recordEvents = true
-    gboardDevice.typedOverrides = [data]
-    gboardDevice.rewrittenText = text
-    const typing = runOnDevice(context, {
-      steps: [{type: 'compose', text: '- ', commit: 'none'}],
-    })
-    await vi.runAllTimersAsync()
-    expect((await typing).text).toEqual(text)
-    expect(gboardDevice.attempt).toEqual(1)
-    expect(driverRuns.at(-1)?.mistapRetries).toEqual(undefined)
-  })
-}
-
-for (const [name, events] of [
-  ['missing', []],
-  ['extra', ['_', ' ', ' ']],
-  ['reordered', [' ', '_']],
-  ['unmatched following tap', ['_', '-']],
-  ['multiple characters', ['_ ', ' ']],
-] as const) {
-  test(`Scenario: ${name} beforeinputs cannot classify a symbol`, async (context) => {
-    gboardDevice.recordEvents = true
-    gboardDevice.typedOverrides = ['_']
-    gboardDevice.beforeinputEvents = events.map((data) => ({
-      type: 'beforeinput',
-      inputType: 'insertText',
-      data,
-    }))
-    const typing = runOnDevice(context, {
-      steps: [{type: 'compose', text: '- ', commit: 'none'}],
-    })
-    await vi.runAllTimersAsync()
-    expect((await typing).text).toEqual('_ ')
-    expect(gboardDevice.attempt).toEqual(1)
-    expect(driverRuns.at(-1)?.mistapRetries).toEqual(undefined)
-  })
-}
-
-test('Scenario: a page exception takes precedence over a symbol mistap', async (context) => {
+test('Scenario: repeated 7 is inconclusive', async (context) => {
   gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
+  gboardDevice.typedOverrides = ['7', '7']
+  const typing = runOnDevice(context, {
+    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
+  }).catch((error: Error) => error.message)
+  await vi.runAllTimersAsync()
+  expect(typeof (await typing)).toEqual('string')
+  expect(gboardDevice.attempt).toEqual(2)
+  expect(gboardDevice.nextPid).toEqual(102)
+  expect(driverRuns.at(-1)?.state).toEqual('inconclusive')
+  expect(driverRuns.at(-1)?.reason).toEqual(
+    "mistap: digit 7 in typed text '7' that neither the starting text nor the letters hold",
+  )
+})
+test('Scenario: a page exception takes precedence over a digit mistap', async (context) => {
+  gboardDevice.recordEvents = true
+  gboardDevice.typedOverrides = ['7']
   gboardDevice.pageExceptionReads = [2]
   const typing = runOnDevice(context, {
-    steps: [{type: 'compose', text: '-', commit: 'none'}],
+    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
   }).catch((error: Error) => error.message)
   await vi.runAllTimersAsync()
   expect(await typing).toEqual(expect.stringContaining('getSnapshot failed'))
@@ -165,7 +52,7 @@ test('Scenario: a page exception takes precedence over a symbol mistap', async (
 
 test('Scenario: a timeout after mistap classification keeps its reason', async (context) => {
   gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
+  gboardDevice.typedOverrides = ['7']
   const deadline = new AbortController()
   const dump = vi.spyOn(typing, 'dumpFailure').mockImplementationOnce(() => {
     deadline.abort(new Error('test deadline'))
@@ -175,7 +62,7 @@ test('Scenario: a timeout after mistap classification keeps its reason', async (
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      steps: [{type: 'compose', text: '-', commit: 'none'}],
+      steps: [{type: 'compose', letters: 'a', commit: 'none'}],
     },
   ).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
@@ -187,7 +74,8 @@ test('Scenario: a timeout after mistap classification keeps its reason', async (
     mistapRetries: driverRuns.at(-1)?.mistapRetries,
   }).toEqual({
     state: 'inconclusive',
-    reason: `mistap: key '${dashLabel()}' typed '_' instead of '-'`,
+    reason:
+      "mistap: digit 7 in typed text '7' that neither the starting text nor the letters hold",
     attempt: 1,
     mistapRetries: undefined,
   })
@@ -195,13 +83,13 @@ test('Scenario: a timeout after mistap classification keeps its reason', async (
 
 test('Scenario: a timeout during a mistap restart keeps its reason', async (context) => {
   gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
+  gboardDevice.typedOverrides = ['7']
   gboardDevice.adbAnswers = [{match: /force-stop/, answer: 'hangs'}]
   const deadline = new AbortController()
   const running = runOnDevice(
     {...context, signal: deadline.signal},
     {
-      steps: [{type: 'compose', text: '-', commit: 'none'}],
+      steps: [{type: 'compose', letters: 'a', commit: 'none'}],
     },
   ).catch((error: unknown) => error)
   await vi.waitFor(
@@ -220,15 +108,16 @@ test('Scenario: a timeout during a mistap restart keeps its reason', async (cont
     mistapRetries: driverRuns.at(-1)?.mistapRetries,
   }).toEqual({
     state: 'inconclusive',
-    reason: `mistap: key '${dashLabel()}' typed '_' instead of '-'`,
+    reason:
+      "mistap: digit 7 in typed text '7' that neither the starting text nor the letters hold",
     attempt: 1,
     mistapRetries: 1,
   })
 })
 
-test('Scenario: a Dash mistap restart with an offline force-stop ends device offline', async (context) => {
+test('Scenario: a digit mistap restart with an offline force-stop ends device offline', async (context) => {
   gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
+  gboardDevice.typedOverrides = ['7']
   gboardDevice.adbAnswers = [
     {
       match: /force-stop/,
@@ -236,7 +125,7 @@ test('Scenario: a Dash mistap restart with an offline force-stop ends device off
     },
   ]
   const running = runOnDevice(context, {
-    steps: [{type: 'compose', text: '-', commit: 'none'}],
+    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   await running
@@ -255,12 +144,12 @@ test('Scenario: a Dash mistap restart with an offline force-stop ends device off
   })
 })
 
-test('Scenario: a Dash mistap restart whose old Chrome never stops ends inconclusive', async (context) => {
+test('Scenario: a digit mistap restart whose old Chrome never stops ends inconclusive', async (context) => {
   gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
+  gboardDevice.typedOverrides = ['7']
   gboardDevice.forceStopStops = false
   const running = runOnDevice(context, {
-    steps: [{type: 'compose', text: '-', commit: 'none'}],
+    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
   }).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   await running

@@ -26,12 +26,7 @@ export type Commit = {candidate: string} | 'space' | 'none'
 
 /**
  * Tap keys on the keyboard and commit what they composed. `letters` names the keys to tap, one character
- * each, for example the romaji `kyou` on Japanese QWERTY. `text` names the text to compose, which a
- * backend maps to its keys: Gboard's English layout drives a to z in the case given, with Shift, and on both layouts any other
- * character with a key on Gboard's symbol pages, such as `#`, `*`, `(` and ` `, is typed on them: the
- * English symbols, or Japanese's number pad and the tabs of its `記号キーボード` panel. A character without a
- * key there fails the step, and the step still ends on the letter layout. Japanese QWERTY drives no letter of
- * `text`, since it composes kana from romaji. `commit` defaults to `'space'`.
+ * each, for example the romaji `kyou` on Japanese QWERTY. `text` looks up the characters Gboard's keys produced during prepare, including symbols on other keyboard pages and tabs. A character without a mapped key fails the step and lists the pages searched. `commit` defaults to `'space'`.
  *
  * `letters` names keys, not the text they type. Gboard names a letter key by its lowercase letter a to z
  * on both layouts, and a case with any other character is unsupported, a capital included: whether a

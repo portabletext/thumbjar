@@ -26,7 +26,7 @@ test('Scenario: Two calls retry', async (context) => {
   gboardDevice.reset()
   gboardDevice.keyboard = keyboard()
   gboardDevice.recordEvents = true
-  gboardDevice.typedOverrides = ['_']
+  gboardDevice.typedOverrides = ['7']
   gboardDevice.adbAnswers = [
     {
       match: /force-stop/,
@@ -34,7 +34,7 @@ test('Scenario: Two calls retry', async (context) => {
     },
   ]
   const running = runOnDevice(context, {
-    steps: [{type: 'compose', text: '-', commit: 'none'}],
+    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
   })
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   await running

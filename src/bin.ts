@@ -90,6 +90,7 @@ if (command === 'serve') {
   const {prepare} = await import('./prepare/prepare.ts')
   process.exitCode = await prepare({
     keyboard: values.keyboard,
+    discoverKeys: process.env.THUMBJAR_DISCOVER_KEYS === '1',
     pageUrl: values['page-url'],
     port: localhostPort(values['page-url']) ?? '',
     out: resolve(values['out-dir']),

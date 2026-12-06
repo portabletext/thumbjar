@@ -5,6 +5,10 @@ import {fileURLToPath} from 'node:url'
 import {describe, expect, test, vi} from 'vitest'
 import packageJson from '../package.json' with {type: 'json'}
 import {runOnDevice, slug} from './driver.ts'
+import {
+  fixtureJapaneseKeyMap,
+  fixtureKeyMap,
+} from './fixtures/suites/key-map-fixture.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
 import {runSuite} from './testing.ts'
 
@@ -862,7 +866,7 @@ describe('the retry of a `runOnDevice` call', () => {
 })
 
 describe('the step records of a `runOnDevice` call', () => {
-  test("hold the field's focus, read the page back into a failed step, fail a candidate Gboard does not offer, and type symbols on the symbol layouts", async () => {
+  test("hold the field's focus, read the page back into a failed step and record unavailable candidates", async () => {
     expect(
       await runSuite({
         root,
@@ -1010,47 +1014,6 @@ describe('the step records of a `runOnDevice` call', () => {
           note: 'needs ja',
         },
         {
-          name: "Scenario: '- ' in English text is typed on Gboard's symbol layout, which the step leaves for the letters again",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: ' -' in English text is typed in its order on the symbol layout, which a Space typed first on it does not leave",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: '- ' in Japanese text is typed through the alphabet layout, the numeric pad and its 記号キーボード, which the step leaves for romaji again",
-          state: 'skipped',
-          note: 'needs ja',
-        },
-        {
-          name: "Scenario: ' -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji",
-          state: 'skipped',
-          note: 'needs ja',
-        },
-        {
-          name: "Scenario: '- -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji",
-          state: 'skipped',
-          note: 'needs ja',
-        },
-        {
-          name: "Scenario: '-  ' in Japanese text types both spaces on the numeric pad after the dash, and the step ends on romaji",
-          state: 'skipped',
-          note: 'needs ja',
-        },
-        {
-          name: "Scenario: ' ' in Japanese text is tapped on the numeric pad even when the dump after 数字キーボード still shows the alphabet layout",
-          state: 'skipped',
-          note: 'needs ja',
-        },
-        {
-          name: "Scenario: ' ' in English text is tapped on the symbol layout even when the dump after Symbol keyboard still shows the letters",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: '# **bold** (x)!' in English text types each symbol on the symbol layout, reopening it after Space returns Gboard to the letters",
-          state: 'passed',
-        },
-        {
           name: 'Scenario: Hello World in English text types each capital after a tap on Shift, which Gboard releases after the letter',
           state: 'passed',
         },
@@ -1060,10 +1023,6 @@ describe('the step records of a `runOnDevice` call', () => {
         },
         {
           name: 'Scenario: ABC in English text types each capital after a tap on Shift, which Gboard releases after the letter',
-          state: 'passed',
-        },
-        {
-          name: "Scenario: 'hello. world' in English text turns off the Shift Gboard turns on by itself at the start of the field and of a sentence",
           state: 'passed',
         },
         {
@@ -1078,38 +1037,11 @@ describe('the step records of a `runOnDevice` call', () => {
           name: 'Scenario: A dump that still shows capitals after a capital does not type the next capital without Shift',
           state: 'passed',
         },
-        {
-          name: "Scenario: The device test's 'Hello. world ABC' types in its case where Gboard capitalises by itself and every dump after a tap lags",
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: A symbol key after which Gboard returns to the letters by itself is read off the next dump, and the symbol layout reopened for the next symbol',
-          state: 'passed',
-        },
-        {
-          name: "Scenario: '#*@ (1)' in Japanese text is typed on the numeric pad and 記号キーボード's panel, each character on the nearest that has its key, and the step ends on romaji",
-          state: 'skipped',
-          note: 'needs ja',
-        },
-        {
-          name: "Scenario: '#*@ (1)°§1' in Japanese text scrolls the 記号キーボード panel's grid to show a key it cuts off before tapping it, its bottom row and then its top row",
-          state: 'skipped',
-          note: 'needs ja',
-        },
-        {
-          name: "Scenario: A character no page of Gboard's English layout has a key for fails the step once the live dumps show no key for it, and Gboard is taken back to the letters",
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: A Japanese step that fails on the 記号キーボード panel takes Gboard back to romaji, so the next call composes on it',
-          state: 'skipped',
-          note: 'needs ja',
-        },
       ],
     })
   }, 60_000)
 
-  test('run under ja: fail a candidate Gboard does not offer, and type symbols on the Japanese symbol layouts', async () => {
+  test('run under ja: fail a candidate Gboard does not offer', async () => {
     expect(
       await runSuite({
         root,
@@ -1262,46 +1194,6 @@ describe('the step records of a `runOnDevice` call', () => {
           state: 'passed',
         },
         {
-          name: "Scenario: '- ' in English text is typed on Gboard's symbol layout, which the step leaves for the letters again",
-          state: 'skipped',
-          note: 'Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
-        },
-        {
-          name: "Scenario: ' -' in English text is typed in its order on the symbol layout, which a Space typed first on it does not leave",
-          state: 'skipped',
-          note: 'Gboard cannot drive step 2 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
-        },
-        {
-          name: "Scenario: '- ' in Japanese text is typed through the alphabet layout, the numeric pad and its 記号キーボード, which the step leaves for romaji again",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: ' -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: '- -' in Japanese text is typed in its order, reopening 記号キーボード from the numeric pad for each dash after a space, and the step ends on romaji",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: '-  ' in Japanese text types both spaces on the numeric pad after the dash, and the step ends on romaji",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: ' ' in Japanese text is tapped on the numeric pad even when the dump after 数字キーボード still shows the alphabet layout",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: ' ' in English text is tapped on the symbol layout even when the dump after Symbol keyboard still shows the letters",
-          state: 'skipped',
-          note: 'needs en',
-        },
-        {
-          name: "Scenario: '# **bold** (x)!' in English text types each symbol on the symbol layout, reopening it after Space returns Gboard to the letters",
-          state: 'skipped',
-          note: 'needs en',
-        },
-        {
           name: 'Scenario: Hello World in English text types each capital after a tap on Shift, which Gboard releases after the letter',
           state: 'skipped',
           note: 'needs en',
@@ -1313,11 +1205,6 @@ describe('the step records of a `runOnDevice` call', () => {
         },
         {
           name: 'Scenario: ABC in English text types each capital after a tap on Shift, which Gboard releases after the letter',
-          state: 'skipped',
-          note: 'needs en',
-        },
-        {
-          name: "Scenario: 'hello. world' in English text turns off the Shift Gboard turns on by itself at the start of the field and of a sentence",
           state: 'skipped',
           note: 'needs en',
         },
@@ -1335,33 +1222,6 @@ describe('the step records of a `runOnDevice` call', () => {
           name: 'Scenario: A dump that still shows capitals after a capital does not type the next capital without Shift',
           state: 'skipped',
           note: 'needs en',
-        },
-        {
-          name: "Scenario: The device test's 'Hello. world ABC' types in its case where Gboard capitalises by itself and every dump after a tap lags",
-          state: 'skipped',
-          note: 'needs en',
-        },
-        {
-          name: 'Scenario: A symbol key after which Gboard returns to the letters by itself is read off the next dump, and the symbol layout reopened for the next symbol',
-          state: 'skipped',
-          note: 'needs en',
-        },
-        {
-          name: "Scenario: '#*@ (1)' in Japanese text is typed on the numeric pad and 記号キーボード's panel, each character on the nearest that has its key, and the step ends on romaji",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: '#*@ (1)°§1' in Japanese text scrolls the 記号キーボード panel's grid to show a key it cuts off before tapping it, its bottom row and then its top row",
-          state: 'passed',
-        },
-        {
-          name: "Scenario: A character no page of Gboard's English layout has a key for fails the step once the live dumps show no key for it, and Gboard is taken back to the letters",
-          state: 'skipped',
-          note: 'needs en',
-        },
-        {
-          name: 'Scenario: A Japanese step that fails on the 記号キーボード panel takes Gboard back to romaji, so the next call composes on it',
-          state: 'passed',
         },
       ],
     })
@@ -1431,7 +1291,7 @@ describe('a page exception in the read of a failed step', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        provide: {...EN_CONTEXT, thumbjarKeys: fixtureKeyMap},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1480,8 +1340,7 @@ describe('a page exception in the read of a failed step', () => {
             {keys: 0, events: 0},
             {keys: 0, events: 0},
           ],
-          // Each attempt whose `-` failed adds the dump `typeSymbols` read last, `-symbols-fail.xml`.
-          artifacts: name.includes('retry') ? 8 : 4,
+          artifacts: name.includes('retry') ? 6 : 3,
         })),
         {
           project: '',
@@ -1515,7 +1374,7 @@ describe('a page exception in the read of a failed step', () => {
             {keys: 0, events: 0},
             {keys: 1, events: 0},
           ],
-          artifacts: 6,
+          artifacts: 5,
         },
       ],
     })
@@ -2068,210 +1927,61 @@ test('an English run switches Gboard off the Japanese layout an earlier run left
   })
 }, 30_000)
 
-test('classified mistaps under runOnDevice', async () => {
-  expect(
-    await runSuite({
+test.each([EN_CONTEXT, JA_CONTEXT])(
+  'classified digit mistaps with $thumbjar.keyboard Gboard',
+  async (provided) => {
+    const result = await runSuite({
       root,
       file: 'src/fixtures/suites/run-mistaps.ts',
       setupFiles: ['src/fixtures/suites/gboard-device.ts'],
       testTimeout: 15_000,
-      provide: EN_CONTEXT,
-    }),
-  ).toEqual({
-    file: 'passed',
-    errors: [],
-    tests: [
-      {name: 'Scenario: en retries a symbol popup', state: 'passed'},
-      {
-        name: 'Scenario: ja retries a symbol popup',
-        state: 'skipped',
-        note: 'needs ja',
-      },
-      {
-        name: 'Scenario: en retries a Space-committed Dash mistap',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: en retries a Dash mistap in a step whose capital took a Shift tap, which types nothing',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a Space tap with non-space insertText cannot classify a symbol',
-        state: 'passed',
-      },
-      {name: 'Scenario: retries a digit', state: 'passed'},
-      {name: 'Scenario: repeated _ is inconclusive', state: 'passed'},
-      {name: 'Scenario: repeated 7 is inconclusive', state: 'passed'},
-      {
-        name: 'Scenario: an editor that rewrites - as _ keeps its text',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: an editor that rewrites - as ~ keeps its text',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: an unrecorded ~ keeps the editor text',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: missing beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: extra beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: reordered beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: unmatched following tap beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: multiple characters beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a page exception takes precedence over a symbol mistap',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a timeout after mistap classification keeps its reason',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a timeout during a mistap restart keeps its reason',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a Dash mistap restart with an offline force-stop ends device offline',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a Dash mistap restart whose old Chrome never stops ends inconclusive',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a digit a load step put in the field counts as an editor result',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a digit the page created on load counts as an editor result',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a digit a long press typed after page-created digits is a mistap',
-        state: 'passed',
-      },
-    ],
-  })
-}, 30_000)
+      provide: provided,
+    })
+    expect({file: result.file, errors: result.errors}).toEqual({
+      file: 'passed',
+      errors: [],
+    })
+  },
+  60_000,
+)
 
-test('classified mistaps under runOnDevice with ja keyboard', async () => {
-  expect(
-    await runSuite({
-      root,
-      file: 'src/fixtures/suites/run-mistaps.ts',
-      setupFiles: ['src/fixtures/suites/gboard-device.ts'],
-      testTimeout: 15_000,
-      provide: JA_CONTEXT,
-    }),
-  ).toEqual({
+test('types with the provided key map and invalidates a stale cache', async () => {
+  const cache = join(mkdtempSync(join(tmpdir(), 'thumbjar-keys-')), 'keys.json')
+  const result = await runSuite({
+    root,
+    file: 'src/fixtures/suites/mapped-input.ts',
+    setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+    testTimeout: 15_000,
+    provide: {
+      ...EN_CONTEXT,
+      thumbjarKeys: {...fixtureKeyMap, cacheFile: cache},
+    },
+  })
+  expect({file: result.file, errors: result.errors}).toEqual({
+    file: 'passed',
+    errors: [],
+  })
+}, 60_000)
+
+test('uses the Japanese symbol grid and routes through the history tab', async () => {
+  const result = await runSuite({
+    root,
+    file: 'src/fixtures/suites/mapped-input.ts',
+    setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+    testTimeout: 15_000,
+    provide: {...JA_CONTEXT, thumbjarKeys: fixtureJapaneseKeyMap},
+  })
+  expect(result).toEqual({
     file: 'passed',
     errors: [],
     tests: [
       {
-        name: 'Scenario: en retries a symbol popup',
-        state: 'skipped',
-        note: 'needs en',
-      },
-      {name: 'Scenario: ja retries a symbol popup', state: 'passed'},
-      {
-        name: 'Scenario: en retries a Space-committed Dash mistap',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: en retries a Dash mistap in a step whose capital took a Shift tap, which types nothing',
-        state: 'skipped',
-        note: 'needs en',
-      },
-      {
-        name: 'Scenario: a Space tap with non-space insertText cannot classify a symbol',
-        state: 'passed',
-      },
-      {name: 'Scenario: retries a digit', state: 'passed'},
-      {name: 'Scenario: repeated _ is inconclusive', state: 'passed'},
-      {name: 'Scenario: repeated 7 is inconclusive', state: 'passed'},
-      {
-        name: 'Scenario: an editor that rewrites - as _ keeps its text',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: an editor that rewrites - as ~ keeps its text',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: an unrecorded ~ keeps the editor text',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: missing beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: extra beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: reordered beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: unmatched following tap beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: multiple characters beforeinputs cannot classify a symbol',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a page exception takes precedence over a symbol mistap',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a timeout after mistap classification keeps its reason',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a timeout during a mistap restart keeps its reason',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a Dash mistap restart with an offline force-stop ends device offline',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a Dash mistap restart whose old Chrome never stops ends inconclusive',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a digit a load step put in the field counts as an editor result',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a digit the page created on load counts as an editor result',
-        state: 'passed',
-      },
-      {
-        name: 'Scenario: a digit a long press typed after page-created digits is a mistap',
+        name: 'scrolls a clipped symbol row and reopens the general grid from history',
         state: 'passed',
       },
     ],
   })
-}, 30_000)
+}, 60_000)
 
 test('test.fails cannot hide repeated mistaps', async () => {
   const result = await runSuite({
@@ -2284,16 +1994,12 @@ test('test.fails cannot hide repeated mistaps', async () => {
   expect(result.file).toEqual('failed')
   expect(result.tests).toEqual([
     {
-      name: 'Scenario: inconclusive _ cannot be an expected failure',
-      state: 'passed',
-    },
-    {
       name: 'Scenario: inconclusive 7 cannot be an expected failure',
       state: 'passed',
     },
   ])
   expect(result.errors).toEqual([
-    "In \"Scenario: inconclusive _ cannot be an expected failure\" the driver ended inconclusive: mistap: key 'Dash' typed '_' instead of '-'. In \"Scenario: inconclusive 7 cannot be an expected failure\" the driver ended inconclusive: mistap: digit 7 in typed text '7' that neither the starting text nor the letters hold. These tests are marked `test.fails`, which counts any error as the expected failure, so they say nothing about the editor.",
+    'In "Scenario: inconclusive 7 cannot be an expected failure" the driver ended inconclusive: mistap: digit 7 in typed text \'7\' that neither the starting text nor the letters hold. These tests are marked `test.fails`, which counts any error as the expected failure, so they say nothing about the editor.',
   ])
 }, 30_000)
 

@@ -1,0 +1,24 @@
+<hierarchy>
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_header_access_points_menu" text="" content-desc="機能メニューを開く" bounds="[5,1517][115,1633]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_header_power_key" text="" content-desc="音声入力を使用" bounds="[965,1517][1075,1633]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_undo" text="" content-desc="元に戻す操作は無効になっています" bounds="[5,1654][219,1809]" clickable="false" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_left_arrow" text="" content-desc="左" bounds="[5,1809][219,1964]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_switch_to_symbol" text="" content-desc="記号キーボード" bounds="[5,1964][219,2119]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_switch_hiragana_alphabet" text="" content-desc="かな入力キーボード" bounds="[5,2119][219,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_1" text="" content-desc="1" bounds="[219,1654][433,1809]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_2" text="" content-desc="2" bounds="[433,1654][647,1809]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_3" text="" content-desc="3" bounds="[647,1654][861,1809]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_4" text="" content-desc="4" bounds="[219,1809][433,1964]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_5" text="" content-desc="5" bounds="[433,1809][647,1964]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_6" text="" content-desc="6" bounds="[647,1809][861,1964]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_7" text="" content-desc="7" bounds="[219,1964][433,2119]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_8" text="" content-desc="8" bounds="[433,1964][647,2119]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_9" text="" content-desc="9" bounds="[647,1964][861,2119]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_10" text="" content-desc="(" bounds="[219,2119][433,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_11" text="" content-desc="0" bounds="[433,2119][647,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ja_12keys_12" text="" content-desc="." bounds="[647,2119][861,2274]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_del" text="" content-desc="削除" bounds="[861,1654][1075,1809]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_right_arrow" text="" content-desc="右" bounds="[861,1809][1075,1964]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_space" text="" content-desc="スペース" bounds="[861,1964][1075,2119]" clickable="true" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ime_action" text="" content-desc="Enter" bounds="[861,2119][1075,2274]" clickable="true" />
+</hierarchy>

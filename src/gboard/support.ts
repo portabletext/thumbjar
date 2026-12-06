@@ -16,6 +16,7 @@ export const LETTERS = [...'abcdefghijklmnopqrstuvwxyz']
 export function unsupportedReason(
   step: Step,
   keyboard: ResolvedRunOptions['keyboard'],
+  mapped = false,
 ): string | undefined {
   if (typeof step !== 'object' || step === null) {
     return `${pyRepr(step)} is not a step`
@@ -23,7 +24,7 @@ export function unsupportedReason(
   const type: unknown = step.type
   switch (step.type) {
     case 'compose':
-      return unsupportedCompose(step, keyboard)
+      return unsupportedCompose(step, keyboard, mapped)
     case 'page':
       return typeof step.action === 'string' && step.action.length > 0
         ? undefined
@@ -49,11 +50,12 @@ export function unsupportedReason(
 export function unsupportedNote(
   steps: Step[],
   keyboard: ResolvedRunOptions['keyboard'],
+  mapped = false,
 ): string | undefined {
   // `Array.from` visits an empty slot as `undefined`, where `map` and `every` skip it and would let it
   // reach the device.
   const unsupported = Array.from(steps, (step, index) => {
-    const reason = unsupportedReason(step, keyboard)
+    const reason = unsupportedReason(step, keyboard, mapped)
     if (reason === undefined) {
       return undefined
     }
@@ -82,6 +84,7 @@ function stepType(step: Step): Step['type'] | undefined {
 function unsupportedCompose(
   step: Extract<Step, {type: 'compose'}>,
   keyboard: ResolvedRunOptions['keyboard'],
+  mapped = false,
 ): string | undefined {
   const {letters, text, commit} = step
   if ((letters === undefined) === (text === undefined)) {
@@ -94,15 +97,13 @@ function unsupportedCompose(
     return `\`text\` is ${pyRepr(text)}, not a string`
   }
   if (
+    !mapped &&
     text !== undefined &&
     keyboard === 'ja' &&
     [...text].some((character) => /\p{L}/u.test(character))
   ) {
     return 'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`'
   }
-  // A key labelled with a character that is not a letter types it, and which ones Gboard has is read off
-  // its live pages while the step types, so `text` rejects here only what no key types: a letter beyond
-  // a to z in either case and a control character. A capital is typed with Shift.
   const control = [...(text ?? '')].find((character) =>
     /\p{Cc}/u.test(character),
   )
@@ -111,7 +112,7 @@ function unsupportedCompose(
   }
   const keyless = [...(letters ?? text)!].find((character) =>
     letters === undefined
-      ? /\p{L}/u.test(character) && !/^[a-zA-Z]$/.test(character)
+      ? !mapped && /\p{L}/u.test(character) && !/^[a-zA-Z]$/.test(character)
       : !LETTERS.includes(character),
   )
   if (

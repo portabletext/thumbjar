@@ -43,6 +43,7 @@ import {
   UNPRINTABLE_ERROR,
   writeArtifact,
 } from '../device/util.ts'
+import type {KeyMap} from '../key-map.ts'
 import type {
   Commit,
   GraphemeSelection,
@@ -54,8 +55,8 @@ import type {
 } from '../steps.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {nodeKeys, packageNodes, type PackageNode} from './hierarchy.ts'
+import {typeMappedText} from './key-map.ts'
 import {LETTERS} from './support.ts'
-import {POPUPS, typedOffLetters, typeSymbols} from './symbols.ts'
 
 export {adbLostDevice, type AdbLoss} from '../device/adb.ts'
 
@@ -63,8 +64,6 @@ const GBOARD = 'com.google.android.inputmethod.latin'
 const CHROME = 'com.android.chrome'
 
 type Keys = Map<string, [number, number]>
-/** The resource id of each control key the attempt tapped, by the label the step records name it with. */
-type Controls = Map<string, string>
 type PageState = {
   state?: unknown
   text: string | null
@@ -72,7 +71,7 @@ type PageState = {
   [key: string]: unknown
 }
 
-/** A classified digit long press or recorded symbol popup eligible for one retry. */
+/** A classified digit long press eligible for one retry. */
 export class MistapError extends Error {}
 
 /** The keys the driver tapped in one step and the events the page recorded during it. */
@@ -112,6 +111,7 @@ export async function runInChrome(
   onStepFailure?: (error: unknown, records: StepRecord[]) => void,
   hooks?: AttemptHooks,
   onTaps?: (taps: StepTaps[]) => void,
+  keyMap?: KeyMap,
 ): Promise<Run> {
   const result: Record<string, unknown> = {url: pageUrl, steps}
   const records: StepRecord[] = []
@@ -127,7 +127,6 @@ export async function runInChrome(
   }
   let run: Run
   let initialText: string | null = null
-  const controls: Controls = new Map()
   try {
     const device = await openKeyboard(
       name,
@@ -138,11 +137,10 @@ export async function runInChrome(
     )
     const outcome = await runSteps(device, name, result, steps, {
       records,
-      keyboard,
       out,
       hooks,
       onTaps,
-      controls,
+      keyMap,
     })
     initialText = outcome.initialText
     run = {
@@ -180,7 +178,13 @@ export async function runInChrome(
   phase(
     `ran ${pyRepr(run.text)} steps=${records.map((record) => `${record.type}:${record.status}`).join('/')}`,
   )
-  if (!steps.some((step) => step.type === 'page')) {
+  if (
+    !steps.some(
+      (step) =>
+        step.type === 'page' ||
+        (keyMap && step.type === 'compose' && step.text !== undefined),
+    )
+  ) {
     throwOnUnexpectedDigit(
       run.text,
       (initialText ?? '') +
@@ -190,9 +194,6 @@ export async function runInChrome(
           )
           .join(''),
     )
-  }
-  for (const record of records) {
-    throwOnSymbolMistap(record, keyboard, controls)
   }
   return run
 }
@@ -238,6 +239,7 @@ export async function openKeyboard(
   connect: () => Promise<Device>,
   result: Record<string, unknown>,
   previousChrome?: string[],
+  screenshots = true,
 ): Promise<Device> {
   const port = localhostPort(pageUrl)
   if (port !== undefined) {
@@ -289,7 +291,9 @@ export async function openKeyboard(
 
   await dismissAnr(device)
   phase(`before field lookup: ${pyRepr(await device.appCurrent())}`)
-  await device.screenshot(`${out}/${name}-loaded`)
+  if (screenshots) {
+    await device.screenshot(`${out}/${name}-loaded`)
+  }
   if ((await device.appCurrent()).package !== CHROME) {
     await openInChrome(url)
     await waitForChrome(device)
@@ -366,7 +370,9 @@ export async function openKeyboard(
   await gboardKeys(device)
 
   writeArtifact(`${out}/${name}-keyboard.xml`, await device.dumpHierarchy())
-  await device.screenshot(`${out}/${name}-keyboard`)
+  if (screenshots) {
+    await device.screenshot(`${out}/${name}-keyboard`)
+  }
   const keys =
     keyboard === undefined
       ? await gboardKeys(device)
@@ -388,16 +394,14 @@ async function runSteps(
   steps: Step[],
   {
     records,
-    keyboard,
     out,
     hooks,
     onTaps,
-    controls,
+    keyMap,
   }: {
     records: StepRecord[]
-    keyboard: ResolvedRunOptions['keyboard']
     out: string
-    controls: Controls
+    keyMap?: KeyMap | undefined
     hooks?: AttemptHooks | undefined
     /** Called with the list of steps once the first begins. Each step's keys are added as they are tapped and its events once it is read, so the list holds the steps so far when one throws. */
     onTaps?: ((taps: StepTaps[]) => void) | undefined
@@ -431,11 +435,10 @@ async function runSteps(
         result,
         step,
         position,
-        keyboard,
         out,
         hooks,
         entry.keys,
-        controls,
+        keyMap,
       )
       last = await readBoundary()
       after = last.state
@@ -530,17 +533,13 @@ async function runStep(
   result: Record<string, unknown>,
   step: Step,
   position: number,
-  keyboard: ResolvedRunOptions['keyboard'],
   out: string,
   hooks: AttemptHooks | undefined,
   sent: string[],
-  controls: Controls,
+  keyMap: KeyMap | undefined,
 ): Promise<void> {
   const tap = (label: string, center: [number, number], id?: string) => {
     sent.push(label)
-    if (id !== undefined) {
-      controls.set(label, id)
-    }
     // A Shift tap types nothing, so a fault after it still leaves the page as it was.
     if (hooks !== undefined && id !== SHIFT_ID) {
       hooks.inputSent = true
@@ -558,7 +557,16 @@ async function runStep(
       return compose(device, name, result, {
         letters: step.letters ?? step.text,
         literal: step.text !== undefined,
-        keyboard,
+        keyMap,
+        mappedTap: (key, typed) => {
+          if (typed !== undefined) {
+            return tap(typed, key.center)
+          }
+          if (key.id === SHIFT_ID) {
+            return tap(key.label, key.center, SHIFT_ID)
+          }
+          return device.click(...key.center)
+        },
         commit: step.commit ?? 'space',
         position,
         out,
@@ -580,8 +588,7 @@ async function runStep(
 /**
  * Throw a driver fault for a digit in `text` that `inputs` does not hold.
  *
- * The one place the driver reads the page's text to classify a fault. The symbol check classifies from
- * the tap's `beforeinput` instead. A digit that neither the field's text before the first step nor the
+ * A digit that neither the field's text before the first step nor the
  * letters hold can only come from a tap that landed as a long press on a key's number hint. A case with a
  * page step is not checked, since an action may put any text in the field. An editor that produced one
  * every time would fault twice and fail the test, so a retry can only hide an editor that produces it
@@ -596,62 +603,6 @@ function throwOnUnexpectedDigit(text: string | null, inputs: string): void {
   }
 }
 
-/**
- * Classify recorded popup characters only when every tap has one ordered `insertText` beforeinput
- * matching its character or a recorded popup. Letter keys have no recorded popup, so a letter tap whose
- * data differs from its key leaves the step unclassified.
- */
-function throwOnSymbolMistap(
-  record: StepRecord,
-  keyboard: ResolvedRunOptions['keyboard'],
-  controls: Controls,
-): void {
-  // A Shift tap types nothing, so it has no `beforeinput` to pair with.
-  const keys = (record.keys ?? []).filter(
-    (label) => controls.get(label) !== SHIFT_ID,
-  )
-  const beforeinputs = record.events.filter(
-    (event) => event.type === 'beforeinput',
-  )
-  if (
-    keys.length !== beforeinputs.length ||
-    beforeinputs.some(
-      (event) =>
-        event.inputType !== 'insertText' ||
-        typeof event.data !== 'string' ||
-        [...event.data].length !== 1,
-    )
-  ) {
-    return
-  }
-  const pairs = keys.map((label, index) => {
-    const key = controls.get(label) === ROLE_IDS.space ? ' ' : label
-    const entry = POPUPS[keyboard][key]
-    return {key, entry, data: beforeinputs[index]!.data}
-  })
-  if (
-    pairs.some(
-      ({key, entry, data}) =>
-        typeof data !== 'string' ||
-        (data !== key && !entry?.popup?.includes(data)),
-    )
-  ) {
-    return
-  }
-  for (const {key, entry, data} of pairs) {
-    if (
-      typeof data === 'string' &&
-      data !== key &&
-      entry?.popup?.includes(data)
-    ) {
-      throw new MistapError(
-        `mistap: key ${pyRepr(entry.label)} typed ${pyRepr(data)} instead of ${pyRepr(key)}`,
-      )
-    }
-  }
-}
-
-/** Save the screen and its accessibility dump after a failed attempt, over a fresh uiautomator2 connection. */
 export async function dumpFailure(
   name: string,
   connect: () => Promise<Device>,
@@ -1325,7 +1276,8 @@ async function compose(
   {
     letters,
     literal,
-    keyboard,
+    keyMap,
+    mappedTap,
     commit,
     position,
     out,
@@ -1333,27 +1285,24 @@ async function compose(
   }: {
     letters: string
     literal: boolean
-    keyboard: ResolvedRunOptions['keyboard']
+    keyMap?: KeyMap | undefined
+    mappedTap: Parameters<typeof typeMappedText>[3]
     commit: Commit
     position: number
     out: string
     tap: (label: string, center: [number, number], id?: string) => Promise<void>
   },
 ): Promise<void> {
-  // A run of symbols is typed in one trip off the letter layout, so Space between them is the symbol
-  // layout's.
-  const symbol = (character: string) => typedOffLetters(keyboard, character)
-  for (const run of literal ? symbolRuns(letters, symbol) : [letters]) {
-    if (literal && symbol(run[0]!)) {
-      await typeSymbols(device, keyboard, run, tap, (xml) =>
-        writeArtifact(`${out}/${name}-symbols-fail.xml`, xml),
-      )
-      continue
-    }
-    // A symbol run ends on a fresh dump of the letters, so only a capital in this run lags behind.
+  if (literal && keyMap) {
+    await typeMappedText(device, keyMap, letters, mappedTap)
+  } else {
     let afterCapital = false
-    for (const key of run) {
-      if (literal) {
+    for (const key of letters) {
+      if (literal && key === ' ') {
+        await tapRole(device, 'space', tap)
+        await sleep(0.4)
+        afterCapital = false
+      } else if (literal) {
         await typeLetter(device, key, tap, afterCapital)
         afterCapital = key !== key.toLowerCase()
       } else {
@@ -1511,23 +1460,6 @@ export function graphemeOffset(text: string, offset: number): number {
     clusters += 1
   }
   return clusters
-}
-
-/** `text` split into runs of characters `symbol` holds for and runs of other characters, in order. */
-function symbolRuns(
-  text: string,
-  symbol: (character: string) => boolean,
-): string[] {
-  const runs: string[] = []
-  for (const character of text) {
-    const last = runs.at(-1)
-    if (last !== undefined && symbol(last[0]!) === symbol(character)) {
-      runs[runs.length - 1] = last + character
-    } else {
-      runs.push(character)
-    }
-  }
-  return runs
 }
 
 function isAscii(value: string): boolean {
