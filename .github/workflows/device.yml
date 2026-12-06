@@ -24,20 +24,20 @@ jobs:
   android:
     name: Android (${{ matrix.lang }})
     runs-on: ubuntu-latest
-    # The `en` row's step caps, 128 + 199 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 353
+    # The `en` row's step caps, 128 + 221 + 5, plus 21 for checkout, Node, the install and the build.
+    timeout-minutes: 375
 
     strategy:
       fail-fast: false
       matrix:
         # One run is `runStepWorstSeconds` from `thumbjar/vitest` for the row's file, its own boot and close of the
-        # emulator included: 5950 seconds for `ja` with 5 tests and 5944 for `en` with 6.
+        # emulator included: 5950 seconds for `ja` with 5 tests and 6605 for `en` with 7.
         # `thumbjar run` retries once on a fresh emulator in the same step, so `runMinutes` is two runs. thumbjar bounds
         # every stage itself, so the caps are backstops that must not cut a step off before thumbjar says which stage
         # hung.
         include:
           - {lang: ja, runMinutes: 199}
-          - {lang: en, runMinutes: 199}
+          - {lang: en, runMinutes: 221}
 
     steps:
       - uses: actions/checkout@v7
