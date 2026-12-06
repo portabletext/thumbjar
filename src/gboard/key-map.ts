@@ -1,12 +1,15 @@
-import {join} from 'node:path'
+import {appendFileSync, mkdtempSync} from 'node:fs'
+import {join, relative} from 'node:path'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
 import {
   DeadlineError,
+  phase,
   remainingDeadlineSeconds,
   sleep,
   throwIfAborted,
   withDeadline,
+  writeArtifact,
 } from '../device/util.ts'
 import {
   followKeyRoute,
@@ -113,7 +116,12 @@ function sameKey(a: Key, b: Key): boolean {
   return a.id === b.id && a.label === b.label && a.slot === b.slot
 }
 
-async function moveGrid(device: Device, xml: string, direction: 'up' | 'down') {
+async function moveGrid(
+  device: Device,
+  xml: string,
+  direction: 'up' | 'down',
+  dump = () => device.dumpHierarchy(),
+) {
   const grid = parseXml(xml).find(
     ({attrs}) =>
       attrs.package === GBOARD && attrs.class === 'android.widget.GridView',
@@ -128,10 +136,10 @@ async function moveGrid(device: Device, xml: string, direction: 'up' | 'down') {
   const offset = direction === 'up' ? distance : -distance
   await device.swipe(x, middle + offset, x, middle - offset, 0.4)
   const original = gridPosition(xml)
-  let next = await device.dumpHierarchy()
+  let next = await dump()
   for (let poll = 0; poll < 2 && gridPosition(next) === original; poll++) {
     await sleep(0.15)
-    next = await device.dumpHierarchy()
+    next = await dump()
   }
   return next
 }
@@ -144,6 +152,7 @@ async function visibleKey(
   device: Device,
   xml: string,
   key: Key,
+  dump = () => device.dumpHierarchy(),
 ): Promise<AndroidKey> {
   let direction: 'up' | 'down' = 'up'
   for (let attempt = 0; attempt < 30; attempt++) {
@@ -167,9 +176,9 @@ async function visibleKey(
     let next: string
     if (cut) {
       await scrollIntoView(device, cut)
-      next = await device.dumpHierarchy()
+      next = await dump()
     } else {
-      next = await moveGrid(device, xml, direction)
+      next = await moveGrid(device, xml, direction, dump)
     }
     if (gridPosition(xml) === gridPosition(next)) {
       if (cut || direction === 'down') {
@@ -191,13 +200,14 @@ export function androidKeyboardWalk(
   device: Device,
   field = 'window.__field()',
   document = 'window.document',
+  dump = () => device.dumpHierarchy(),
 ): KeyboardWalkBackend {
   let xml: string
   let keys: AndroidKey[] = []
   return {
     async read() {
       for (let attempt = 0; attempt < 6; attempt++) {
-        xml = await device.dumpHierarchy()
+        xml = await dump()
         keys = keyboardGrid(xml)
         if (keys.length) {
           break
@@ -209,33 +219,21 @@ export function androidKeyboardWalk(
       const text = (await cdpEval(`${field}.value`)) as string
       if (keys.length) {
         const tab = keys.find(({id}) => id === 'selected-tab')
-        const name =
-          tab?.label ??
-          keys
-            .filter(({id}) =>
-              [
-                'key_pos_0_0',
-                'key_pos_shift',
-                'key_pos_switch_to_symbol',
-              ].includes(id),
-            )
-            .map(({label}) => label)
-            .join(' / ')
         return {
           keys: gridForMap(keys),
           text,
-          name,
+          name: keyboardPageName(keys),
           scrollable: tab !== undefined && tab.label !== '履歴',
         }
       }
       throw new Error('Gboard did not show its keys on the discovery page.')
     },
     async tap(key) {
-      const {center} = await visibleKey(device, xml, key)
+      const {center} = await visibleKey(device, xml, key, dump)
       await device.click(...center)
     },
     async advance() {
-      const next = await moveGrid(device, xml, 'up')
+      const next = await moveGrid(device, xml, 'up', dump)
       return gridPosition(xml) !== gridPosition(next)
     },
     matchesWanted(key, character) {
@@ -253,7 +251,7 @@ export function androidKeyboardWalk(
       })()`)
     },
     async reset() {
-      await restoreLetterPage(device)
+      await restoreLetterPage(device, undefined, dump)
       await this.clear()
       // A return switch can leave an already-open letter page unchanged.
       // Restart the scratch input session to recover its initial Shift state.
@@ -278,6 +276,47 @@ export function androidKeyboardWalk(
         ),
       )
     },
+  }
+}
+
+function keyboardPageName(keys: AndroidKey[]): string {
+  return (
+    keys.find(({id}) => id === 'selected-tab')?.label ??
+    keys
+      .filter(({id}) =>
+        ['key_pos_0_0', 'key_pos_shift', 'key_pos_switch_to_symbol'].includes(
+          id,
+        ),
+      )
+      .map(({label}) => label)
+      .join(' / ')
+  )
+}
+
+function recordSearchDumps(device: Device, out: string) {
+  const directory = mkdtempSync(join(out, 'symbol-search-'))
+  const log = join(out, 'key-discovery.log')
+  let order = 0
+  return async () => {
+    const xml = await device.dumpHierarchy()
+    const name = keyboardPageName(keyboardGrid(xml)) || 'unnamed'
+    const filename = `${String(++order).padStart(4, '0')}-${name.replace(/[^\p{L}\p{N}_-]+/gu, '-').slice(0, 100)}`
+    const base = join(directory, filename)
+    writeArtifact(`${base}.xml`, xml)
+    const labels = parseXml(xml)
+      .filter(({attrs}) => attrs.package === GBOARD)
+      .flatMap(({attrs}) => [attrs['content-desc'], attrs.text].filter(Boolean))
+    appendFileSync(
+      log,
+      `${relative(out, base)} ${JSON.stringify(name)} ${JSON.stringify(labels)}\n`,
+    )
+    try {
+      await device.screenshot(base)
+    } catch (error) {
+      throwIfAborted()
+      phase(`symbol search screenshot failed for ${filename}: ${String(error)}`)
+    }
+    return xml
   }
 }
 
@@ -309,11 +348,12 @@ export function gridForMap(keys: AndroidKey[]): AndroidKey[] {
 export async function restoreLetterPage(
   device: Device,
   first?: string,
+  dump = () => device.dumpHierarchy(),
 ): Promise<string> {
   let previous: string | undefined
   let lastSwitch: string | undefined
   for (let poll = 0; poll < 12; poll++) {
-    const xml = (poll === 0 && first) || (await device.dumpHierarchy())
+    const xml = (poll === 0 && first) || (await dump())
     const keys = keyboardGrid(xml)
     const page = pageIdentity(keys)
     const back = keys.find(
@@ -474,6 +514,9 @@ export async function prepareMappedText(
               device,
               `${frame}.contentDocument.querySelector('textarea')`,
               `${frame}.contentDocument`,
+              map.keyboard === 'ja'
+                ? recordSearchDumps(device, out)
+                : undefined,
             ),
             {
               known: map.pages,

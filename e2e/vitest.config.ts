@@ -12,6 +12,7 @@ export default defineConfig({
   // directory as the package, where `npx --no thumbjar` in `.github/workflows/device.yml` cannot find thumbjar's own bin.
   cacheDir: fileURLToPath(new URL('../node_modules/.vite', import.meta.url)),
   test: {
+    allowOnly: true,
     reporters:
       process.env.GITHUB_ACTIONS === 'true'
         ? ['default', 'github-actions']
