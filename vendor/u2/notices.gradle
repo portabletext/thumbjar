@@ -1,66 +1,20 @@
-// Gradle init script for build.sh. Adds `:app:u2Notices`, which writes what `NOTICES.txt` is made from for every
-// external module in `:app:debugRuntimeClasspath`, the classpath that ends up in the APK, to the directory in the
-// `u2NoticesDir` property:
-// - `components.tsv`: one line per module, `group:name:version`, a tab, then its POM's licences (the nearest POM in
-//   its parent chain that has any) as `name|url` joined by tabs.
-// - `files/group:name/...`: the module's own licence and notice files, copied from its jar or aar.
+// Gradle init script for build.sh. Adds `:app:u2Dependencies`, which writes the external modules in
+// `:app:debugRuntimeClasspath`, the classpath that ends up in the APK, to the file in the `u2DependenciesFile`
+// property: one `group:name:version` per line, sorted. build.sh compares them with the list in NOTICES.txt.
 // It only reads the resolved classpath, so it changes nothing in the build's outputs.
-
-import java.util.zip.ZipFile
 
 allprojects {
   if (path != ':app') return
-  tasks.register('u2Notices') {
+  tasks.register('u2Dependencies') {
     doLast {
-      def out = file(project.property('u2NoticesDir'))
-      project.delete(out)
-      new File(out, 'files').mkdirs()
       def classpath = configurations.getByName('debugRuntimeClasspath')
-      def pomsOf = { List coordinates ->
-        def poms = configurations.detachedConfiguration(
-          coordinates.collect { dependencies.create("$it@pom") } as Dependency[])
-        poms.transitive = false
-        poms.resolvedConfiguration.rethrowFailure()
-        poms.resolvedConfiguration.resolvedArtifacts.collectEntries {
-          def id = it.moduleVersion.id
-          ["$id.group:$id.name:$id.version".toString(), new XmlSlurper().parse(it.file)]
-        }
-      }
-      def licencesOf
-      licencesOf = { String coordinates ->
-        def pom = pomsOf([coordinates])[coordinates]
-        if (pom == null) throw new GradleException("no POM for $coordinates")
-        def licences = pom.licenses.license.collect { "${it.name.text().trim()}|${it.url.text().trim()}" }
-        if (!licences.isEmpty()) return licences
-        def parent = pom.parent
-        if (parent.isEmpty()) return []
-        licencesOf("${parent.groupId.text()}:${parent.artifactId.text()}:${parent.version.text()}")
-      }
-      def licenceFile = ~/(?i)(^|.*\/)(LICEN[CS]E|NOTICE|COPYING)[^\/]*/
-      def copyLicenceFiles
-      copyLicenceFiles = { ZipFile zip, File dir ->
-        zip.entries().findAll { !it.directory }.each { entry ->
-          if (entry.name ==~ licenceFile && !entry.name.endsWith('.class')) {
-            def target = new File(dir, entry.name)
-            target.parentFile.mkdirs()
-            zip.getInputStream(entry).withStream { target.bytes = it.bytes }
-          } else if (entry.name == 'classes.jar') {
-            def inner = File.createTempFile('classes', '.jar', temporaryDir)
-            zip.getInputStream(entry).withStream { inner.bytes = it.bytes }
-            new ZipFile(inner).withCloseable { copyLicenceFiles(it, dir) }
-          }
-        }
-      }
-      def lines = []
-      // The project modules (`uicore`, `uiautomator2`) are upstream's own source, which build.sh covers.
+      // The project modules (`uicore`, `uiautomator2`) are upstream's own source, which NOTICES.txt covers apart.
       def modules = classpath.incoming.artifactView { componentFilter { it instanceof ModuleComponentIdentifier } }
-      modules.artifacts.artifacts.each { artifact ->
-        def id = artifact.id.componentIdentifier
-        def coordinates = "$id.group:$id.module:$id.version".toString()
-        lines << ([coordinates] + licencesOf(coordinates)).join('\t')
-        new ZipFile(artifact.file).withCloseable { copyLicenceFiles(it, new File(out, "files/$id.group:$id.module")) }
+      def lines = modules.artifacts.artifacts.collect {
+        def id = it.id.componentIdentifier
+        "$id.group:$id.module:$id.version".toString()
       }
-      new File(out, 'components.tsv').text = lines.sort().unique().join('\n') + '\n'
+      file(project.property('u2DependenciesFile')).text = lines.sort().unique().join('\n') + '\n'
     }
   }
 }

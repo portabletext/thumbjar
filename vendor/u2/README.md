@@ -3,11 +3,11 @@
 thumbjar drives Android through the uiautomator2 server from [openatx/android-uiautomator-server-jar](https://github.com/openatx/android-uiautomator-server-jar). This directory builds that server at upstream's 0.4.1 tag with one patch, and `.github/workflows/u2-jar.yml` publishes the result as a release asset of this repository. `src/device/u2-jar.json` pins the asset that thumbjar downloads by its URL and sha256.
 
 - `events.patch`: the change to upstream. It also drops upstream's `permission` module (see below).
-- `build.sh`: clones the tag, checks its commit, applies the patch, runs the patch's JUnit tests, builds the jar and compares it with upstream's own 0.4.1 `u2.jar`: the same entries and signing certificate, without the `permission` module's classes. It writes `NOTICES.txt` next to the jar.
-- `checks.sh`: the archive checks `build.sh` runs. `checks.test.sh` runs them against failing readers, and the unit tests run it.
-- `notices.sh`, `notices.gradle` and `notices/`: what `build.sh` writes `NOTICES.txt` from (see `NOTICES.md`).
+- `build.sh`: clones the tag, checks its commit, applies the patch, runs the patch's JUnit tests, builds the jar and compares it with upstream's own 0.4.1 `u2.jar`: the same entries and signing certificate, without the `permission` module's classes. It fails if Gradle resolves other runtime dependencies than the ones `NOTICES.txt` lists, and copies `NOTICES.txt` next to the jar.
+- `checks.sh`: the archive and dependency checks `build.sh` runs. `checks.test.sh` runs them against failing readers and stub lists, and the unit tests run it.
+- `notices.gradle`: prints the external modules on `:app:debugRuntimeClasspath`, the classpath that ends up in the jar, for the dependency check.
 - `LICENSE`: upstream's MIT licence, which covers the patch too.
-- `NOTICES.md`: the third-party code bundled in the jar.
+- `NOTICES.txt`: the licences and notices of everything in the jar, published with it, and at its end the runtime dependencies they cover. It is reviewed by hand, not generated.
 
 ## What the patch adds
 
@@ -20,14 +20,14 @@ The recording happens in the server's existing accessibility listener, next to u
 
 ## What the patch removes
 
-Upstream's `permission` module (`com.android.permission`, copied from [zhaozepeng/FloatWindowPermission](https://github.com/zhaozepeng/FloatWindowPermission)) has no known licence. At `1ebbe916` it is only listed in `settings.gradle` and as an `app` dependency. No class outside the module refers to it, so no RPC and nothing in the server's startup uses it. The patch drops both lines, and the module's code no longer ends up in the jar. If a new upstream version starts calling it, the build fails to compile.
+Upstream's `permission` module (`com.android.permission`, copied from [zhaozepeng/FloatWindowPermission](https://github.com/zhaozepeng/FloatWindowPermission)) has no known licence: its headers read "Copyright (C) 2016 Facishare Technology Co., Ltd. All Rights Reserved." and the origin repository has no licence file. At `1ebbe916` it is only listed in `settings.gradle` and as an `app` dependency. No class outside the module refers to it, so no RPC and nothing in the server's startup uses it. The patch drops both lines, and the module's code no longer ends up in the jar. If a new upstream version starts calling it, the build fails to compile.
 
 ## Bumping upstream
 
 1. Clone upstream at the new tag and apply `events.patch` (`git apply --3way` helps). Fix conflicts, then write the new patch with `git add -N` on the new files and `git diff > events.patch`.
 2. In `upstream.sh`, set `UPSTREAM_TAG` and `UPSTREAM_COMMIT`. The workflow only accepts release tags for that `UPSTREAM_TAG`. In `build.sh`, set `UPSTREAM_JAR_SHA256` for upstream's own release of the tag. If the wrapper's Gradle version changed, set `GRADLE_DISTRIBUTION_SHA256` from `services.gradle.org`, and if the build tools did, `BUILD_TOOLS`. If upstream's `release.yml` publishes something other than `app-debug.apk` as `u2.jar`, change what `build.sh` copies and compares. 0.5.0 already does: it publishes `u2.apk` with another entry point, which also needs a client change in `src/device/u2.ts`.
 3. If upstream's JDK changed, update `JDK_URL` and `JDK_SHA256` in the workflow.
-4. Run `build.sh` locally, then check `NOTICES.md` against the new jar and its `NOTICES.txt`. If `build.sh` fails on a licence, a library or a file in `notices/`, add or remove what it names. If the new tag has no `permission` module, drop its removal from the patch and its check from `build.sh`.
+4. Update `NOTICES.txt` for the new upstream source and for the dependencies `build.sh` reports as added or removed, including its "Runtime dependencies" list, then run `build.sh` locally until it passes. If the new tag has no `permission` module, drop its removal from the patch and its check from `build.sh`.
 
 ## Building locally
 
