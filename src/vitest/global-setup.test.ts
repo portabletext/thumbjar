@@ -168,7 +168,8 @@ describe('the global setup', () => {
     const root = directory
     const out = join(root, 'out')
     const map = {
-      start: 'letters',
+      keyboard: 'en',
+      layout: 'qwerty',
       pages: [{id: 'letters', name: 'letters', keys: []}],
     }
     writeKeyMap(join(out, 'thumbjar-keys.json'), map)

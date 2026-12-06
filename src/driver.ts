@@ -415,7 +415,20 @@ export async function runOnDevice(
       throw error
     }
   }
-  const keyMap = inject('thumbjarKeys')
+  const providedMap = inject('thumbjarKeys')
+  const keyboard = resolved.keyboard
+  const layout = keyboard === 'ja' ? 'romaji-qwerty' : 'qwerty'
+  const keyMap =
+    providedMap?.keyboard === keyboard && providedMap?.layout === layout
+      ? {...providedMap}
+      : resolved.steps.some(
+            (step) =>
+              step.type === 'compose' &&
+              step.text !== undefined &&
+              /[^a-zA-Z ]/u.test(step.text),
+          )
+        ? {keyboard, layout, pages: []}
+        : undefined
   const note = unsupportedNote(
     resolved.steps,
     resolved.keyboard,

@@ -6,9 +6,14 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import {dirname} from 'node:path'
+import {basename, dirname, resolve} from 'node:path'
 
-export type Key = {id: string; label: string; slot: number}
+export type Key = {
+  id: string
+  label: string
+  slot: number
+  kind?: 'cell' | 'tab'
+}
 type Observation = {page: string; text: string}
 type Effect =
   | {effect: 'types'; typed: string}
@@ -16,18 +21,35 @@ type Effect =
   | {effect: 'inert'}
 export type ClassifiedKey = Key & Effect
 export type KeyPage = {id: string; name: string; keys: ClassifiedKey[]}
-export type KeyMap = {pages: KeyPage[]; start?: string; cacheFile?: string}
+export type KeyMap = {
+  pages: KeyPage[]
+  keyboard: string
+  layout: string
+  version?: string
+  panelComplete?: boolean
+  cacheFile?: string
+}
 
 export interface KeyboardWalkBackend {
-  read(): Promise<{keys: Key[]; text: string; name: string}>
+  read(): Promise<{
+    keys: Key[]
+    text: string
+    name: string
+    scrollable?: boolean
+  }>
   tap(key: Key): Promise<void>
   clear(): Promise<void>
   reset(): Promise<void>
+  advance?(): Promise<boolean>
 }
 
 export function pageIdentity(keys: Key[]): string {
   return JSON.stringify(
-    keys.map(({id, label, slot}) => JSON.stringify([id, label, slot])).sort(),
+    keys
+      // Scrolling changes which cells are visible, while the tab remains the same page.
+      .filter(({kind}) => kind !== 'cell')
+      .map(({id, label, slot}) => JSON.stringify([id, label, slot]))
+      .sort(),
   )
 }
 
@@ -92,26 +114,18 @@ export function routeToPage(
 
 export class KeyUnavailableError extends Error {}
 
-export function requireCharacters(
-  pages: KeyPage[],
-  characters: string[],
-): void {
-  const available = new Set(
-    pages.flatMap(({keys}) =>
-      keys.flatMap((key) =>
-        key.effect === 'types'
-          ? [key.typed, key.typed.replaceAll('\u00a0', ' ')]
-          : [],
-      ),
-    ),
+function typesCharacter(key: ClassifiedKey, character: string): boolean {
+  return (
+    key.effect === 'types' &&
+    (key.typed === character ||
+      key.typed.replaceAll('\u00a0', ' ') === character)
   )
-  for (const character of characters) {
-    if (!available.has(character)) {
-      throw new KeyUnavailableError(
-        `Gboard has no key for ${JSON.stringify(character)}. Pages searched include ${pages.map(({name}) => name).join(', ')}.`,
-      )
-    }
-  }
+}
+
+export function hasCharacter(pages: KeyPage[], character: string): boolean {
+  return pages.some(({keys}) =>
+    keys.some((key) => typesCharacter(key, character)),
+  )
 }
 
 export function routeToCharacter(
@@ -124,12 +138,7 @@ export function routeToCharacter(
     pages,
     from,
     (page) => {
-      const key = page.keys.find(
-        (key) =>
-          key.effect === 'types' &&
-          (key.typed === character ||
-            key.typed.replaceAll('\u00a0', ' ') === character),
-      )
+      const key = page.keys.find((key) => typesCharacter(key, character))
       return key && [key]
     },
     tried,
@@ -137,9 +146,8 @@ export function routeToCharacter(
   if (path) {
     return path
   }
-  const searched = pages.map(({name}) => name).join(', ')
   throw new KeyUnavailableError(
-    `Gboard cannot reach ${JSON.stringify(character)} from the current keyboard page. Pages searched include ${searched}.`,
+    `Gboard cannot reach ${JSON.stringify(character)} from the current keyboard page.`,
   )
 }
 
@@ -165,14 +173,43 @@ export async function followKeyRoute(
 
 export async function walkKeyboard(
   backend: KeyboardWalkBackend,
-): Promise<KeyMap> {
-  const pages = new Map<string, KeyPage & {pending: Key[]}>()
+  options: {
+    defer?: (key: Key) => boolean
+    known?: KeyPage[]
+    wanted?: string[]
+    pause?: () => Promise<void>
+  } = {},
+): Promise<Pick<KeyMap, 'pages' | 'panelComplete'>> {
+  const pages = new Map<
+    string,
+    KeyPage & {pending: Key[]; scrollable?: boolean}
+  >(
+    options.known?.map((page) => [
+      page.id,
+      {...structuredClone(page), pending: []},
+    ]),
+  )
+  const unvisited = new Set(pages.keys())
+  const exhausted = new Set<string>()
+  const identity = (key: Key) => JSON.stringify([key.id, key.label, key.slot])
   let taps = 0
+  let views = 0
   async function read() {
-    const {keys, text, name} = await backend.read()
+    const {keys, text, name, scrollable} = await backend.read()
     const id = pageIdentity(keys)
-    if (!text && !pages.has(id)) {
-      pages.set(id, {id, name, keys: [], pending: keys})
+    if (!text) {
+      const page = pages.get(id) ?? {id, name, keys: [], pending: []}
+      unvisited.delete(id)
+      if (scrollable) {
+        page.scrollable = true
+      }
+      const seen = new Set([...page.keys, ...page.pending].map(identity))
+      page.pending.push(
+        ...keys.filter(
+          (key) => !seen.has(identity(key)) && !options.defer?.(key),
+        ),
+      )
+      pages.set(id, page)
     }
     return {page: id, text}
   }
@@ -186,7 +223,16 @@ export async function walkKeyboard(
       throw new Error('Gboard key discovery exceeded 1500 taps.')
     }
     await backend.tap(key)
-    live = await read()
+    const source = live.page
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt) {
+        await options.pause?.()
+      }
+      live = await read()
+      if (live.text || live.page !== source) {
+        break
+      }
+    }
     return live
   }
   async function go(target: string) {
@@ -205,13 +251,22 @@ export async function walkKeyboard(
             tried,
           ),
         async (edge) => {
-          const {text, page} = await tap(edge)
+          const liveSource = live.page
+          let observed = await tap(edge)
+          if (observed.page === liveSource && !observed.text) {
+            observed = await tap(edge)
+          }
+          const {text, page} = observed
           if (text) {
             throw new Error(
               `Gboard typed ${JSON.stringify(text)} while checking the ${edge.label} switch.`,
             )
           }
-          if (edge.effect === 'edge' && !edge.to.includes(page)) {
+          if (
+            edge.effect === 'edge' &&
+            page !== liveSource &&
+            !edge.to.includes(page)
+          ) {
             edge.to.push(page)
           }
           return page
@@ -223,19 +278,56 @@ export async function walkKeyboard(
     }
     return false
   }
-  while (true) {
-    const current = pages.get(live.page)!
-    const candidates = [
-      current,
-      ...[...pages.values()].filter((page) => page !== current),
-    ]
-    let progressed = false
-    for (const target of candidates) {
-      if (!target.pending.length || !(await go(target.id))) {
+  let complete = false
+  try {
+    while (
+      !options.wanted?.every((character) =>
+        hasCharacter([...pages.values()], character),
+      )
+    ) {
+      const current = pages.get(live.page)
+      const candidates = [...pages.values()].sort(
+        (a, b) => Number(b === current) - Number(a === current),
+      )
+      const canScroll = (page: (typeof candidates)[number]) =>
+        page.scrollable && !exhausted.has(page.id)
+      const hasWork = (page: (typeof candidates)[number]) =>
+        page.pending.length || canScroll(page) || unvisited.has(page.id)
+      let target: (typeof candidates)[number] | undefined
+      for (const candidate of candidates) {
+        if (hasWork(candidate) && (await go(candidate.id))) {
+          target = candidate
+          break
+        }
+      }
+      if (!target) {
+        if (pages.size !== candidates.length) {
+          continue
+        }
+        if (candidates.some(hasWork)) {
+          throw new Error(
+            'Gboard key discovery could not return to its remaining pages.',
+          )
+        }
+        complete = true
+        break
+      }
+      const key = target.pending[0]
+      if ((!key || key.kind === 'tab') && canScroll(target)) {
+        if (await backend.advance?.()) {
+          if (++views > 1500) {
+            throw new Error('Gboard key discovery exceeded 1500 grid views.')
+          }
+          live = await read()
+          continue
+        }
+        exhausted.add(target.id)
+      }
+      if (!key) {
         continue
       }
-      const key = target.pending.shift()!
       const effect = await classifyKey(target.id, () => tap(key))
+      target.pending.shift()
       target.keys.push({...key, ...effect})
       if (live.text) {
         await backend.clear()
@@ -244,27 +336,24 @@ export async function walkKeyboard(
           throw new Error('Gboard key discovery could not clear its field.')
         }
       }
-      progressed = true
-      break
     }
-    if (!progressed) {
-      const remaining = [...pages.values()].filter(
-        (page) => page.pending.length,
+  } finally {
+    await restoreStart()
+  }
+  return {
+    pages: [...pages.values()].map(({id, name, keys}) => ({id, name, keys})),
+    ...(options.wanted && {panelComplete: complete}),
+  }
+
+  async function restoreStart() {
+    if (live.text) {
+      await backend.clear()
+      live = await read()
+    }
+    if (!(await go(start))) {
+      throw new Error(
+        'Gboard key discovery could not return to its start page.',
       )
-      if (remaining.length) {
-        throw new Error(
-          `Gboard key discovery could not return to ${remaining.map((page) => page.name).join(', ')}.`,
-        )
-      }
-      await go(start)
-      return {
-        start,
-        pages: [...pages.values()].map(({id, name, keys}) => ({
-          id,
-          name,
-          keys,
-        })),
-      }
     }
   }
 }
@@ -273,6 +362,8 @@ export function readKeyMap(file: string): KeyMap | undefined {
   try {
     const map = JSON.parse(readFileSync(file, 'utf8')) as KeyMap | null
     return map &&
+      typeof map.keyboard === 'string' &&
+      typeof map.layout === 'string' &&
       Array.isArray(map.pages) &&
       map.pages.length > 0 &&
       map.pages.every(
@@ -310,7 +401,7 @@ export function verifyTyped(
   actual: string,
   invalidate: () => void,
 ): void {
-  if (actual && actual !== expected) {
+  if (actual !== expected) {
     invalidate()
     throw new StaleKeyMapError(
       `Gboard key map out of date. Expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}. Run thumbjar again to rebuild the map.`,
@@ -318,8 +409,18 @@ export function verifyTyped(
   }
 }
 
-export function invalidateKeyMap(file: string | undefined): void {
-  if (file) {
+export function isKeyMapCache(file: string, directory: string): boolean {
+  return (
+    dirname(resolve(file)) === resolve(directory) &&
+    /^[\w.-]+\.thumbjar-keys-v1-[\w.%!~*'()-]+\.json$/.test(basename(file))
+  )
+}
+
+export function invalidateKeyMap(
+  file: string | undefined,
+  directory: string,
+): void {
+  if (file && isKeyMapCache(file, directory)) {
     rmSync(file, {force: true})
   }
 }
