@@ -2,8 +2,13 @@ import {readFileSync} from 'node:fs'
 import {expect, test, vi} from 'vitest'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
+import {fixtureKeyMap} from '../fixtures/suites/key-map-fixture.ts'
 import {walkKeyboard} from '../key-map.ts'
-import {androidKeyboardWalk, keyboardGrid} from './key-map.ts'
+import {
+  androidKeyboardWalk,
+  keyboardGrid,
+  prepareMappedText,
+} from './key-map.ts'
 
 vi.mock(import('../device/adb.ts'), () => ({
   adb: () => Promise.reject(new Error('Discovery must stay in Gboard')),
@@ -231,4 +236,16 @@ test('Japanese editor scratch reset reopens the IME after Chrome hides it on blu
   await backend.reset()
   expect((await backend.read()).keys.length).toBeGreaterThan(0)
   expect(click).toHaveBeenCalledTimes(1)
+})
+
+test('a character on no discovered page is named as missing from every page thumbjar can see', async () => {
+  const {device} = discovery(fixture('en-keyboard'))
+  await expect(
+    prepareMappedText(
+      device,
+      structuredClone(fixtureKeyMap),
+      ['a！'],
+      '/nonexistent',
+    ),
+  ).rejects.toThrow('Gboard has no key for "！" on any page thumbjar can see.')
 })

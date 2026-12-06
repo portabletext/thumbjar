@@ -209,7 +209,9 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
       steps: [{type: 'compose', text: 'a€', commit: 'none'}],
     }).catch((error: Error) => error.message)
     await vi.runAllTimersAsync()
-    expect(await run).toContain('Gboard has no key for "€".')
+    expect(await run).toContain(
+      'Gboard has no key for "€" on any page thumbjar can see.',
+    )
     expect(
       gboardDevice.calls
         .filter((call) => call.startsWith('tap '))
