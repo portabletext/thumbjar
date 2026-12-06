@@ -13,7 +13,7 @@ import {
   shellQuote,
   throwIfStrictLoss,
 } from './adb.ts'
-import {ensureJar} from './u2-jar.ts'
+import {packagedJar} from './u2-jar.ts'
 import {
   currentInspection,
   isInstance,
@@ -653,7 +653,7 @@ async function checkAlive(): Promise<boolean> {
 }
 
 async function setupJar(): Promise<void> {
-  const {path: local} = await ensureJar()
+  const local = packagedJar()
   const md5 = createHash('md5').update(readFileSync(local)).digest('hex')
   let output = await deviceShell(shellQuote(['toybox', 'md5sum', DEVICE_JAR]))
   throwIfAborted()
