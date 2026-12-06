@@ -500,6 +500,22 @@ test('leaves a thumbjar AVD on another image alone and fails, saying how to repl
   )
 })
 
+test('fails before installing anything when an interrupted create left the AVD folder without its .ini, saying how to remove it', async () => {
+  const f = fixture({installed: true, avd: `${IMAGE.split(';').join('/')}/`})
+  rmSync(join(f.avds, `${AVD}.ini`))
+
+  expect(await f.run()).toEqual(1)
+  expect(f.calls()).toEqual(['java -version'])
+  expect(f.stderr()).toEqual(
+    [
+      `✗ ${join(f.avds, `${AVD}.avd`)} has no ${AVD}.ini beside it, so the emulator does not list it and avdmanager cannot delete it.`,
+      '  Remove it and run thumbjar setup again:',
+      `    rm -r ${join(f.avds, `${AVD}.avd`)}`,
+      '',
+    ].join('\n'),
+  )
+})
+
 test('fails before installing anything when Java is older than 17', async () => {
   const f = fixture({java: '11.0.25'})
 
@@ -886,6 +902,29 @@ test('replaces an installed Play Store image at another revision', async () => {
   expect(readFileSync(join(image, 'package.xml'), 'utf8')).toContain(
     '<major>7</major>',
   )
+})
+
+test('leaves an existing AVD and its unpinned image alone before downloading', async () => {
+  const sysdir = `${IMAGE.split(';').join('/')}/`
+  const f = fixture({installed: true, avd: sysdir})
+  const properties = join(f.sdk, sysdir, 'source.properties')
+  writeFileSync(properties, 'Pkg.Revision=8\n')
+  const fetch = vi.mocked(globalThis.fetch)
+
+  const status = await f.run()
+
+  expect(fetch).not.toHaveBeenCalled()
+  expect(status).toBe(1)
+  expect(f.stderr()).toEqual(
+    [
+      '✗ The data for AVD thumbjar was created on system image revision 8. Setup requires revision 7.',
+      '  Delete it and run thumbjar setup again:',
+      `    ANDROID_AVD_HOME=${f.avds} avdmanager delete avd --name thumbjar`,
+      '',
+    ].join('\n'),
+  )
+  expect(readFileSync(properties, 'utf8')).toBe('Pkg.Revision=8\n')
+  expect(f.config()).toBe(`image.sysdir.1=${sysdir}\nhw.ramSize=4096\n`)
 })
 
 test('reports a system image checksum mismatch and keeps the installed image', async () => {
