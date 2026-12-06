@@ -547,7 +547,7 @@ async function stages(
         ...(device.reused ? ['--reused'] : []),
       ],
       {
-        env: {...env, THUMBJAR_DISCOVER_KEYS: '1'},
+        env,
         killAfter: PREP_KILL_SECONDS,
         signal: stop.signal,
         stdout: prepareOutput,

@@ -106,13 +106,13 @@ export async function prepare(
     booted: number
     /** Whether the device is an emulator `thumbjar run` found running, whose boot's log lines may be gone. */
     reused?: boolean
-    discoverKeys?: boolean
   },
   dependencies: {
     node?: string
     setup?: string
     warmup?: string
     dictionary?: string
+    keys?: string | false
     sleep?: (seconds: number, signal: AbortSignal) => Promise<void>
     request?: (url: string, signal: AbortSignal) => Promise<boolean>
     deadline?: number
@@ -629,10 +629,13 @@ export async function prepare(
             )
           }
         }
-        if (options.discoverKeys && (keyboard === 'en' || keyboard === 'ja')) {
+        if (
+          dependencies.keys !== false &&
+          (keyboard === 'en' || keyboard === 'ja')
+        ) {
           log('Gboard key discovery')
           const result = await node(
-            entry('prepare/keys'),
+            dependencies.keys ?? entry('prepare/keys'),
             [keyboard, out],
             KEY_WALK_SECONDS[keyboard],
             KEY_WALK_KILL_SECONDS,
