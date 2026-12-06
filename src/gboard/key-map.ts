@@ -1,3 +1,4 @@
+import {join} from 'node:path'
 import {adb} from '../device/adb.ts'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
@@ -5,16 +6,23 @@ import {sleep} from '../device/util.ts'
 import {
   followKeyRoute,
   invalidateKeyMap,
+  isKeyMapCache,
   pageIdentity,
-  requireCharacters,
+  hasCharacter,
+  KeyUnavailableError,
+  readKeyMap,
   routeToCharacter,
   routeToPage,
   verifyTyped,
+  walkKeyboard,
+  writeKeyMap,
   type ClassifiedKey,
   type Key,
   type KeyMap,
+  type KeyPage,
   type KeyboardWalkBackend,
 } from '../key-map.ts'
+import {avdHome} from '../setup/setup.ts'
 import {FIELD_RECT} from './field.ts'
 import {nodeBounds, parseXml} from './hierarchy.ts'
 import {cutOffKeys, panelTabs, scrollIntoView} from './symbols.ts'
@@ -66,13 +74,22 @@ export function keyboardGrid(xml: string): AndroidKey[] {
     const position =
       id.startsWith('key_pos_') && !id.startsWith('key_pos_header_')
     return position || inGrid
-      ? [{id: inGrid ? 'symbol' : id, label, slot: 0, center}]
+      ? [
+          {
+            id: inGrid ? 'symbol' : id,
+            label,
+            slot: 0,
+            center,
+            ...(inGrid ? {kind: 'cell' as const} : {}),
+          },
+        ]
       : []
   })
   for (const tab of tabs) {
     keys.push({
       id: tab.selected ? 'selected-tab' : 'tab',
       label: tab.label,
+      kind: 'tab',
       slot: 0,
       center: tab.center,
     })
@@ -90,113 +107,149 @@ function sameKey(a: Key, b: Key): boolean {
   return a.id === b.id && a.label === b.label && a.slot === b.slot
 }
 
-async function press(
-  device: Device,
-  xml: string,
-  key: AndroidKey,
-  tap: (key: AndroidKey) => Promise<void>,
-): Promise<void> {
-  const scrolled = []
-  if (key.id === 'symbol') {
-    for (let attempt = 0; ; attempt++) {
-      const clipped = cutOffKeys(xml).find(
-        ({center}) =>
-          center[0] === key.center[0] && center[1] === key.center[1],
-      )
-      if (!clipped) {
-        break
-      }
-      if (attempt === 3) {
-        throw new Error(`Gboard could not scroll ${key.label} into view.`)
-      }
-      await scrollIntoView(device, clipped)
-      scrolled.push(clipped)
-      xml = await device.dumpHierarchy()
-      const moved = keyboardGrid(xml).find((candidate) =>
-        sameKey(candidate, key),
-      )
-      if (!moved) {
-        throw new Error(
-          `Gboard lost ${key.label} while scrolling its symbol grid.`,
-        )
-      }
-      key = moved
-    }
+async function moveGrid(device: Device, xml: string, direction: 'up' | 'down') {
+  const grid = parseXml(xml).find(
+    ({attrs}) =>
+      attrs.package === GBOARD && attrs.class === 'android.widget.GridView',
+  )
+  if (!grid) {
+    return xml
   }
-  await tap(key)
-  // Use the tab's initial grid when comparing page identities after a tap.
-  for (const clipped of scrolled.reverse()) {
-    await scrollIntoView(device, {
-      ...clipped,
-      edge: clipped.edge === 'top' ? 'bottom' : 'top',
-    })
+  const [left, top, right, bottom] = nodeBounds(grid)
+  const middle = Math.floor((top + bottom) / 2)
+  const x = Math.floor((left + right) / 2)
+  const distance = Math.floor((bottom - top) / 4)
+  const offset = direction === 'up' ? distance : -distance
+  await device.swipe(x, middle + offset, x, middle - offset, 0.4)
+  const original = gridPosition(xml)
+  let next = await device.dumpHierarchy()
+  for (let poll = 0; poll < 2 && gridPosition(next) === original; poll++) {
+    await sleep(0.15)
+    next = await device.dumpHierarchy()
   }
+  return next
 }
 
-export function androidKeyboardWalk(device: Device): KeyboardWalkBackend {
+function gridPosition(xml: string): string {
+  return JSON.stringify(keyboardGrid(xml).filter(({id}) => id === 'symbol'))
+}
+
+async function visibleKey(
+  device: Device,
+  xml: string,
+  key: Key,
+): Promise<AndroidKey> {
+  let direction: 'up' | 'down' = 'up'
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const live = keyboardGrid(xml).find((candidate) => sameKey(candidate, key))
+    if (key.id !== 'symbol' && live) {
+      return live
+    }
+    const clipped = cutOffKeys(xml)
+    const cut =
+      live &&
+      clipped.find(
+        ({center}) =>
+          center[0] === live.center[0] && center[1] === live.center[1],
+      )
+    if (live && (key.id !== 'symbol' || !cut)) {
+      return live
+    }
+    if (key.id !== 'symbol') {
+      break
+    }
+    let next: string
+    if (cut) {
+      await scrollIntoView(device, cut)
+      next = await device.dumpHierarchy()
+    } else {
+      next = await moveGrid(device, xml, direction)
+    }
+    if (gridPosition(xml) === gridPosition(next)) {
+      if (cut || direction === 'down') {
+        break
+      }
+      direction = 'down'
+    }
+    xml = next
+  }
+  throw new KeyUnavailableError(
+    `Gboard could not bring the mapped key ${key.label} into view.`,
+  )
+}
+
+export const isRichPanelSwitch = (key: Key): boolean =>
+  key.label === '記号キーボード' || key.label === '絵文字キーボード'
+
+export function androidKeyboardWalk(
+  device: Device,
+  field = 'window.__field()',
+  document = 'window.document',
+): KeyboardWalkBackend {
   let xml: string
-  let keys: AndroidKey[]
+  let keys: AndroidKey[] = []
   return {
     async read() {
-      for (let attempt = 0; attempt < 6; attempt++) {
-        xml = await device.dumpHierarchy()
-        keys = keyboardGrid(xml)
-        if (keys.length) {
-          const text = (await cdpEval('window.__field().value')) as string
-          const name =
-            keys.find(({id}) => id === 'selected-tab')?.label ??
-            keys
-              .filter(({id}) =>
-                [
-                  'key_pos_0_0',
-                  'key_pos_shift',
-                  'key_pos_switch_to_symbol',
-                  'key_pos_back_to_prime',
-                ].includes(id),
-              )
-              .map(({label}) => label)
-              .join(' / ')
-          return {
-            keys: gridForMap(keys).map(({id, label, slot}) => ({
-              id,
-              label,
-              slot,
-            })),
-            text,
-            name:
-              name ||
-              keys
-                .slice(0, 3)
-                .map(({label}) => label)
-                .join(' / '),
+      const text = (await cdpEval(`${field}.value`)) as string
+      if (!text || !keys.length) {
+        for (let attempt = 0; attempt < 6; attempt++) {
+          xml = await device.dumpHierarchy()
+          keys = keyboardGrid(xml)
+          if (keys.length) {
+            break
           }
+          await sleep(0.15)
         }
-        await sleep(0.4)
+      }
+      if (keys.length) {
+        const tab = keys.find(({id}) => id === 'selected-tab')
+        const name =
+          tab?.label ??
+          keys
+            .filter(({id}) =>
+              [
+                'key_pos_0_0',
+                'key_pos_shift',
+                'key_pos_switch_to_symbol',
+              ].includes(id),
+            )
+            .map(({label}) => label)
+            .join(' / ')
+        return {
+          keys: gridForMap(keys),
+          text,
+          name,
+          scrollable: tab !== undefined && tab.label !== '履歴',
+        }
       }
       throw new Error('Gboard did not show its keys on the discovery page.')
     },
     async tap(key) {
-      const live = keys.find((candidate) => sameKey(candidate, key))
-      if (!live) {
-        throw new Error(
-          `Gboard did not show ${key.label} on the discovery page.`,
-        )
-      }
-      await press(device, xml, live, ({center}) => device.click(...center))
-      await sleep(0.4)
+      const {center} = await visibleKey(device, xml, key)
+      await device.click(...center)
+    },
+    async advance() {
+      const next = await moveGrid(device, xml, 'up')
+      return gridPosition(xml) !== gridPosition(next)
     },
     async clear() {
       await cdpEval(`(() => {
-        const field = window.__field()
+        const field = ${field}
         field.select()
-        document.execCommand('delete')
+        ${document}.execCommand('delete')
         field.value = ''
       })()`)
     },
     async reset() {
       await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
-      await cdpEval("window.__field().blur(); window.__field().value = ''")
-      const rect = (await cdpEval(FIELD_RECT)) as {
+      await cdpEval(`${field}.blur(); ${field}.value = ''`)
+      if (document !== 'window.document') {
+        await cdpEval(`${field}.focus({preventScroll: true})`)
+        return
+      }
+      const rect = (await cdpEval(
+        FIELD_RECT.replaceAll('window.__field()', field),
+      )) as {
         x: number
         y: number
         devicePixelRatio: number
@@ -227,18 +280,96 @@ function walkable({id, label}: Key): boolean {
 }
 
 export function gridForMap(keys: AndroidKey[]): AndroidKey[] {
-  return keys.filter(walkable)
+  return keys
+    .filter(walkable)
+    .sort(
+      (a, b) =>
+        Number(b.id === 'key_pos_back_to_prime') -
+        Number(a.id === 'key_pos_back_to_prime'),
+    )
 }
 
 const READ_TAP_INPUT = `(() => {
   const {text, events} = window.__state()
-  return {text, events: events.filter(event => event.type === 'beforeinput').map(event => event.data)}
+  return {text, events: events.filter(event => event.type === 'beforeinput').map(({inputType, data}) => ({inputType, data}))}
 })()`
 
-async function readInput() {
-  return (await cdpEval(READ_TAP_INPUT)) as {
-    text: string | null
-    events: (string | null)[]
+type TapInput = {
+  text: string | null
+  events: {inputType: string; data: string | null}[]
+}
+
+async function readInput(): Promise<TapInput> {
+  return (await cdpEval(READ_TAP_INPUT)) as TapInput
+}
+
+function typedSince(before: TapInput, after: TapInput): string {
+  // Read what Gboard sent before the editor could replace or cancel it.
+  const event = after.events
+    .slice(before.events.length)
+    .findLast(({data}) => data)
+  const previous = before.events.at(-1)
+  if (event?.data) {
+    if (
+      event.inputType === 'insertCompositionText' &&
+      previous?.inputType === 'insertCompositionText' &&
+      event.data.startsWith(previous.data ?? '')
+    ) {
+      return event.data.slice(previous.data?.length ?? 0)
+    }
+    return event.data
+  }
+
+  const oldText = before.text ?? ''
+  const newText = after.text ?? ''
+  let start = 0
+  while (start < oldText.length && oldText[start] === newText[start]) {
+    start++
+  }
+  let oldEnd = oldText.length
+  let newEnd = newText.length
+  while (
+    oldEnd > start &&
+    newEnd > start &&
+    oldText[oldEnd - 1] === newText[newEnd - 1]
+  ) {
+    oldEnd--
+    newEnd--
+  }
+  return newText.slice(start, newEnd)
+}
+
+async function extendMap(device: Device, map: KeyMap, wanted: string[]) {
+  const frame = "document.getElementById('thumbjar-key-discovery')"
+  await cdpEval(`(() => {
+    const frame = document.createElement('iframe')
+    frame.id = 'thumbjar-key-discovery'
+    frame.style = 'position:fixed;top:0;left:0;width:95vw;height:40vh;opacity:0;z-index:2147483647;border:0'
+    document.body.append(frame)
+    const doc = frame.contentDocument
+    const scratch = doc.createElement('textarea')
+    scratch.style = 'width:90%;height:25vh'
+    doc.body.append(scratch)
+    scratch.focus({preventScroll: true})
+  })()`)
+  try {
+    return await walkKeyboard(
+      androidKeyboardWalk(
+        device,
+        `${frame}.contentDocument.querySelector('textarea')`,
+        `${frame}.contentDocument`,
+      ),
+      {
+        known: map.pages,
+        wanted,
+        defer: ({label}) => label === '絵文字キーボード',
+        pause: () => sleep(0.15),
+      },
+    )
+  } finally {
+    await cdpEval(
+      `document.getElementById('thumbjar-key-discovery').remove(); window.__field().focus({preventScroll: true})`,
+    )
   }
 }
 
@@ -247,83 +378,231 @@ export async function typeMappedText(
   map: KeyMap,
   text: string,
   tap: (key: AndroidKey, typed?: string) => Promise<void>,
+  out: string,
 ): Promise<void> {
   const characters = Array.from(
     new Intl.Segmenter().segment(text),
     ({segment}) => segment,
   )
-  requireCharacters(map.pages, characters)
-  const invalidate = () => invalidateKeyMap(map.cacheFile)
+  const directory = avdHome()
+  const cacheFile =
+    map.cacheFile && isKeyMapCache(map.cacheFile, directory)
+      ? map.cacheFile
+      : undefined
+  const artifact = join(out, 'thumbjar-keys.json')
+  const invalidate = () => {
+    invalidateKeyMap(cacheFile, directory)
+    map.pages = []
+    map.panelComplete = false
+    writeKeyMap(artifact, map)
+  }
   let state = await readGrid()
-  const starting = map.pages.find(({id}) => id === state.page)
-  const letterFamily = (keys: Key[]) =>
-    keys.find(({id}) => id === 'key_pos_switch_to_symbol')?.label
-  const initialFamily = starting && letterFamily(starting.keys)
+  const latest = readKeyMap(cacheFile ?? artifact)
+  if (
+    latest &&
+    latest.keyboard === map.keyboard &&
+    latest.layout === map.layout
+  ) {
+    Object.assign(map, latest)
+  } else if (cacheFile) {
+    // The cache may have been removed by an earlier test sharing this provided copy.
+    map.pages = []
+    map.panelComplete = false
+  }
 
-  async function readGrid(previousPage?: string) {
-    for (let attempt = 0; ; attempt++) {
+  const isLetters = (keys: Key[]) =>
+    keys.some(({id, label}) =>
+      map.keyboard === 'ja'
+        ? id === 'key_pos_switch_to_symbol' &&
+          label === 'アルファベット入力キーボード'
+        : id === 'key_pos_0_0' && /^[qQ]$/.test(label),
+    )
+
+  async function readGrid() {
+    let previous: string | undefined
+    for (let attempt = 0; attempt < 6; attempt++) {
       const xml = await device.dumpHierarchy()
       const keys = gridForMap(keyboardGrid(xml))
       const page = pageIdentity(keys)
-      if (
-        attempt === 1 ||
-        (page !== previousPage && map.pages.some(({id}) => id === page))
-      ) {
+      if (keys.length && previous === page) {
         return {xml, keys, page}
       }
-      await sleep(0.2)
+      previous = page
+      await sleep(0.15)
     }
+    throw new Error('Gboard did not settle on a keyboard page.')
   }
 
   async function tapMapped(next: ClassifiedKey) {
-    const key = state.keys.find((candidate) => sameKey(candidate, next))
-    if (!key) {
-      throw new Error(`Gboard did not show the mapped key ${next.label}.`)
-    }
     const before = await readInput()
-    await press(device, state.xml, key, (key) =>
-      tap(key, next.effect === 'types' ? next.typed : undefined),
-    )
-    await sleep(0.4)
-    const after = await readInput()
-    const observed = after.events
-      .slice(before.events.length)
-      .filter((data) => data !== null)
-    const actual = observed.length
-      ? observed.join('')
-      : after.text?.startsWith(before.text ?? '')
-        ? after.text.slice(before.text?.length ?? 0)
-        : ''
-    verifyTyped(
-      next.effect === 'types' ? next.typed.replaceAll('\u00a0', ' ') : '',
-      actual.replaceAll('\u00a0', ' '),
-      invalidate,
-    )
-    state = await readGrid(state.page)
+    const source = state.page
+    const expected =
+      next.effect === 'types' ? next.typed.replaceAll('\u00a0', ' ') : ''
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const key = await visibleKey(device, state.xml, next)
+      await tap(key, next.effect === 'types' ? next.typed : undefined)
+      for (let poll = 0; poll < 4; poll++) {
+        state = await readGrid()
+        const after = await readInput()
+        const actual = typedSince(before, after)
+        if (actual || (next.effect !== 'types' && state.page !== source)) {
+          const typed = actual.replaceAll('\u00a0', ' ')
+          if (typed !== expected) {
+            state = await readGrid()
+            // An automatic Shift can land between a stable dump and the tap.
+            const switchedCase =
+              /^[a-z]$/i.test(expected) &&
+              typed.toLowerCase() === expected.toLowerCase() &&
+              map.pages.some(({keys}) =>
+                keys.some(
+                  (other) =>
+                    other.id === next.id &&
+                    other.effect === 'types' &&
+                    other.typed === typed,
+                ),
+              )
+            if (switchedCase) {
+              throw new Error(
+                `Gboard changed Shift while typing ${JSON.stringify(expected)}.`,
+              )
+            }
+          }
+          verifyTyped(expected, typed, invalidate)
+          return state.page
+        }
+      }
+      if (state.page !== source) {
+        break
+      }
+    }
+    state = await readGrid()
+    verifyTyped(expected, '', invalidate)
     return state.page
   }
 
-  for (const character of characters) {
-    await followKeyRoute(
-      state.page,
-      (page, tried) => routeToCharacter(map.pages, page, character, tried),
-      tapMapped,
-    )
+  function pagesWithLivePanel(pages: KeyPage[]): KeyPage[] {
+    const selected = state.keys.find(({id}) => id === 'selected-tab')
+    if (!selected) {
+      return pages
+    }
+    const mapped = pages.find(({id}) => id === state.page)
+    const keys = [...(mapped?.keys ?? [])]
+    for (const key of state.keys) {
+      if (keys.some((known) => sameKey(key, known))) {
+        continue
+      }
+      if (key.id === 'tab') {
+        const tab = pages.find((page) => page.name === key.label)
+        if (tab) {
+          keys.push({...key, effect: 'edge', to: [tab.id]})
+        }
+      }
+      if (key.id === 'key_pos_back_to_prime') {
+        const back = pages
+          .flatMap((page) => page.keys)
+          .find((known) => known.effect === 'edge' && sameKey(key, known))
+        if (back) {
+          keys.push(back)
+        }
+      }
+    }
+    return [
+      ...pages.filter(({id}) => id !== state.page),
+      {id: state.page, name: selected.label, keys},
+    ]
   }
-  if (starting) {
-    await followKeyRoute(
-      state.page,
-      (page, tried) =>
-        routeToPage(
-          map.pages,
-          page,
-          (end) =>
-            initialFamily === undefined
-              ? end.id === starting.id
-              : letterFamily(end.keys) === initialFamily,
-          tried,
-        ),
-      tapMapped,
+
+  let recoveryPages = map.pages
+  try {
+    if (map.pages.length && !map.pages.some(({id}) => id === state.page)) {
+      invalidate()
+    }
+    const missing = () =>
+      characters.find((character) => !hasCharacter(map.pages, character))
+    if (!map.panelComplete && missing() !== undefined) {
+      try {
+        Object.assign(map, await extendMap(device, map, characters))
+      } catch (error) {
+        if (map.pages.length) {
+          invalidate()
+        }
+        throw error
+      }
+      recoveryPages = map.pages
+      if (cacheFile) {
+        writeKeyMap(cacheFile, map)
+      }
+      writeKeyMap(artifact, map)
+      state = await readGrid()
+    }
+    const unavailable = missing()
+    if (unavailable !== undefined) {
+      throw new KeyUnavailableError(
+        `Gboard has no key for ${JSON.stringify(unavailable)}.`,
+      )
+    }
+
+    try {
+      for (const character of characters) {
+        await followKeyRoute(
+          state.page,
+          (page, tried) =>
+            routeToCharacter(
+              pagesWithLivePanel(map.pages),
+              page,
+              character,
+              tried,
+            ),
+          tapMapped,
+        )
+      }
+    } catch (error) {
+      if (error instanceof KeyUnavailableError) {
+        invalidate()
+      }
+      throw error
+    }
+  } catch (error) {
+    await restoreLetters(true).catch(() => {})
+    throw error
+  }
+  await restoreLetters()
+
+  async function restoreLetters(refresh = false) {
+    if (refresh) {
+      state = await readGrid()
+    }
+    if (isLetters(state.keys)) {
+      return
+    }
+    const pages = map.pages.length ? map.pages : recoveryPages
+    try {
+      await followKeyRoute(
+        state.page,
+        (page, tried) =>
+          routeToPage(
+            pagesWithLivePanel(pages),
+            page,
+            (end) => isLetters(end.keys),
+            tried,
+          ),
+        tapMapped,
+      )
+    } finally {
+      if (!isLetters(state.keys)) {
+        await resetToLetters()
+      }
+    }
+  }
+
+  async function resetToLetters() {
+    await adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
+    await cdpEval(
+      'window.__field().blur(); window.__field().focus({preventScroll: true})',
     )
+    state = await readGrid()
+    if (!isLetters(state.keys)) {
+      throw new Error('Gboard did not return to the letters page.')
+    }
   }
 }

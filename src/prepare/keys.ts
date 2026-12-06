@@ -3,8 +3,8 @@ import {join} from 'node:path'
 import {adb} from '../device/adb.ts'
 import {purposePageUrl} from '../device/page-url.ts'
 import {Device} from '../device/u2.ts'
-import {phase} from '../device/util.ts'
-import {androidKeyboardWalk} from '../gboard/key-map.ts'
+import {phase, sleep} from '../device/util.ts'
+import {androidKeyboardWalk, isRichPanelSwitch} from '../gboard/key-map.ts'
 import {closeChrome, openKeyboard} from '../gboard/typing.ts'
 import {readKeyMap, walkKeyboard, writeKeyMap} from '../key-map.ts'
 import {avdHome} from '../setup/setup.ts'
@@ -34,7 +34,7 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
         )
       : undefined
   const cached = cacheFile && readKeyMap(cacheFile)
-  if (cached) {
+  if (cached && cached.keyboard === keyboard && cached.layout === layout) {
     writeKeyMap(join(out, 'thumbjar-keys.json'), {...cached, cacheFile})
     phase('Gboard key map loaded from cache')
     return
@@ -70,7 +70,15 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
       undefined,
       false,
     )
-    const map = await walkKeyboard(androidKeyboardWalk(device))
+    const map = {
+      ...(await walkKeyboard(androidKeyboardWalk(device), {
+        defer: isRichPanelSwitch,
+        pause: () => sleep(0.15),
+      })),
+      keyboard,
+      layout,
+      ...(version && {version}),
+    }
     if (cacheFile) {
       writeKeyMap(cacheFile, map)
     }

@@ -32,7 +32,7 @@ test('Scenario: A page exception in the read of a step that failed before input 
       state: 'page-exception',
       taps: [
         {keys: [], events: []},
-        {keys: [], events: []},
+        {keys: ['Symbol keyboard'], events: []},
       ],
       pageException:
         'Uncaught in `window.__state()`: Error: getSnapshot failed',
@@ -67,7 +67,7 @@ test('Scenario: A page exception in the read of a step that failed on the retry 
       state: 'page-exception',
       taps: [
         {keys: [], events: []},
-        {keys: [], events: []},
+        {keys: ['Symbol keyboard'], events: []},
       ],
       pageException:
         'Uncaught in `window.__state()`: Error: getSnapshot failed',
@@ -144,7 +144,7 @@ test('Scenario: Another error in the read of a failed step stays a diagnostic, a
           textAfter: 'foo-',
           selectionAfter: {anchor: 4, focus: 4},
           focusedAfter: true,
-          keys: ['-'],
+          keys: ['Symbol keyboard', '-', 'Letter keyboard'],
           events: [],
         },
       ],
@@ -158,7 +158,7 @@ test('Scenario: Another error in the read of a failed step stays a diagnostic, a
       state: 'complete',
       taps: [
         {keys: [], events: []},
-        {keys: ['-'], events: []},
+        {keys: ['Symbol keyboard', '-', 'Letter keyboard'], events: []},
       ],
     },
     attempts: ['attempt 1', 'attempt 2'],

@@ -157,7 +157,7 @@ export const ENGLISH_WARMUP_SECONDS = 180
 /** How long the warm-up gets to stop once it ran past its deadline. */
 export const ENGLISH_WARMUP_KILL_SECONDS = 10
 
-/** The probe took 271 seconds for English and 455 for Japanese, before traversing the rich symbol tabs. */
+/** Bounds for mapping the text layouts, including the Japanese number and symbol pages and time for slow key effects. */
 export const KEY_WALK_SECONDS = {en: 420, ja: 1020}
 export const KEY_WALK_KILL_SECONDS = 10
 

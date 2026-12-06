@@ -34,12 +34,12 @@ Calls drive the device one at a time, in the order they were made. Time spent wa
 ## Steps
 
 - `{type: 'compose', letters, commit?}` taps letter keys. `letters` names keys by their lowercase letter `a` to `z`, on either layout. Gboard decides whether a key types a capital. On Japanese, pass romaji such as `kyou`.
-- `{type: 'compose', text, commit?}` types the characters Gboard can enter with individual keys. For example, pass `text: '=€'` on English Gboard or `text: '！「'` on Japanese Gboard with `commit: 'none'`. If a character is unavailable, the error names it and lists the keyboard pages searched.
+- `{type: 'compose', text, commit?}` types the characters Gboard can enter with individual keys. For example, pass `text: '=€'` on English Gboard or `text: '！「'` on Japanese Gboard with `commit: 'none'`. If a character is unavailable, the error names it.
 - `{type: 'enter'}` taps the action key.
 - `{type: 'backspace', times?}` taps Delete, once by default.
 - `{type: 'page', action, args?}` awaits a page action.
 
-On the first `thumbjar run` for an emulator and Gboard version, prepare spends several minutes mapping the keyboard. Later runs reuse the map. If a tap produces different input from what the map recorded, the step fails with “key map out of date.” Run thumbjar again to rebuild the map.
+On the first `thumbjar run` for an emulator and Gboard version, thumbjar maps the text layouts. When a `text` step needs an unmapped character, thumbjar searches Gboard’s rich-symbol tabs and saves the keys it finds. Later runs reuse that work. If a key produces unexpected input, the step fails with “key map out of date.” Run thumbjar again to rebuild the map.
 
 A compose step's `commit` says how it ends.
 

@@ -18,7 +18,7 @@ import {
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/${name}.xml`, import.meta.url), 'utf8')
 const grid = (xml: string) =>
-  gridForMap(keyboardGrid(xml)).map(({id, label, slot}) => ({id, label, slot}))
+  gridForMap(keyboardGrid(xml)).map(({center: _center, ...key}) => key)
 
 test.each([
   ['=', 'Equals'],
@@ -55,12 +55,18 @@ test.each([
   async (character, label) => {
     const general = fixture('ja-rich-symbols')
     // The probe retained the general grid only. Simulate another tab with a different label in the same slot.
-    const other = general.replace('content-desc="@"', `content-desc="${label}"`)
+    const other = general
+      .replace('content-desc="@"', `content-desc="${label}"`)
+      .replace(/content-desc="(一般|括弧)"[^>]+>/g, (tag, tab: string) =>
+        tag.replace(/selected="[^"]*"/, `selected="${tab === '括弧'}"`),
+      )
     const before = grid(general)
     const after = grid(other)
     const from = pageIdentity(before)
     const to = pageIdentity(after)
-    expect(before.map(({id}) => id)).toEqual(after.map(({id}) => id))
+    expect(before.map(({id}) => id).sort()).toEqual(
+      after.map(({id}) => id).sort(),
+    )
     expect(from).not.toBe(to)
     expect(pageIdentity([...after].reverse())).toBe(to)
     const tab = before.find((key) => key.id === 'tab' && key.label === '括弧')!
@@ -169,18 +175,63 @@ test('walks pages and clears typed input before the next tap', async () => {
     },
   })
   expect(
-    routeToCharacter(map.pages, map.start!, '€').map(({id}) => id),
+    routeToCharacter(map.pages, pageIdentity([edge]), '€').map(({id}) => id),
   ).toEqual(['switch', 'cell'])
   expect(page).toBe(0)
 })
 
+test('waits for a delayed layout transition before trying the switch again', async () => {
+  const edge = {id: 'switch', label: 'Switch', slot: 0}
+  const symbol = {id: 'cell', label: 'Currency', slot: 0}
+  let page = false
+  let delay = 0
+  let text = ''
+  const map = await walkKeyboard({
+    read() {
+      if (delay && --delay === 0) {
+        page = !page
+      }
+      return Promise.resolve({
+        keys: page ? [edge, symbol] : [edge],
+        name: 'page',
+        text,
+      })
+    },
+    tap(key) {
+      if (key.id === edge.id) {
+        delay = 2
+      } else {
+        text = '€'
+      }
+      return Promise.resolve()
+    },
+    clear() {
+      text = ''
+      return Promise.resolve()
+    },
+    reset() {
+      page = false
+      return Promise.resolve()
+    },
+  })
+  expect(map.pages.flatMap(({keys}) => keys)).toContainEqual({
+    ...symbol,
+    effect: 'types',
+    typed: '€',
+  })
+})
+
 test('invalidates the cache when a key types a different character', () => {
   const directory = mkdtempSync(join(tmpdir(), 'thumbjar-keys-'))
-  const file = join(directory, 'keys.json')
+  const file = join(directory, 'test.thumbjar-keys-v1-test-en-qwerty.json')
   try {
-    writeKeyMap(file, {pages: []})
-    const invalidate = () => invalidateKeyMap(file)
-    verifyTyped('=', '', invalidate)
+    const unrelated = join(directory, 'keys.json')
+    writeKeyMap(unrelated, {keyboard: 'en', layout: 'qwerty', pages: []})
+    invalidateKeyMap(unrelated, directory)
+    expect(existsSync(unrelated)).toBe(true)
+    writeKeyMap(file, {keyboard: 'en', layout: 'qwerty', pages: []})
+    invalidateKeyMap(file, join(directory, 'different-avd-home'))
+    const invalidate = () => invalidateKeyMap(file, directory)
     expect(existsSync(file)).toBe(true)
     expect(() => verifyTyped('=', '-', invalidate)).toThrow(
       'key map out of date',
@@ -189,4 +240,92 @@ test('invalidates the cache when a key types a different character', () => {
   } finally {
     rmSync(directory, {recursive: true, force: true})
   }
+})
+
+test('fails when a walk cannot return to its start page', async () => {
+  const open = {id: 'open', label: 'Symbols', slot: 0}
+  let onSymbols = false
+  await expect(
+    walkKeyboard({
+      read() {
+        return Promise.resolve({
+          keys: onSymbols ? [] : [open],
+          name: 'page',
+          text: '',
+        })
+      },
+      tap() {
+        onSymbols = true
+        return Promise.resolve()
+      },
+      clear: () => Promise.resolve(),
+      reset: () => Promise.resolve(),
+    }),
+  ).rejects.toThrow('could not return to its start page')
+})
+
+test('resumes deferred discovery and scans beyond the first grid view before declaring a miss', async () => {
+  const open = {id: 'open', label: 'Symbols', slot: 0}
+  const back = {id: 'back', label: 'Letters', slot: 0}
+  const first = {id: 'symbol', label: 'First', slot: 0, kind: 'cell' as const}
+  const second = {...first, label: 'Second'}
+  let view = 0
+  let text = ''
+  const backend = {
+    read() {
+      return Promise.resolve({
+        keys: view ? [back, view === 1 ? first : second] : [open],
+        name: view ? 'symbols' : 'letters',
+        scrollable: view > 0,
+        text,
+      })
+    },
+    tap(key: {label: string}) {
+      switch (key.label) {
+        case 'Symbols':
+          view = 1
+          break
+        case 'Letters':
+          view = 0
+          break
+        default:
+          text = key.label === 'First' ? '°' : '§'
+      }
+      return Promise.resolve()
+    },
+    clear() {
+      text = ''
+      return Promise.resolve()
+    },
+    reset() {
+      view = 0
+      return Promise.resolve()
+    },
+    advance() {
+      if (view !== 1) {
+        return Promise.resolve(false)
+      }
+      view = 2
+      return Promise.resolve(true)
+    },
+  }
+  const prepared = await walkKeyboard(backend, {
+    defer: (key) => key.id === open.id,
+  })
+  expect(prepared.pages.map(({name}) => name)).toEqual(['letters'])
+  const partial = await walkKeyboard(backend, {
+    known: prepared.pages,
+    wanted: ['°'],
+  })
+  expect(partial.panelComplete).toBe(false)
+  expect(view).toBe(0)
+  const complete = await walkKeyboard(backend, {
+    known: partial.pages,
+    wanted: ['§', '€'],
+  })
+  expect(complete.panelComplete).toBe(true)
+  expect(
+    routeToCharacter(complete.pages, pageIdentity([open]), '§').at(-1),
+  ).toEqual({...second, effect: 'types', typed: '§'})
+  expect(view).toBe(0)
 })
