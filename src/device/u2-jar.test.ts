@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto'
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,8 @@ import {join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import jar from './u2-jar.json' with {type: 'json'}
 import {ensureJar} from './u2-jar.ts'
+
+const pinned: {url: string; sha256: string; patchSha256?: string} = jar
 
 const url = 'https://example.com/u2.jar'
 const foo = {
@@ -217,3 +220,16 @@ describe(ensureJar.name, () => {
     })
   })
 })
+
+test.skipIf(pinned.patchSha256 === undefined)(
+  '`u2-jar.json` pins the sha256 of `vendor/u2/events.patch`',
+  () => {
+    const patch = readFileSync(
+      new URL('../../vendor/u2/events.patch', import.meta.url),
+    )
+
+    expect(pinned.patchSha256).toEqual(
+      createHash('sha256').update(patch).digest('hex'),
+    )
+  },
+)

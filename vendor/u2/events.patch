@@ -1,0 +1,453 @@
+diff --git a/app/build.gradle b/app/build.gradle
+index 10a46c5..1a8f3c9 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -126,9 +126,9 @@ dependencies {
+     androidTestImplementation 'com.fasterxml.jackson.core:jackson-annotations:2.5.3'
+     androidTestImplementation 'com.fasterxml.jackson.core:jackson-databind:2.5.3'
+ 
+-    implementation project(':permission')
+     androidTestImplementation 'junit:junit:4.12'
+     androidTestImplementation 'junit:junit:4.12'
++    testImplementation 'junit:junit:4.13.2'
+ }
+ 
+ 
+diff --git a/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java b/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java
+index c6a8db9..548dc39 100644
+--- a/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java
++++ b/app/src/main/java/com/wetest/uia2/stub/AutomatorService.java
+@@ -62,6 +62,29 @@ public interface AutomatorService {
+      */
+     void clearLastToast();
+ 
++    /**
++     * Start recording one package's window content and view accessibility events, and every
++     * windows changed event (those have no package), dropping the events recorded so far.
++     *
++     * @param pkg package name, e.g. com.google.android.inputmethod.latin
++     * @return a token for awaitEvents, replaced by the next armEvents
++     */
++    long armEvents(String pkg);
++
++    /**
++     * Wait for events recorded since armEvents with a sequence number above afterSeq.
++     * Returns as soon as one exists, or with no events once timeoutMs has passed.
++     * Only the newest 512 events since armEvents are kept.
++     *
++     * @param token     the token armEvents returned
++     * @param afterSeq  the highest sequence number already seen, 0 for none
++     * @param timeoutMs how long to wait
++     * @return [seq, events]: the newest sequence number, and each newer event as [seq, type, eventTime, received]
++     * in SystemClock.uptimeMillis
++     * @throws IllegalStateException when token is not the current one (the server restarted or armEvents was called again)
++     */
++    Object[] awaitEvents(long token, long afterSeq, long timeoutMs) throws InterruptedException;
++
+     /***************************************************************************
+      * Below section contains all methods from UiDevice.
+      ***************************************************************************/
+diff --git a/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java b/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java
+index e515511..9abbbcf 100644
+--- a/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java
++++ b/app/src/main/java/com/wetest/uia2/stub/AutomatorServiceImpl.java
+@@ -122,6 +122,17 @@ public class AutomatorServiceImpl implements AutomatorService {
+     final private TouchController touchController = new TouchController(mInstrumentation);
+     ClipboardManager clipboardManager;
+     private String lastToastMessage;
++    private final EventRing events = new EventRing(new java.security.SecureRandom());
++
++    @Override
++    public long armEvents(String pkg) {
++        return events.arm(pkg);
++    }
++
++    @Override
++    public Object[] awaitEvents(long token, long afterSeq, long timeoutMs) throws InterruptedException {
++        return events.await(token, afterSeq, timeoutMs);
++    }
+ 
+     public AutomatorServiceImpl() {
+         // Reset Configurator Wait Timeout
+@@ -138,6 +149,11 @@ public class AutomatorServiceImpl implements AutomatorService {
+         // configurator.setUiAutomationFlags(configurator.getUiAutomationFlags() | AccessibilityServiceInfoCompat.FLAG_REQUEST_ENHANCED_WEB_ACCESSIBILITY);
+ 
+         uiAutomation.setOnAccessibilityEventListener(event -> {
++            int type = event.getEventType();
++            if (events.wants(event.getPackageName(), type)) {
++                events.record(event.getPackageName(), type, AccessibilityEvent.eventTypeToString(type),
++                        event.getEventTime(), SystemClock.uptimeMillis());
++            }
+             if (event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED
+                     && Objects.requireNonNull(event.getClassName()).toString().contains(android.widget.Toast.class.getName())) {
+                 Ln.i("detect toast:" + event.getText());
+diff --git a/app/src/main/java/com/wetest/uia2/stub/EventRing.java b/app/src/main/java/com/wetest/uia2/stub/EventRing.java
+new file mode 100644
+index 0000000..70e8387
+--- /dev/null
++++ b/app/src/main/java/com/wetest/uia2/stub/EventRing.java
+@@ -0,0 +1,114 @@
++package com.wetest.uia2.stub;
++
++import android.view.accessibility.AccessibilityEvent;
++
++import java.util.ArrayDeque;
++import java.util.ArrayList;
++import java.util.Random;
++import java.util.concurrent.TimeUnit;
++
++/**
++ * Accessibility events from one package, recorded between `arm` and the next `arm`. TYPE_WINDOWS_CHANGED is
++ * system-wide and has no package name, so it is recorded whatever its package.
++ * Keeps the newest {@link #CAPACITY} events, each numbered from 1 after an `arm`.
++ * Tokens stay below 2^53 so a JSON client reading them as doubles gets them back exactly.
++ */
++final class EventRing {
++    static final int CAPACITY = 512;
++
++    private static final int PACKAGE_TYPES = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
++            | AccessibilityEvent.TYPE_VIEW_CLICKED
++            | AccessibilityEvent.TYPE_VIEW_LONG_CLICKED
++            | AccessibilityEvent.TYPE_VIEW_SELECTED
++            | AccessibilityEvent.TYPE_VIEW_FOCUSED
++            | AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
++            | AccessibilityEvent.TYPE_VIEW_HOVER_ENTER
++            | AccessibilityEvent.TYPE_VIEW_HOVER_EXIT
++            | AccessibilityEvent.TYPE_VIEW_SCROLLED
++            | AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
++            | AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUSED
++            | AccessibilityEvent.TYPE_VIEW_ACCESSIBILITY_FOCUS_CLEARED
++            | AccessibilityEvent.TYPE_VIEW_TEXT_TRAVERSED_AT_MOVEMENT_GRANULARITY
++            | AccessibilityEvent.TYPE_VIEW_CONTEXT_CLICKED
++            | AccessibilityEvent.TYPE_VIEW_TARGETED_BY_SCROLL;
++
++    private final Random random;
++    private final ArrayDeque<Object[]> events = new ArrayDeque<>(CAPACITY);
++    private volatile String packageName;
++    private long token;
++    private long seq;
++
++    EventRing(Random random) {
++        this.random = random;
++    }
++
++    /** Drops every recorded event and starts recording `packageName`'s events under a new token. */
++    synchronized long arm(String packageName) {
++        long armed;
++        do {
++            armed = random.nextLong() >>> 11;
++        } while (armed == 0 || armed == token);
++        token = armed;
++        seq = 0;
++        events.clear();
++        this.packageName = packageName;
++        notifyAll();
++        return armed;
++    }
++
++    /** Whether an event of this package and type would be recorded, so the caller can skip building it. */
++    boolean wants(CharSequence eventPackage, int type) {
++        String armed = packageName;
++        if (armed == null) {
++            return false;
++        }
++        if (type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) {
++            return true;
++        }
++        return eventPackage != null && armed.contentEquals(eventPackage) && (type & PACKAGE_TYPES) != 0;
++    }
++
++    synchronized void record(CharSequence eventPackage, int type, String typeName, long eventTime, long received) {
++        if (!wants(eventPackage, type)) {
++            return;
++        }
++        if (events.size() == CAPACITY) {
++            events.removeFirst();
++        }
++        seq++;
++        events.addLast(new Object[]{seq, typeName, eventTime, received});
++        notifyAll();
++    }
++
++    /**
++     * Waits up to `timeoutMs` for an event numbered above `afterSeq` and returns `{seq, events}`: the newest
++     * event's number and every kept event above `afterSeq`, each `{seq, type, eventTime, received}`.
++     * The events are empty when none arrived in time.
++     *
++     * @throws IllegalStateException when `token` is not the current one, before or during the wait
++     */
++    synchronized Object[] await(long token, long afterSeq, long timeoutMs) throws InterruptedException {
++        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(0, timeoutMs));
++        while (true) {
++            if (token != this.token) {
++                throw new IllegalStateException("events token " + token
++                        + " is not armed (the server restarted or armEvents was called again)");
++            }
++            if (seq > afterSeq) {
++                ArrayList<Object[]> newer = new ArrayList<>();
++                for (Object[] event : events) {
++                    if ((long) event[0] > afterSeq) {
++                        newer.add(event);
++                    }
++                }
++                return new Object[]{seq, newer.toArray()};
++            }
++            long remainingNanos = deadline - System.nanoTime();
++            if (remainingNanos <= 0) {
++                return new Object[]{seq, new Object[0]};
++            }
++            long remainingMs = remainingNanos / 1_000_000L;
++            wait(remainingMs, (int) (remainingNanos % 1_000_000L));
++        }
++    }
++}
+diff --git a/app/src/test/java/com/wetest/uia2/stub/EventRingTest.java b/app/src/test/java/com/wetest/uia2/stub/EventRingTest.java
+new file mode 100644
+index 0000000..99042ba
+--- /dev/null
++++ b/app/src/test/java/com/wetest/uia2/stub/EventRingTest.java
+@@ -0,0 +1,234 @@
++package com.wetest.uia2.stub;
++
++import static org.junit.Assert.assertArrayEquals;
++import static org.junit.Assert.assertEquals;
++import static org.junit.Assert.assertFalse;
++import static org.junit.Assert.assertNotEquals;
++import static org.junit.Assert.assertThrows;
++import static org.junit.Assert.assertTrue;
++
++import android.view.accessibility.AccessibilityEvent;
++
++import java.util.Random;
++import java.util.concurrent.CountDownLatch;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.concurrent.Future;
++import java.util.concurrent.TimeUnit;
++
++import org.junit.After;
++import org.junit.Test;
++
++public class EventRingTest {
++    private static final String GBOARD = "com.google.android.inputmethod.latin";
++    private static final int CONTENT = AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED;
++    private static final int WINDOWS = AccessibilityEvent.TYPE_WINDOWS_CHANGED;
++    private static final int CLICKED = AccessibilityEvent.TYPE_VIEW_CLICKED;
++    private static final int SCROLLED = AccessibilityEvent.TYPE_VIEW_SCROLLED;
++    private static final int NOTIFICATION = AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED;
++    private static final int STATE = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
++
++    private final EventRing ring = new EventRing(new Random(1));
++    private final ExecutorService executor = Executors.newSingleThreadExecutor();
++
++    @After
++    public void shutDown() {
++        executor.shutdownNow();
++    }
++
++    @Test
++    public void returnsTheArmedPackagesEventsInSeqOrder() throws Exception {
++        long token = ring.arm(GBOARD);
++        ring.record(GBOARD, CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", 100, 101);
++        ring.record(GBOARD, WINDOWS, "TYPE_WINDOWS_CHANGED", 102, 103);
++        ring.record(GBOARD, CLICKED, "TYPE_VIEW_CLICKED", 104, 105);
++
++        assertResult(new Object[]{3L, new Object[]{
++                new Object[]{1L, "TYPE_WINDOW_CONTENT_CHANGED", 100L, 101L},
++                new Object[]{2L, "TYPE_WINDOWS_CHANGED", 102L, 103L},
++                new Object[]{3L, "TYPE_VIEW_CLICKED", 104L, 105L},
++        }}, ring.await(token, 0, 0));
++    }
++
++    @Test
++    public void returnsOnlyEventsAfterTheGivenSeq() throws Exception {
++        long token = ring.arm(GBOARD);
++        ring.record(GBOARD, CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", 100, 101);
++        ring.record(GBOARD, SCROLLED, "TYPE_VIEW_SCROLLED", 102, 103);
++
++        assertResult(new Object[]{2L, new Object[]{
++                new Object[]{2L, "TYPE_VIEW_SCROLLED", 102L, 103L},
++        }}, ring.await(token, 1, 0));
++    }
++
++    @Test
++    public void skipsOtherPackagesAndOtherTypes() throws Exception {
++        long token = ring.arm(GBOARD);
++        ring.record("com.android.chrome", CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", 100, 101);
++        ring.record(null, CLICKED, "TYPE_VIEW_CLICKED", 102, 103);
++        ring.record(GBOARD, NOTIFICATION, "TYPE_NOTIFICATION_STATE_CHANGED", 104, 105);
++        ring.record(GBOARD, STATE, "TYPE_WINDOW_STATE_CHANGED", 106, 107);
++
++        assertResult(new Object[]{0L, new Object[0]}, ring.await(token, 0, 0));
++        assertFalse(ring.wants("com.android.chrome", CONTENT));
++        assertFalse(ring.wants("com.android.chrome", SCROLLED));
++        assertFalse(ring.wants(null, CONTENT));
++        assertFalse(ring.wants(GBOARD, STATE));
++        assertTrue(ring.wants(GBOARD, CONTENT));
++    }
++
++    @Test
++    public void recordsWindowsChangedWhateverItsPackage() throws Exception {
++        // TYPE_WINDOWS_CHANGED is system-wide and arrives with no package name.
++        long token = ring.arm(GBOARD);
++        ring.record(null, WINDOWS, "TYPE_WINDOWS_CHANGED", 100, 101);
++        ring.record("com.android.chrome", WINDOWS, "TYPE_WINDOWS_CHANGED", 102, 103);
++
++        assertResult(new Object[]{2L, new Object[]{
++                new Object[]{1L, "TYPE_WINDOWS_CHANGED", 100L, 101L},
++                new Object[]{2L, "TYPE_WINDOWS_CHANGED", 102L, 103L},
++        }}, ring.await(token, 0, 0));
++        assertTrue(ring.wants(null, WINDOWS));
++    }
++
++    @Test
++    public void recordsNoWindowsChangedBeforeTheFirstArm() {
++        assertFalse(ring.wants(null, WINDOWS));
++    }
++
++    @Test
++    public void recordsNothingBeforeTheFirstArm() {
++        assertFalse(ring.wants(GBOARD, CONTENT));
++    }
++
++    @Test
++    public void overflowKeepsTheNewest512() throws Exception {
++        long token = ring.arm(GBOARD);
++        for (int index = 1; index <= EventRing.CAPACITY + 3; index++) {
++            ring.record(GBOARD, CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", index, index);
++        }
++
++        Object[] result = ring.await(token, 0, 0);
++        Object[] events = (Object[]) result[1];
++        assertEquals(515L, result[0]);
++        assertEquals(EventRing.CAPACITY, events.length);
++        assertArrayEquals(new Object[]{4L, "TYPE_WINDOW_CONTENT_CHANGED", 4L, 4L}, (Object[]) events[0]);
++        assertArrayEquals(new Object[]{515L, "TYPE_WINDOW_CONTENT_CHANGED", 515L, 515L},
++                (Object[]) events[EventRing.CAPACITY - 1]);
++    }
++
++    @Test
++    public void armDropsEarlierEventsAndRestartsSeq() throws Exception {
++        ring.arm(GBOARD);
++        ring.record(GBOARD, CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", 100, 101);
++        long token = ring.arm(GBOARD);
++        ring.record(GBOARD, CLICKED, "TYPE_VIEW_CLICKED", 102, 103);
++
++        assertResult(new Object[]{1L, new Object[]{
++                new Object[]{1L, "TYPE_VIEW_CLICKED", 102L, 103L},
++        }}, ring.await(token, 0, 0));
++    }
++
++    @Test
++    public void rejectsATokenFromBeforeTheLastArm() {
++        long stale = ring.arm(GBOARD);
++        long current = ring.arm(GBOARD);
++
++        assertNotEquals(stale, current);
++        IllegalStateException error = assertThrows(IllegalStateException.class, () -> ring.await(stale, 0, 0));
++        assertEquals("events token " + stale
++                + " is not armed (the server restarted or armEvents was called again)", error.getMessage());
++    }
++
++    @Test
++    public void rejectsATokenWhenNothingIsArmed() {
++        // A new ring is what a restarted server has.
++        long fromAnotherServer = new EventRing(new Random(2)).arm(GBOARD);
++
++        assertThrows(IllegalStateException.class, () -> ring.await(fromAnotherServer, 0, 0));
++    }
++
++    @Test
++    public void rejectsATokenReplacedDuringTheWait() throws Exception {
++        long token = ring.arm(GBOARD);
++        CountDownLatch waiting = new CountDownLatch(1);
++        Future<Object[]> await = executor.submit(() -> {
++            waiting.countDown();
++            return ring.await(token, 0, 10_000);
++        });
++        waiting.await();
++        Thread.sleep(50);
++        ring.arm(GBOARD);
++
++        try {
++            await.get(5, TimeUnit.SECONDS);
++            throw new AssertionError("await returned");
++        } catch (java.util.concurrent.ExecutionException error) {
++            assertTrue(error.getCause() instanceof IllegalStateException);
++        }
++    }
++
++    @Test
++    public void awaitReturnsAsSoonAsAnEventArrives() throws Exception {
++        long token = ring.arm(GBOARD);
++        CountDownLatch waiting = new CountDownLatch(1);
++        long started = System.nanoTime();
++        Future<Object[]> await = executor.submit(() -> {
++            waiting.countDown();
++            return ring.await(token, 0, 10_000);
++        });
++        waiting.await();
++        Thread.sleep(50);
++        ring.record(GBOARD, CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", 100, 101);
++
++        Object[] result = await.get(5, TimeUnit.SECONDS);
++        long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
++        assertResult(new Object[]{1L, new Object[]{
++                new Object[]{1L, "TYPE_WINDOW_CONTENT_CHANGED", 100L, 101L},
++        }}, result);
++        assertTrue("returned after " + elapsedMs + " ms", elapsedMs < 5_000);
++    }
++
++    @Test
++    public void awaitReturnsNoEventsAtTheTimeout() throws Exception {
++        long token = ring.arm(GBOARD);
++        ring.record(GBOARD, CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", 100, 101);
++        long started = System.nanoTime();
++
++        Object[] result = ring.await(token, 1, 200);
++        long elapsedMs = (System.nanoTime() - started) / 1_000_000L;
++        assertResult(new Object[]{1L, new Object[0]}, result);
++        assertTrue("returned after " + elapsedMs + " ms", elapsedMs >= 200);
++    }
++
++    @Test
++    public void awaitWaitsForAnEventWithTheLongestTimeout() throws Exception {
++        long token = ring.arm(GBOARD);
++        Future<Object[]> await = executor.submit(() -> ring.await(token, 0, Long.MAX_VALUE));
++        Thread.sleep(200);
++        assertFalse(await.isDone());
++        ring.record(GBOARD, CONTENT, "TYPE_WINDOW_CONTENT_CHANGED", 100, 101);
++
++        assertEquals(1L, await.get(5, TimeUnit.SECONDS)[0]);
++    }
++
++    @Test
++    public void tokensFitInADouble() {
++        for (int index = 0; index < 1000; index++) {
++            long token = ring.arm(GBOARD);
++            assertTrue(token > 0);
++            assertEquals(token, (long) (double) token);
++        }
++    }
++
++    private static void assertResult(Object[] expected, Object[] actual) {
++        assertEquals(2, actual.length);
++        assertEquals(expected[0], actual[0]);
++        Object[] expectedEvents = (Object[]) expected[1];
++        Object[] actualEvents = (Object[]) actual[1];
++        assertEquals(expectedEvents.length, actualEvents.length);
++        for (int index = 0; index < expectedEvents.length; index++) {
++            assertArrayEquals((Object[]) expectedEvents[index], (Object[]) actualEvents[index]);
++        }
++    }
++}
+diff --git a/settings.gradle b/settings.gradle
+index d375dd3..eb3a037 100644
+--- a/settings.gradle
++++ b/settings.gradle
+@@ -1,4 +1,3 @@
+-include ':permission'
+ include ':app'
+ include ':uiautomator2'
+ include ':uicore'
+\ No newline at end of file
