@@ -15,6 +15,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, expect, test, vi} from 'vitest'
 import {hangingLauncher} from '../process.test-support.ts'
+import {TIMED_STAGES_SECONDS} from './install-system-image.ts'
 import type {KvmAccess} from './kvm.ts'
 import {AVD, setup} from './setup.ts'
 
@@ -57,6 +58,8 @@ type Fixture = {
   outside?: boolean
   /** The SDK already holds everything `thumbjar setup` installs. */
   installed?: boolean
+  imageLicence?: boolean
+  acceptImageLicence?: boolean
   /** The `image.sysdir.1` of a `thumbjar` AVD that already exists. */
   avd?: string
 }
@@ -114,10 +117,22 @@ console.error('openjdk version "${given.java ?? '21.0.5'}" 2024-10-15')`,
     )
   }
   const tools = given.tools ?? ['sdkmanager', 'avdmanager', 'unzip']
+  if (given.imageLicence !== false) {
+    mkdirSync(join(sdk, 'licenses'), {recursive: true})
+    writeFileSync(join(sdk, 'licenses', 'android-sdk-license'), 'accepted')
+    writeFileSync(
+      join(sdk, 'licenses', 'android-sdk-arm-dbt-license'),
+      'accepted',
+    )
+  }
   if (tools.includes('sdkmanager')) {
     tool(
       'sdkmanager',
       `log('sdkmanager '+args.join(' '))
+if(args[1]==='--licenses'){
+  if(${given.acceptImageLicence === true})put(path.join(sdk,'licenses','android-sdk-arm-dbt-license'),'accepted')
+  process.exit(0)
+}
 if(args[1]!=='platform-tools'||args.length!==2)process.exit(1)
 put(path.join(sdk,'platform-tools','adb'),'adb')
 console.log('done')`,
@@ -156,13 +171,16 @@ put(path.join(image,'system.img'),'image')
 `,
     )
   }
-  vi.stubGlobal('fetch', (url: string) => {
-    const image = /(arm64-v8a|x86_64)-\d+_r(\d+)\.zip$/.exec(url)
-    if (!image) {
-      throw new Error(`Unexpected archive ${url}`)
-    }
-    return Promise.resolve(new Response(`${image[1]} ${Number(image[2])}`))
-  })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) => {
+      const image = /(arm64-v8a|x86_64)-\d+_r(\d+)\.zip$/.exec(url)
+      if (!image) {
+        throw new Error(`Unexpected archive ${url}`)
+      }
+      return Promise.resolve(new Response(`${image[1]} ${Number(image[2])}`))
+    }),
+  )
   if (given.installed) {
     mkdirSync(join(sdk, 'platform-tools'))
     writeFileSync(join(sdk, 'platform-tools', 'adb'), 'adb')
@@ -891,4 +909,77 @@ test('reports the matching image revision without downloading it', async () => {
   expect(await f.run()).toEqual(0)
   expect(fetch).not.toHaveBeenCalled()
   expect(f.stdout()).toContain(`✓ ${IMAGE} (revision 7)`)
+})
+
+test('rejects an API without a pinned image before running any tools', async () => {
+  const f = fixture()
+  expect(await f.run({api: '33'})).toBe(1)
+  expect(f.stderr()).toContain(
+    'Android API 33 has no pinned Play Store image. Use --api 34, 35 or 36.',
+  )
+  expect(f.calls()).toEqual([])
+})
+
+test('requires unzip when only the image is missing', async () => {
+  const f = fixture({installed: true, tools: ['sdkmanager', 'avdmanager']})
+  rmSync(join(f.sdk, ...IMAGE.split(';')), {recursive: true})
+  expect(await f.run()).toBe(1)
+  expect(f.stderr()).toContain('unzip is missing')
+  expect(f.calls()).toEqual(['java -version'])
+})
+
+test.each([
+  {present: true, accepts: false},
+  {present: false, accepts: true},
+  {present: false, accepts: false},
+])(
+  'checks the image licence before downloading (present: $present, accepts: $accepts)',
+  async ({present, accepts}) => {
+    const f = fixture({imageLicence: present, acceptImageLicence: accepts})
+    const fetch = vi.mocked(globalThis.fetch)
+    const status = await f.run({platform: 'darwin', arch: 'arm64'})
+    const calls = f.calls()
+    const prompt = calls.indexOf(`sdkmanager --sdk_root=${f.sdk} --licenses`)
+    if (present) {
+      expect(prompt).toBe(-1)
+    } else {
+      expect(prompt).toBeGreaterThan(-1)
+    }
+    if (present || accepts) {
+      expect(status).toBe(0)
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(calls.indexOf('unzip arm64-v8a revision 7')).toBeGreaterThan(
+        prompt,
+      )
+    } else {
+      expect(status).toBe(1)
+      expect(fetch).not.toHaveBeenCalled()
+      expect(f.stderr()).toContain('android-sdk-arm-dbt-license')
+      expect(
+        existsSync(join(f.sdk, 'licenses', 'android-sdk-arm-dbt-license')),
+      ).toBe(false)
+    }
+  },
+)
+
+test('removes interrupted image staging before downloading', async () => {
+  const f = fixture()
+  const staging = join(
+    f.sdk,
+    ...IMAGE.split(';').slice(0, -1),
+    '.thumbjar-system-image-stale',
+  )
+  mkdirSync(staging, {recursive: true})
+  writeFileSync(join(staging, 'archive.zip'), 'partial download')
+  const fetch = vi.mocked(globalThis.fetch)
+  const respond = fetch.getMockImplementation()!
+  fetch.mockImplementation((...args) => {
+    expect(existsSync(staging)).toBe(false)
+    return respond(...args)
+  })
+  expect(await f.run()).toBe(0)
+})
+
+test('budgets 3030 seconds for the timed image install stages', () => {
+  expect(TIMED_STAGES_SECONDS).toBe(3030)
 })

@@ -1,11 +1,23 @@
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import {dirname, join} from 'node:path'
-import {installArchive} from './install-archive.mjs'
+import {
+  ARCHIVE_ATTEMPTS,
+  ARCHIVE_RETRY_SECONDS,
+  installArchive,
+} from './install-archive.mjs'
 import pins from './system-image-pin.json' with {type: 'json'}
 
 type Host = keyof (typeof pins)['36']['archives']
 
-// To move a pin, use Google's sys-img2-3.xml in the archive directory for the revision, extension and size.
+// To move a pin, use Google's sys-img2-3.xml in the archive directory for the revision, extension, licence and size.
 // Stream the ZIP through SHA-256 and compare its size and SHA-1 with the repository entry before recording the pin.
 export function systemImagePin(api: string, host: Host) {
   if (!Object.hasOwn(pins, api)) {
@@ -55,20 +67,55 @@ export function registerSystemImage(
   )
 }
 
+const ARCHIVE_ATTEMPT_SECONDS = 900
+const UNPACK_SECONDS = 300
+
+export const TIMED_STAGES_SECONDS =
+  ARCHIVE_ATTEMPTS * ARCHIVE_ATTEMPT_SECONDS +
+  (ARCHIVE_ATTEMPTS - 1) * ARCHIVE_RETRY_SECONDS +
+  UNPACK_SECONDS
+
 export async function installSystemImage(
   destination: string,
   pinned: SystemImagePin,
   log: (line: string) => void,
   retrySeconds?: number,
 ): Promise<void> {
-  mkdirSync(dirname(destination), {recursive: true})
+  const parent = dirname(destination)
+  mkdirSync(parent, {recursive: true})
+  for (const entry of readdirSync(parent, {withFileTypes: true})) {
+    if (
+      !entry.isDirectory() ||
+      !entry.name.startsWith('.thumbjar-system-image-')
+    ) {
+      continue
+    }
+    const owner = /^\.thumbjar-system-image-(\d+)-/.exec(entry.name)
+    if (owner) {
+      try {
+        process.kill(Number(owner[1]), 0)
+        continue
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+          throw error
+        }
+      }
+    }
+    const staging = join(parent, entry.name)
+    const previous = join(staging, 'previous')
+    // An interruption between the two renames can leave the installed image here.
+    if (!existsSync(destination) && existsSync(previous)) {
+      renameSync(previous, destination)
+    }
+    rmSync(staging, {recursive: true, force: true})
+  }
   await installArchive({
     destination,
     label: 'Android system image',
-    stagingName: 'system-image',
+    stagingName: `system-image-${process.pid}`,
     pinned,
-    attemptSeconds: 900,
-    unpackSeconds: 300,
+    attemptSeconds: ARCHIVE_ATTEMPT_SECONDS,
+    unpackSeconds: UNPACK_SECONDS,
     ...(retrySeconds === undefined ? {} : {retrySeconds}),
     log,
     prepare(unpacked) {

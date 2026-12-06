@@ -4,4 +4,6 @@
 
 fix!: pin the Android Play Store system image
 
-Fresh Android AVDs created by `thumbjar setup` now start with a fixed Google Play system image and the Gboard version it ships with. The image download on first setup is about 1.5–1.9 GB, depending on the host and API level. Setup reuses a matching ima
+`--api` now accepts only 34, 35 and 36, the API levels with a pinned image. Setup stops with a message for any other value.
+
+Fresh Android AVDs created by `thumbjar setup` now start with a fixed Google Play system image and the Gboard version it ships with. The image download on first setup is about 1.5–1.9 GB, depending on the host and API level. Setup reuses a matching image and replaces other revisions of that image. An existing `thumbjar` AVD keeps its current Gboard. To get the pinned Gboard, delete that AVD with `avdmanager delete avd --name thumbjar` and run `thumbjar setup` again.
