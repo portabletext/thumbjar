@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds thumbjar's u2.jar: openatx/android-uiautomator-server-jar at a pinned commit with events.patch applied.
 # Usage: build.sh <output u2.jar>
-# Writes the jar and, next to it, NOTICES.txt: the licences and notices of everything in the jar (see notices.sh).
+# Writes the jar and, next to it, a copy of NOTICES.txt: the licences and notices of everything in the jar. Fails if
+# the build resolves other runtime dependencies than the ones NOTICES.txt lists.
 # Needs JDK 17 as `java` (or JAVA_HOME) and an Android SDK in ANDROID_HOME with its licences accepted. Gradle
 # downloads the rest into GRADLE_USER_HOME. The clone goes in U2_WORK_DIR (default: a new temporary directory) and
 # is deleted on exit.
@@ -19,8 +20,6 @@ BUILD_TOOLS=30.0.3
 
 # shellcheck source=checks.sh
 source "$vendor_dir/checks.sh"
-# shellcheck source=notices.sh
-source "$vendor_dir/notices.sh"
 
 [[ $# -eq 1 ]] || fail "usage: build.sh <output u2.jar>"
 output=$(realpath -m "$1")
@@ -56,9 +55,10 @@ grep -qx 'distributionUrl=https\\://services.gradle.org/distributions/gradle-7.3
   fail "the wrapper no longer fetches Gradle 7.3.3, update GRADLE_DISTRIBUTION_SHA256"
 echo "distributionSha256Sum=$GRADLE_DISTRIBUTION_SHA256" >>"$wrapper_properties"
 
-gradle_notices=$work_dir/notices
+dependencies=$work_dir/dependencies.txt
 (cd "$clone" && bash ./gradlew --no-daemon --init-script "$vendor_dir/notices.gradle" \
-  "-Pu2NoticesDir=$gradle_notices" :app:testDebugUnitTest :app:assembleDebug :app:u2Notices)
+  "-Pu2DependenciesFile=$dependencies" :app:testDebugUnitTest :app:assembleDebug :app:u2Dependencies)
+check_dependencies "$dependencies" "$vendor_dir/NOTICES.txt"
 
 results=$clone/app/build/test-results/testDebugUnitTest/TEST-com.wetest.uia2.stub.EventRingTest.xml
 [[ -f $results ]] || fail "no JUnit results for EventRingTest"
@@ -100,7 +100,6 @@ done
 
 mkdir -p "$(dirname "$output")"
 rm -f "$output" "$notices"
-write_notices "$notices" "$clone" "$gradle_notices"
-[[ -s $notices ]] || fail "wrote no $notices"
+cp "$vendor_dir/NOTICES.txt" "$notices"
 cp "$apk" "$output"
 echo "$(sha256sum "$output" | cut -d ' ' -f 1)  $(basename "$output")"

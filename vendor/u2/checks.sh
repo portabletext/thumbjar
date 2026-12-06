@@ -1,4 +1,4 @@
-# Checks build.sh runs on the built APK and upstream's u2.jar. Sourced by build.sh, and by checks.test.sh, which runs
+# Checks build.sh runs on the built APK, upstream's u2.jar and the resolved dependencies. Sourced by build.sh, and by checks.test.sh, which runs
 # them against failing readers. Each check lists or extracts into a file with a command whose status it checks on its
 # own, so a reader that fails, even after printing something, fails the check instead of passing it with what it
 # printed.
@@ -67,4 +67,25 @@ check_dex_lacks() {
   local status=0
   dex_contains "$1" "$2" || status=$?
   [[ $status -eq 1 ]] || fail "$3"
+}
+
+# check_dependencies <resolved list> <NOTICES.txt>: the build resolved the same runtime dependencies, one
+# `group:name:version` per line, as the list under "Runtime dependencies" at the end of NOTICES.txt, else fails naming
+# the added and removed ones.
+check_dependencies() {
+  local resolved committed drift
+  resolved=$(mktemp) || fail "could not create a temporary file"
+  committed=$(mktemp) || fail "could not create a temporary file"
+  LC_ALL=C sort -u "$1" >"$resolved" || fail "could not sort $1"
+  [[ -s $resolved ]] || fail "the build resolved no runtime dependencies"
+  awk 'found && /^[^ :]+:[^ :]+:[^ :]+$/ { print } /^Runtime dependencies$/ { found = 1 }' "$2" |
+    LC_ALL=C sort -u >"$committed" || fail "could not read the runtime dependencies in $2"
+  [[ -s $committed ]] || fail "$2 has no runtime dependencies listed"
+  # comm -3 prints the removed ones (only in NOTICES.txt) as they are and the added ones after a tab.
+  drift=$(LC_ALL=C comm -3 "$committed" "$resolved" | sed 's/^\t/+ /; t; s/^/- /') ||
+    fail "could not compare the runtime dependencies with $2"
+  rm -f "$resolved" "$committed"
+  [[ -z $drift ]] || fail "the runtime dependencies differ from the ones NOTICES.txt covers (+ added, - removed):
+$drift
+Check the licences and notices of what changed, update vendor/u2/NOTICES.txt and its \"Runtime dependencies\" list."
 }

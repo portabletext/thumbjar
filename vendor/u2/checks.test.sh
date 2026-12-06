@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Runs the archive checks in checks.sh against stub `unzip` and `grep` commands, including ones that fail, and
-# prints a line per case. Exits non-zero if a check passes when it should fail or the other way round.
+# Runs the checks in checks.sh against stub `unzip` and `grep` commands, including ones that fail, and against stub
+# dependency lists, and prints a line per case. Exits non-zero if a check passes when it should fail or the other way
+# round.
 # src/device/u2-jar.test.ts runs it.
 set -uo pipefail
 
@@ -52,5 +53,25 @@ expect fails 'dex lacks a string when the reader fails and prints nothing' \
 expect fails 'dex lacks a string when the reader prints it and then fails' \
   "unzip() { printf 'Lfoo;\n'; return 9; }; check_dex_lacks a 'Lfoo;' present"
 expect fails 'dex lacks a string when grep errors' "$reader; grep() { return 2; }; check_dex_lacks a 'Lbar;' present"
+
+# A NOTICES.txt whose list has `a:a:1` and `b:b:1`, and the lists a build could resolve.
+notices='notices=$(mktemp); resolved=$(mktemp)
+printf "Notices\n\n== a:a:1\n\nRuntime dependencies\n--------------------\n\nThe list.\n\nb:b:1\na:a:1\n" >"$notices"'
+
+expect passes 'dependencies the same' "$notices; printf 'a:a:1\nb:b:1\n' >\$resolved; check_dependencies \$resolved \$notices"
+expect fails 'dependencies with one added and one removed' \
+  "$notices; printf 'a:a:1\nc:c:2\n' >\$resolved; check_dependencies \$resolved \$notices"
+expect passes 'dependencies drift names what was added and removed and NOTICES.txt' "$notices
+printf 'a:a:1\nc:c:2\n' >\$resolved
+message=\$(check_dependencies \$resolved \$notices 2>&1) && exit 1
+[[ \$message == *'+ c:c:2'* && \$message == *'- b:b:1'* && \$message == *'update'*'NOTICES.txt'* ]]
+[[ \$message != *'a:a:1'* ]]"
+expect passes 'dependencies drift with only an added entry lists only that' "$notices
+printf 'a:a:1\nb:b:1\nc:c:2\n' >\$resolved
+message=\$(check_dependencies \$resolved \$notices 2>&1) && exit 1
+[[ \$(grep -c '^[+-] ' <<<\"\$message\") == 1 && \$message == *'+ c:c:2'* ]]"
+expect fails 'dependencies when the build resolved none' "$notices; : >\$resolved; check_dependencies \$resolved \$notices"
+expect fails 'dependencies when NOTICES.txt has no list' \
+  "$notices; printf 'Notices\n' >\$notices; printf 'a:a:1\n' >\$resolved; check_dependencies \$resolved \$notices"
 
 exit $((failures > 0))
