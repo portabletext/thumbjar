@@ -76,6 +76,8 @@ const device = vi.hoisted(() => {
     typedOverrides: [] as Array<string | undefined>,
     /** What one key types instead of its own character, by its label, on the attempt at that index. */
     typedByLabel: [] as Array<Record<string, string> | undefined>,
+    composeMappedSymbols: false,
+    hungProbeLabel: undefined as string | undefined,
     scratchField: undefined as
       | {text: string; composing: string; events: FakeInputEvent[]}
       | undefined,
@@ -306,7 +308,10 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
       device.taps += 1
       const tap = device.taps
       const rejected = device.rejectedTaps[device.attempt - 1] === tap
-      const hung = device.hungTaps[device.attempt - 1] === tap
+      const hung =
+        device.hungTaps[device.attempt - 1] === tap ||
+        (device.scratchField !== undefined &&
+          device.hungProbeLabel === keyLabel(xCoordinate, yCoordinate))
       device.calls.push(
         `tap ${keyLabel(xCoordinate, yCoordinate)}${rejected ? ' rejected' : ''}${hung ? ' never answered' : ''}`,
       )
@@ -663,6 +668,16 @@ function press(xCoordinate: number, yCoordinate: number): void {
     device.typedByLabel[device.attempt - 1]?.[key.label] ??
     TYPED[key.label] ??
     (key.label.length === 1 ? key.label : '')
+  if (device.composeMappedSymbols && device.layout === 'richSymbols') {
+    device.composing += typed
+    device.events.push({
+      type: 'beforeinput',
+      inputType: 'insertCompositionText',
+      data: device.composing,
+      isComposing: true,
+    })
+    return
+  }
   device.events.push({
     type: 'beforeinput',
     inputType: 'insertText',
@@ -697,6 +712,14 @@ function untilAborted(): Promise<never> {
   })
 }
 
+const fieldRect = {
+  x: 100,
+  y: 100,
+  devicePixelRatio: 1,
+  innerHeight: 800,
+  screenHeight: 800,
+}
+
 function pageReply(expression: string): unknown {
   if (expression.includes("document.createElement('iframe')")) {
     const {text, composing, events} = device
@@ -708,6 +731,9 @@ function pageReply(expression: string): unknown {
     return undefined
   }
   if (expression.includes('thumbjar-key-discovery')) {
+    if (expression.includes('getBoundingClientRect()')) {
+      return fieldRect
+    }
     if (expression.includes('.remove()')) {
       Object.assign(device, device.scratchField)
       device.scratchField = undefined
@@ -760,13 +786,7 @@ function pageReply(expression: string): unknown {
     device.dumps = 0
     device.evaluations = []
     device.calls.push(`attempt ${device.attempt}`)
-    return {
-      x: 100,
-      y: 100,
-      devicePixelRatio: 1,
-      innerHeight: 800,
-      screenHeight: 800,
-    }
+    return fieldRect
   }
   if (expression.startsWith('window.__action(')) {
     device.pageActions.push(expression)

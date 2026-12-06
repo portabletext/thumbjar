@@ -215,6 +215,12 @@ describe(unsupportedReason.name, () => {
 })
 
 describe(unsupportedNote.name, () => {
+  test('Japanese text with a key map still requires romaji for letters', () => {
+    expect(
+      unsupportedNote([{type: 'compose', text: 'か'}], 'ja', true),
+    ).toContain('pass the romaji as `letters`')
+  })
+
   test('a case Gboard drives in full has no note', () => {
     expect(
       unsupportedNote(

@@ -39,7 +39,7 @@ Calls drive the device one at a time, in the order they were made. Time spent wa
 - `{type: 'backspace', times?}` taps Delete, once by default.
 - `{type: 'page', action, args?}` awaits a page action.
 
-On the first `thumbjar run` for an emulator and Gboard version, thumbjar maps the text layouts. When a `text` step needs an unmapped character, thumbjar searches Gboard’s rich-symbol tabs and saves the keys it finds. Later runs reuse that work. If a key produces unexpected input, the step fails with “key map out of date.” Run thumbjar again to rebuild the map.
+On the first `thumbjar run` for an emulator and Gboard version, thumbjar maps the text layouts. When a `text` step needs an unmapped character, thumbjar searches Gboard’s rich-symbol tabs before typing. The search takes up to 90 seconds within the attempt and saves the keys found so far. If time runs out, the error names the missing character and the pages searched. Run thumbjar again to continue the search. If a key produces unexpected input, the step fails with “key map out of date.” Run thumbjar again to rebuild the map.
 
 A compose step's `commit` says how it ends.
 

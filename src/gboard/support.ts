@@ -97,7 +97,6 @@ function unsupportedCompose(
     return `\`text\` is ${pyRepr(text)}, not a string`
   }
   if (
-    !mapped &&
     text !== undefined &&
     keyboard === 'ja' &&
     [...text].some((character) => /\p{L}/u.test(character))

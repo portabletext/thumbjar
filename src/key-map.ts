@@ -40,6 +40,7 @@ export interface KeyboardWalkBackend {
   clear(): Promise<void>
   reset(): Promise<void>
   advance?(): Promise<boolean>
+  matchesWanted?(key: Key, character: string): boolean
 }
 
 export function pageIdentity(keys: Key[]): string {
@@ -177,6 +178,7 @@ export async function walkKeyboard(
     known?: KeyPage[]
     wanted?: string[]
     pause?: () => Promise<void>
+    savePartial?: (pages: KeyPage[], visited: string[]) => void
   } = {},
 ): Promise<Pick<KeyMap, 'pages' | 'panelComplete'>> {
   const pages = new Map<
@@ -190,12 +192,14 @@ export async function walkKeyboard(
   )
   const unvisited = new Set(pages.keys())
   const exhausted = new Set<string>()
+  const visited = new Set<string>()
   const identity = (key: Key) => JSON.stringify([key.id, key.label, key.slot])
   let taps = 0
   let views = 0
   async function read() {
     const {keys, text, name, scrollable} = await backend.read()
     const id = pageIdentity(keys)
+    visited.add(name)
     if (!text) {
       const page = pages.get(id) ?? {id, name, keys: [], pending: []}
       unvisited.delete(id)
@@ -311,7 +315,19 @@ export async function walkKeyboard(
         complete = true
         break
       }
-      const key = target.pending[0]
+      // Labels guide the probe order. Only observed text can satisfy a lookup.
+      const preferred =
+        target.pending[0]?.kind === 'cell'
+          ? target.pending.findIndex((key) =>
+              options.wanted?.some(
+                (character) =>
+                  backend.matchesWanted?.(key, character) &&
+                  !hasCharacter([...pages.values()], character),
+              ),
+            )
+          : -1
+      const index = preferred < 0 ? 0 : preferred
+      const key = target.pending[index]
       if ((!key || key.kind === 'tab') && canScroll(target)) {
         if (await backend.advance?.()) {
           if (++views > 1500) {
@@ -326,7 +342,7 @@ export async function walkKeyboard(
         continue
       }
       const effect = await classifyKey(target.id, () => tap(key))
-      target.pending.shift()
+      target.pending.splice(index, 1)
       target.keys.push({...key, ...effect})
       if (live.text) {
         await backend.clear()
@@ -336,12 +352,19 @@ export async function walkKeyboard(
         }
       }
     }
-  } finally {
     await restoreStart()
+  } catch (error) {
+    options.savePartial?.(snapshot(), [...visited])
+    await restoreStart().catch(() => {})
+    throw error
   }
   return {
-    pages: [...pages.values()].map(({id, name, keys}) => ({id, name, keys})),
+    pages: snapshot(),
     ...(options.wanted && {panelComplete: complete}),
+  }
+
+  function snapshot() {
+    return [...pages.values()].map(({id, name, keys}) => ({id, name, keys}))
   }
 
   async function restoreStart() {
