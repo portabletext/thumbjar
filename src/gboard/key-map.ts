@@ -560,46 +560,41 @@ export async function typeMappedText(
     const source = state.page
     const expected =
       next.effect === 'types' ? next.typed.replaceAll('\u00a0', ' ') : ''
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const key = await visibleKey(device, state.xml, next)
-      await tap(key, next.effect === 'types' ? next.typed : undefined)
-      for (let poll = 0; poll < 4; poll++) {
-        state = await readGrid()
-        const after = await readInput()
-        const actual = typedSince(before, after)
-        if (actual || (next.effect !== 'types' && state.page !== source)) {
-          const typed = actual.replaceAll('\u00a0', ' ')
-          if (typed !== expected) {
-            state = await readGrid()
-            // An automatic Shift can land between a stable dump and the tap.
-            const switchedCase =
-              /^[a-z]$/i.test(expected) &&
-              typed.toLowerCase() === expected.toLowerCase() &&
-              map.pages.some(({keys}) =>
-                keys.some(
-                  (other) =>
-                    other.id === next.id &&
-                    other.effect === 'types' &&
-                    other.typed === typed,
-                ),
-              )
-            if (switchedCase) {
-              throw new Error(
-                `Gboard changed Shift while typing ${JSON.stringify(expected)}.`,
-              )
-            }
+    const key = await visibleKey(device, state.xml, next)
+    await tap(key, next.effect === 'types' ? next.typed : undefined)
+    for (let poll = 0; poll < 4; poll++) {
+      state = await readGrid()
+      const after = await readInput()
+      const actual = typedSince(before, after)
+      if (actual || (next.effect !== 'types' && state.page !== source)) {
+        const typed = actual.replaceAll('\u00a0', ' ')
+        if (typed !== expected) {
+          state = await readGrid()
+          // An automatic Shift can land between a stable dump and the tap.
+          const switchedCase =
+            /^[a-z]$/i.test(expected) &&
+            typed.toLowerCase() === expected.toLowerCase() &&
+            map.pages.some(({keys}) =>
+              keys.some(
+                (other) =>
+                  other.id === next.id &&
+                  other.effect === 'types' &&
+                  other.typed === typed,
+              ),
+            )
+          if (switchedCase) {
+            throw new Error(
+              `Gboard changed Shift while typing ${JSON.stringify(expected)}.`,
+            )
           }
-          verifyTyped(expected, typed, invalidate)
-          return state.page
         }
-      }
-      if (state.page !== source) {
-        break
+        verifyTyped(expected, typed, invalidate)
+        return state.page
       }
     }
-    state = await readGrid()
-    verifyTyped(expected, '', invalidate)
-    return state.page
+    throw new Error(
+      `Gboard typed nothing for the ${JSON.stringify(next.label)} tap.`,
+    )
   }
 
   function pagesWithLivePanel(pages: KeyPage[]): KeyPage[] {

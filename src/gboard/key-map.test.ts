@@ -1,4 +1,6 @@
-import {readFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {expect, test, vi} from 'vitest'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
@@ -8,6 +10,7 @@ import {
   androidKeyboardWalk,
   keyboardGrid,
   prepareMappedText,
+  typeMappedText,
 } from './key-map.ts'
 
 vi.mock(import('../device/adb.ts'), () => ({
@@ -248,4 +251,117 @@ test('a character on no discovered page is named as missing from every page thum
       '/nonexistent',
     ),
   ).rejects.toThrow('Gboard has no key for "！" on any page thumbjar can see.')
+})
+
+test('a tap that produces no input fails once and leaves the cached map alone', async () => {
+  // Build the lowercase letters page fixtureKeyMap's first page was derived
+  // from. A lost tap is not evidence that the map is stale.
+  const upper = fixture('en-keyboard')
+  const xml = upper
+    .replaceAll(
+      /content-desc="([A-Z])"/g,
+      (_, letter: string) => `content-desc="${letter.toLowerCase()}"`,
+    )
+    .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
+  const state = {text: '', events: [] as {inputType: string; data: string}[]}
+  vi.mocked(cdpEval).mockImplementation((expression) => {
+    if (expression.includes('window.__state()')) {
+      return Promise.resolve({text: state.text, events: [...state.events]})
+    }
+    throw new Error(`Unexpected typing expression: ${expression}`)
+  })
+  const device = {
+    dumpHierarchy: () => Promise.resolve(xml),
+    click: vi.fn(() => Promise.resolve()),
+  } as unknown as Device
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-no-input-'))
+  const map = structuredClone(fixtureKeyMap)
+  const pagesBefore = map.pages.length
+  await expect(
+    typeMappedText(device, map, 'q', (key) => device.click(...key.center), out),
+  ).rejects.toThrow('Gboard typed nothing for the "q" tap.')
+  // verifyTyped would have cleared the pages and flipped panelComplete.
+  expect(device.click).toHaveBeenCalledTimes(1)
+  expect(map.pages.length).toBe(pagesBefore)
+  expect(map.panelComplete).toBe(true)
+})
+
+test('typing accepts a tap whose composition update is committed by an insertText with the same characters', async () => {
+  // Some IMEs preview a character with insertCompositionText and then commit
+  // it with insertText carrying the same data. Both events are the one tap.
+  const upper = fixture('en-keyboard')
+  const xml = upper
+    .replaceAll(
+      /content-desc="([A-Z])"/g,
+      (_, letter: string) => `content-desc="${letter.toLowerCase()}"`,
+    )
+    .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
+  const state = {text: '', events: [] as {inputType: string; data: string}[]}
+  vi.mocked(cdpEval).mockImplementation((expression) => {
+    if (expression.includes('window.__state()')) {
+      return Promise.resolve({text: state.text, events: [...state.events]})
+    }
+    throw new Error(`Unexpected typing expression: ${expression}`)
+  })
+  const device = {
+    dumpHierarchy: () => Promise.resolve(xml),
+    click: vi.fn(() => {
+      state.events.push({inputType: 'insertCompositionText', data: 'a'})
+      state.events.push({inputType: 'insertText', data: 'a'})
+      state.text = 'a'
+      return Promise.resolve()
+    }),
+  } as unknown as Device
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-composition-'))
+  await typeMappedText(
+    device,
+    structuredClone(fixtureKeyMap),
+    'a',
+    (key) => device.click(...key.center),
+    out,
+  )
+  expect(device.click).toHaveBeenCalledTimes(1)
+})
+
+test('typing accepts a tap that commits an already open composition alongside its own events', async () => {
+  // A previous character left an open composition. The next tap commits it
+  // with an insertText carrying the old data, then delivers its own events.
+  const upper = fixture('en-keyboard')
+  const xml = upper
+    .replaceAll(
+      /content-desc="([A-Z])"/g,
+      (_, letter: string) => `content-desc="${letter.toLowerCase()}"`,
+    )
+    .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
+  const state = {
+    text: 'a',
+    events: [{inputType: 'insertCompositionText', data: 'a'}] as {
+      inputType: string
+      data: string
+    }[],
+  }
+  vi.mocked(cdpEval).mockImplementation((expression) => {
+    if (expression.includes('window.__state()')) {
+      return Promise.resolve({text: state.text, events: [...state.events]})
+    }
+    throw new Error(`Unexpected typing expression: ${expression}`)
+  })
+  const device = {
+    dumpHierarchy: () => Promise.resolve(xml),
+    click: vi.fn(() => {
+      state.events.push({inputType: 'insertText', data: 'a'})
+      state.events.push({inputType: 'insertText', data: 'b'})
+      state.text = 'ab'
+      return Promise.resolve()
+    }),
+  } as unknown as Device
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-commit-'))
+  await typeMappedText(
+    device,
+    structuredClone(fixtureKeyMap),
+    'b',
+    (key) => device.click(...key.center),
+    out,
+  )
+  expect(device.click).toHaveBeenCalledTimes(1)
 })
