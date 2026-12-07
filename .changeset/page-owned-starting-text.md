@@ -28,7 +28,7 @@ await runOnDevice(context, {
 The page defines the `load` action:
 
 ```ts
-recordInput({
+connectJar({
   field,
   getText: () => field.textContent,
   actions: {

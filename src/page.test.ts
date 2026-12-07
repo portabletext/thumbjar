@@ -1,24 +1,50 @@
+import {readFileSync} from 'node:fs'
 // @vitest-environment jsdom
-import {afterEach, describe, expect, test, vi} from 'vitest'
-import {recordInput} from './page.ts'
+import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
+import type {Bridge} from './bridge.ts'
+
+// A page loads `thumbjar/page` once, so each test loads its own, with an empty event log.
+let page: typeof import('./page.ts')
+let connectJar: typeof import('./page.ts').connectJar
+let disconnects: Array<() => void> = []
+
+beforeEach(async () => {
+  vi.resetModules()
+  page = await import('./page.ts')
+  connectJar = page.connectJar
+})
 
 afterEach(() => {
   vi.useRealTimers()
+  for (const disconnect of disconnects) {
+    disconnect()
+  }
+  disconnects = []
 })
 
-describe(recordInput.name, () => {
+function connect(options: Parameters<typeof page.connectJar>[0]): () => void {
+  const disconnect = connectJar(options)
+  disconnects.push(disconnect)
+  return disconnect
+}
+
+function jar(): Bridge {
+  return (window as {__thumbjar?: Bridge}).__thumbjar!
+}
+
+describe('connectJar', () => {
   test('reads the optional state on each call', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
     let value = 'foo'
-    recordInput({getText: () => field.value, field, getState: () => ({value})})
-    expect(window.__state()).toEqual({
+    connect({getText: () => field.value, field, getState: () => ({value})})
+    expect(jar().state()).toEqual({
       text: 'foo',
       events: [],
       state: {value: 'foo'},
     })
     value = 'bar'
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: 'foo',
       events: [],
       state: {value: 'bar'},
@@ -28,45 +54,34 @@ describe(recordInput.name, () => {
   test('propagates an exception from the state hook', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({
+    connect({
       getText: () => field.value,
       field,
       getState: () => {
         throw new Error('getState failed')
       },
     })
-    expect(() => window.__state()).toThrow(new Error('getState failed'))
+    expect(() => jar().state()).toThrow(new Error('getState failed'))
   })
 
-  test('includes null state in document mode', () => {
-    document.body.innerHTML = '<div contenteditable="true">foo</div>'
-    recordInput({getText: () => 'foo', getState: () => null})
-    expect(window.__state()).toEqual({
-      text: 'foo',
-      dom: 'foo',
-      events: [],
-      state: null,
-    })
-  })
-
-  test('reports backward textarea selection through `__selection` in document mode', () => {
+  test('reports backward textarea selection through the bridge', () => {
     document.body.innerHTML = '<textarea>foo😀bar</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     field.setSelectionRange(1, 5, 'backward')
 
-    expect(window.__selection()).toEqual({
+    expect(jar().selection()).toEqual({
       text: 'foo😀bar',
       anchor: 5,
       focus: 1,
     })
   })
 
-  test('reports contenteditable selection across children through `__selection` in document mode', () => {
+  test('reports contenteditable selection across children through the bridge', () => {
     document.body.innerHTML =
       '<div contenteditable="true"><span>foo😀</span><span>bar</span></div>'
     const field = document.querySelector('div')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     window
       .getSelection()!
       .setBaseAndExtent(
@@ -76,89 +91,37 @@ describe(recordInput.name, () => {
         1,
       )
 
-    expect(window.__selection()).toEqual({
+    expect(jar().selection()).toEqual({
       text: 'foo😀bar',
       anchor: 7,
       focus: 1,
     })
   })
 
-  test('reports null through `__selection` for selection outside the field in document mode', () => {
+  test('reports null through the bridge for selection outside the field', () => {
     document.body.innerHTML = '<div contenteditable="true">foo</div><p>bar</p>'
+    const field = document.querySelector('div')!
     const outside = document.querySelector('p')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     window
       .getSelection()!
       .setBaseAndExtent(outside.firstChild!, 0, outside.firstChild!, 3)
 
-    expect(window.__selection()).toEqual(null)
-  })
-
-  test('reports backward textarea selection through `__selection` in field mode', () => {
-    document.body.innerHTML = '<textarea>foo😀bar</textarea>'
-    const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
-    field.setSelectionRange(1, 5, 'backward')
-
-    expect(window.__selection()).toEqual({
-      text: 'foo😀bar',
-      anchor: 5,
-      focus: 1,
-    })
-  })
-
-  test('reports contenteditable selection across children through `__selection` in field mode', () => {
-    document.body.innerHTML =
-      '<div contenteditable="true"><span>foo😀</span><span>bar</span></div>'
-    const field = document.querySelector('div')!
-    recordInput({getText: () => null, field})
-    window
-      .getSelection()!
-      .setBaseAndExtent(
-        field.lastChild!.firstChild!,
-        2,
-        field.firstChild!.firstChild!,
-        1,
-      )
-
-    expect(window.__selection()).toEqual({
-      text: 'foo😀bar',
-      anchor: 7,
-      focus: 1,
-    })
-  })
-
-  test('reports null through `__selection` for selection outside the field in field mode', () => {
-    document.body.innerHTML = '<div contenteditable="true">foo</div><p>bar</p>'
-    const field = document.querySelector('div')!
-    const outside = document.querySelector('p')!
-    recordInput({getText: () => null, field})
-    window
-      .getSelection()!
-      .setBaseAndExtent(outside.firstChild!, 0, outside.firstChild!, 3)
-
-    expect(window.__selection()).toEqual(null)
-  })
-
-  test('reports null through `__selection` without a field', () => {
-    document.body.innerHTML = ''
-    recordInput({getText: () => null})
-
-    expect(window.__selection()).toEqual(null)
+    expect(jar().selection()).toEqual(null)
   })
 
   test('records the value of a textarea the page names', () => {
     document.body.innerHTML =
       '<div contenteditable="true"></div><textarea></textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => field.value, field})
+    connect({getText: () => field.value, field})
 
     field.value = 'foo'
     field.dispatchEvent(
       new InputEvent('input', {inputType: 'insertText', data: 'foo'}),
     )
 
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: 'foo',
       events: [
         {
@@ -177,14 +140,14 @@ describe(recordInput.name, () => {
   test('records the value of a text input the page names', () => {
     document.body.innerHTML = '<input type="text" />'
     const field = document.querySelector('input')!
-    recordInput({getText: () => field.value, field})
+    connect({getText: () => field.value, field})
 
     field.value = 'bar'
     field.dispatchEvent(
       new InputEvent('input', {inputType: 'insertText', data: 'bar'}),
     )
 
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: 'bar',
       events: [
         {
@@ -200,35 +163,16 @@ describe(recordInput.name, () => {
     })
   })
 
-  test('reports the value of the first textarea as `dom` when the page names no field', () => {
-    document.body.innerHTML =
-      '<textarea>foo</textarea><div contenteditable="true">bar</div>'
-    recordInput({getText: () => null})
-
-    expect(window.__state()).toEqual({text: null, dom: 'foo', events: []})
-  })
-
-  test.for(['checkbox', 'hidden', 'button'])(
-    'skips an input of type %s for `dom` when the page names no field',
-    (type) => {
-      document.body.innerHTML = `<input type="${type}" value="bar" /><textarea>foo</textarea>`
-      recordInput({getText: () => null})
-
-      expect(window.__state()).toEqual({text: null, dom: 'foo', events: []})
-    },
-  )
-
-  test('records backward textarea selection in document mode', () => {
+  test('records backward textarea selection', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     field.setSelectionRange(1, 3, 'backward')
     field.dispatchEvent(
       new CompositionEvent('compositionupdate', {data: 'bar'}),
     )
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
-      dom: 'foo',
       events: [
         {
           type: 'compositionupdate',
@@ -241,19 +185,18 @@ describe(recordInput.name, () => {
     })
   })
 
-  test('records backward contenteditable selection in document mode', () => {
+  test('records backward contenteditable selection', () => {
     document.body.innerHTML = '<div contenteditable="true">foo</div>'
     const field = document.querySelector('div')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     window
       .getSelection()!
       .setBaseAndExtent(field.firstChild!, 3, field.firstChild!, 1)
     field.dispatchEvent(
       new CompositionEvent('compositionupdate', {data: 'bar'}),
     )
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
-      dom: 'foo',
       events: [
         {
           type: 'compositionupdate',
@@ -266,10 +209,10 @@ describe(recordInput.name, () => {
     })
   })
 
-  test('records isComposing in document mode', () => {
+  test('records isComposing', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     field.setSelectionRange(1, 1)
     field.dispatchEvent(
       new InputEvent('beforeinput', {
@@ -278,9 +221,8 @@ describe(recordInput.name, () => {
         isComposing: true,
       }),
     )
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
-      dom: 'foo',
       events: [
         {
           type: 'beforeinput',
@@ -295,10 +237,10 @@ describe(recordInput.name, () => {
     })
   })
 
-  test('records cancelable in document mode', () => {
+  test('records cancelable', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     field.setSelectionRange(1, 1)
     field.dispatchEvent(
       new InputEvent('beforeinput', {
@@ -307,9 +249,8 @@ describe(recordInput.name, () => {
         cancelable: true,
       }),
     )
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
-      dom: 'foo',
       events: [
         {
           type: 'beforeinput',
@@ -324,10 +265,10 @@ describe(recordInput.name, () => {
     })
   })
 
-  test('reads target ranges during dispatch in document mode', () => {
+  test('reads target ranges during dispatch', () => {
     document.body.innerHTML = '<div contenteditable="true">foo</div><p>bar</p>'
     const field = document.querySelector('div')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     window.getSelection()!.removeAllRanges()
     const event = new InputEvent('beforeinput', {
       inputType: 'deleteContentBackward',
@@ -349,196 +290,7 @@ describe(recordInput.name, () => {
       ],
     })
     field.dispatchEvent(event)
-    expect(window.__state()).toEqual({
-      text: null,
-      dom: 'foo',
-      events: [
-        {
-          type: 'beforeinput',
-          inputType: 'deleteContentBackward',
-          data: null,
-          text: 'foo',
-          selection: null,
-          isComposing: false,
-          cancelable: false,
-          targetRanges: [{start: 1, end: 3}, null],
-        },
-      ],
-    })
-  })
-  test('reads defaultPrevented after later handlers in document mode', () => {
-    vi.useFakeTimers()
-    document.body.innerHTML = '<textarea>foo</textarea><pre id="log"></pre>'
-    const field = document.querySelector('textarea')!
-    recordInput({getText: () => null})
-    field.setSelectionRange(0, 0)
-    field.addEventListener('beforeinput', (event) => event.preventDefault())
-    field.dispatchEvent(new InputEvent('beforeinput', {cancelable: true}))
-    expect(window.__state()).toEqual({
-      text: null,
-      dom: 'foo',
-      events: [
-        {
-          type: 'beforeinput',
-          inputType: '',
-          data: null,
-          text: 'foo',
-          selection: {anchor: 0, focus: 0},
-          isComposing: false,
-          cancelable: true,
-        },
-      ],
-    })
-    vi.advanceTimersByTime(0)
-    expect(window.__state()).toEqual({
-      text: null,
-      dom: 'foo',
-      events: [
-        {
-          type: 'beforeinput',
-          inputType: '',
-          data: null,
-          text: 'foo',
-          selection: {anchor: 0, focus: 0},
-          isComposing: false,
-          cancelable: true,
-          defaultPrevented: true,
-        },
-      ],
-    })
-    expect(document.getElementById('log')!.textContent).toEqual(
-      '{"type":"beforeinput","inputType":"","data":null,"text":"foo","selection":{"anchor":0,"focus":0},"isComposing":false,"cancelable":true,"defaultPrevented":true}',
-    )
-  })
-
-  test('records backward textarea selection in field mode', () => {
-    document.body.innerHTML = '<textarea>foo</textarea>'
-    const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
-    field.setSelectionRange(1, 3, 'backward')
-    field.dispatchEvent(
-      new CompositionEvent('compositionupdate', {data: 'bar'}),
-    )
-    expect(window.__state()).toEqual({
-      text: null,
-      events: [
-        {
-          type: 'compositionupdate',
-          inputType: undefined,
-          data: 'bar',
-          text: 'foo',
-          selection: {anchor: 3, focus: 1},
-        },
-      ],
-    })
-  })
-
-  test('records backward contenteditable selection in field mode', () => {
-    document.body.innerHTML = '<div contenteditable="true">foo</div>'
-    const field = document.querySelector('div')!
-    recordInput({getText: () => null, field})
-    window
-      .getSelection()!
-      .setBaseAndExtent(field.firstChild!, 3, field.firstChild!, 1)
-    field.dispatchEvent(
-      new CompositionEvent('compositionupdate', {data: 'bar'}),
-    )
-    expect(window.__state()).toEqual({
-      text: null,
-      events: [
-        {
-          type: 'compositionupdate',
-          inputType: undefined,
-          data: 'bar',
-          text: 'foo',
-          selection: {anchor: 3, focus: 1},
-        },
-      ],
-    })
-  })
-
-  test('records isComposing in field mode', () => {
-    document.body.innerHTML = '<textarea>foo</textarea>'
-    const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
-    field.setSelectionRange(1, 1)
-    field.dispatchEvent(
-      new InputEvent('beforeinput', {
-        inputType: 'insertText',
-        data: 'bar',
-        isComposing: true,
-      }),
-    )
-    expect(window.__state()).toEqual({
-      text: null,
-      events: [
-        {
-          type: 'beforeinput',
-          inputType: 'insertText',
-          data: 'bar',
-          text: 'foo',
-          selection: {anchor: 1, focus: 1},
-          isComposing: true,
-          cancelable: false,
-        },
-      ],
-    })
-  })
-
-  test('records cancelable in field mode', () => {
-    document.body.innerHTML = '<textarea>foo</textarea>'
-    const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
-    field.setSelectionRange(1, 1)
-    field.dispatchEvent(
-      new InputEvent('beforeinput', {
-        inputType: 'insertText',
-        data: 'bar',
-        cancelable: true,
-      }),
-    )
-    expect(window.__state()).toEqual({
-      text: null,
-      events: [
-        {
-          type: 'beforeinput',
-          inputType: 'insertText',
-          data: 'bar',
-          text: 'foo',
-          selection: {anchor: 1, focus: 1},
-          isComposing: false,
-          cancelable: true,
-        },
-      ],
-    })
-  })
-
-  test('reads target ranges during dispatch in field mode', () => {
-    document.body.innerHTML = '<div contenteditable="true">foo</div><p>bar</p>'
-    const field = document.querySelector('div')!
-    recordInput({getText: () => null, field})
-    window.getSelection()!.removeAllRanges()
-    const event = new InputEvent('beforeinput', {
-      inputType: 'deleteContentBackward',
-    })
-    Object.defineProperty(event, 'getTargetRanges', {
-      value: () => [
-        new StaticRange({
-          startContainer: field.firstChild!,
-          startOffset: 1,
-          endContainer: field.firstChild!,
-          endOffset: 3,
-        }),
-        new StaticRange({
-          startContainer: document.querySelector('p')!.firstChild!,
-          startOffset: 0,
-          endContainer: field.firstChild!,
-          endOffset: 1,
-        }),
-      ],
-    })
-    field.dispatchEvent(event)
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -554,15 +306,15 @@ describe(recordInput.name, () => {
       ],
     })
   })
-  test('reads defaultPrevented after later handlers in field mode', () => {
+  test('reads defaultPrevented after later handlers', () => {
     vi.useFakeTimers()
-    document.body.innerHTML = '<textarea>foo</textarea><pre id="log"></pre>'
+    document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
+    connect({getText: () => null, field})
     field.setSelectionRange(0, 0)
     field.addEventListener('beforeinput', (event) => event.preventDefault())
     field.dispatchEvent(new InputEvent('beforeinput', {cancelable: true}))
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -577,7 +329,7 @@ describe(recordInput.name, () => {
       ],
     })
     vi.advanceTimersByTime(0)
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -592,44 +344,12 @@ describe(recordInput.name, () => {
         },
       ],
     })
-    expect(document.getElementById('log')!.textContent).toEqual(
-      '{"type":"beforeinput","inputType":"","data":null,"text":"foo","selection":{"anchor":0,"focus":0},"isComposing":false,"cancelable":true,"defaultPrevented":true}',
-    )
   })
 
-  test('resolves document text at event time and records null without a field', () => {
-    document.body.innerHTML = ''
-    recordInput({getText: () => null})
-    document.dispatchEvent(new CompositionEvent('compositionstart', {data: ''}))
-    document.body.innerHTML = '<textarea>foo</textarea>'
-    document.dispatchEvent(
-      new CompositionEvent('compositionupdate', {data: 'bar'}),
-    )
-    expect(window.__state()).toEqual({
-      text: null,
-      dom: 'foo',
-      events: [
-        {
-          type: 'compositionstart',
-          inputType: undefined,
-          data: '',
-          text: null,
-          selection: null,
-        },
-        {
-          type: 'compositionupdate',
-          inputType: undefined,
-          data: 'bar',
-          text: 'foo',
-          selection: {anchor: 0, focus: 0},
-        },
-      ],
-    })
-  })
   test('records null for a throwing getter and preserves the event', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
+    connect({getText: () => null, field})
     const event = new InputEvent('input')
     Object.defineProperty(event, 'isComposing', {
       get() {
@@ -638,7 +358,7 @@ describe(recordInput.name, () => {
     })
     Object.defineProperty(event, 'getTargetRanges', {value: () => []})
     field.dispatchEvent(event)
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -659,7 +379,7 @@ describe(recordInput.name, () => {
     document.body.innerHTML =
       '<div contenteditable="true"><span>😀</span><span>foo</span></div>'
     const field = document.querySelector('div')!
-    recordInput({getText: () => null, field})
+    connect({getText: () => null, field})
     window
       .getSelection()!
       .setBaseAndExtent(
@@ -669,7 +389,7 @@ describe(recordInput.name, () => {
         0,
       )
     field.dispatchEvent(new CompositionEvent('compositionend', {data: 'foo'}))
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -686,7 +406,7 @@ describe(recordInput.name, () => {
   test('records null when the selection leaves the field', () => {
     document.body.innerHTML = '<div contenteditable="true">foo</div><p>bar</p>'
     const field = document.querySelector('div')!
-    recordInput({getText: () => null, field})
+    connect({getText: () => null, field})
     window
       .getSelection()!
       .setBaseAndExtent(
@@ -696,7 +416,7 @@ describe(recordInput.name, () => {
         2,
       )
     field.dispatchEvent(new CompositionEvent('compositionend', {data: 'foo'}))
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -714,7 +434,7 @@ describe(recordInput.name, () => {
     vi.useFakeTimers()
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
+    connect({getText: () => null, field})
     Object.defineProperty(field, 'value', {
       get() {
         throw new Error('foo')
@@ -742,7 +462,7 @@ describe(recordInput.name, () => {
       },
     })
     field.dispatchEvent(event)
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -758,7 +478,7 @@ describe(recordInput.name, () => {
       ],
     })
     vi.advanceTimersByTime(0)
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -776,38 +496,14 @@ describe(recordInput.name, () => {
     })
   })
 
-  test('omits targetRanges when unavailable in document mode', () => {
+  test('omits targetRanges when unavailable', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
-    recordInput({getText: () => null})
+    connect({getText: () => null, field})
     const event = new InputEvent('input')
     Object.defineProperty(event, 'getTargetRanges', {value: undefined})
     field.dispatchEvent(event)
-    expect(window.__state()).toEqual({
-      text: null,
-      dom: 'foo',
-      events: [
-        {
-          type: 'input',
-          inputType: '',
-          data: null,
-          text: 'foo',
-          selection: {anchor: 0, focus: 0},
-          isComposing: false,
-          cancelable: false,
-        },
-      ],
-    })
-  })
-
-  test('omits targetRanges when unavailable in field mode', () => {
-    document.body.innerHTML = '<textarea>foo</textarea>'
-    const field = document.querySelector('textarea')!
-    recordInput({getText: () => null, field})
-    const event = new InputEvent('input')
-    Object.defineProperty(event, 'getTargetRanges', {value: undefined})
-    field.dispatchEvent(event)
-    expect(window.__state()).toEqual({
+    expect(jar().state()).toEqual({
       text: null,
       events: [
         {
@@ -825,9 +521,11 @@ describe(recordInput.name, () => {
 })
 
 test('awaits a named page action and rejects inherited action names', async () => {
-  document.body.innerHTML = ''
+  document.body.innerHTML = '<textarea></textarea>'
+  const field = document.querySelector('textarea')!
   let value = 'foo'
-  recordInput({
+  connect({
+    field,
     getText: () => value,
     getState: () => value,
     actions: {
@@ -837,14 +535,13 @@ test('awaits a named page action and rejects inherited action names', async () =
       },
     },
   })
-  await window.__action('replace', 'bar')
-  expect(window.__state()).toEqual({
+  await jar().action('replace', 'bar')
+  expect(jar().state()).toEqual({
     text: 'bar',
-    dom: undefined,
     events: [],
     state: 'bar',
   })
-  await expect(window.__action('toString')).rejects.toThrow(
+  await expect(jar().action('toString')).rejects.toThrow(
     'Unknown page action: toString',
   )
 })
@@ -853,7 +550,7 @@ test("awaits the page's own load action, which sets the starting text, with the 
   document.body.innerHTML = '<textarea></textarea>'
   const field = document.querySelector('textarea')!
   const received: unknown[] = []
-  recordInput({
+  connect({
     getText: () => field.value,
     field,
     actions: {
@@ -864,14 +561,129 @@ test("awaits the page's own load action, which sets the starting text, with the 
       },
     },
   })
-  await window.__action('load', 'x7')
-  expect(window.__state()).toEqual({text: 'x7', events: []})
-  await window.__action('load', null)
+  await jar().action('load', 'x7')
+  expect(jar().state()).toEqual({text: 'x7', events: []})
+  await jar().action('load', null)
+  await jar().action('load')
   expect({received, text: field.value}).toEqual({
-    received: ['x7', null],
+    received: ['x7', null, null],
     text: '',
   })
-  await expect(window.__action('reset', null)).rejects.toThrow(
+  await expect(jar().action('reset', null)).rejects.toThrow(
     'Unknown page action: reset',
   )
+})
+
+test('reports the field the page passed', () => {
+  document.body.innerHTML =
+    '<textarea></textarea><div contenteditable="true"></div>'
+  const field = document.querySelector('div')!
+  connect({field, getText: () => field.textContent})
+  expect(jar().field()).toBe(field)
+})
+
+test('throws when the page connects again while connected', () => {
+  document.body.innerHTML = '<textarea></textarea>'
+  const field = document.querySelector('textarea')!
+  connect({field, getText: () => field.value})
+  expect(() => connectJar({field, getText: () => field.value})).toThrow(
+    new Error('this page is already connected to the jar'),
+  )
+})
+
+test('disconnect removes the bridge and every listener, and the page can connect again', () => {
+  document.body.innerHTML = '<textarea></textarea>'
+  const field = document.querySelector('textarea')!
+  const add = vi.spyOn(field, 'addEventListener')
+  const remove = vi.spyOn(field, 'removeEventListener')
+  const disconnect = connectJar({field, getText: () => field.value})
+  const bridge = jar()
+  disconnect()
+  field.dispatchEvent(new InputEvent('input', {inputType: 'insertText'}))
+
+  expect({
+    bridge: '__thumbjar' in window,
+    added: add.mock.calls.length,
+    removed: remove.mock.calls,
+    events: bridge.state().events,
+  }).toEqual({
+    bridge: false,
+    added: 5,
+    removed: add.mock.calls,
+    events: [],
+  })
+  connect({field, getText: () => field.value})
+  expect(jar().state()).toEqual({text: '', events: []})
+})
+
+test('events recorded before a disconnect stay in the log after the page connects again, in order', () => {
+  document.body.innerHTML = '<textarea id="old"></textarea>'
+  const old = document.querySelector('textarea')!
+  const disconnect = connectJar({field: old, getText: () => old.value})
+  old.value = 'a'
+  old.dispatchEvent(
+    new InputEvent('input', {inputType: 'insertText', data: 'a'}),
+  )
+  disconnect()
+  document.body.innerHTML = '<textarea id="new">a</textarea>'
+  const field = document.querySelector('textarea')!
+  connect({field, getText: () => field.value})
+  field.value = 'ab'
+  field.dispatchEvent(
+    new InputEvent('input', {inputType: 'insertText', data: 'b'}),
+  )
+
+  expect(
+    jar()
+      .state()
+      .events.map((event) => (event as {data: unknown}).data),
+  ).toEqual(['a', 'b'])
+})
+
+test('a remount inside a page action keeps the events the action caused on both fields', async () => {
+  document.body.innerHTML = '<textarea></textarea>'
+  let field = document.querySelector('textarea')!
+  let disconnect: () => void
+  const options = (): Parameters<typeof page.connectJar>[0] => ({
+    field,
+    getText: () => field.value,
+    actions: {
+      remount: async () => {
+        field.dispatchEvent(
+          new InputEvent('input', {inputType: 'insertText', data: 'old'}),
+        )
+        disconnect()
+        await Promise.resolve()
+        field = document.createElement('textarea')
+        document.body.replaceChildren(field)
+        disconnect = connectJar(options())
+        disconnects.push(disconnect)
+        field.dispatchEvent(
+          new InputEvent('input', {inputType: 'insertText', data: 'new'}),
+        )
+      },
+    },
+  })
+  disconnect = connectJar(options())
+  await jar().action('remount', null)
+
+  expect(
+    jar()
+      .state()
+      .events.map((event) => (event as {data: unknown}).data),
+  ).toEqual(['old', 'new'])
+})
+
+test('exports connectJar and nothing else', () => {
+  expect(Object.keys(page)).toEqual(['connectJar'])
+})
+
+test('keeps the bridge out of the built public types', () => {
+  // Vitest runs from the package root, and jsdom gives this module no file URL.
+  const types = readFileSync('dist/page.d.ts', 'utf8')
+  expect({
+    window: /\bWindow\b/.test(types),
+    global: types.includes('declare global'),
+    bridge: types.includes('__thumbjar'),
+  }).toEqual({window: false, global: false, bridge: false})
 })

@@ -3,6 +3,7 @@ import {vi} from 'vitest'
 import {PageExceptionError} from '../../device/cdp.ts'
 import {sleep} from '../../device/util.ts'
 import {FIELD_FOCUSED, FIELD_RECT} from '../../gboard/field.ts'
+import {FIELD_BOUNDARY} from '../../gboard/typing.ts'
 
 /**
  * How one attempt fails: the device rejects its `rejectedTap`th tap, the field's being the first, or
@@ -118,14 +119,8 @@ function pageReply(expression: string): unknown {
   if (expression === 'document.readyState') {
     return 'complete'
   }
-  if (expression === 'typeof window.__state') {
-    return 'function'
-  }
-  if (
-    expression ===
-    "typeof window.__field === 'function' && window.__field() !== null"
-  ) {
-    return true
+  if (expression === 'typeof window.__thumbjar') {
+    return 'object'
   }
   if (expression === 'location.href') {
     return 'http://localhost:8765/editor.html'
@@ -145,7 +140,7 @@ function pageReply(expression: string): unknown {
       screenHeight: 800,
     }
   }
-  if (expression.startsWith('({state: window.__state()')) {
+  if (expression === FIELD_BOUNDARY) {
     page.boundaries += 1
     const fault = page.faults[page.attempt - 1]
     if (page.boundaries === fault?.failingBoundary) {
@@ -158,7 +153,7 @@ function pageReply(expression: string): unknown {
       }
       throw fault.boundaryError === 'page'
         ? new PageExceptionError(
-            'Uncaught in `window.__state()`: Error: getSnapshot failed',
+            'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
           )
         : new Error(`boundary ${page.boundaries} could not be read`)
     }

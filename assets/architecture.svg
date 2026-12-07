@@ -24,7 +24,7 @@
   <text x="1480" y="614" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="30" fill="#6b6b6b" text-anchor="middle">the real app</text>
   <rect x="1240" y="720" width="480" height="110" rx="12" fill="#ffffff" stroke="#171717" stroke-width="2"/>
   <text x="1480" y="770" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="40" fill="#171717" font-weight="700" text-anchor="middle">Chrome</text>
-  <text x="1480" y="810" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="28" fill="#6b6b6b" text-anchor="middle">your page + recordInput</text>
+  <text x="1480" y="810" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="28" fill="#6b6b6b" text-anchor="middle">your page + connectJar</text>
   <line x1="1480" y1="450" x2="1480" y2="514" fill="none" stroke="#d97706" stroke-width="4" marker-end="url(#acc)"/>
   <line x1="1480" y1="630" x2="1480" y2="714" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
   <text x="1502" y="663" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">input and</text>
@@ -54,7 +54,7 @@
   <text x="1480" y="1274" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="30" fill="#6b6b6b" text-anchor="middle">the real keyboard</text>
   <rect x="1240" y="1380" width="480" height="110" rx="12" fill="#ffffff" stroke="#171717" stroke-width="2"/>
   <text x="1480" y="1430" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="40" fill="#171717" font-weight="700" text-anchor="middle">Safari</text>
-  <text x="1480" y="1470" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="28" fill="#6b6b6b" text-anchor="middle">your page + recordInput</text>
+  <text x="1480" y="1470" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="28" fill="#6b6b6b" text-anchor="middle">your page + connectJar</text>
   <line x1="1480" y1="1110" x2="1480" y2="1174" fill="none" stroke="#d97706" stroke-width="4" marker-end="url(#acc)"/>
   <line x1="1480" y1="1290" x2="1480" y2="1374" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
   <text x="1502" y="1323" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">input and</text>

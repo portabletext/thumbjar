@@ -15,11 +15,12 @@ import {
 import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, type Device} from '../device/u2.ts'
-import {recordInput} from '../page.ts'
-import type {ResolvedRunOptions} from '../steps.ts'
+import {connectJar} from '../page.ts'
+import type {PageEvent, ResolvedRunOptions} from '../steps.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {packageKeys, packageNodes} from './hierarchy.ts'
 import {
+  FIELD_BOUNDARY,
   graphemeOffset,
   isJapanese,
   keyboardState,
@@ -27,6 +28,7 @@ import {
   openInChrome,
   roleKey,
   runInChrome,
+  type AttemptHooks,
   shifted,
   unexpectedDigit,
   withStepRecords,
@@ -36,6 +38,7 @@ const FIELD_EXPRESSIONS = new Map([
   [FIELD_RECT, 'FIELD_RECT'],
   [FOCUS_FIELD, 'FOCUS_FIELD'],
   [FIELD_FOCUSED, 'FIELD_FOCUSED'],
+  [FIELD_BOUNDARY, 'FIELD_BOUNDARY'],
 ])
 
 const fake = vi.hoisted(() => ({
@@ -355,16 +358,14 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'open',
         'cdp document.readyState',
-        'cdp typeof window.__state',
+        'cdp typeof window.__thumbjar',
         'sleep 1',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp FIELD_RECT',
         'tap 110,60',
       ],
@@ -387,8 +388,7 @@ describe(runInChrome.name, () => {
       'sleep 4',
       "phase foreground: {'package': 'com.android.chrome', 'activity': 'Main', 'pid': 1}",
       'cdp document.readyState',
-      'cdp typeof window.__state',
-      "cdp typeof window.__field === 'function' && window.__field() !== null",
+      'cdp typeof window.__thumbjar',
       'cdp location.href',
       'phase page loaded: https://example.test/textarea.html',
       "phase before field lookup: {'package': 'com.android.chrome', 'activity': 'Main', 'pid': 1}",
@@ -425,12 +425,11 @@ describe(runInChrome.name, () => {
         'sleep 4',
         ...Array.from({length: 19}, () => [
           'cdp document.readyState',
-          'cdp typeof window.__state',
+          'cdp typeof window.__thumbjar',
           'sleep 1',
         ]).flat(),
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'cdp FIELD_RECT',
         'tap 110,60',
@@ -438,7 +437,7 @@ describe(runInChrome.name, () => {
     )
   })
 
-  test('a page whose field renders after `recordInput` is tapped once the field is in the document', async () => {
+  test('a page that connects late is tapped once it has connected', async () => {
     fake.foreground = 'com.android.chrome'
     fake.opened = () => loadLateFieldPage(2)
 
@@ -451,16 +450,13 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'sleep 1',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'sleep 1',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'cdp FIELD_RECT',
         'tap 110,60',
@@ -468,15 +464,13 @@ describe(runInChrome.name, () => {
     )
   })
 
-  test('a page whose field never renders fails after twenty checks, naming the field it lacks', async () => {
+  test('a page that never connects fails after twenty checks, naming `connectJar`', async () => {
     fake.foreground = 'com.android.chrome'
     fake.opened = () => loadLateFieldPage(Infinity)
 
-    await expect(
-      runInChrome('no-field', options, connectDevice),
-    ).rejects.toThrow(
+    await expect(runInChrome('never', options, connectDevice)).rejects.toThrow(
       new Error(
-        'page never rendered its field: `window.__field()` found no `textarea`, text `input` or `[contenteditable]`',
+        "the page never called `connectJar` from 'thumbjar/page', so the jar has no field to type into",
       ),
     )
 
@@ -486,15 +480,14 @@ describe(runInChrome.name, () => {
         'sleep 4',
         ...Array.from({length: 20}, () => [
           'cdp document.readyState',
-          'cdp typeof window.__state',
-          "cdp typeof window.__field === 'function' && window.__field() !== null",
+          'cdp typeof window.__thumbjar',
           'sleep 1',
         ]).flat(),
       ],
     )
   })
 
-  test('a navigation after the page was ready leaves the tap rect waiting for the new document to render its field', async () => {
+  test('a navigation after the page was ready leaves the tap rect waiting for the new document to connect', async () => {
     fake.foreground = 'com.android.chrome'
     fake.opened = () => loadNamedTextareaPage()
     let navigated = false
@@ -514,8 +507,7 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'cdp FIELD_RECT',
         'sleep 1',
@@ -527,7 +519,7 @@ describe(runInChrome.name, () => {
     )
   })
 
-  test('a navigation after the reopened page was ready leaves the tap rect waiting for the new document to render its field', async () => {
+  test('a navigation after the reopened page was ready leaves the tap rect waiting for the new document to connect', async () => {
     fake.foreground = 'com.google.android.apps.nexuslauncher'
     fake.opened = (opens) => {
       loadNamedTextareaPage()
@@ -552,16 +544,14 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'open',
         'cdp document.readyState',
-        'cdp typeof window.__state',
+        'cdp typeof window.__thumbjar',
         'sleep 1',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp FIELD_RECT',
         'sleep 1',
         'cdp FIELD_RECT',
@@ -572,12 +562,12 @@ describe(runInChrome.name, () => {
     )
   })
 
-  test('an unnamed field removed after the page was ready is tapped once it is back in the document', async () => {
+  test('a page that reconnects after it was ready is tapped once it has connected again', async () => {
     fake.foreground = 'com.android.chrome'
     fake.opened = () => loadLateFieldPage(1)
     fake.evaluating = (expression) => {
       if (expression === 'location.href') {
-        rerenderField()
+        reconnectField()
       }
     }
 
@@ -590,12 +580,10 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'sleep 1',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'cdp FIELD_RECT',
         'sleep 1',
@@ -605,7 +593,7 @@ describe(runInChrome.name, () => {
     )
   })
 
-  test('an unnamed field removed after the tap is focused once it is back in the document', async () => {
+  test('a page that reconnects after the tap is focused once it has connected again', async () => {
     const adbImplementation = vi.mocked(adb).getMockImplementation()!
     vi.mocked(adb).mockImplementation((args) =>
       args.includes('input_method')
@@ -620,7 +608,7 @@ describe(runInChrome.name, () => {
     fake.evaluating = (expression) => {
       if (expression === FOCUS_FIELD) {
         fake.evaluating = () => {}
-        rerenderField()
+        reconnectField()
       }
     }
 
@@ -633,12 +621,10 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'sleep 1',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'cdp FIELD_RECT',
         'tap 110,60',
@@ -657,20 +643,20 @@ describe(runInChrome.name, () => {
     )
   })
 
-  test('an unnamed field removed after the page was ready and never back fails after twenty checks, naming the field it lacks', async () => {
+  test('a page that disconnects after it was ready and never connects again fails after twenty checks, naming `connectJar`', async () => {
     fake.foreground = 'com.android.chrome'
     fake.opened = () => loadLateFieldPage(1)
     fake.evaluating = (expression) => {
       if (expression === 'location.href') {
-        fake.window!.document.querySelector('textarea')!.remove()
+        disconnects.get(fake.window!)!()
       }
     }
 
     await expect(
-      runInChrome('removed', options, connectDevice),
+      runInChrome('disconnected', options, connectDevice),
     ).rejects.toThrow(
       new Error(
-        'page never rendered its field: `window.__field()` found no `textarea`, text `input` or `[contenteditable]`',
+        "the page never called `connectJar` from 'thumbjar/page', so the jar has no field to type into",
       ),
     )
 
@@ -679,12 +665,10 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'sleep 1',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         ...Array.from({length: 20}, () => ['cdp FIELD_RECT', 'sleep 1']).flat(),
       ],
@@ -712,54 +696,17 @@ describe(runInChrome.name, () => {
         'open',
         'sleep 4',
         'cdp document.readyState',
-        'cdp typeof window.__state',
-        "cdp typeof window.__field === 'function' && window.__field() !== null",
+        'cdp typeof window.__thumbjar',
         'cdp location.href',
         'cdp FIELD_RECT',
       ],
     )
   })
 
-  test('a page that never runs `recordInput` fails after twenty checks', async () => {
-    fake.foreground = 'com.android.chrome'
-    fake.opened = () => {
-      loadNamedTextareaPage()
-      fake.pageModule = undefined
-    }
-
-    await expect(runInChrome('never', options, connectDevice)).rejects.toThrow(
-      new Error('page never loaded over CDP: None'),
-    )
-
-    expect(fake.timeline.filter((entry) => !entry.startsWith('phase'))).toEqual(
-      [
-        'open',
-        'sleep 4',
-        ...Array.from({length: 20}, () => [
-          'cdp document.readyState',
-          'cdp typeof window.__state',
-          'sleep 1',
-        ]).flat(),
-      ],
-    )
-  })
-
   test('returns the final page state after typing', async () => {
-    useGboardTextarea()
-    const opened = fake.opened!
-    fake.opened = (opens) => {
-      opened(opens)
-      const load = fake.pageModule!
-      fake.pageModule = () => {
-        load()
-        const field = document.querySelector('textarea')!
-        recordInput({
-          getText: () => field.value,
-          field,
-          getState: () => ({value: field.value}),
-        })
-      }
-    }
+    useGboardTextarea(() => ({
+      value: fake.window!.document.querySelector('textarea')!.value,
+    }))
     const typed = await runInChrome(
       'state',
       {...options, steps: [{type: 'compose', letters: 'bar'}]},
@@ -967,7 +914,7 @@ describe(runInChrome.name, () => {
     expect({
       cdp: fake.timeline.filter((entry) => entry.startsWith('cdp ')).length,
       taps: fake.timeline.filter((entry) => entry.startsWith('tap ')).length,
-    }).toEqual({cdp: 22, taps: 5})
+    }).toEqual({cdp: 21, taps: 5})
   })
 })
 
@@ -1198,17 +1145,9 @@ describe(runInChrome.name, () => {
 
   test('reads page state at the same boundary as text and carries it to the run', async () => {
     fake.opened = () => {
-      loadGboardTextareaPage('foo', 'en-keyboard.xml')
-      const load = fake.pageModule!
-      fake.pageModule = () => {
-        load()
-        const field = document.querySelector('textarea')!
-        recordInput({
-          getText: () => field.value,
-          field,
-          getState: () => ({value: field.value}),
-        })
-      }
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', undefined, () => ({
+        value: fake.window!.document.querySelector('textarea')!.value,
+      }))
     }
 
     const run = await runInChrome(
@@ -1629,7 +1568,7 @@ describe(runInChrome.name, () => {
     fake.opened = () => loadGboardTextareaPage('foo', 'en-keyboard.xml')
     let reads = 0
     fake.evaluating = (expression) => {
-      if (expression.includes('window.__selection')) {
+      if (expression.includes('window.__thumbjar?.selection()')) {
         reads += 1
         gboard.inputFromPage(`read ${reads}`)
       }
@@ -1782,6 +1721,285 @@ describe(runInChrome.name, () => {
     })
   })
 
+  test('a page that re-mounts its field after an input is waited for, and its events before and after stay in order in the steps and the run', async () => {
+    fake.opened = () => loadGboardTextareaPage('foo', 'en-keyboard.xml')
+    let boundaries = 0
+    fake.evaluating = (expression) => {
+      if (expression === FIELD_BOUNDARY) {
+        boundaries += 1
+        // The page re-renders its editor after the first step's input, as the driver reads it.
+        if (boundaries === 2) {
+          gboard.inputFromPage('before')
+          remountGboardField()
+        }
+      }
+    }
+
+    const run = await runInChrome(
+      'remount-after-input',
+      {...runOptions, steps: [{type: 'enter'}, {type: 'backspace'}]},
+      connectGboard,
+    )
+
+    const types = (events: PageEvent[]) =>
+      events.map((event) => `${event.type} ${event.inputType}`)
+    expect({
+      steps: run.steps.map((step) => [step.status, ...types(step.events)]),
+      events: types(run.events),
+      text: run.text,
+      waited: fake.timeline.filter(
+        (entry) => entry === 'cdp FIELD_BOUNDARY' || entry === 'sleep 1',
+      ).length,
+    }).toEqual({
+      steps: [
+        [
+          'done',
+          'beforeinput insertLineBreak',
+          'input insertLineBreak',
+          'input insertText',
+        ],
+        [
+          'done',
+          'beforeinput deleteContentBackward',
+          'input deleteContentBackward',
+        ],
+      ],
+      events: [
+        'beforeinput insertLineBreak',
+        'input insertLineBreak',
+        'input insertText',
+        'beforeinput deleteContentBackward',
+        'input deleteContentBackward',
+      ],
+      text: 'foo',
+      waited: 5,
+    })
+  })
+
+  test('a page that re-mounts its field inside a page action keeps the events of both fields in the step and the run', async () => {
+    fake.opened = () =>
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', undefined, undefined, {
+        remount: async () => {
+          gboard.inputFromPage('old')
+          disconnects.get(fake.window!)!()
+          await Promise.resolve()
+          gboard.connect()
+          gboard.inputFromPage('new')
+        },
+      })
+
+    const run = await runInChrome(
+      'remount-in-action',
+      {
+        ...runOptions,
+        steps: [
+          {type: 'enter'},
+          {type: 'page', action: 'remount'},
+          {type: 'backspace'},
+        ],
+      },
+      connectGboard,
+    )
+
+    const data = (events: PageEvent[]) =>
+      events.map((event) => event.data ?? event.inputType)
+    expect({
+      steps: run.steps.map((step) => data(step.events)),
+      events: data(run.events),
+    }).toEqual({
+      steps: [
+        ['insertLineBreak', 'insertLineBreak'],
+        ['old', 'new'],
+        ['deleteContentBackward', 'deleteContentBackward'],
+      ],
+      events: [
+        'insertLineBreak',
+        'insertLineBreak',
+        'old',
+        'new',
+        'deleteContentBackward',
+        'deleteContentBackward',
+      ],
+    })
+  })
+
+  test('a page step that starts while the page is between disconnect and connect waits for the page to connect again', async () => {
+    const loads: unknown[] = []
+    fake.opened = () =>
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', undefined, undefined, {
+        load: (args) => {
+          loads.push(args)
+        },
+      })
+    fake.evaluating = (expression) => {
+      if (expression.includes('.action("load"')) {
+        fake.evaluating = () => {}
+        remountGboardField()
+      }
+    }
+
+    const run = await runInChrome(
+      'remount-before-action',
+      {...runOptions, steps: [{type: 'page', action: 'load', args: 'bar'}]},
+      connectGboard,
+    )
+
+    expect({loads, status: run.steps.map((step) => step.status)}).toEqual({
+      loads: ['bar'],
+      status: ['done'],
+    })
+  })
+
+  test("the compose step's readback of the composing text waits for a page between disconnect and connect", async () => {
+    fake.opened = () => loadGboardTextareaPage('foo', 'en-keyboard.xml')
+    let readbacks = 0
+    fake.evaluating = (expression) => {
+      // The read of the page's state alone, after the letters, not the boundary's.
+      if (expression.includes('state()') && !expression.includes('selection')) {
+        readbacks += 1
+        if (readbacks === 1) {
+          remountGboardField()
+        }
+      }
+    }
+
+    const run = await runInChrome(
+      'compose-readback',
+      {...runOptions, steps: [{type: 'compose', letters: 'k', commit: 'none'}]},
+      connectGboard,
+    )
+
+    expect({readbacks, status: run.steps.map((step) => step.status)}).toEqual({
+      readbacks: 2,
+      status: ['done'],
+    })
+  })
+
+  test('a page that disconnects in a step and never connects again fails within twenty checks, naming `connectJar`', async () => {
+    fake.opened = () =>
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', undefined, undefined, {
+        unmount: () => {
+          disconnects.get(fake.window!)!()
+        },
+      })
+
+    await expect(
+      runInChrome(
+        'unmounted',
+        {
+          ...runOptions,
+          steps: [{type: 'page', action: 'unmount'}, {type: 'enter'}],
+        },
+        connectGboard,
+      ),
+    ).rejects.toThrow(
+      "the page never called `connectJar` from 'thumbjar/page', so the jar has no field to type into",
+    )
+    const after = fake.timeline.slice(
+      fake.timeline.findIndex((entry) => entry.includes('.action("unmount"')) +
+        1,
+    )
+    expect(after.filter((entry) => !entry.startsWith('phase'))).toEqual(
+      Array.from({length: 20}, () => ['cdp FIELD_BOUNDARY', 'sleep 1']).flat(),
+    )
+  })
+
+  test('the read of the page after a step that disconnected for good reads it once, without another connection wait', async () => {
+    fake.opened = () =>
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', undefined, undefined, {
+        unmount: () => {
+          disconnects.get(fake.window!)!()
+        },
+      })
+    const hooks: AttemptHooks = {inputSent: false}
+
+    await expect(
+      runInChrome(
+        'unmounted-hooked',
+        {
+          ...runOptions,
+          steps: [{type: 'page', action: 'unmount'}, {type: 'enter'}],
+        },
+        connectGboard,
+        undefined,
+        hooks,
+      ),
+    ).rejects.toThrow(
+      "the page never called `connectJar` from 'thumbjar/page', so the jar has no field to type into",
+    )
+    await hooks.readAfterFault!()
+    const after = fake.timeline.slice(
+      fake.timeline.findIndex((entry) => entry.includes('.action("unmount"')) +
+        1,
+    )
+    expect(after.filter((entry) => !entry.startsWith('phase'))).toEqual([
+      ...Array.from({length: 20}, () => [
+        'cdp FIELD_BOUNDARY',
+        'sleep 1',
+      ]).flat(),
+      'cdp FIELD_BOUNDARY',
+    ])
+  })
+
+  test('an exception the page throws while the read after a fault reads the page fails that read at once', async () => {
+    let throwing = false
+    fake.opened = () =>
+      loadGboardTextareaPage(
+        'foo',
+        'en-keyboard.xml',
+        undefined,
+        () => {
+          if (throwing) {
+            throw new Error('getState failed')
+          }
+          return null
+        },
+        {
+          fail: () => {
+            throwing = true
+            throw new Error('action failed')
+          },
+        },
+      )
+    const hooks: AttemptHooks = {inputSent: false}
+
+    await expect(
+      runInChrome(
+        'read-after-fault-throws',
+        {...runOptions, steps: [{type: 'page', action: 'fail'}]},
+        connectGboard,
+        undefined,
+        hooks,
+      ),
+    ).rejects.toThrow('action failed')
+    const before = fake.timeline.length
+    await expect(hooks.readAfterFault!()).rejects.toThrow('getState failed')
+    expect(
+      fake.timeline.slice(before).filter((entry) => !entry.startsWith('phase')),
+    ).toEqual(['cdp FIELD_BOUNDARY'])
+  })
+
+  test('an exception the page throws while the driver reads the boundary still fails the step as a page exception at once', async () => {
+    fake.opened = () =>
+      loadGboardTextareaPage('foo', 'en-keyboard.xml', undefined, () => {
+        if (fake.window!.document.querySelector('textarea')!.value !== 'foo') {
+          throw new Error('getState failed')
+        }
+        return null
+      })
+
+    await expect(
+      runInChrome(
+        'state-throws',
+        {...runOptions, steps: [{type: 'enter'}]},
+        connectGboard,
+      ),
+    ).rejects.toThrow('getState failed')
+    expect(
+      fake.timeline.filter((entry) => entry === 'cdp FIELD_BOUNDARY'),
+    ).toEqual(['cdp FIELD_BOUNDARY', 'cdp FIELD_BOUNDARY'])
+  })
+
   test('a step that throws is recorded as failed, the steps after it as skipped, and the attempt throws', async () => {
     fake.opened = () =>
       loadGboardTextareaPage('foo', 'en-keyboard.xml', (xml) =>
@@ -1868,34 +2086,39 @@ const options: ResolvedRunOptions = {
   out: 'out',
 }
 
-/** A page that runs `recordInput` with no field and renders its `textarea` on the `sleeps`th sleep after. */
+/**
+ * A page with a `textarea` that loads on the first sleep and calls `connectJar` on the `sleeps`th sleep
+ * after, as a page that mounts its editor late does.
+ */
 function loadLateFieldPage(sleeps: number): void {
-  const {window} = new JSDOM('', {
+  const {window} = new JSDOM('<textarea></textarea>', {
     url: openedPageUrl(options.url),
     runScripts: 'outside-only',
   })
   Object.defineProperty(window.screen, 'height', {value: 768})
   fake.window = window as unknown as Window & typeof globalThis
+  const field = window.document.querySelector('textarea')!
+  field.getBoundingClientRect = () => new window.DOMRect(10, 20, 200, 80)
   let slept = 0
-  const renderField = () => {
+  const connect = () => {
     slept += 1
     if (slept < sleeps) {
-      fake.pageModule = renderField
+      fake.pageModule = connect
       return
     }
-    const field = window.document.createElement('textarea')
-    field.getBoundingClientRect = () => new window.DOMRect(10, 20, 200, 80)
-    window.document.body.append(field)
-  }
-  fake.pageModule = () => {
     vi.stubGlobal('window', window)
     vi.stubGlobal('document', window.document)
-    recordInput({getText: () => null})
-    fake.pageModule = renderField
+    disconnects.set(
+      fake.window!,
+      connectJar({getText: () => field.value, field}),
+    )
+  }
+  fake.pageModule = () => {
+    fake.pageModule = connect
   }
 }
 
-/** Navigate to a `loadLateFieldPage(sleeps)` document whose `recordInput` has already run. */
+/** Navigate to a `loadLateFieldPage(sleeps)` document that has loaded and has not connected yet. */
 function navigateToLateFieldPage(sleeps: number): void {
   loadLateFieldPage(sleeps)
   const pageModule = fake.pageModule!
@@ -1903,13 +2126,20 @@ function navigateToLateFieldPage(sleeps: number): void {
   pageModule()
 }
 
-/** Remove the page's `textarea` and put it back on the next sleep, as a re-render does. */
-function rerenderField(): void {
-  const document = fake.window!.document
-  const field = document.querySelector('textarea')!
-  field.remove()
-  fake.pageModule = () => document.body.append(field)
+/** Disconnect the page and connect it again on the next sleep, as a page that re-mounts its editor does. */
+function reconnectField(): void {
+  const field = fake.window!.document.querySelector('textarea')!
+  disconnects.get(fake.window!)!()
+  fake.pageModule = () => {
+    disconnects.set(
+      fake.window!,
+      connectJar({getText: () => field.value, field}),
+    )
+  }
 }
+
+/** The `disconnect` of each fake page's connection, for pages a test reconnects. */
+const disconnects = new Map<Window, () => void>()
 
 function loadNamedTextareaPage(): void {
   const {window} = new JSDOM(
@@ -1925,7 +2155,10 @@ function loadNamedTextareaPage(): void {
   fake.pageModule = () => {
     vi.stubGlobal('window', window)
     vi.stubGlobal('document', window.document)
-    recordInput({getText: () => field.value, field})
+    disconnects.set(
+      fake.window!,
+      connectJar({getText: () => field.value, field}),
+    )
   }
 }
 
@@ -1944,6 +2177,8 @@ function loadGboardTextareaPage(
   text: string,
   keyboard: string,
   editDump: (xml: string) => string = (xml) => xml,
+  getState?: () => unknown,
+  actions?: Parameters<typeof connectJar>[0]['actions'],
 ): void {
   const {window} = new JSDOM('<textarea></textarea>', {
     url: openedPageUrl(runOptions.url),
@@ -1999,12 +2234,29 @@ function loadGboardTextareaPage(
     ] as const) {
       vi.stubGlobal(global, window[global])
     }
-    recordInput({getText: () => field.value, field})
+    gboard.connect()
+  }
+  gboard.connect = () => {
+    disconnects.set(
+      fake.window!,
+      connectJar({
+        getText: () => field.value,
+        field,
+        ...(getState && {getState}),
+        ...(actions && {actions}),
+      }),
+    )
   }
 }
 
+/** Disconnect the `loadGboardTextareaPage` page now and connect it again on the driver's next sleep, as a page that re-mounts its editor does. */
+function remountGboardField(): void {
+  disconnects.get(fake.window!)!()
+  fake.pageModule = () => gboard.connect()
+}
+
 /** A page and Gboard where each letter key adds its letter to the field, except the second `o` of a word. */
-function useGboardTextarea(): void {
+function useGboardTextarea(getState?: () => unknown): void {
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
   vi.stubEnv('THUMBJAR_OUT_DIR', out)
   options.out = out
@@ -2021,7 +2273,7 @@ function useGboardTextarea(): void {
   })
   fake.foreground = 'com.android.chrome'
   fake.opened = () => {
-    loadGboardTextareaPage('', 'en-keyboard.xml')
+    loadGboardTextareaPage('', 'en-keyboard.xml', undefined, getState)
     const field = fake.window!.document.querySelector('textarea')!
     const keys = packageNodes(
       gboard.dump,
@@ -2055,6 +2307,8 @@ const gboard = {
   tap: (_x: number, _y: number) => {},
   /** Fire an `input` event of `data` on the field that changes nothing, as the page itself could. */
   inputFromPage: (_data: string) => {},
+  /** Connect the `loadGboardTextareaPage` page to the jar. */
+  connect: () => {},
 }
 
 function connectGboard() {

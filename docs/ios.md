@@ -1,6 +1,6 @@
 # iOS Simulator
 
-`jarProject({device: 'ios'})` runs the same `runOnDevice` calls in Mobile Safari on the iOS Simulator. The page and `recordInput` need no changes.
+`jarProject({device: 'ios'})` runs the same `runOnDevice` calls in Mobile Safari on the iOS Simulator. The page and `connectJar` need no changes.
 
 ```ts
 import {jarProject} from 'thumbjar/vitest'

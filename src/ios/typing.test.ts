@@ -1,6 +1,7 @@
 import {mkdtempSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {JSDOM} from 'jsdom'
 import {afterEach, beforeEach, expect, test, vi} from 'vitest'
 import {PageExceptionError} from '../device/cdp.ts'
 import {sleep} from '../device/util.ts'
@@ -12,6 +13,7 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
+import {connectJar} from '../page.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
 import {summaryLines, testOutcome} from '../vitest/summary.ts'
 import {verdictTest} from '../vitest/verdict.ts'
@@ -40,6 +42,8 @@ const device = vi.hoisted(() => ({
   deleteEvents: [] as PageEvent[],
   /** Replaces the Delete key's default effect and events when set. */
   onDelete: undefined as (() => void) | undefined,
+  /** Replaces the default effect and events of a tap on any other key when set. */
+  onKey: undefined as ((name: string) => void) | undefined,
   keyboard: 'ja',
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
@@ -93,8 +97,9 @@ beforeEach(() => {
     {type: 'input', inputType: 'deleteContentBackward'},
   ]
   device.onDelete = undefined
+  device.onKey = undefined
   device.keyboard = 'ja'
-  device.window = {__state: () => ({}), __field: () => ({})}
+  device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
   device.outcomePolls = []
   device.onOutcomePoll = undefined
   device.deleteSession.mockReset()
@@ -147,6 +152,10 @@ beforeEach(() => {
           device.text = [...device.text].slice(0, -1).join('')
         }
         device.events.push(...device.deleteEvents)
+        return
+      }
+      if (device.onKey) {
+        device.onKey(name)
         return
       }
       device.text += name
@@ -247,7 +256,7 @@ beforeEach(() => {
 
 /** Run a page action's script against the stubbed page `window`, noting each poll of its outcome. */
 function pageScript(script: string, args: unknown[]): unknown {
-  if (!script.includes('__action')) {
+  if (!script.includes('__thumbjar.action')) {
     device.outcomePolls.push(Date.now())
     device.onOutcomePoll?.()
   }
@@ -260,16 +269,21 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-/** Register `actions` the way `recordInput` does. */
+/** Register `actions` the way `connectJar` does. */
 function pageActions(
   actions: Record<string, (args: Json | undefined) => void | Promise<void>>,
 ) {
-  device.window.__action = async (name: string, args?: Json) => {
+  bridge().action = async (name: string, args?: Json) => {
     if (!Object.hasOwn(actions, name)) {
-      throw safariError(new Error(`Unknown page action: ${name}`), '__action')
+      throw safariError(new Error(`Unknown page action: ${name}`), 'action')
     }
     await actions[name]!(args)
   }
+}
+
+/** The stubbed page's bridge. */
+function bridge(): Record<string, unknown> {
+  return device.window.__thumbjar as Record<string, unknown>
 }
 
 /** `error` with a stack as Safari writes it, which leaves out the name and message. */
@@ -460,20 +474,21 @@ test('records page boundaries and taps each letter once in each compose step', a
 })
 
 test('a dropped first tap fails with the letter missing instead of tapping it again', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
   device.dropped = true
   device.keyboard = 'en'
-  await expect(
-    runOnSimulator(context, {
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
-      steps: [
-        {type: 'compose', letters: 'foo', commit: 'space'},
-        {type: 'compose', letters: 'bar', commit: 'space'},
-      ],
-      out: process.env.THUMBJAR_OUT_DIR!,
-    }).catch((error: Error) => error.message),
-  ).resolves.toEqual(
-    "condition not met\nSteps:\n  1. compose: failed (Error: condition not met), textAfter 'oospace', keys f o o space\n  2. compose: skipped (step 1 failed), textAfter None, keys none",
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [
+      {type: 'compose', letters: 'foo', commit: 'space'},
+      {type: 'compose', letters: 'bar', commit: 'space'},
+    ],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).catch((error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(10_000)
+  await expect(ended).resolves.toEqual(
+    "the page did not record the step's input within 5000 ms\nSteps:\n  1. compose: failed (Error: the page did not record the step's input within 5000 ms), textAfter 'oospace', keys f o o space\n  2. compose: skipped (step 1 failed), textAfter None, keys none",
   )
   expect(device.taps).toEqual(['f', 'o', 'o', 'space'])
   expect(device.text).toEqual('oospace')
@@ -748,11 +763,11 @@ test('an unknown page action ends the call as a page exception and skips the lat
   }).toEqual({
     isPageException: true,
     message: [
-      'Uncaught in `window.__action("missing", {"offset":1})`: Error: Unknown page action: missing',
-      '__action@http://localhost:8765/editor.html:1:1',
+      'Uncaught in `window.__thumbjar.action("missing", {"offset":1})`: Error: Unknown page action: missing',
+      'action@http://localhost:8765/editor.html:1:1',
       'Steps:',
-      '  1. page: failed (PageExceptionError: Uncaught in `window.__action("missing", {"offset":1})`: Error: Unknown page action: missing',
-      "__action@http://localhost:8765/editor.html:1:1), textAfter '', keys none",
+      '  1. page: failed (PageExceptionError: Uncaught in `window.__thumbjar.action("missing", {"offset":1})`: Error: Unknown page action: missing',
+      "action@http://localhost:8765/editor.html:1:1), textAfter '', keys none",
       '  2. compose: skipped (step 1 failed), textAfter None, keys none',
     ].join('\n'),
     run: {
@@ -761,7 +776,7 @@ test('an unknown page action ends the call as a page exception and skips the lat
       state: 'page-exception',
       taps: [{keys: [], events: []}],
       pageException:
-        'Uncaught in `window.__action("missing", {"offset":1})`: Error: Unknown page action: missing\n__action@http://localhost:8765/editor.html:1:1',
+        'Uncaught in `window.__thumbjar.action("missing", {"offset":1})`: Error: Unknown page action: missing\naction@http://localhost:8765/editor.html:1:1',
     },
     taps: [],
   })
@@ -781,7 +796,7 @@ test('a page action that throws fails its step with the page exception, its stac
     out: process.env.THUMBJAR_OUT_DIR!,
   }).catch((thrown: Error) => thrown)
   const description =
-    'Uncaught in `window.__action("select", null)`: TypeError: no such offset\nselect@http://localhost:8765/editor.html:1:1'
+    'Uncaught in `window.__thumbjar.action("select", null)`: TypeError: no such offset\nselect@http://localhost:8765/editor.html:1:1'
   expect({
     cause: (error as Error).cause,
     message: (error as Error).message.split('\nSteps:')[0],
@@ -822,16 +837,16 @@ test('keeps a stack that already starts with the error, and describes a thrown n
     )
   }
   expect(messages).toEqual([
-    'Uncaught in `window.__action("node", null)`: RangeError: too far\n    at node (editor.js:2:3)',
-    'Uncaught in `window.__action("value", null)`: not an error',
-    'Uncaught in `window.__action("hostile", null)`: no description',
+    'Uncaught in `window.__thumbjar.action("node", null)`: RangeError: too far\n    at node (editor.js:2:3)',
+    'Uncaught in `window.__thumbjar.action("value", null)`: not an error',
+    'Uncaught in `window.__thumbjar.action("hostile", null)`: no description',
   ])
 })
 
-test('a window.__action that throws synchronously fails its step with the page exception', async (context) => {
+test('a page action that throws synchronously fails its step with the page exception', async (context) => {
   device.keyboard = 'en'
-  device.window.__action = () => {
-    throw safariError(new TypeError('not ready'), '__action')
+  bridge().action = () => {
+    throw safariError(new TypeError('not ready'), 'action')
   }
   const error = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
@@ -841,7 +856,7 @@ test('a window.__action that throws synchronously fails its step with the page e
   }).catch((thrown: Error) => thrown)
   expect((error as Error).cause).toEqual(
     new PageExceptionError(
-      'Uncaught in `window.__action("load", null)`: TypeError: not ready\n__action@http://localhost:8765/editor.html:1:1',
+      'Uncaught in `window.__thumbjar.action("load", null)`: TypeError: not ready\naction@http://localhost:8765/editor.html:1:1',
     ),
   )
 })
@@ -908,7 +923,7 @@ test('an earlier action that settles late does not settle a later page step', as
   // Settled by the earlier action, the later step would have passed and polled no more.
   expect({message: await later, polls: device.outcomePolls.length}).toEqual({
     message: expect.stringMatching(
-      /^Uncaught in `window\.__action\("new", null\)`: Error: new failed/,
+      /^Uncaught in `window\.__thumbjar\.action\("new", null\)`: Error: new failed/,
     ),
     polls: 101 + 6,
   })
@@ -1010,8 +1025,8 @@ test("a page exception survives an abort during the failed step's cleanup, and f
 
   const run = driverRuns.at(-1)!
   const pageException =
-    'Uncaught in `window.__action("missing", null)`: ' +
-    'Error: Unknown page action: missing\n__action@http://localhost:8765/editor.html:1:1'
+    'Uncaught in `window.__thumbjar.action("missing", null)`: ' +
+    'Error: Unknown page action: missing\naction@http://localhost:8765/editor.html:1:1'
   const outcome = testOutcome({passed: false, fails: false, run})
   expect({
     cause: error.cause instanceof PageExceptionError,
@@ -1044,7 +1059,7 @@ test("a page exception survives an abort during the failed step's cleanup, and f
     reason: undefined,
     outcome: 'failed',
     verdictReason: pageException,
-    summary: `| 1 | ${run.test} | failed |  | Uncaught in 'window.__action("missing", null)': Error: Unknown page action: missing |`,
+    summary: `| 1 | ${run.test} | failed |  | Uncaught in 'window.__thumbjar.action("missing", null)': Error: Unknown page action: missing |`,
   })
 })
 
@@ -1510,4 +1525,415 @@ test('aborting while a Delete tap is in flight ends the backspace step without t
     taps: device.taps,
     endedAfter: at - tappedAt,
   }).toEqual({cause: reason, taps: ['delete'], endedAfter: 0})
+})
+
+/**
+ * A page in jsdom whose `textarea` the real `connectJar` connects, with `actions`. Safari's scripts run in
+ * the page, and Return and Delete edit the field the page has connected, firing `beforeinput` and `input`.
+ * `remount` disconnects the page, which connects again, a new field, once the driver read it while it was
+ * disconnected, as a page that re-renders its editor does; with `never`, it stays disconnected.
+ */
+async function useConnectedPage(
+  actions: (
+    page: ConnectedPage,
+  ) => NonNullable<Parameters<typeof connectJar>[0]['actions']> = () => ({}),
+  getState?: () => unknown,
+) {
+  const dom = new JSDOM('<textarea></textarea>', {
+    url: 'http://localhost:8765/editor.html',
+    runScripts: 'outside-only',
+  })
+  const {window} = dom
+  for (const global of [
+    'window',
+    'document',
+    'InputEvent',
+    'CompositionEvent',
+    'HTMLTextAreaElement',
+    'HTMLInputElement',
+  ] as const) {
+    vi.stubGlobal(global, global === 'window' ? window : window[global])
+  }
+  const page: ConnectedPage = {
+    field: () => window.document.querySelector('textarea')!,
+    connect: () => {
+      const field = window.document.querySelector('textarea')!
+      page.disconnect = connectJar({
+        field,
+        getText: () => field.value,
+        actions: actions(page),
+        ...(getState && {getState}),
+      })
+    },
+    disconnect: () => {},
+    remount: ({never = false} = {}) => {
+      page.disconnect()
+      const field = window.document.createElement('textarea')
+      field.value = page.field().value
+      window.document.body.replaceChildren(field)
+      page.reconnect = !never
+    },
+    reconnect: false,
+    disconnectedReads: 0,
+    beforeScript: () => {},
+    edit: (inputType, edit) => {
+      const field = page.field()
+      field.dispatchEvent(new window.InputEvent('beforeinput', {inputType}))
+      field.value = edit(field.value)
+      field.setSelectionRange(field.value.length, field.value.length)
+      field.dispatchEvent(new window.InputEvent('input', {inputType}))
+    },
+  }
+  page.connect()
+  device.onReturn = () => page.edit('insertLineBreak', (text) => `${text}\n`)
+  device.onDelete = () =>
+    page.edit('deleteContentBackward', (text) => text.slice(0, -1))
+  device.onKey = (name) =>
+    page.edit('insertText', (text) => text + (name === 'space' ? ' ' : name))
+  const session = await device.remote()
+  device.remote.mockClear()
+  device.remote.mockResolvedValue({
+    ...session,
+    // Polls with WebdriverIO's defaults, every 100 ms for up to 5 seconds, retrying a poll that threw.
+    waitUntil: (
+      predicate: () => Promise<boolean>,
+      options?: {timeout?: number; interval?: number; timeoutMsg?: string},
+    ) =>
+      session.waitUntil(predicate, {interval: 100, timeout: 5000, ...options}),
+    execute: (script: unknown, ...args: unknown[]) => {
+      if (typeof script === 'function') {
+        return (script as (...args: unknown[]) => unknown)(...args)
+      }
+      page.beforeScript(String(script))
+      const disconnected = !('__thumbjar' in window)
+      const result = (
+        window.eval(`(function () {\n${String(script)}\n})`) as (
+          ...args: unknown[]
+        ) => unknown
+      )(...args)
+      if (disconnected && String(script).includes('__thumbjar')) {
+        page.disconnectedReads += 1
+        if (page.reconnect) {
+          page.reconnect = false
+          page.connect()
+        }
+      }
+      return result
+    },
+  })
+  return page
+}
+
+type ConnectedPage = {
+  field: () => HTMLTextAreaElement
+  connect: () => void
+  disconnect: () => void
+  remount: (options?: {never?: boolean}) => void
+  reconnect: boolean
+  disconnectedReads: number
+  beforeScript: (script: string) => void
+  edit: (inputType: string, edit: (text: string) => string) => void
+}
+
+/** Each event as its type and input type, or its data when it has some. */
+function described(events: PageEvent[]): string[] {
+  return events.map(
+    (event) => `${event.type} ${String(event.data ?? event.inputType)}`,
+  )
+}
+
+test('a page that re-mounts its field after an input is waited for, and its events before and after stay in order in the steps and the run', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const page = await useConnectedPage()
+  device.onReturn = () => {
+    page.edit('insertLineBreak', (text) => `${text}\n`)
+    page.remount()
+  }
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'enter'}, {type: 'backspace'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  await vi.advanceTimersByTimeAsync(20_000)
+  const run = await ended
+  expect({
+    steps: run.steps.map((step) => [step.status, ...described(step.events)]),
+    events: described(run.events),
+    text: run.text,
+    waited: page.disconnectedReads,
+  }).toEqual({
+    steps: [
+      ['done', 'beforeinput insertLineBreak', 'input insertLineBreak'],
+      [
+        'done',
+        'beforeinput deleteContentBackward',
+        'input deleteContentBackward',
+      ],
+    ],
+    events: [
+      'beforeinput insertLineBreak',
+      'input insertLineBreak',
+      'beforeinput deleteContentBackward',
+      'input deleteContentBackward',
+    ],
+    text: '',
+    waited: 1,
+  })
+})
+
+test('a page that re-mounts its field inside a page action keeps the events of both fields in the step and the run', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  await useConnectedPage((page) => ({
+    remount: async () => {
+      page
+        .field()
+        .dispatchEvent(
+          new InputEvent('input', {inputType: 'insertText', data: 'old'}),
+        )
+      page.remount({never: true})
+      await Promise.resolve()
+      page.connect()
+      page
+        .field()
+        .dispatchEvent(
+          new InputEvent('input', {inputType: 'insertText', data: 'new'}),
+        )
+    },
+  }))
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [
+      {type: 'enter'},
+      {type: 'page', action: 'remount'},
+      {type: 'enter'},
+    ],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  await vi.advanceTimersByTimeAsync(20_000)
+  const run = await ended
+  expect({
+    steps: run.steps.map((step) => described(step.events)),
+    events: described(run.events),
+  }).toEqual({
+    steps: [
+      ['beforeinput insertLineBreak', 'input insertLineBreak'],
+      ['input old', 'input new'],
+      ['beforeinput insertLineBreak', 'input insertLineBreak'],
+    ],
+    events: [
+      'beforeinput insertLineBreak',
+      'input insertLineBreak',
+      'input old',
+      'input new',
+      'beforeinput insertLineBreak',
+      'input insertLineBreak',
+    ],
+  })
+})
+
+test('a page step that starts while the page is between disconnect and connect waits for the page to connect again', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const loads: unknown[] = []
+  const page = await useConnectedPage(() => ({
+    load: (args) => {
+      loads.push(args)
+    },
+  }))
+  page.beforeScript = (script) => {
+    if (script.includes('.action(arguments[0]')) {
+      page.beforeScript = () => {}
+      page.remount()
+    }
+  }
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'page', action: 'load', args: 'foo'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  await vi.advanceTimersByTimeAsync(20_000)
+  const run = await ended
+  expect({
+    loads,
+    status: run.steps.map((step) => step.status),
+    waited: page.disconnectedReads,
+  }).toEqual({loads: ['foo'], status: ['done'], waited: 1})
+})
+
+test('a page that disconnects in a step and never connects again fails within 20 seconds, naming `connectJar`', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const page = await useConnectedPage()
+  let unmountedAt = 0
+  device.onReturn = () => {
+    page.edit('insertLineBreak', (text) => `${text}\n`)
+    page.remount({never: true})
+    unmountedAt = Date.now()
+  }
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'enter'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).then(
+    () => {
+      throw new Error('the step passed')
+    },
+    (error: Error) => ({error, at: Date.now()}),
+  )
+  await vi.advanceTimersByTimeAsync(30_000)
+  const {error, at} = await ended
+  expect({
+    message: error.message.split('\n')[0],
+    isPageException: error.cause instanceof PageExceptionError,
+    withinBound: at - unmountedAt <= 1500 + 20_000,
+  }).toEqual({
+    message:
+      "the page never called `connectJar` from 'thumbjar/page', so the jar has no field to type into",
+    isPageException: false,
+    withinBound: true,
+  })
+})
+
+/** Run one English `foo` compose step committed with Space on `page`, noting when it ended. */
+function composeFoo(context: Parameters<typeof runOnSimulator>[0]) {
+  return runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en',
+    steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }).then(
+    (run) => ({run, error: undefined, at: Date.now()}),
+    (error: Error) => ({run: undefined, error, at: Date.now()}),
+  )
+}
+
+test('an exception the page throws while a compose step waits for its input fails the step at once', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  let throwing = false
+  const page = await useConnectedPage(undefined, () => {
+    if (throwing) {
+      throw new Error('getState failed')
+    }
+    return null
+  })
+  let committedAt = 0
+  device.onKey = (name) => {
+    page.edit('insertText', (text) => text + name)
+    if (name === 'space') {
+      throwing = true
+      committedAt = Date.now()
+    }
+  }
+  const ended = composeFoo(context)
+  await vi.advanceTimersByTimeAsync(30_000)
+  const {error, at} = await ended
+  expect({
+    message: error?.message.split('\n')[0],
+    elapsed: at - committedAt,
+  }).toEqual({message: 'getState failed', elapsed: 0})
+})
+
+test('a page that disconnects while a compose step waits for its input and never connects again fails within 20 seconds, naming `connectJar`', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const page = await useConnectedPage()
+  let unmountedAt = 0
+  device.onKey = (name) => {
+    if (name === 'space') {
+      page.remount({never: true})
+      unmountedAt = Date.now()
+      return
+    }
+    page.edit('insertText', (text) => text + name)
+  }
+  const ended = composeFoo(context)
+  await vi.advanceTimersByTimeAsync(60_000)
+  const {error, at} = await ended
+  expect({
+    message: error?.message.split('\n')[0],
+    withinBound: at - unmountedAt <= 20_000 + 500,
+  }).toEqual({
+    message:
+      "the page never called `connectJar` from 'thumbjar/page', so the jar has no field to type into",
+    withinBound: true,
+  })
+})
+
+test('a page that re-mounts its field as a compose step commits is waited for, and the step keeps its input', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const page = await useConnectedPage()
+  device.onKey = (name) => {
+    page.edit('insertText', (text) => text + (name === 'space' ? ' ' : name))
+    if (name === 'space') {
+      page.remount()
+    }
+  }
+  const ended = composeFoo(context)
+  await vi.advanceTimersByTimeAsync(30_000)
+  const {run, error} = await ended
+  expect({
+    error,
+    text: run?.text,
+    steps: run?.steps.map((step) => [step.status, step.events.length]),
+    waited: page.disconnectedReads,
+  }).toEqual({
+    error: undefined,
+    text: 'foo ',
+    steps: [['done', 8]],
+    waited: 1,
+  })
+})
+
+test('a page that re-mounts its field while the last read before the deadline is in flight is waited for, and the step keeps its input', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en'
+  const page = await useConnectedPage()
+  const connect = page.connect
+  let spaceAt: number | undefined
+  page.connect = () => {
+    connect()
+    if (spaceAt !== undefined) {
+      page.edit('insertText', (text) => `${text} `)
+    }
+  }
+  device.onKey = (name) => {
+    if (name !== 'space') {
+      page.edit('insertText', (text) => text + name)
+      return
+    }
+    spaceAt = Date.now()
+    setTimeout(() => page.remount(), 4950)
+  }
+  const session = await device.remote()
+  device.remote.mockResolvedValue({
+    ...session,
+    // The read that starts just before the deadline answers 200 ms later, after the page re-mounted.
+    execute: async (script: unknown, ...args: unknown[]) => {
+      const started = Date.now()
+      const result = await session.execute(script, ...args)
+      if (
+        spaceAt !== undefined &&
+        started - spaceAt >= 4850 &&
+        started - spaceAt < 4950
+      ) {
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+      return result
+    },
+  })
+  const ended = composeFoo(context)
+  await vi.advanceTimersByTimeAsync(30_000)
+  const {run, error} = await ended
+  expect({error: error?.message.split('\n')[0], text: run?.text}).toEqual({
+    error: undefined,
+    text: 'foo ',
+  })
 })

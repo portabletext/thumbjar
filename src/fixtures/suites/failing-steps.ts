@@ -66,9 +66,9 @@ test('Scenario: The page throws after Backspace, ending the call without a retry
   }).toEqual({
     isPageException: true,
     message: [
-      'Uncaught in `window.__state()`: Error: getSnapshot failed',
+      'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
       'Steps:',
-      "  1. backspace: failed (PageExceptionError: Uncaught in `window.__state()`: Error: getSnapshot failed), textAfter 'f', keys Delete",
+      "  1. backspace: failed (PageExceptionError: Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed), textAfter 'f', keys Delete",
       '  2. enter: skipped (step 1 failed), textAfter None, keys none',
     ].join('\n'),
     run: {
@@ -77,7 +77,7 @@ test('Scenario: The page throws after Backspace, ending the call without a retry
       state: 'page-exception',
       taps: [{keys: ['Delete'], events: []}],
       pageException:
-        'Uncaught in `window.__state()`: Error: getSnapshot failed',
+        'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
     },
   })
 })
@@ -522,9 +522,9 @@ test('Scenario: The page throws after a step whose `toJSON` throws, ending the c
   }).toEqual({
     isPageException: true,
     message: [
-      'Uncaught in `window.__state()`: Error: getSnapshot failed',
+      'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
       'Steps:',
-      "  1. backspace: failed (PageExceptionError: Uncaught in `window.__state()`: Error: getSnapshot failed), textAfter 'f', keys Delete",
+      "  1. backspace: failed (PageExceptionError: Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed), textAfter 'f', keys Delete",
     ].join('\n'),
     state: 'page-exception',
   })

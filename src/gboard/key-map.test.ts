@@ -7,6 +7,7 @@ import type {Device} from '../device/u2.ts'
 import {runAbortable} from '../device/util.ts'
 import {fixtureKeyMap} from '../fixtures/suites/key-map-fixture.ts'
 import {walkKeyboard} from '../key-map.ts'
+import {FIELD_RECT, fieldRect} from './field.ts'
 import {
   androidKeyboardWalk,
   keyboardGrid,
@@ -30,7 +31,7 @@ function fixture(name: string) {
   )
 }
 
-function discovery(initial: string, field = 'window.__field()') {
+function discovery(initial: string, field = 'window.__thumbjar.field()') {
   const state = {xml: initial, text: '', blurred: false, onDump: () => {}}
   vi.mocked(cdpEval).mockImplementation((expression) => {
     if (expression === `${field}.value`) {
@@ -47,7 +48,11 @@ function discovery(initial: string, field = 'window.__field()') {
     if (expression.includes('.focus(')) {
       return Promise.resolve()
     }
-    if (expression.includes('getBoundingClientRect()')) {
+    // The rect of the field the walk types into, and no other.
+    if (
+      expression ===
+      (field === 'window.__thumbjar.field()' ? FIELD_RECT : fieldRect(field))
+    ) {
       return Promise.resolve({
         x: 206.55059814453125,
         y: 221.33334350585938,
@@ -266,7 +271,7 @@ test('a tap that produces no input fails once and leaves the cached map alone', 
     .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
   const state = {text: '', events: [] as {inputType: string; data: string}[]}
   vi.mocked(cdpEval).mockImplementation((expression) => {
-    if (expression.includes('window.__state()')) {
+    if (expression.includes('window.__thumbjar.state()')) {
       return Promise.resolve({text: state.text, events: [...state.events]})
     }
     throw new Error(`Unexpected typing expression: ${expression}`)
@@ -345,7 +350,7 @@ test('typing accepts a tap whose composition update is committed by an insertTex
     .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
   const state = {text: '', events: [] as {inputType: string; data: string}[]}
   vi.mocked(cdpEval).mockImplementation((expression) => {
-    if (expression.includes('window.__state()')) {
+    if (expression.includes('window.__thumbjar.state()')) {
       return Promise.resolve({text: state.text, events: [...state.events]})
     }
     throw new Error(`Unexpected typing expression: ${expression}`)
@@ -388,7 +393,7 @@ test('typing accepts a tap that commits an already open composition alongside it
     }[],
   }
   vi.mocked(cdpEval).mockImplementation((expression) => {
-    if (expression.includes('window.__state()')) {
+    if (expression.includes('window.__thumbjar.state()')) {
       return Promise.resolve({text: state.text, events: [...state.events]})
     }
     throw new Error(`Unexpected typing expression: ${expression}`)
@@ -409,6 +414,60 @@ test('typing accepts a tap that commits an already open composition alongside it
     'b',
     (key) => device.click(...key.center),
     out,
+  )
+  expect(device.click).toHaveBeenCalledTimes(1)
+})
+
+test('the tap-input readback waits for a page between disconnect and connect, and fails naming `connectJar` when it never connects again', async () => {
+  const xml = fixture('en-keyboard')
+    .replaceAll(
+      /content-desc="([A-Z])"/g,
+      (_, letter: string) => `content-desc="${letter.toLowerCase()}"`,
+    )
+    .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
+  const state = {text: '', events: [] as {inputType: string; data: string}[]}
+  let disconnectedReads = 1
+  const window = {
+    get __thumbjar() {
+      if (disconnectedReads > 0) {
+        disconnectedReads -= 1
+        return undefined
+      }
+      return {state: () => ({text: state.text, events: [...state.events]})}
+    },
+  }
+  vi.mocked(cdpEval).mockImplementation((expression) =>
+    Promise.resolve(new Function('window', `return ${expression}`)(window)),
+  )
+  const device = {
+    dumpHierarchy: () => Promise.resolve(xml),
+    click: vi.fn(() => {
+      state.events.push({inputType: 'insertText', data: 'a'})
+      state.text += 'a'
+      return Promise.resolve()
+    }),
+  } as unknown as Device
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-readback-remount-'))
+  await typeMappedText(
+    device,
+    structuredClone(fixtureKeyMap),
+    'a',
+    (key) => device.click(...key.center),
+    out,
+  )
+  expect(device.click).toHaveBeenCalledTimes(1)
+
+  disconnectedReads = Infinity
+  await expect(
+    typeMappedText(
+      device,
+      structuredClone(fixtureKeyMap),
+      'a',
+      (key) => device.click(...key.center),
+      out,
+    ),
+  ).rejects.toThrow(
+    "the page never called `connectJar` from 'thumbjar/page', so the jar has no field to type into",
   )
   expect(device.click).toHaveBeenCalledTimes(1)
 })

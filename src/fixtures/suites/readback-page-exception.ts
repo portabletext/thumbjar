@@ -35,7 +35,7 @@ test('Scenario: A page exception in the read of a step that failed before input 
         {keys: ['Symbol keyboard'], events: []},
       ],
       pageException:
-        'Uncaught in `window.__state()`: Error: getSnapshot failed',
+        'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
     },
     attempts: ['attempt 1'],
   })
@@ -70,7 +70,7 @@ test('Scenario: A page exception in the read of a step that failed on the retry 
         {keys: ['Symbol keyboard'], events: []},
       ],
       pageException:
-        'Uncaught in `window.__state()`: Error: getSnapshot failed',
+        'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
     },
     attempts: ['attempt 1', 'attempt 2'],
   })
@@ -102,7 +102,7 @@ test('Scenario: A page exception in the read of a step that failed after input e
         {keys: ['Enter'], events: []},
       ],
       pageException:
-        'Uncaught in `window.__state()`: Error: getSnapshot failed',
+        'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
     },
     attempts: ['attempt 1'],
   })

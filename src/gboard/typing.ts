@@ -53,7 +53,15 @@ import type {
   Step,
   StepRecord,
 } from '../steps.ts'
-import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
+import {
+  FIELD_FOCUSED,
+  FIELD_RECT,
+  FOCUS_FIELD,
+  NOT_CONNECTED,
+  PAGE_STATE,
+  evalOnField,
+  pageAction,
+} from './field.ts'
 import {nodeKeys, packageNodes, type PackageNode} from './hierarchy.ts'
 import {
   prepareMappedText,
@@ -185,7 +193,13 @@ export async function runInChrome(
       const failed = records.find((record) => record.status === 'failed')
       if (hooks !== undefined && failed !== undefined) {
         hooks.readAfterFault = async () => {
-          const {state, selection, focused} = await readBoundary()
+          // Read once: the failed step already waited for a page that is not connected, which has none.
+          const boundary = await readBoundary(false)
+          if (boundary === null) {
+            phase('page after the fault: not connected')
+            return
+          }
+          const {state, selection, focused} = boundary
           if (Object.hasOwn(state, 'state')) {
             failed.stateAfter = state.state
           }
@@ -326,8 +340,8 @@ export async function openKeyboard(
     await openInChrome(url)
     await waitForChrome(device)
     phase(`re-foregrounded: ${pyRepr(await device.appCurrent())}`)
-    // The reopened document may not have run `recordInput` yet, and the field expressions cannot see a
-    // field the page names until it has.
+    // The reopened document may not have called `connectJar` yet, and the field expressions cannot see
+    // its field until it has.
     await waitForPage()
   }
   // Chrome exposes the field as an EditText. Tapping it focuses it and raises Gboard.
@@ -534,16 +548,27 @@ export function failedStepRecords(
   }))
 }
 
-/**
- * The page's state, the field's selection in grapheme clusters and whether the field has focus, from one
- * `FIELD_BOUNDARY` evaluation. Focus is `null` when the reply does not say.
- */
-async function readBoundary(): Promise<{
+type Boundary = {
   state: PageState
   selection: GraphemeSelection | null
   focused: boolean | null
-}> {
-  const {state, selection, focused} = (await cdpEval(FIELD_BOUNDARY)) as {
+}
+
+/**
+ * The page's state, the field's selection in grapheme clusters and whether the field has focus, from one
+ * `FIELD_BOUNDARY` evaluation. Focus is `null` when the reply does not say. It waits for a page that is not
+ * connected, unless `wait` is false, when it reads once and is `null` for such a page.
+ */
+async function readBoundary(): Promise<Boundary>
+async function readBoundary(wait: false): Promise<Boundary | null>
+async function readBoundary(wait = true): Promise<Boundary | null> {
+  const reply = wait
+    ? await evalOnField(FIELD_BOUNDARY)
+    : await cdpEval(FIELD_BOUNDARY)
+  if (reply === null) {
+    return null
+  }
+  const {state, selection, focused} = reply as {
     state: PageState
     selection: unknown
     focused: unknown
@@ -580,10 +605,7 @@ async function runStep(
   }
   switch (step.type) {
     case 'page':
-      await cdpEval(
-        `window.__action(${JSON.stringify(step.action)}, ${JSON.stringify(step.args ?? null)})`,
-        false,
-      )
+      await evalOnField(pageAction(step.action, step.args ?? null), false)
       return
     case 'compose':
       return compose(device, name, result, {
@@ -893,22 +915,15 @@ export async function openInChrome(url: string): Promise<void> {
 
 async function waitForPage(): Promise<void> {
   let lastError: unknown
-  let fieldMissing = false
+  let notConnected = false
   for (let attempt = 0; attempt < 20; attempt++) {
-    fieldMissing = false
+    notConnected = false
     try {
-      if (
-        (await cdpEval('document.readyState')) === 'complete' &&
-        (await cdpEval('typeof window.__state')) === 'function'
-      ) {
-        if (
-          (await cdpEval(
-            "typeof window.__field === 'function' && window.__field() !== null",
-          )) === true
-        ) {
+      if ((await cdpEval('document.readyState')) === 'complete') {
+        if ((await cdpEval('typeof window.__thumbjar')) === 'object') {
           return
         }
-        fieldMissing = true
+        notConnected = true
       }
     } catch (error) {
       throwIfAborted()
@@ -935,28 +950,15 @@ async function waitForPage(): Promise<void> {
     }
     await sleep(1)
   }
-  if (fieldMissing) {
-    throw new Error(FIELD_MISSING)
+  if (notConnected) {
+    throw new Error(NOT_CONNECTED)
   }
   throw new Error(
     `page never loaded over CDP: ${lastError === undefined ? 'None' : describeError(lastError)}`,
   )
 }
 
-/** Evaluate a field expression from `field.ts` until it finds the field instead of returning `null`. */
-async function evalOnField(expression: string): Promise<unknown> {
-  for (let check = 0; check < 20; check++) {
-    const result = await cdpEval(expression)
-    if (result !== null) {
-      return result
-    }
-    await sleep(1)
-  }
-  throw new Error(FIELD_MISSING)
-}
-
-export const FIELD_MISSING =
-  'page never rendered its field: `window.__field()` found no `textarea`, text `input` or `[contenteditable]`'
+export {NOT_CONNECTED}
 
 async function waitForChrome(device: Device): Promise<void> {
   for (let check = 0; check < 20; check++) {
@@ -1348,7 +1350,7 @@ async function compose(
     }
   }
   await device.screenshot(`${out}/${name}-composing${position}`)
-  const composing = await cdpEval('window.__state()')
+  const composing = await evalOnField(PAGE_STATE)
   result[`composing${position}`] = composing
   // The field's text once the letters are in, which the error for a missing candidate names. It tells a
   // letter tap that landed on another key from Gboard changing the composition after the letters.
@@ -1398,7 +1400,7 @@ async function compose(
   await settle(device, name, out, position)
 }
 
-/** The text of a `window.__state()` reply, `null` for a reply without one. */
+/** The text of a `PAGE_STATE` reply, `null` for a reply without one. */
 function pageText(state: unknown): string | null {
   return state !== null &&
     typeof state === 'object' &&
@@ -1462,12 +1464,12 @@ async function tapRole(
   await sleep(0.4)
 }
 
-// `recordInput` supplies the field's text and selection in UTF-16 offsets, or `null` outside the field.
-const FIELD_SELECTION = `(typeof window.__selection === 'function' ? window.__selection() : null)`
+// `connectJar` supplies the field's text and selection in UTF-16 offsets, or `null` outside the field.
+const FIELD_SELECTION = `(window.__thumbjar?.selection() ?? null)`
 
-// The page's `window.__state()`, the field's selection and whether it has focus from one evaluation, so no
-// event can land between them.
-export const FIELD_BOUNDARY = `({state: window.__state(), selection: ${FIELD_SELECTION}, focused: ${FIELD_FOCUSED}})`
+// The page's `window.__thumbjar.state()`, the field's selection and whether it has focus from one evaluation, so no
+// event can land between them. `null` while the page is not connected.
+export const FIELD_BOUNDARY = `((window.__thumbjar && {state: window.__thumbjar.state(), selection: ${FIELD_SELECTION}, focused: ${FIELD_FOCUSED}}) ?? null)`
 
 /** A `FIELD_SELECTION` reply in grapheme clusters. */
 export function graphemeSelection(reply: unknown): GraphemeSelection | null {

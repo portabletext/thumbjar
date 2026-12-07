@@ -8,7 +8,7 @@ import {claimArtifactName} from '../driver.ts'
 import {unsupportedReason} from '../gboard/support.ts'
 import {
   FIELD_BOUNDARY,
-  FIELD_MISSING,
+  NOT_CONNECTED,
   failedStepRecords,
   graphemeSelection,
   withStepRecords,
@@ -26,14 +26,31 @@ import {focusField, readyField} from './field.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
 
+/** The page's serialized state, or `null` while it is not connected. */
+const STATE =
+  'return window.__thumbjar === undefined ? null : JSON.stringify(window.__thumbjar.state())'
+
 /** How long a page step waits for its action, as on Android. */
 const PAGE_ACTION_SECONDS = 10
 
 /** How often a page step polls its action's outcome. */
 const PAGE_ACTION_POLL_MS = 100
 
+/** How long a read of the page waits for a page between `disconnect` and `connectJar`, as on Android. */
+const CONNECTED_MS = 20_000
+
+/** How often a read of the page checks whether it has connected again. */
+const CONNECTED_POLL_MS = 1000
+
+/** How long a compose step waits for the page to record its input. */
+const COMMIT_MS = 5000
+
+/** How often a compose step polls the page for its input. */
+const COMMIT_POLL_MS = 100
+
 /**
- * Starts `window.__action(arguments[0], arguments[1])` and keeps its outcome on `window` for
+ * Starts `window.__thumbjar.action(arguments[0], arguments[1])`, or returns `null` while the page is not
+ * connected, and keeps its outcome on `window` for
  * `PAGE_ACTION_OUTCOME` to poll, so the step depends neither on whether Safari's WebDriver awaits a
  * returned promise nor on an async callback. Each start replaces the outcome, so an earlier action that
  * settles late cannot settle a later step.
@@ -43,9 +60,10 @@ const PAGE_ACTION_POLL_MS = 100
  * value's `String`.
  */
 const START_PAGE_ACTION = `
+if (window.__thumbjar === undefined) return null
 const outcome = {settled: false}
 window.__thumbjarAction = outcome
-new Promise((resolve) => resolve(window.__action(arguments[0], arguments[1]))).then(
+new Promise((resolve) => resolve(window.__thumbjar.action(arguments[0], arguments[1]))).then(
   () => {
     outcome.settled = true
   },
@@ -120,21 +138,95 @@ export async function runOnSimulator(
     context.signal.throwIfAborted()
     await browser.switchContext('NATIVE_APP')
   }
-  async function state(): Promise<PageState> {
+  /**
+   * Run `script` in the page until it returns something other than `null`, which it returns while the
+   * page is between `disconnect` and `connectJar`: checks {@link CONNECTED_POLL_MS} apart for up to
+   * {@link CONNECTED_MS}, then `NOT_CONNECTED`. An exception the page throws fails at once.
+   */
+  async function whenConnected(
+    script: string,
+    ...args: unknown[]
+  ): Promise<unknown> {
+    const deadline = Date.now() + CONNECTED_MS
+    for (;;) {
+      await web()
+      const reply: unknown = await browser.execute(script, ...args)
+      if (reply !== null) {
+        return reply
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) {
+        throw new Error(NOT_CONNECTED)
+      }
+      await pause(Math.min(CONNECTED_POLL_MS, remaining))
+    }
+  }
+  /** The page's state, or `null` while it is not connected. */
+  async function stateNow(): Promise<PageState | null> {
     await web()
-    const serialized: unknown = await browser.execute(
-      'return JSON.stringify(window.__state())',
-    )
+    const serialized: unknown = await browser.execute(STATE)
+    return serialized === null ? null : parseState(serialized)
+  }
+  function parseState(serialized: unknown): PageState {
     if (typeof serialized !== 'string') {
       throw new Error('Safari returned no serialized page state')
     }
     return JSON.parse(serialized)
   }
-  async function boundary() {
-    await web()
-    const serialized = await browser.execute(
-      `return JSON.stringify(${FIELD_BOUNDARY})`,
-    )
+  /**
+   * Poll the page's state every {@link COMMIT_POLL_MS} until `committed` holds, for up to
+   * {@link COMMIT_MS}. A page that is not connected is waited for up to {@link CONNECTED_MS} since it was
+   * first seen disconnected, counting the time already spent, then `NOT_CONNECTED`. At the deadline it reads
+   * once more, since the last answer may predate a re-mounted field. An exception the page throws or the
+   * test's abort fails at once.
+   */
+  async function waitForCommit(committed: (state: PageState) => boolean) {
+    const deadline = Date.now() + COMMIT_MS
+    let disconnectedSince: number | undefined
+    let readAgain = true
+    for (;;) {
+      const now = await stateNow()
+      if (now !== null && committed(now)) {
+        return
+      }
+      const at = Date.now()
+      if (now === null) {
+        disconnectedSince ??= at
+      } else {
+        disconnectedSince = undefined
+      }
+      const remaining =
+        disconnectedSince === undefined
+          ? deadline - at
+          : disconnectedSince + CONNECTED_MS - at
+      if (remaining <= 0 && now !== null && readAgain) {
+        readAgain = false
+        // The answer may predate a field that re-mounted while it was in flight, so read once more.
+        const last = await stateNow()
+        if (last !== null && committed(last)) {
+          return
+        }
+        if (last === null) {
+          disconnectedSince = Date.now()
+          continue
+        }
+      }
+      if (remaining <= 0) {
+        throw new Error(
+          now === null
+            ? NOT_CONNECTED
+            : `the page did not record the step's input within ${COMMIT_MS} ms`,
+        )
+      }
+      await pause(Math.min(COMMIT_POLL_MS, remaining))
+    }
+  }
+  /** The page's boundary, waiting for a page that is not connected, unless `wait` is false. */
+  async function boundary(wait = true) {
+    const script = `const boundary = ${FIELD_BOUNDARY}; return boundary === null ? null : JSON.stringify(boundary)`
+    const serialized = wait
+      ? await whenConnected(script)
+      : await web().then(() => browser.execute(script))
     if (typeof serialized !== 'string') {
       throw new Error('Safari returned no serialized page boundary')
     }
@@ -196,8 +288,7 @@ export async function runOnSimulator(
    * the page has none by that name.
    */
   async function pageAction(action: string, args: Json) {
-    await web()
-    await browser.execute(START_PAGE_ACTION, action, args)
+    await whenConnected(START_PAGE_ACTION, action, args)
     const settled = await pollPageAction(action)
     if (settled === null) {
       throw new Error(
@@ -205,7 +296,7 @@ export async function runOnSimulator(
       )
     }
     if (settled.error !== undefined) {
-      const expression = `window.__action(${JSON.stringify(action)}, ${JSON.stringify(args)})`
+      const expression = `window.__thumbjar.action(${JSON.stringify(action)}, ${JSON.stringify(args)})`
       throw new PageExceptionError(
         `Uncaught in \`${expression.slice(0, 60)}\`: ${settled.error}`,
       )
@@ -248,10 +339,10 @@ export async function runOnSimulator(
     let field: WebdriverIO.Element | null = null
     await browser.waitUntil(
       async () => (field = await browser.execute(readyField)) !== null,
-      {timeout: 20_000, timeoutMsg: FIELD_MISSING},
+      {timeout: 20_000, timeoutMsg: NOT_CONNECTED},
     )
     if (field === null) {
-      throw new Error(FIELD_MISSING)
+      throw new Error(NOT_CONNECTED)
     }
     await browser.$(field).click()
     await native()
@@ -266,7 +357,7 @@ export async function runOnSimulator(
     }
     await web()
     if ((await browser.execute(focusField)) === false) {
-      throw new Error(FIELD_MISSING)
+      throw new Error(NOT_CONNECTED)
     }
     await native()
     for (let attempt = 0; attempt < 5; attempt++) {
@@ -357,21 +448,19 @@ export async function runOnSimulator(
               await tap('Return')
             }
           }
-          await browser.waitUntil(
-            async () => {
-              const events = (await state()).events.slice(previousEvents)
-              return options.keyboard === 'ja'
-                ? events.some((event) => event.type === 'compositionend')
-                : events.filter(
-                    (event) =>
-                      event.type === 'input' ||
-                      (event.type === 'beforeinput' &&
-                        event.defaultPrevented === true),
-                  ).length >=
-                    word.letters.length + 1
-            },
-            {timeout: 5000},
-          )
+          const committed = (state: PageState) => {
+            const events = state.events.slice(previousEvents)
+            return options.keyboard === 'ja'
+              ? events.some((event) => event.type === 'compositionend')
+              : events.filter(
+                  (event) =>
+                    event.type === 'input' ||
+                    (event.type === 'beforeinput' &&
+                      event.defaultPrevented === true),
+                ).length >=
+                  word.letters.length + 1
+          }
+          await waitForCommit(committed)
         }
         last = await boundary()
         records.push({
@@ -390,7 +479,8 @@ export async function runOnSimulator(
         if (error instanceof PageExceptionError) {
           onPageException?.(error)
         }
-        const after = await boundary().catch(() => undefined)
+        // Diagnostics of the failed step, read once: a page that is not connected has none.
+        const after = await boundary(false).catch(() => undefined)
         const failed = failedStepRecords(
           options.steps,
           index,

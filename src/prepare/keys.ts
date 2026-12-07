@@ -14,14 +14,17 @@ import {
   writeKeyMap,
 } from '../key-map.ts'
 import {avdHome} from '../setup/setup.ts'
+import {readPageModule} from './page-module.ts'
 
 const PACKAGE = 'com.google.android.inputmethod.latin'
+// The discovery page connects its own `textarea` with thumbjar's built `thumbjar/page`, which the server
+// serves at `/page.js`.
 const FIELD = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <textarea id="field" style="width:95vw"></textarea>
-<script>
+<script type="module">
+import {connectJar} from './page.js'
 const field = document.getElementById('field')
-window.__field = () => field
-window.__state = () => ({text: field.value})
+connectJar({field, getText: () => field.value})
 </script>`
 
 async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
@@ -46,7 +49,13 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
     return
   }
 
-  const server = createServer((_request, response) => {
+  const pageModule = readPageModule()
+  const server = createServer((request, response) => {
+    if (request.url === '/page.js') {
+      response.writeHead(200, {'content-type': 'text/javascript'})
+      response.end(pageModule)
+      return
+    }
     response.writeHead(200, {'content-type': 'text/html'})
     response.end(FIELD)
   })

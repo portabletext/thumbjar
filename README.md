@@ -14,7 +14,7 @@ Rich text editors break on mobile keyboards in ways desktop tests never see. Gbo
 
 ![A Vitest test on your machine calls runOnDevice. On Android, it taps Gboard keys through uiautomator2 and reads the page in Chrome over the Chrome DevTools Protocol. On iOS, it goes through an Appium XCUITest server on your machine, which taps the iOS keyboard through WebDriverAgent and reads the page in Safari over WebDriver.](assets/architecture.svg)
 
-Your test, your page and `recordInput` are the same on both devices. The Vitest project you add in [A first test](#a-first-test) picks the device.
+Your test, your page and `connectJar` are the same on both devices. The Vitest project you add in [A first test](#a-first-test) picks the device.
 
 ## Install
 
@@ -38,14 +38,14 @@ npm install --save-dev webdriverio
 
 ## A first test
 
-In the page under test, record what happens in the field. Bundle this into the page you serve.
+In the page under test, connect the field to the jar. Bundle this into the page you serve.
 
 ```ts
-import {recordInput} from 'thumbjar/page'
+import {connectJar} from 'thumbjar/page'
 
 const field = document.querySelector<HTMLElement>('[contenteditable]')!
 
-recordInput({field, getText: () => field.textContent})
+connectJar({field, getText: () => field.textContent})
 ```
 
 Add a device project to your Vitest config. This one types on Gboard in the Android emulator.
@@ -134,7 +134,7 @@ npx skills add portabletext/thumbjar
 
 ## Docs
 
-- [Setting up the page](docs/page.md): `recordInput`, the field and what gets recorded.
+- [Setting up the page](docs/page.md): `connectJar`, the field and what gets recorded.
 - [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file and testing that a test fails.
 - [Writing cases](docs/cases.md): `runOnDevice`, steps, `Run` and `StepRecord`, retries.
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.

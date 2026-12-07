@@ -41,7 +41,7 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
   }
 })
 
-// The page's DevTools endpoint. On the first attempt `window.__state()` throws, the way the editor's
+// The page's DevTools endpoint. On the first attempt `window.__thumbjar.state()` throws, the way the editor's
 // `getSnapshot` would, and the reply carries `exceptionDetails` instead of a value.
 const url = 'http://localhost:8765/editor.html'
 vi.stubGlobal('fetch', () =>
@@ -87,14 +87,8 @@ function evaluate(expression: string): Record<string, unknown> {
   if (expression === 'document.readyState') {
     return value('complete')
   }
-  if (expression === 'typeof window.__state') {
-    return value('function')
-  }
-  if (
-    expression ===
-    "typeof window.__field === 'function' && window.__field() !== null"
-  ) {
-    return value(true)
+  if (expression === 'typeof window.__thumbjar') {
+    return value('object')
   }
   if (expression === 'location.href') {
     return value(url)
@@ -112,7 +106,11 @@ function evaluate(expression: string): Record<string, unknown> {
       screenHeight: 800,
     })
   }
-  if (expression.includes('window.__state()') && page.attempt === 1) {
+  if (
+    expression.includes('window.__thumbjar') &&
+    expression.includes('state()') &&
+    page.attempt === 1
+  ) {
     return {
       result: {type: 'object', subtype: 'error'},
       exceptionDetails: {
@@ -128,7 +126,7 @@ function evaluate(expression: string): Record<string, unknown> {
       focused: true,
     })
   }
-  if (expression === 'window.__state()') {
+  if (expression === '(window.__thumbjar?.state() ?? null)') {
     return value({text: 'Kyou ', events: []})
   }
   return {result: {type: 'undefined'}}

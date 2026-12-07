@@ -21,8 +21,8 @@ test('Scenario: A page transport fault before input replays the whole case', asy
   const run = await running
   expect(globalThis.gboardDevice.attempt).toEqual(2)
   expect(globalThis.gboardDevice.pageActions).toEqual([
-    'window.__action("select", {"offset":0})',
-    'window.__action("select", {"offset":0})',
+    '(window.__thumbjar?.action("select", {"offset":0}) ?? null)',
+    '(window.__thumbjar?.action("select", {"offset":0}) ?? null)',
   ])
   expect(globalThis.gboardDevice.pageActionRetries).toEqual([false, false])
   expect(run.steps).toEqual([
@@ -121,7 +121,7 @@ test('Scenario: A page-owned load runs after the field has focus and the typing 
     steps: run.steps,
     text: run.text,
   }).toEqual({
-    actions: ['window.__action("load", "foo")'],
+    actions: ['(window.__thumbjar?.action("load", "foo") ?? null)'],
     tapsBefore: [1],
     calls: [
       'open chrome',
