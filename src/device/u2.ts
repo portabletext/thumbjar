@@ -39,7 +39,7 @@ const EVENT_WAIT_MS = 3000
  * How long, after the deadline, an event wait gives one last `awaitEvents` to pick up what Gboard
  * recorded while the wait was running. A failure is swallowed, so the count may be low.
  */
-const EVENT_DRAIN_MS = 250
+export const EVENT_DRAIN_MS = 250
 /** How many labels of Gboard's keys an event wait's timeout names. */
 const TIMEOUT_LABELS = 80
 
