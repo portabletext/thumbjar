@@ -5,7 +5,6 @@ import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {pyRepr, recordArtifact, sleep, writeArtifact} from '../device/util.ts'
 import {claimArtifactName} from '../driver.ts'
-import {unsupportedReason} from '../gboard/support.ts'
 import {
   FIELD_BOUNDARY,
   NOT_CONNECTED,
@@ -14,6 +13,7 @@ import {
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
+import {stepShapeReason, stepType} from '../step-shape.ts'
 import type {
   Json,
   PageEvent,
@@ -391,7 +391,7 @@ export async function runOnSimulator(
       activeKeys = keys
       try {
         if (step.type === 'page') {
-          await pageAction(step.action, step.args ?? null)
+          await pageAction(step.name, step.args ?? null)
         } else if (step.type === 'enter') {
           // No page event is required: a single-line field, a keydown handler or the keyboard itself may
           // consume Return. The boundary below records what the page did.
@@ -403,7 +403,7 @@ export async function runOnSimulator(
           }
           await pause(SETTLE_MS)
         } else {
-          if (step.type !== 'compose' || step.letters === undefined) {
+          if (step.type !== 'compose') {
             throw new Error('Unsupported iOS step')
           }
           const word = {
@@ -541,20 +541,25 @@ export async function runOnSimulator(
 export function simulatorUnsupportedNote(
   options: ResolvedRunOptions,
 ): string | undefined {
-  const unsupported = options.steps.flatMap((step, index) => {
-    if (step.type === 'page' || step.type === 'enter') {
-      return []
+  // `Array.from` visits an empty slot as `undefined`, as on Android, so it is named and never reaches the device.
+  const unsupported = Array.from(options.steps, (step, index) => {
+    // The shape check Android uses, first, so a step in a removed or malformed shape is rejected before
+    // any tap on both platforms, and a backspace `times` skips on both or on neither.
+    const shape = stepShapeReason(step)
+    if (shape !== undefined) {
+      const type = stepType(step)
+      return `step ${index + 1}${type === undefined ? '' : ` (${type})`}: ${shape}`
     }
-    if (step.type === 'backspace') {
-      // The same `times` rule as Android, so a case skips on both platforms or on neither.
-      const reason = unsupportedReason(step, options.keyboard)
-      return reason === undefined
-        ? []
-        : [`step ${index + 1} (backspace): ${reason}`]
+    if (
+      step.type === 'page' ||
+      step.type === 'enter' ||
+      step.type === 'backspace'
+    ) {
+      return undefined
     }
     const reason =
-      step.letters === undefined
-        ? 'iOS simulator does not support compose with text'
+      step.type === 'type'
+        ? 'iOS simulator does not support type steps'
         : !/^[a-z]*$/.test(step.letters)
           ? 'iOS simulator supports lowercase a-z letter keys only'
           : step.commit === 'none'
@@ -565,8 +570,8 @@ export function simulatorUnsupportedNote(
                 ? 'iOS backend does not pick English candidates'
                 : undefined
     return reason === undefined
-      ? []
-      : [`step ${index + 1} (${step.type}): ${reason}`]
-  })
+      ? undefined
+      : `step ${index + 1} (${step.type}): ${reason}`
+  }).filter((entry) => entry !== undefined)
   return unsupported.length > 0 ? unsupported.join('; ') : undefined
 }

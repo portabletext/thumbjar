@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
+import {runSteps} from '../../driver.ts'
 
 let startSibling: () => void
 const siblingStarted = new Promise<void>((resolve) => {
@@ -13,9 +13,7 @@ const callFinished = new Promise<void>((resolve) => {
 test.concurrent('Scenario: An unsupported case in a concurrent test skips that test', async (context) => {
   await siblingStarted
   try {
-    await runOnDevice(context, {
-      steps: [{type: 'compose', letters: '💥'}],
-    })
+    await runSteps(context, [{type: 'compose', letters: '💥', commit: 'space'}])
   } finally {
     finishCall()
   }

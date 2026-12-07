@@ -1,13 +1,13 @@
 ---
 name: thumbjar
-description: Write, run and debug thumbjar device tests, which type on real Gboard in an Android emulator into a web page and assert on what a rich text editor recorded. Use when a project depends on thumbjar and you need to add or fix a runOnDevice test, run one with `npx thumbjar run`, read what a run left in out/ (verdict.json, timing.txt, phases.log, logcat), or run the tests in GitHub Actions when this host cannot boot the emulator.
+description: Write, run and debug thumbjar device tests, which type on real Gboard in an Android emulator into a web page and assert on what a rich text editor recorded. Use when a project depends on thumbjar and you need to add or fix a `jar(context)` test, run one with `npx thumbjar run`, read what a run left in out/ (verdict.json, timing.txt, phases.log, logcat), or run the tests in GitHub Actions when this host cannot boot the emulator.
 ---
 
 # thumbjar
 
 Nothing is simulated except the finger.
 
-thumbjar is a Vitest library and CLI that taps keys on Gboard in an Android emulator (or the iOS keyboard in the iOS Simulator) into a page you build, and returns the text, selection and every input and composition event to your test. A test is a `runOnDevice` call with a list of keyboard and page steps, and its assertions are about what your editor ended up with.
+thumbjar is a Vitest library and CLI that taps keys on Gboard in an Android emulator (or the iOS keyboard in the iOS Simulator) into a page you build, and returns the text, selection and every input and composition event to your test. A test is a `jar(context)` chain of keyboard and page steps, and its assertions are about what your editor ended up with.
 
 ## Check the version first
 
@@ -50,7 +50,7 @@ npx thumbjar serve dist --port 8765  # serve a page directory when you run Vites
 
 ## References
 
-- [references/writing-tests.md](references/writing-tests.md): the device project, `runOnDevice` and its steps, the page side, assertions, tests per file.
+- [references/writing-tests.md](references/writing-tests.md): the device project, `jar(context)` and its steps, the page side, assertions, tests per file.
 - [references/running.md](references/running.md): `thumbjar setup`, `thumbjar run`, device selection, the retry, `thumbjar serve`.
 - [references/results.md](references/results.md): what `out/` holds and how to read a run.
 - [references/ci.md](references/ci.md): the GitHub Actions steps, and dispatching CI from a host that cannot run the emulator.

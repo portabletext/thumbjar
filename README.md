@@ -12,7 +12,7 @@ Rich text editors break on mobile keyboards in ways desktop tests never see. Gbo
 
 ## How it works
 
-![A Vitest test on your machine calls runOnDevice. On Android, it taps Gboard keys through uiautomator2 and reads the page in Chrome over the Chrome DevTools Protocol. On iOS, it goes through an Appium XCUITest server on your machine, which taps the iOS keyboard through WebDriverAgent and reads the page in Safari over WebDriver.](assets/architecture.svg)
+![A Vitest test on your machine starts a jar(context) chain. On Android, it taps Gboard keys through uiautomator2 and reads the page in Chrome over the Chrome DevTools Protocol. On iOS, it goes through an Appium XCUITest server on your machine, which taps the iOS keyboard through WebDriverAgent and reads the page in Safari over WebDriver.](assets/architecture.svg)
 
 Your test, your page and `connectJar` are the same on both devices. The Vitest project you add in [A first test](#a-first-test) picks the device.
 
@@ -81,13 +81,11 @@ jarProject({
 Write a test in `tests/ja.test.ts`, or `tests/ios/ja.test.ts` for iOS.
 
 ```ts
-import {runOnDevice} from 'thumbjar'
+import {jar} from 'thumbjar'
 import {expect, test} from 'vitest'
 
 test('kyou converts to 今日', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  })
+  const run = await jar(context).thumb.keys('kyou').pick('今日').run()
 
   expect(run.text).toEqual('今日')
 })
@@ -136,7 +134,7 @@ npx skills add portabletext/thumbjar
 
 - [Setting up the page](docs/page.md): `connectJar`, the field and what gets recorded.
 - [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file and testing that a test fails.
-- [Writing cases](docs/cases.md): `runOnDevice`, steps, `Run` and `StepRecord`, retries.
+- [Writing cases](docs/cases.md): `jar(context)`, steps, `Run`, retries.
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
 - [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps, KVM, the pinned emulator, the retry, time budgets and flakes.
 - [iOS Simulator](docs/ios.md): the Appium backend and what it supports.

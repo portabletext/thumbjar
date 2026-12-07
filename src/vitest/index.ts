@@ -56,7 +56,7 @@ export type JarProjectOptions =
 
 /**
  * A Vitest project that types on one device (`android` by default, or the iOS Simulator): Node environment, one file at a
- * time, no Vitest retry (on Android `runOnDevice` retries eligible driver faults once; on iOS it makes one attempt), and a test timeout that
+ * time, no Vitest retry (on Android `jar(context).run()` retries eligible driver faults once; on iOS it makes one attempt), and a test timeout that
  * covers the driver's worst case.
  *
  * Global setup fails the run before any test when the page does not answer, or on Android when `adb` has no device.

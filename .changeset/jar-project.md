@@ -56,4 +56,4 @@ mergeConfig(
 
 `jarProject` takes an optional `name`. Without it, the project is named after its keyboard as before (`en`, `ja`, `ios-en`, `ios-ja`), so two projects on the same keyboard, for two pages for instance, each need a `name`.
 
-Each `runOnDevice` call now writes its files to a directory of its own, `out/<project>/<test name>/<n>/`, numbered from 1, instead of `out/<keyboard>-<test name>*`. Two projects with tests of the same name, and two calls in one test, no longer overwrite each other's files. If you collect artifacts by name, read the paths from the `artifacts` of each test in `out/verdict.json`, such as `ja/kyou-converts/1/kyou-converts.json`.
+Each `jar(context).run()` now writes its files to a directory of its own, `out/<project>/<test name>/<n>/`, numbered from 1, instead of `out/<keyboard>-<test name>*`. Two projects with tests of the same name, and two runs in one test, no longer overwrite each other's files. If you collect artifacts by name, read the paths from the `artifacts` of each test in `out/verdict.json`, such as `ja/kyou-converts/1/kyou-converts.json`.

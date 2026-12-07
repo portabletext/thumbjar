@@ -1,5 +1,5 @@
 import {beforeEach, expect, test, vi} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -9,12 +9,10 @@ beforeEach(() => {
 test('Scenario: A page exception in the read of a step that failed before input ends the call on it', async (context) => {
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.pageExceptionReads = [3]
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'compose', text: '-', commit: 'none'},
-    ],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'type', text: '-'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -44,12 +42,10 @@ test('Scenario: A page exception in the read of a step that failed before input 
 test('Scenario: A page exception in the read of a step that failed on the retry ends the call on it', async (context) => {
   globalThis.gboardDevice.rejectedTaps = [2, 2]
   globalThis.gboardDevice.pageExceptionReads = [undefined, 3]
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'compose', text: '-', commit: 'none'},
-    ],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'type', text: '-'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -79,9 +75,10 @@ test('Scenario: A page exception in the read of a step that failed on the retry 
 test('Scenario: A page exception in the read of a step that failed after input ends the call on it, not inconclusive', async (context) => {
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.pageExceptionReads = [3]
-  const running = runOnDevice(context, {
-    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -111,12 +108,10 @@ test('Scenario: A page exception in the read of a step that failed after input e
 test('Scenario: Another error in the read of a failed step stays a diagnostic, and the call still retries', async (context) => {
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.lostReads = [3]
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'compose', text: '-', commit: 'none'},
-    ],
-  })
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'type', text: '-'},
+  ])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -139,7 +134,7 @@ test('Scenario: Another error in the read of a failed step stays a diagnostic, a
           events: [],
         },
         {
-          type: 'compose',
+          type: 'type',
           status: 'done',
           textAfter: 'foo-',
           selectionAfter: {anchor: 4, focus: 4},

@@ -1,16 +1,14 @@
 import {expect, test, vi} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
+import {jar} from '../../jar.ts'
 
-test('Scenario: A call with its options first throws before the device', async () => {
-  const options = {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  }
-  const call = runOnDevice as unknown as (
-    options: unknown,
-  ) => ReturnType<typeof runOnDevice>
+test('Scenario: A call with its steps in place of the context throws before the device', () => {
+  const steps = [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ]
 
-  await expect(call(options)).rejects.toThrow(
-    '`runOnDevice` takes the context Vitest passes to the test first: `runOnDevice(context, options)`',
+  expect(() => jar(steps as never)).toThrow(
+    '`jar` takes the context Vitest passes to the test: `test(name, async (context) => { await jar(context)…run() })`',
   )
   expect({runs: driverRuns, calls: globalThis.deviceCalls}).toEqual({
     runs: [],
@@ -20,9 +18,9 @@ test('Scenario: A call with its options first throws before the device', async (
 
 test('Scenario: Typing kyou after a driver fault', async (context) => {
   vi.useFakeTimers()
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  })
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ])
   await vi.runAllTimersAsync()
   const typed = await typing
 

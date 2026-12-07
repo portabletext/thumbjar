@@ -1,4 +1,4 @@
-import {runOnDevice} from 'thumbjar'
+import {jar} from 'thumbjar'
 import {expect, inject, test} from 'vitest'
 import {ATTEMPT_SECONDS} from '../../src/device/budget.ts'
 import {pagePort, pageUrl} from '../../src/device/page-url.ts'
@@ -12,59 +12,51 @@ import {packageKeys} from '../../src/gboard/hierarchy.ts'
 import {closeChrome, openKeyboard} from '../../src/gboard/typing.ts'
 
 test('Scenario: Typing kyou twice into an empty field', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [
-      {type: 'compose', letters: 'kyou', commit: 'space'},
-      {type: 'compose', letters: 'kyou', commit: 'space'},
-    ],
-  })
+  const run = await jar(context)
+    .thumb.keys('kyou')
+    .space()
+    .keys('kyou')
+    .space()
+    .run()
 
   // Chrome ends a plain `contenteditable` with a non-breaking space, and sometimes drops it.
   expect(run.text).toBeOneOf(['Kyou kyou ', 'Kyou kyou ', 'Kyou kyou'])
 })
 
 test('Scenario: Typing kyou twice after existing text', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'x'},
-      {type: 'compose', letters: 'kyou', commit: 'space'},
-      {type: 'compose', letters: 'kyou', commit: 'space'},
-    ],
-  })
+  const run = await jar(context)
+    .page('load', 'x')
+    .thumb.keys('kyou')
+    .space()
+    .keys('kyou')
+    .space()
+    .run()
 
   expect(run.text).toBeOneOf(['xkyou kyou ', 'xkyou kyou ', 'xkyou kyou'])
 })
 
 test('Scenario: Typing symbols and letters as text', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'compose', text: '# **bold** (x)!', commit: 'none'}],
-  })
+  const run = await jar(context).thumb.type('# **bold** (x)!').run()
 
   // Chrome keeps a space typed into a plain `contenteditable` as a non-breaking one until text follows it.
   expect(run.text?.replaceAll(' ', ' ')).toEqual('# **bold** (x)!')
 })
 
 test('Scenario: Typing Hello. world ABC as text in its case, after a sentence where Gboard capitalises by itself and across consecutive capitals', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'compose', text: 'Hello. world ABC', commit: 'none'}],
-  })
+  const run = await jar(context).thumb.type('Hello. world ABC').run()
 
   // Space after `.` leaves the symbol page by itself, and a Space typed first on it does not.
   expect(run.text?.replaceAll(' ', ' ')).toEqual('Hello. world ABC')
 })
 
 test('Scenario: Typing hello as text at the start of an empty field, where Gboard capitalises by itself', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'compose', text: 'hello', commit: 'none'}],
-  })
+  const run = await jar(context).thumb.type('hello').run()
 
   expect(run.text).toEqual('hello')
 })
 
 test('Scenario: Typing =€ from Gboard symbol pages', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'compose', text: '=€', commit: 'none'}],
-  })
+  const run = await jar(context).thumb.type('=€').run()
   expect(run.text).toBe('=€')
 })
 
@@ -74,7 +66,7 @@ test('Scenario: afterTap on a delivers a Gboard accessibility event within a sec
   const config = inject('thumbjar')!
   const devices: Device[] = []
   try {
-    // One attempt's bound, as `runOnDevice` gives each of its attempts.
+    // One attempt's bound, as `jar(context).run()` gives each of its attempts.
     await runAbortable(context.signal, () =>
       withDeadline('event smoke test', ATTEMPT_SECONDS, async () => {
         const device = await openKeyboard(

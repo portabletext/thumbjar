@@ -4,7 +4,7 @@
 
 feat!: make the device project own keyboard and page configuration
 
-The device project function, now `jarProject`, takes `keyboard` and `page` instead of `name`, `pageUrl`, `pageHint`, `outDir`, and `summaryFile`. `runOnDevice` takes only `steps` and an optional `page` override instead of `url` and `keyboard`. The project resolves both at test time from the provided context.
+`jarProject` now takes `keyboard` and `page` instead of `name`, `pageUrl`, `pageHint`, `outDir`, and `summaryFile`. A test no longer passes `url` and `keyboard`: the project resolves both at test time from the provided context, and every case in the project runs on the project's page.
 
 To migrate:
 
@@ -49,13 +49,10 @@ await runOnDevice(context, {
 })
 
 // After
-await runOnDevice(context, {
-  steps: [{type: 'enter'}],
-})
+await jar(context).thumb.enter().run()
 ```
 
 - Project names are derived: `en`, `ja` for Android; `ios-en`, `ios-ja` for iOS.
 - Artifacts go to `{project root}/out` unconditionally.
-- A per-call `page` is a relative URL resolved against the project page; anything outside the page's directory throws before device work.
 - The job summary is written to `GITHUB_STEP_SUMMARY` only.
 - The page is opened on the port it is served on: `thumbjar run --port N` sets `THUMBJAR_PAGE_PORT` for the tests. Set it yourself when you run Vitest with `thumbjar serve --port N`.

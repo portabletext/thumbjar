@@ -1,5 +1,5 @@
 import {beforeEach, expect, test, vi} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
+import {runSteps} from '../../driver.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -8,13 +8,11 @@ beforeEach(() => {
 test.fails('Scenario: Backspace and Enter after foo', async (context) => {
   globalThis.gboardDevice.lostReads = [3, 3]
   vi.useFakeTimers()
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'backspace'},
-      {type: 'enter'},
-    ],
-  })
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'backspace'},
+    {type: 'enter'},
+  ])
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running
 
@@ -29,9 +27,10 @@ test.fails('Scenario: Enter after foo', async (context) => {
   ]
   globalThis.gboardDevice.getState = offline
   vi.useFakeTimers()
-  const running = runOnDevice(context, {
-    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-  })
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ])
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running
 

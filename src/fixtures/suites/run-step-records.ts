@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {beforeEach, expect, inject, test, vi} from 'vitest'
 import {AdbError, CommandError} from '../../device/adb.ts'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -13,13 +13,11 @@ beforeEach(() => {
 test("Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection", async (context) => {
   const ja = inject('thumbjar')?.keyboard === 'ja'
   globalThis.gboardDevice.blurringTaps = [3]
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'backspace'},
-      {type: 'enter'},
-    ],
-  })
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'backspace'},
+    {type: 'enter'},
+  ])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -74,14 +72,12 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
   globalThis.gboardDevice.rejectedTaps = [3]
   globalThis.gboardDevice.rejectedTapLands = true
   globalThis.gboardDevice.blurringTaps = [3]
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'backspace'},
-      {type: 'enter'},
-      {type: 'backspace'},
-    ],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'backspace'},
+    {type: 'enter'},
+    {type: 'backspace'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -149,9 +145,10 @@ test("Scenario: The page is read into the failed step's record after the attempt
     return context.skip('needs en')
   }
   globalThis.gboardDevice.hungTaps = [2]
-  const running = runOnDevice(context, {
-    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -198,9 +195,10 @@ test("Scenario: A read after the failed step that does not answer leaves its tex
   }
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.hungReads = [3]
-  const running = runOnDevice(context, {
-    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -260,12 +258,10 @@ test("Scenario: A failed step read back before the test's deadline ends the call
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.rejectedTaps = [2]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -319,12 +315,10 @@ test("Scenario: A failed step whose read back is still running at the test's dea
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.hungReads = [3]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -374,12 +368,10 @@ test("Scenario: The test's deadline during a step that still runs ends the call 
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.hungTaps = [2]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -412,12 +404,10 @@ test("Scenario: A tap that times out after input, with the state read answered b
   fault.timedOut = true
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.rejectedTapError = fault
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -447,12 +437,10 @@ test("Scenario: A tap that times out after input, with the state read still runn
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -481,12 +469,10 @@ test("Scenario: A pid read that times out, with the state read answered before t
   globalThis.gboardDevice.adbAnswers = [
     {match: /pidof com\.android\.chrome/, answer: 'hangs'},
   ]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -514,12 +500,10 @@ test("Scenario: A pid read that times out, with the state read still running at 
     {match: /pidof com\.android\.chrome/, answer: 'hangs'},
   ]
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -543,12 +527,10 @@ test("Scenario: A rejected tap after input, with the failure dump done before th
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.rejectedTaps = [2]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -574,12 +556,10 @@ test("Scenario: A rejected tap after input, with the failure dump still running 
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.hungDumpsAfterTap = [2]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -604,12 +584,10 @@ test("Scenario: An exception in the page, with the read of the page done before 
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.pageExceptionReads = [3]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -637,12 +615,10 @@ test("Scenario: An exception in the page, with the read of the page still runnin
   setTimeout(() => deadline.abort(new Error('test deadline')), 10_000)
   globalThis.gboardDevice.pageExceptionReads = [3]
   globalThis.gboardDevice.hungReads = [4]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -676,12 +652,10 @@ test('Scenario: The outcome of a failed attempt is recorded before any diagnosti
   globalThis.gboardDevice.hungDumpsAfterTap = [2]
   globalThis.gboardDevice.hungReads = [3]
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -710,12 +684,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -756,12 +728,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from adb's CL
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.hungDumpsAfterTap = [2]
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -800,12 +770,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -845,12 +813,10 @@ test("Scenario: A tap that fails on adb's error for a lost device, from the adb 
   globalThis.gboardDevice.rejectedTapError = fault
   globalThis.gboardDevice.hungDumpsAfterTap = [2]
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -888,12 +854,10 @@ test("Scenario: A timeout before any input, with the state read still running at
     {match: /dumpsys input_method/, answer: 'hangs'},
   ]
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -925,12 +889,10 @@ test("Scenario: A timeout before any input, with the failure dump still running 
   ]
   globalThis.gboardDevice.hungDumpsAfterTap = [1]
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -961,12 +923,10 @@ test("Scenario: A timeout before any input, with the state read answering device
     {match: /dumpsys input_method/, answer: 'hangs'},
   ]
   globalThis.gboardDevice.getState = {stdout: 'device\n', stderr: '', code: 0}
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   await running
 
@@ -1001,12 +961,10 @@ test("Scenario: A timeout before any input, with the state read answering offlin
     {match: /dumpsys input_method/, answer: 'hangs'},
   ]
   globalThis.gboardDevice.getState = {stdout: 'offline\n', stderr: '', code: 0}
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   await running
 
@@ -1037,12 +995,10 @@ test("Scenario: A rejected tap before any input, with the failure dump still run
   setTimeout(() => deadline.abort(new Error('test deadline')), 7_000)
   globalThis.gboardDevice.rejectedTaps = [1]
   globalThis.gboardDevice.hungDumpsAfterTap = [1]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -1072,9 +1028,10 @@ test("Scenario: A retry that refuses a Chrome that did not restart still ends th
   }
   globalThis.gboardDevice.rejectedDumpsFrom = [4]
   globalThis.gboardDevice.nextPid = 100
-  const running = runOnDevice(context, {
-    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -1106,9 +1063,10 @@ test("Scenario: A retry that refuses a Chrome that did not restart still ends th
 test("Scenario: A retry whose own step fails ends the call on its own step records, not the first attempt's", async (context) => {
   globalThis.gboardDevice.rejectedDumpsFrom = [4]
   globalThis.gboardDevice.rejectedTaps = [undefined, 2]
-  const running = runOnDevice(context, {
-    steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -1132,12 +1090,10 @@ test("Scenario: A rejected tap before any input, with the failure dump done befo
   const deadline = new AbortController()
   setTimeout(() => deadline.abort(new Error('test deadline')), 600_000)
   globalThis.gboardDevice.rejectedTaps = [1]
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  )
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -1187,12 +1143,10 @@ test("Scenario: A test deadline that reading adb's lost-device error itself abor
   })
   globalThis.gboardDevice.rejectedTaps = [2]
   globalThis.gboardDevice.rejectedTapError = fault
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -1237,12 +1191,10 @@ test('Scenario: A test deadline that reading a pre-input timeout itself aborts e
   })
   globalThis.gboardDevice.rejectedTaps = [1]
   globalThis.gboardDevice.rejectedTapError = fault
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -1270,14 +1222,12 @@ test('Scenario: A test deadline that reading a pre-input timeout itself aborts e
 })
 
 test('Scenario: No diagnostic read sits between two inputs', async (context) => {
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'backspace', times: 2},
-      {type: 'compose', text: 'ab', commit: 'none'},
-      {type: 'enter'},
-    ],
-  })
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'backspace', times: 2},
+    {type: 'type', text: 'ab'},
+    {type: 'enter'},
+  ])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -1317,9 +1267,9 @@ test('Scenario: A candidate Gboard offers is tapped', async (context) => {
   }
   globalThis.gboardDevice.keyboard = 'ja'
   globalThis.gboardDevice.candidate = '今日'
-  const running = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  })
+  const running = runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -1339,12 +1289,10 @@ test('Scenario: A candidate Gboard does not offer fails the step instead of comm
     return context.skip('needs ja')
   }
   globalThis.gboardDevice.keyboard = 'ja'
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
-      {type: 'enter'},
-    ],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = (await running) as Error
 
@@ -1402,9 +1350,7 @@ test.for([
     if (inject('thumbjar')?.keyboard !== 'en') {
       return context.skip('needs en')
     }
-    const running = runOnDevice(context, {
-      steps: [{type: 'compose', text, commit: 'none'}],
-    })
+    const running = runSteps(context, [{type: 'type', text}])
     await vi.runAllTimersAsync()
     const run = await running
 
@@ -1422,9 +1368,7 @@ test("Scenario: 'Hello World' in English text where Gboard capitalises by itself
     return context.skip('needs en')
   }
   globalThis.gboardDevice.autoCapitalize = true
-  const running = runOnDevice(context, {
-    steps: [{type: 'compose', text: 'Hello World', commit: 'none'}],
-  })
+  const running = runSteps(context, [{type: 'type', text: 'Hello World'}])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -1442,9 +1386,7 @@ test('Scenario: A dump that still shows the case from before the last tap does n
   }
   globalThis.gboardDevice.autoCapitalize = true
   globalThis.gboardDevice.laggingShiftDump = true
-  const running = runOnDevice(context, {
-    steps: [{type: 'compose', text: 'hEllo', commit: 'none'}],
-  })
+  const running = runSteps(context, [{type: 'type', text: 'hEllo'}])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -1473,9 +1415,7 @@ test('Scenario: A dump that still shows capitals after a capital does not type t
     return context.skip('needs en')
   }
   globalThis.gboardDevice.laggingShiftDump = true
-  const running = runOnDevice(context, {
-    steps: [{type: 'compose', text: 'ABC', commit: 'none'}],
-  })
+  const running = runSteps(context, [{type: 'type', text: 'ABC'}])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -1500,6 +1440,6 @@ test('Scenario: A dump that still shows capitals after a capital does not type t
 
 function artifactRecords(name: string): unknown {
   return JSON.parse(
-    readFileSync(join(process.env.THUMBJAR_OUT_DIR!, `${name}.json`), 'utf8'),
+    readFileSync(join(inject('thumbjarOutDir')!, `${name}.json`), 'utf8'),
   ).records
 }

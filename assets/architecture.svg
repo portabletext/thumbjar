@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="50 50 1820 1600" width="1820" height="1600" role="img">
-  <title>How thumbjar drives a real keyboard: runOnDevice() in your Vitest test drives uiautomator2 and reads Chrome in the Android emulator, or goes through an Appium XCUITest server on your machine to WebDriverAgent and Safari in the iOS Simulator</title>
+  <title>How thumbjar drives a real keyboard: jar(context) in your Vitest test drives uiautomator2 and reads Chrome in the Android emulator, or goes through an Appium XCUITest server on your machine to WebDriverAgent and Safari in the iOS Simulator</title>
   <defs>
     <marker id="ink" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0,0 L12,6 L0,12 z" fill="#171717"/>
@@ -14,7 +14,7 @@
   <text x="140" y="300" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="30" fill="#6b6b6b">Your machine</text>
   <rect x="140" y="330" width="300" height="1160" rx="12" fill="#ffffff" stroke="#171717" stroke-width="2"/>
   <text x="290" y="892" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="40" fill="#171717" font-weight="700" text-anchor="middle">Vitest test</text>
-  <text x="290" y="948" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="32" fill="#171717" text-anchor="middle">runOnDevice()</text>
+  <text x="290" y="948" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="32" fill="#171717" text-anchor="middle">jar(context)</text>
   <rect x="1200" y="240" width="620" height="620" rx="16" fill="none" stroke="#d4d4d4" stroke-width="2"/>
   <text x="1240" y="300" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="30" fill="#6b6b6b">Android emulator</text>
   <rect x="1240" y="330" width="480" height="120" rx="12" fill="#ffffff" stroke="#171717" stroke-width="2"/>

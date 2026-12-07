@@ -1,10 +1,11 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
-import type {RunOnDeviceOptions} from '../../steps.ts'
+import {runSteps} from '../../driver.ts'
+import type {Step} from '../../steps.ts'
 
-const enterAfterFoo: RunOnDeviceOptions = {
-  steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-}
+const enterAfterFoo: Step[] = [
+  {type: 'page', name: 'load', args: 'foo'},
+  {type: 'enter'},
+]
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -12,7 +13,7 @@ beforeEach(() => {
 })
 
 test('Scenario: Passed', async (context) => {
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running
 
@@ -20,7 +21,7 @@ test('Scenario: Passed', async (context) => {
 })
 
 test('Scenario: Failed', async (context) => {
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running
 
@@ -28,7 +29,7 @@ test('Scenario: Failed', async (context) => {
 })
 
 test.fails('Scenario: Expected failure', async (context) => {
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running
 
@@ -37,7 +38,7 @@ test.fails('Scenario: Expected failure', async (context) => {
 
 test('Scenario: Inconclusive after input', async (context) => {
   globalThis.gboardDevice.lostReads = [3, 3]
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   await running
 })
@@ -49,14 +50,14 @@ test('Scenario: Device offline', async (context) => {
     {match: /dumpsys input_method/, answer: offline},
   ]
   globalThis.gboardDevice.getState = offline
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   await running
 })
 
 test('Scenario: Driver fault', async (context) => {
   globalThis.gboardDevice.lostReads = [1, 1]
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   await running
 })
@@ -66,7 +67,7 @@ test('Scenario: Inconclusive while the device answered', async (context) => {
   globalThis.gboardDevice.adbAnswers = [
     {match: /pidof com\.android\.chrome/, answer: 'hangs'},
   ]
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   await running
 })
@@ -77,7 +78,7 @@ test('Scenario: Inconclusive while the device was not checked', async (context) 
     {match: /pidof com\.android\.chrome/, answer: 'hangs'},
   ]
   globalThis.gboardDevice.getState = 'hangs'
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   await running
 })
@@ -88,11 +89,11 @@ test('Scenario: Passed without a driver call', () => {
 
 test('Scenario: Passed on its last call after a driver fault', async (context) => {
   globalThis.gboardDevice.lostReads = [1, 1]
-  const faulting = runOnDevice(context, enterAfterFoo).catch(() => undefined)
+  const faulting = runSteps(context, enterAfterFoo).catch(() => undefined)
   await Promise.allSettled([faulting, vi.runAllTimersAsync()])
   await faulting
   globalThis.gboardDevice.reset()
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await Promise.allSettled([running, vi.runAllTimersAsync()])
   const run = await running
 
@@ -101,7 +102,7 @@ test('Scenario: Passed on its last call after a driver fault', async (context) =
 
 describe('A group', () => {
   test('Scenario: Passed in a group', async (context) => {
-    const running = runOnDevice(context, enterAfterFoo)
+    const running = runSteps(context, enterAfterFoo)
     await Promise.allSettled([running, vi.runAllTimersAsync()])
     const run = await running
 
@@ -109,7 +110,7 @@ describe('A group', () => {
   })
 
   test.fails('Scenario: Expected failure in a group', async (context) => {
-    const running = runOnDevice(context, enterAfterFoo)
+    const running = runSteps(context, enterAfterFoo)
     await Promise.allSettled([running, vi.runAllTimersAsync()])
     const run = await running
 
@@ -120,7 +121,7 @@ describe('A group', () => {
 describe('Another group', () => {
   test('Scenario: Passed in a group', async (context) => {
     globalThis.gboardDevice.lostReads = [3, 3]
-    const running = runOnDevice(context, enterAfterFoo)
+    const running = runSteps(context, enterAfterFoo)
     await Promise.allSettled([running, vi.runAllTimersAsync()])
     await running
   })
@@ -132,9 +133,6 @@ describe('A group that runs nothing', () => {
   test.todo('Scenario: Todo')
 
   test('Scenario: A case Gboard cannot drive', async (context) => {
-    await runOnDevice(context, {
-      ...enterAfterFoo,
-      steps: [{type: 'compose', letters: '💥'}],
-    })
+    await runSteps(context, [{type: 'compose', letters: '💥', commit: 'space'}])
   })
 })

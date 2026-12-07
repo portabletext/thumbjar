@@ -1,6 +1,6 @@
 # iOS Simulator
 
-`jarProject({device: 'ios'})` runs the same `runOnDevice` calls in Mobile Safari on the iOS Simulator. The page and `connectJar` need no changes.
+`jarProject({device: 'ios'})` runs the same `jar(context)` chains in Mobile Safari on the iOS Simulator. The page and `connectJar` need no changes.
 
 ```ts
 import {jarProject} from 'thumbjar/vitest'
@@ -43,7 +43,7 @@ Install Xcode, the simulator and Appium yourself; `thumbjar setup` and the workf
 
 ## What it supports
 
-The iOS backend drives compose steps with lowercase `a` to `z` in `letters`, committed with Space or a required Japanese candidate. On Japanese, a Space commit taps Space and then Return. A missing candidate fails the step.
+The iOS backend drives `.keys` with lowercase `a` to `z`, committed with `.space()` or a required Japanese candidate with `.pick`. On Japanese, `.space()` taps Space and then Return. A missing candidate fails the step. It does not drive `.type`, and every word must be committed.
 
 Page steps run as on Android (see [cases.md](cases.md#page-steps)). The driver starts the action in Safari's page over WebDriver and waits up to 10 seconds for it to settle. An unknown action or a handler that throws is a page exception.
 

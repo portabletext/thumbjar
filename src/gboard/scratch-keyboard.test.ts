@@ -74,6 +74,9 @@ const GBOARD_KEYS = {
   japanese: fixture('ja-keyboard.xml'),
 }
 
+// The out directory each test writes its artifacts to.
+let out = ''
+
 beforeEach(() => {
   vi.mocked(adb).mockClear()
   fake.timeline = []
@@ -84,10 +87,7 @@ beforeEach(() => {
   fake.inputShown = true
   fake.defaultIme = ''
   fake.imeCalls = []
-  vi.stubEnv(
-    'THUMBJAR_OUT_DIR',
-    mkdtempSync(join(tmpdir(), 'thumbjar-scratch-')),
-  )
+  out = mkdtempSync(join(tmpdir(), 'thumbjar-scratch-'))
 })
 
 afterEach(() => {
@@ -104,7 +104,7 @@ describe(openScratchKeyboard.name, () => {
     await openScratchKeyboard(
       'https://example.test/textarea.html',
       () => Promise.resolve(device.device),
-      process.env.THUMBJAR_OUT_DIR!,
+      out,
     )
 
     expect(
@@ -127,7 +127,7 @@ describe(openScratchKeyboard.name, () => {
     await openScratchKeyboard(
       'https://example.test/textarea.html',
       () => Promise.resolve(device.device),
-      process.env.THUMBJAR_OUT_DIR!,
+      out,
     )
 
     expect(
@@ -148,7 +148,7 @@ describe(openScratchKeyboard.name, () => {
       await openScratchKeyboard(
         pageUrl,
         () => Promise.resolve(device.device),
-        process.env.THUMBJAR_OUT_DIR!,
+        out,
       )
 
       const openedUrls = fake.intents.map(
@@ -171,7 +171,7 @@ describe(openScratchKeyboard.name, () => {
       await openScratchKeyboard(
         'https://example.test/textarea.html',
         () => Promise.resolve(device.device),
-        process.env.THUMBJAR_OUT_DIR!,
+        out,
       )
 
       expect(fake.timeline.filter((entry) => entry.startsWith('tap'))).toEqual([
@@ -188,10 +188,7 @@ describe(scratchKeyboard.name, () => {
       onSwipe: () => [GBOARD_KEYS.japanese],
     })
 
-    await scratchKeyboard(
-      device.device,
-      process.env.THUMBJAR_OUT_DIR!,
-    ).switchToJapanese()
+    await scratchKeyboard(device.device, out).switchToJapanese()
 
     expect(
       fake.timeline.filter(
@@ -207,10 +204,7 @@ describe(scratchKeyboard.name, () => {
         label === 'Next language' ? [GBOARD_KEYS.japanese] : undefined,
     })
 
-    await scratchKeyboard(
-      device.device,
-      process.env.THUMBJAR_OUT_DIR!,
-    ).switchToJapanese()
+    await scratchKeyboard(device.device, out).switchToJapanese()
 
     expect(
       fake.timeline.filter(
@@ -230,10 +224,7 @@ describe(scratchKeyboard.name, () => {
         label === 'Следующий язык' ? [GBOARD_KEYS.japanese] : undefined,
     })
 
-    await scratchKeyboard(
-      device.device,
-      process.env.THUMBJAR_OUT_DIR!,
-    ).switchToJapanese()
+    await scratchKeyboard(device.device, out).switchToJapanese()
 
     expect(
       fake.timeline.filter(
@@ -252,10 +243,7 @@ describe(scratchKeyboard.name, () => {
     })
 
     await expect(
-      scratchKeyboard(
-        device.device,
-        process.env.THUMBJAR_OUT_DIR!,
-      ).switchToJapanese(),
+      scratchKeyboard(device.device, out).switchToJapanese(),
     ).rejects.toThrow('japanese layout is not romaji QWERTY')
   })
 
@@ -265,10 +253,7 @@ describe(scratchKeyboard.name, () => {
       onTap: (label) =>
         label === 'Next language' ? [GBOARD_KEYS.japanese] : undefined,
     })
-    const keyboard = scratchKeyboard(
-      device.device,
-      process.env.THUMBJAR_OUT_DIR!,
-    )
+    const keyboard = scratchKeyboard(device.device, out)
 
     const marker = await keyboard.markCapture()
     await keyboard.switchToJapanese()

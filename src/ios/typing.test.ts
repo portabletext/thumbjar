@@ -8,7 +8,7 @@ import {sleep} from '../device/util.ts'
 import {
   driverRuns,
   failedStepRecords,
-  runOnDevice,
+  runSteps,
   slug,
   testArtifacts,
   thrownFault,
@@ -52,6 +52,8 @@ const device = vi.hoisted(() => ({
   outcomePolls: [] as number[],
   onOutcomePoll: undefined as (() => void) | undefined,
   deleteSession: vi.fn(),
+  /** The out directory global setup provides, a new one for each test. */
+  out: '',
 }))
 
 vi.mock('vitest', async (importOriginal) => ({
@@ -64,7 +66,9 @@ vi.mock('vitest', async (importOriginal) => ({
           keyboard: device.keyboard,
           page: 'editor.html',
         }
-      : undefined,
+      : key === 'thumbjarOutDir'
+        ? device.out
+        : undefined,
 }))
 
 vi.mock('../device/util.ts', async (importOriginal) => ({
@@ -75,7 +79,7 @@ vi.mock('../device/util.ts', async (importOriginal) => ({
 vi.mock('webdriverio', () => ({remote: device.remote}))
 
 beforeEach(() => {
-  vi.stubEnv('THUMBJAR_OUT_DIR', mkdtempSync(join(tmpdir(), 'thumbjar-ios-')))
+  device.out = mkdtempSync(join(tmpdir(), 'thumbjar-ios-'))
   // Writes the file, as WebDriver does.
   device.saveScreenshot.mockReset().mockImplementation((path: string) => {
     writeFileSync(path, 'png')
@@ -295,25 +299,68 @@ function safariError<T extends Error>(error: T, at: string): T {
 test('skips the whole case before opening a session when a later step is unsupported', async (context) => {
   device.keyboard = 'en'
   for (const step of [
-    {type: 'compose', text: 'foo'},
+    {type: 'type', text: 'foo'},
     {type: 'compose', letters: 'foo', commit: 'none'},
-    {type: 'compose', letters: 'F'},
+    {type: 'compose', letters: 'F', commit: 'space'},
     {type: 'compose', letters: 'foo', commit: {candidate: 'bar'}},
   ] satisfies Step[]) {
     const skip = vi.fn((reason?: string | boolean) => {
       throw new Error(String(reason))
     })
     await expect(
-      runOnDevice(
-        {...context, skip},
-        {
-          steps: [{type: 'compose', letters: 'foo', commit: 'space'}, step],
-        },
-      ),
+      runSteps({...context, skip}, [
+        {type: 'compose', letters: 'foo', commit: 'space'},
+        step,
+      ]),
     ).rejects.toThrow('step 2')
     expect(skip.mock.calls.length).toEqual(1)
   }
   expect(device.remote.mock.calls).toEqual([])
+})
+
+test('rejects a malformed step after a valid one before opening a session, with the shape check Android uses', async (context) => {
+  device.keyboard = 'ja'
+  const malformed = [
+    {type: 'compose', letters: 'kyou'},
+    {type: 'page', action: 'load'},
+    {type: 'compose', text: 'foo', commit: 'space'},
+    {type: 'compose', letters: 'kyou', commit: 'enter'},
+    {type: 'type', text: null},
+    null,
+    {type: 'moveCaret'},
+  ]
+  const notes: string[] = []
+  for (const step of malformed) {
+    const skip = vi.fn((reason?: string | boolean) => {
+      throw new Error(String(reason))
+    })
+    notes.push(
+      await runSteps({...context, skip}, [
+        {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+        step as never,
+      ]).then(
+        () => 'ran',
+        (error: Error) => error.message,
+      ),
+    )
+  }
+  expect({
+    notes,
+    sessions: device.remote.mock.calls,
+    taps: device.taps,
+  }).toEqual({
+    notes: [
+      "step 2 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'",
+      'step 2 (page): a `page` step needs a nonempty action `name`',
+      'step 2 (compose): a `compose` step taps `letters`, and a `type` step types `text`',
+      "step 2 (compose): unknown commit 'enter'",
+      'step 2 (type): `text` is None, not a string',
+      'step 2: None is not a step',
+      "step 2: unknown step type 'moveCaret'",
+    ],
+    sessions: [],
+    taps: [],
+  })
 })
 
 test('a missing Japanese candidate fails the step and skips later steps without tapping Space', async (context) => {
@@ -323,9 +370,9 @@ test('a missing Japanese candidate fails the step and skips later steps without 
       keyboard: 'ja',
       steps: [
         {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
-        {type: 'compose', letters: 'foo'},
+        {type: 'compose', letters: 'foo', commit: 'space'},
       ],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     }).catch((error: Error) => error.message),
   ).resolves.toEqual(
     "iOS keyboard did not offer the candidate '今日' in step 1, candidates ['きょう']\nSteps:\n  1. compose: failed (Error: iOS keyboard did not offer the candidate '今日' in step 1, candidates ['きょう']), textAfter 'kyou', keys k y o u\n  2. compose: skipped (step 1 failed), textAfter None, keys none",
@@ -348,7 +395,7 @@ test('waits for a required Japanese candidate that appears on the second lookup'
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(run).toEqual({
     text: 'kyou今日',
@@ -403,7 +450,7 @@ test('stops waiting for a required Japanese candidate when the signal aborts', a
         steps: [
           {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         ],
-        out: process.env.THUMBJAR_OUT_DIR!,
+        out: device.out,
       },
     ).catch((error: Error) => error.cause),
   ).resolves.toEqual(reason)
@@ -420,7 +467,7 @@ test('records page boundaries and taps each letter once in each compose step', a
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'compose', letters: 'foo', commit: 'space'},
     ],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(device.candidate.mock.calls).toEqual([])
   expect(vi.mocked(sleep).mock.calls).toEqual([])
@@ -484,7 +531,7 @@ test('a dropped first tap fails with the letter missing instead of tapping it ag
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'compose', letters: 'bar', commit: 'space'},
     ],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   }).catch((error: Error) => error.message)
   await vi.advanceTimersByTimeAsync(10_000)
   await expect(ended).resolves.toEqual(
@@ -498,9 +545,7 @@ test('an iOS session fault before a typing tap ends faulted', async (context) =>
   device.keyboard = 'en'
   device.remote.mockRejectedValueOnce(new Error('session failed'))
   await expect(
-    runOnDevice(context, {
-      steps: [{type: 'compose', letters: 'foo'}],
-    }),
+    runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
   ).rejects.toThrow('session failed')
   expect(driverRuns.at(-1)?.state).toEqual('faulted')
   expect(device.taps).toEqual([])
@@ -508,9 +553,7 @@ test('an iOS session fault before a typing tap ends faulted', async (context) =>
 
 test('an iOS session turns on autocorrect and predictive text before typing', async (context) => {
   device.keyboard = 'en'
-  await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'foo'}],
-  })
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   expect(device.settings).toEqual({
     keyboardAutocorrection: true,
     keyboardPrediction: true,
@@ -529,14 +572,10 @@ test('an iOS session opens on the simulator THUMBJAR_IOS_UDID and THUMBJAR_IOS_V
   vi.stubEnv('THUMBJAR_IOS_VERSION', '26.1')
   vi.stubEnv('UDID', 'udid-b')
   vi.stubEnv('IOS_VERSION', '18.0')
-  await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'foo'}],
-  })
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   vi.stubEnv('THUMBJAR_IOS_UDID', undefined)
   vi.stubEnv('THUMBJAR_IOS_VERSION', undefined)
-  await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'foo'}],
-  })
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   expect(
     device.remote.mock.calls.map(([options]) => [
       options.capabilities['appium:udid'],
@@ -552,9 +591,7 @@ test('an iOS session that WebDriverAgent leaves with autocorrect off ends faulte
   device.keyboard = 'en'
   device.appliesSettings = false
   await expect(
-    runOnDevice(context, {
-      steps: [{type: 'compose', letters: 'foo'}],
-    }),
+    runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
   ).rejects.toThrow(
     'WebDriverAgent did not apply the keyboard settings: keyboardAutocorrection is false, not true, keyboardPrediction is false, not true',
   )
@@ -564,9 +601,9 @@ test('an iOS session that WebDriverAgent leaves with autocorrect off ends faulte
 
 test('an iOS fault after a typing tap ends inconclusive', async (context) => {
   await expect(
-    runOnDevice(context, {
-      steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-    }),
+    runSteps(context, [
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+    ]),
   ).rejects.toThrow('did not offer the candidate')
   expect(driverRuns.at(-1)?.state).toEqual('inconclusive')
   expect(device.taps).toEqual(['k', 'y', 'o', 'u'])
@@ -575,15 +612,13 @@ test('an iOS fault after a typing tap ends inconclusive', async (context) => {
 test("lists the page source, screenshot and result JSON of each of a test's calls", async (context) => {
   device.keyboard = 'en'
   for (const letters of ['foo', 'bar']) {
-    await runOnDevice(context, {
-      steps: [{type: 'compose', letters, commit: 'space'}],
-    })
+    await runSteps(context, [{type: 'compose', letters, commit: 'space'}])
   }
   device.keyboard = 'ja'
   device.candidate.mockReturnValue(true)
-  await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  })
+  await runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ])
 
   const name = slug(context.task.name)
   expect({
@@ -605,12 +640,10 @@ test("lists the page source, screenshot and result JSON of each of a test's call
 test('keeps the step records of a failed step for the verdict, and lists no screenshot that failed', async (context) => {
   device.saveScreenshot.mockRejectedValue(new Error('screenshot failed'))
   await expect(
-    runOnDevice(context, {
-      steps: [
-        {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
-        {type: 'compose', letters: 'foo'},
-      ],
-    }),
+    runSteps(context, [
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+      {type: 'compose', letters: 'foo', commit: 'space'},
+    ]),
   ).rejects.toThrow('did not offer the candidate')
 
   const run = driverRuns.at(-1)!
@@ -659,10 +692,10 @@ test("records the abort reason of a test that times out before the driver's clea
   }
   const timedOut = {...context, signal: controller.signal}
   const earlier = driverRuns.length
-  const first = runOnDevice(timedOut, options)
+  const first = runSteps(timedOut, options.steps)
   first.catch(() => {})
   await vi.waitFor(() => expect(openSession).toBeTypeOf('function'))
-  const queued = runOnDevice(timedOut, options)
+  const queued = runSteps(timedOut, options.steps)
   queued.catch(() => {})
   await vi.waitFor(() => expect(driverRuns.length).toEqual(earlier + 2))
   const [firstRun, queuedRun] = driverRuns.slice(earlier)
@@ -698,11 +731,11 @@ test('a page step awaits the action with its args in Safari and records its boun
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [
-      {type: 'page', action: 'load', args: 'foo'},
+      {type: 'page', name: 'load', args: 'foo'},
       {type: 'compose', letters: 'bar', commit: 'space'},
-      {type: 'page', action: 'reset'},
+      {type: 'page', name: 'reset'},
     ],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(calls).toEqual(['foo', 'reset'])
   expect(device.taps).toEqual(['b', 'a', 'r', 'space'])
@@ -748,12 +781,10 @@ test('a page step awaits the action with its args in Safari and records its boun
 test('an unknown page action ends the call as a page exception and skips the later steps', async (context) => {
   device.keyboard = 'en'
   pageActions({})
-  const error = await runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'missing', args: {offset: 1}},
-      {type: 'compose', letters: 'foo', commit: 'space'},
-    ],
-  }).catch((thrown: Error) => thrown)
+  const error = await runSteps(context, [
+    {type: 'page', name: 'missing', args: {offset: 1}},
+    {type: 'compose', letters: 'foo', commit: 'space'},
+  ]).catch((thrown: Error) => thrown)
 
   expect({
     isPageException: (error as Error).cause instanceof PageExceptionError,
@@ -792,8 +823,8 @@ test('a page action that throws fails its step with the page exception, its stac
   const error = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    steps: [{type: 'page', action: 'select'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    steps: [{type: 'page', name: 'select'}],
+    out: device.out,
   }).catch((thrown: Error) => thrown)
   const description =
     'Uncaught in `window.__thumbjar.action("select", null)`: TypeError: no such offset\nselect@http://localhost:8765/editor.html:1:1'
@@ -826,13 +857,13 @@ test('keeps a stack that already starts with the error, and describes a thrown n
     },
   })
   const messages: unknown[] = []
-  for (const action of ['node', 'value', 'hostile']) {
+  for (const name of ['node', 'value', 'hostile']) {
     messages.push(
       await runOnSimulator(context, {
         url: 'http://localhost:8765/editor.html',
         keyboard: 'en',
-        steps: [{type: 'page', action}],
-        out: process.env.THUMBJAR_OUT_DIR!,
+        steps: [{type: 'page', name}],
+        out: device.out,
       }).catch((thrown: Error) => (thrown.cause as Error).message),
     )
   }
@@ -851,8 +882,8 @@ test('a page action that throws synchronously fails its step with the page excep
   const error = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    steps: [{type: 'page', action: 'load'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    steps: [{type: 'page', name: 'load'}],
+    out: device.out,
   }).catch((thrown: Error) => thrown)
   expect((error as Error).cause).toEqual(
     new PageExceptionError(
@@ -873,8 +904,8 @@ test('a page action whose outcome the page lost fails its step as navigation, as
   const error = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    steps: [{type: 'page', action: 'navigate'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    steps: [{type: 'page', name: 'navigate'}],
+    out: device.out,
   }).catch((thrown: Error) => thrown)
   expect({
     isPageException: (error as Error).cause instanceof PageExceptionError,
@@ -903,12 +934,12 @@ test('an earlier action that settles late does not settle a later page step', as
   const options = {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en' as const,
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   }
   // The earlier call stops waiting on its action at the deadline, and the action keeps running in the page.
   const earlier = runOnSimulator(context, {
     ...options,
-    steps: [{type: 'page', action: 'old'}],
+    steps: [{type: 'page', name: 'old'}],
   }).catch((thrown: Error) => thrown.message.split('\n')[0])
   await vi.advanceTimersByTimeAsync(10_000)
   expect(await earlier).toEqual(
@@ -917,7 +948,7 @@ test('an earlier action that settles late does not settle a later page step', as
   device.onOutcomePoll = () => settleOld()
   const later = runOnSimulator(context, {
     ...options,
-    steps: [{type: 'page', action: 'new'}],
+    steps: [{type: 'page', name: 'new'}],
   }).catch((thrown: Error) => (thrown.cause as Error).message)
   await vi.advanceTimersByTimeAsync(1000)
   // Settled by the earlier action, the later step would have passed and polled no more.
@@ -936,8 +967,8 @@ test('a page action that never settles fails its step naming the action after 10
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    steps: [{type: 'page', action: 'hang'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    steps: [{type: 'page', name: 'hang'}],
+    out: device.out,
   }).then(
     () => {
       throw new Error('the page step passed')
@@ -984,8 +1015,8 @@ test('aborting a page step stops its polls at once with the abort reason', async
     {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'en',
-      steps: [{type: 'page', action: 'hang'}],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      steps: [{type: 'page', name: 'hang'}],
+      out: device.out,
     },
   ).then(
     () => {
@@ -1014,10 +1045,9 @@ test("a page exception survives an abort during the failed step's cleanup, and f
         releaseCleanup = resolve
       }),
   )
-  const ended = runOnDevice(
-    {...context, signal: controller.signal},
-    {steps: [{type: 'page', action: 'missing'}]},
-  ).catch((thrown: Error) => thrown)
+  const ended = runSteps({...context, signal: controller.signal}, [
+    {type: 'page', name: 'missing'},
+  ]).catch((thrown: Error) => thrown)
   await vi.waitFor(() => expect(releaseCleanup).toBeTypeOf('function'))
   controller.abort(reason)
   releaseCleanup()
@@ -1075,10 +1105,9 @@ test('an abort before the page step fails still ends the call aborted', async (c
   })
   // Before the fix, the poll kept going for the whole 10 seconds after the abort.
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  const ended = runOnDevice(
-    {...context, signal: controller.signal},
-    {steps: [{type: 'page', action: 'fail'}]},
-  ).then(
+  const ended = runSteps({...context, signal: controller.signal}, [
+    {type: 'page', name: 'fail'},
+  ]).then(
     () => 'returned',
     () => 'rejected',
   )
@@ -1098,10 +1127,10 @@ test('runs cases with page steps on the simulator', () => {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'en',
       steps: [
-        {type: 'page', action: 'load', args: 'foo'},
+        {type: 'page', name: 'load', args: 'foo'},
         {type: 'compose', letters: 'foo', commit: 'space'},
       ],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     }),
   ).toEqual(undefined)
 })
@@ -1115,7 +1144,7 @@ test('an enter step taps Return after an English word and records its boundary',
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'enter'},
     ],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(device.taps).toEqual(['f', 'o', 'o', 'space', 'Return'])
   expect(run.steps[1]).toEqual({
@@ -1147,7 +1176,7 @@ test('an enter step whose Return the page records no event for still succeeds af
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'enter'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   }).then((run) => ({run, at: Date.now()}))
   await vi.advanceTimersByTimeAsync(20_000)
   const {run, at} = await ended
@@ -1178,7 +1207,7 @@ test('an enter step records a line break the page prevented, and the text stays 
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'enter'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(
     run.steps.map(({status, textAfter, events, keys}) => ({
@@ -1212,7 +1241,7 @@ test('an enter step after a committed Japanese word taps Return once', async (co
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'enter'},
     ],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(device.taps).toEqual(['k', 'y', 'o', 'u', '今日', 'Return'])
   expect(
@@ -1235,8 +1264,11 @@ test('an enter step after a Japanese word committed by Space and Return taps Ret
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
-    steps: [{type: 'compose', letters: 'kyou'}, {type: 'enter'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    steps: [
+      {type: 'compose', letters: 'kyou', commit: 'space'},
+      {type: 'enter'},
+    ],
+    out: device.out,
   })
   expect(device.taps).toEqual(['k', 'y', 'o', 'u', 'space', 'Return', 'Return'])
   expect(
@@ -1270,7 +1302,7 @@ test('aborting during an enter step stops its settle at once with the abort reas
         {type: 'enter'},
         {type: 'compose', letters: 'foo', commit: 'space'},
       ],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     },
   ).then(
     () => {
@@ -1306,7 +1338,7 @@ test('aborting while the Return tap is in flight ends the enter step without wai
         {type: 'enter'},
         {type: 'compose', letters: 'foo', commit: 'space'},
       ],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     },
   ).then(
     () => {
@@ -1329,7 +1361,7 @@ test('runs cases with enter and backspace steps on the simulator', () => {
       url: 'http://localhost:8765/editor.html',
       keyboard: 'ja',
       steps,
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     })
   expect({
     enter: note([
@@ -1346,7 +1378,7 @@ test('skips a backspace step whose times is not a positive integer, as on Androi
       url: 'http://localhost:8765/editor.html',
       keyboard: 'en',
       steps: [{type: 'backspace', times}],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     })
   expect([0, -1, 1.5, Infinity].map(note)).toEqual([
     'step 1 (backspace): `times` is 0, not a positive integer',
@@ -1363,7 +1395,7 @@ test('a backspace step with no times taps Delete once and records the removed ch
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'backspace'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(device.taps).toEqual(['delete'])
   expect(run.steps).toEqual([
@@ -1390,7 +1422,7 @@ test('a backspace step with `times` taps Delete that many times and records the 
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'backspace', times: 3}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(device.taps).toEqual(['delete', 'delete', 'delete'])
   expect(run.steps[0]).toEqual({
@@ -1424,7 +1456,7 @@ test('a backspace step settles once after the last tap for 1.5 seconds', async (
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'backspace', times: 2}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   }).then((run) => ({run, at: Date.now()}))
   await vi.advanceTimersByTimeAsync(20_000)
   const {at} = await ended
@@ -1445,7 +1477,7 @@ test('a backspace step on the Japanese keyboard taps the Delete key once per tim
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja',
     steps: [{type: 'backspace'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   expect(device.taps).toEqual(['delete'])
   expect(
@@ -1473,7 +1505,7 @@ test('aborting during a backspace step stops its settle at once with the abort r
         {type: 'backspace'},
         {type: 'compose', letters: 'foo', commit: 'space'},
       ],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     },
   ).then(
     () => {
@@ -1510,7 +1542,7 @@ test('aborting while a Delete tap is in flight ends the backspace step without t
         {type: 'backspace', times: 3},
         {type: 'compose', letters: 'foo', commit: 'space'},
       ],
-      out: process.env.THUMBJAR_OUT_DIR!,
+      out: device.out,
     },
   ).then(
     () => {
@@ -1654,7 +1686,7 @@ test('a page that re-mounts its field after an input is waited for, and its even
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'enter'}, {type: 'backspace'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   })
   await vi.advanceTimersByTimeAsync(20_000)
   const run = await ended
@@ -1706,12 +1738,8 @@ test('a page that re-mounts its field inside a page action keeps the events of b
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    steps: [
-      {type: 'enter'},
-      {type: 'page', action: 'remount'},
-      {type: 'enter'},
-    ],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    steps: [{type: 'enter'}, {type: 'page', name: 'remount'}, {type: 'enter'}],
+    out: device.out,
   })
   await vi.advanceTimersByTimeAsync(20_000)
   const run = await ended
@@ -1753,8 +1781,8 @@ test('a page step that starts while the page is between disconnect and connect w
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
-    steps: [{type: 'page', action: 'load', args: 'foo'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    steps: [{type: 'page', name: 'load', args: 'foo'}],
+    out: device.out,
   })
   await vi.advanceTimersByTimeAsync(20_000)
   const run = await ended
@@ -1779,7 +1807,7 @@ test('a page that disconnects in a step and never connects again fails within 20
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'enter'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   }).then(
     () => {
       throw new Error('the step passed')
@@ -1806,7 +1834,7 @@ function composeFoo(context: Parameters<typeof runOnSimulator>[0]) {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'en',
     steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
-    out: process.env.THUMBJAR_OUT_DIR!,
+    out: device.out,
   }).then(
     (run) => ({run, error: undefined, at: Date.now()}),
     (error: Error) => ({run: undefined, error, at: Date.now()}),

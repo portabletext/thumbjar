@@ -1,5 +1,5 @@
 import {describe, expect, test, vi} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
+import {runSteps} from '../../driver.ts'
 
 describe('outer', () => {
   describe('inner', () => {
@@ -10,9 +10,7 @@ describe('outer', () => {
     test.fails('Scenario: Expected failure', async (context) => {
       globalThis.gboardDevice.reset()
       vi.useFakeTimers()
-      const running = runOnDevice(context, {
-        steps: [{type: 'enter'}],
-      })
+      const running = runSteps(context, [{type: 'enter'}])
       await vi.runAllTimersAsync()
       await running
       expect(1).toEqual(2)
@@ -39,9 +37,7 @@ describe('first', () => {
     globalThis.gboardDevice.reset()
     vi.useFakeTimers()
     globalThis.gboardDevice.rejectedTaps = [2]
-    const running = runOnDevice(context, {
-      steps: [{type: 'enter'}],
-    }).catch(() => {})
+    const running = runSteps(context, [{type: 'enter'}]).catch(() => {})
     await vi.runAllTimersAsync()
     await running
   })

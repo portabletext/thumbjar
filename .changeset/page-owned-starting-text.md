@@ -4,9 +4,9 @@
 
 feat!: replace prefix initialization with page-owned starting state
 
-`runOnDevice` no longer takes `prefix`, and the driver no longer adds a `prefix` search parameter to the page URL on Android or iOS. It opens the URL as given. The page owns the field's starting text: type it with a `compose` step, create it when the page loads, or set it with an action the page defines. thumbjar defines no actions of its own.
+A case no longer takes `prefix`, and the driver no longer adds a `prefix` search parameter to the page URL on Android or iOS. It opens the URL as given. The page owns the field's starting text: type it with keyboard steps, create it when the page loads, or set it with an action the page defines and the chain calls with `.page(name, args)`. thumbjar defines no actions of its own.
 
-To migrate a call with a non-empty `prefix`, move the text into a page step that runs first:
+To migrate a call with a non-empty `prefix`, move the text into a page action that runs first:
 
 ```ts
 // Before
@@ -18,11 +18,7 @@ await runOnDevice(context, {
 })
 
 // After
-await runOnDevice(context, {
-  url,
-  keyboard: 'en',
-  steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-})
+await jar(context).page('load', 'foo').thumb.enter().run()
 ```
 
 The page defines the `load` action:

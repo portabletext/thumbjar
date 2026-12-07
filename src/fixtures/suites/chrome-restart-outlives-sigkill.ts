@@ -1,12 +1,12 @@
 import {expect, test, vi} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
 
 test('Scenario: Stopping Chrome for the retry leaves an adb process that outlives SIGKILL', async (context) => {
   globalThis.firstAttemptFaults = true
   vi.useFakeTimers()
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  }).catch((error: Error) => error.name)
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ]).catch((error: Error) => error.name)
   await vi.runAllTimersAsync()
 
   expect({

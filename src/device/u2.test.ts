@@ -103,7 +103,7 @@ describe(Device.connect.name, () => {
     })
   })
 
-  test('under `runOnDevice`, an adb error whose `message` cannot be read is the error of the start', async () => {
+  test('under `jar(context).run()`, an adb error whose `message` cannot be read is the error of the start', async () => {
     device.releaseShell()
     const unreadable = Object.defineProperty(
       new AdbError('adb failed'),
@@ -123,7 +123,7 @@ describe(Device.connect.name, () => {
     expect(error).toBe(unreadable)
   })
 
-  test("under `runOnDevice`, the adb server's `FAIL` for a lost device on the ping ends the start with it, launching no server", async () => {
+  test("under `jar(context).run()`, the adb server's `FAIL` for a lost device on the ping ends the start with it, launching no server", async () => {
     device.releaseShell()
     const answer = new AdbError('device offline')
     answer.serverFailed = true

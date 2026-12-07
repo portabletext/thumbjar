@@ -67,9 +67,9 @@ The jar waits for the page to connect after it loads, so the field may mount aft
 
 The page sets the field's starting text. Use the simplest way that fits the test:
 
-1. **Type it** with a `compose` step, if a user would type it. No page code is needed.
-2. **Create the editor with it** when the page loads, for content that was already there, such as an open document. For a few fixed states, serve one page per state and pick it with the `page` override.
-3. **Load it with a page step** when many cases need different starting states. Give the page an action, for example `load`, and pass each case's state as the step's `args`. See [cases.md](cases.md#starting-from-existing-content).
+1. **Type it** with the keyboard, if a user would type it. No page code is needed.
+2. **Create the editor with it** when the page loads, for content that was already there, such as an open document.
+3. **Load it with a page action** when many cases need different starting states. Give the page an action, for example `load`, and pass each case's state to `.page('load', state)`. See [cases.md](cases.md#starting-from-existing-content).
 
 Once the field is set up, leave it to the keyboard. If the page writes the field's value back from its own state on every input, as a controlled React `value` prop does, Gboard's composition restarts.
 

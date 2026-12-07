@@ -22,11 +22,11 @@ Start with `verdict.json`. Then `phases.log` and `timing.txt`.
 | `logcat.txt`, `boot-logcat.txt`, `logcat-crash.txt`                | Device logs; `logcat.txt` starts at the test stage.                                                                                                         |
 | `chrome-exit-info.txt`, `final.png`                                | Collected after the test stage.                                                                                                                             |
 | `http.log`                                                         | The page server's requests.                                                                                                                                 |
-| `<project>/<test>/<n>/`                                            | One directory per `runOnDevice` call, numbered from 1, such as `ja/kyou-converts-to/1/`.                                                                    |
-| `<test>.json`                                                      | In the call's directory: the options, step records and result. `<test>` is the test name in lowercase with dashes.                                          |
+| `<project>/<test>/<n>/`                                            | One directory per `jar(context).run()`, numbered from 1, such as `ja/kyou-converts-to/1/`.                                                                  |
+| `<test>.json`                                                      | In the run's directory: the options, step records and result. `<test>` is the test name in lowercase with dashes.                                           |
 | `<test>-keyboard.xml` and its screenshot                           | The keyboard after loading.                                                                                                                                 |
 | `<test>-fail.xml` and its screenshot                               | The screen after a failed attempt.                                                                                                                          |
-| `*-retry*`                                                         | Artifacts of a driver retry within one `runOnDevice` call.                                                                                                  |
+| `*-retry*`                                                         | Artifacts of a driver retry within one `jar(context).run()`.                                                                                                |
 | `attempt-1/`                                                       | The first run's files when `thumbjar run` retried on a fresh emulator; the retry's files are in `out/`.                                                     |
 
 There are no video recordings: the visual record is the screenshots and the XML dumps of the screen.
@@ -42,7 +42,7 @@ There are no video recordings: the visual record is the screenshots and the XML 
 
 Report these as infrastructure, with the reason, not as page bugs and not as passes. If `run` already retried (`RETRY` in `timing.txt`, `out/attempt-1/` exists), the result is the top-level `out/verdict.json` of the retry; `out/attempt-1/` is the first attempt, for diagnosis only. If the retry has no `verdict.json`, the test did not run; the first attempt's verdict does not stand in for it.
 
-**A run that never happened.** No `out/`, an `out/` left from an earlier run (its files older than the run you started, or `verdict.json` without the file you ran), no `verdict.json`, or a test with no `outcome`. Also a test Vitest skipped: `runOnDevice` skips a test whose steps it cannot drive, with a note naming each step. Report these as not run or blocked, with what is missing.
+**A run that never happened.** No `out/`, an `out/` left from an earlier run (its files older than the run you started, or `verdict.json` without the file you ran), no `verdict.json`, or a test with no `outcome`. Also a test Vitest skipped: `jar(context).run()` skips a test whose steps it cannot drive, with a note naming each step. Report these as not run or blocked, with what is missing.
 
 ## Quick reads
 

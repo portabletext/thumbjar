@@ -4,7 +4,7 @@ import {defineConfig} from 'vitest/config'
 
 /**
  * thumbjar's own device tests, run by `.github/workflows/device.yml` from this directory with
- * `thumbjar run`. `editor.html` is the correct page and `beforeinput.html` the planted bug.
+ * `thumbjar run`. `editor.html` is the correct page, and its `plantBeforeinputBug` action plants a bug.
  */
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
