@@ -1,7 +1,12 @@
 // Parse uiautomator XML hierarchy dumps. A strict little parser for the dump's shape: nested elements
 // with quoted attributes and the five XML entities. Malformed input throws.
 
-export type XmlNode = {tag: string; attrs: Record<string, string>}
+export type XmlNode = {
+  tag: string
+  attrs: Record<string, string>
+  /** How many elements enclose this one. The document element is at 0. */
+  depth: number
+}
 
 /** Map of content-desc, or text when that is empty, to bounds center for every node of `packageName`. First wins. */
 export function packageKeys(
@@ -64,7 +69,7 @@ export function nodeBounds(node: XmlNode): [number, number, number, number] {
     }) as [number, number, number, number]
 }
 
-/** Every element in document order. */
+/** Every element in document order, with its depth. */
 export function parseXml(xml: string): XmlNode[] {
   const nodes: XmlNode[] = []
   const stack: string[] = []
@@ -96,7 +101,7 @@ export function parseXml(xml: string): XmlNode[] {
     )) {
       attrs[attribute[1]!] = unescape(attribute[2] ?? attribute[3] ?? '')
     }
-    nodes.push({tag: match[3]!, attrs})
+    nodes.push({tag: match[3]!, attrs, depth: stack.length})
     if (!match[5]) {
       stack.push(match[3]!)
     }

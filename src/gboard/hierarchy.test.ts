@@ -55,6 +55,17 @@ describe(parseXml.name, () => {
     ).toThrow()
     expect(() => parseXml('')).toThrow()
   })
+
+  test('each element has its nesting depth', () => {
+    expect(
+      parseXml('<a><b><c/></b><d/></a>').map(({tag, depth}) => [tag, depth]),
+    ).toEqual([
+      ['a', 0],
+      ['b', 1],
+      ['c', 2],
+      ['d', 1],
+    ])
+  })
 })
 
 function gboardKeys(fixture: string): Map<string, [number, number]> {
