@@ -1,19 +1,51 @@
 import {parseXml, type XmlNode} from '../gboard/hierarchy.ts'
-import {pageIdentity, type Key, type KeyboardWalkBackend} from '../key-map.ts'
+import {
+  followKeyRoute,
+  graphemes,
+  KeyUnavailableError,
+  pageIdentity,
+  routeToCharacter,
+  routeToPage,
+  StaleKeyMapError,
+  typedSince,
+  verifyTyped,
+  type ClassifiedKey,
+  type Key,
+  type KeyboardWalkBackend,
+  type KeyMap,
+  type KeyPage,
+  type TapInput,
+} from '../key-map.ts'
+import {composes} from '../keyboard.ts'
 
 /**
  * What the iOS key walk needs from an Appium XCUITest session in the native context. `source` is
  * `mobile: source` with `{format: 'xml', excludedAttributes: 'visible,accessible,index,traits,enabled'}`, about
  * 56 ms on an iPhone 16 Pro simulator against about 390 ms for `GET /source`. `tapAt` taps screen points.
  */
-export type IosKeyboardSession = {
-  source(): Promise<string>
-  tapAt(x: number, y: number): Promise<void>
+export type IosKeyboardSession = IosKeys & {
   fieldValue(): Promise<string>
   clearField(): Promise<void>
 }
 
+/** The keyboard alone: its native source and taps at screen points. */
+export type IosKeys = {
+  source(): Promise<string>
+  tapAt(x: number, y: number): Promise<void>
+}
+
 export type IosLayout = 'romaji' | 'english' | 'kana'
+
+/**
+ * The keyboard a project's `keyboard` types on: its BCP-47 tag, which keys the cached map, and its layout, Romaji
+ * for a keyboard that composes and English otherwise.
+ */
+export function iosKeyboard(keyboard: string): {
+  tag: string
+  layout: IosLayout
+} {
+  return {tag: keyboard, layout: composes(keyboard) ? 'romaji' : 'english'}
+}
 
 type IosKey = Key & {center: [number, number]}
 
@@ -89,8 +121,51 @@ export function iosKeyboardGrid(xml: string): IosKey[] {
   return keys
 }
 
+/**
+ * The space key: the one key between `more` and `Return` other than those in EXCLUDED. iOS relabels it in place on
+ * the same page: " " or `space` on English, depending on whether it shows the keyboard's languages, and on Romaji
+ * `空白`, `次候補` while a composition is open, or `全角空白` or `半角空白` on the capitals, by input state. So it
+ * is found by its position, never by its name.
+ */
+function iosSpaceKey(keys: IosKey[]): IosKey | undefined {
+  const more = keys.findIndex(({id}) => id === 'more')
+  const ret = keys.findIndex(({id}) => id === 'Return')
+  const between =
+    more < 0 || ret < more
+      ? []
+      : keys.slice(more + 1, ret).filter(({id}) => !EXCLUDED.has(id))
+  return between.length === 1 ? between[0] : undefined
+}
+
+/**
+ * The keys the walk taps and a page's identity hashes. The space key is left out: its label changes on one page,
+ * which would make that page look like several, and typing reads it live instead.
+ */
 export function iosWalkableKeys(keys: IosKey[]): IosKey[] {
-  return keys.filter(({id}) => !EXCLUDED.has(id))
+  const space = iosSpaceKey(keys)
+  return keys.filter((key) => key !== space && !EXCLUDED.has(key.id))
+}
+
+/**
+ * What the space key types under each label it was seen to type under on iOS 18.3. `半角空白` was never seen to
+ * type, and `次候補` types the next candidate.
+ */
+const SPACE_TYPES: Partial<Record<string, string>> = {
+  ' ': ' ',
+  'space': ' ',
+  '空白': ' ',
+  '全角空白': '\u3000',
+}
+
+/** The characters `typeIosText` types on the space key rather than through the map. */
+const SPACES = new Set([' ', '\u3000'])
+
+/**
+ * Whether the space key of the project's `keyboard` can type `character`. U+0020 on every keyboard, U+3000 only on
+ * one that composes, whose space key can read `全角空白`.
+ */
+export function iosSpaceTypes(character: string, keyboard: string): boolean {
+  return character === ' ' || (character === '\u3000' && composes(keyboard))
 }
 
 /**
@@ -138,10 +213,7 @@ function findButton(xml: string, names: Set<string>): XmlNode | undefined {
  * Tap the quick-switch tip's button if `xml` shows it, and read until it has gone. Returns the source without the
  * tip. A second tap while it is going would land on the key behind it.
  */
-async function dismissTip(
-  session: IosKeyboardSession,
-  xml: string,
-): Promise<string> {
+async function dismissTip(session: IosKeys, xml: string): Promise<string> {
   const tip = findButton(xml, TIP)
   if (!tip) {
     return xml
@@ -196,15 +268,11 @@ export function iosKeyboardWalk(
       await session.tapAt(...live.center)
     },
     clear() {
-      return session.clearField()
+      return clearComposedField(session)
     },
     async reset() {
       await dismissTip(session, await session.source())
-      // Clearing an empty field proves nothing: an already empty value cannot show that the clear has landed.
-      if ((await session.fieldValue()) !== '') {
-        await session.clearField()
-        await clearedField(session)
-      }
+      await clearComposedField(session)
       // Clearing can shift the letters, so the keys are read after it has landed. From numbers or symbols `more`
       // goes to the letters, which can open shifted. Each step starts from a fresh settled read.
       for (let step = 0; ; step++) {
@@ -243,6 +311,45 @@ function describe(grid: IosKey[]): string {
   return `${iosLayout(grid) ?? 'unknown'} ${iosPage(grid)} (${keys})`
 }
 
+/**
+ * Romaji's Return while a composition is open. It reads `確定` (commit) then and `改行` otherwise, and space reads
+ * `次候補` (next candidate) in place of `空白`.
+ */
+function commitKey(grid: IosKey[]): IosKey | undefined {
+  return grid.find(({id, label}) => id === 'Return' && label === '確定')
+}
+
+/**
+ * Commit an open composition with `確定`, then empty the field. Emptying the field alone leaves the composition
+ * open: the keyboard writes it back on the next key, and space and shift type its next candidate.
+ */
+async function clearComposedField(session: IosKeyboardSession): Promise<void> {
+  const commit = commitKey(iosKeyboardGrid(await settledSource(session)))
+  if (commit) {
+    await session.tapAt(...commit.center)
+    await committed(session)
+  }
+  // Clearing an empty field proves nothing: an already empty value cannot show that the clear has landed.
+  if ((await session.fieldValue()) !== '') {
+    await session.clearField()
+    await clearedField(session)
+  }
+}
+
+/** Read until the keyboard shows no open composition after a `確定` tap, and fail after ten reads. */
+async function committed(session: IosKeys): Promise<void> {
+  let grid: IosKey[] = []
+  for (let read = 0; read < 10; read++) {
+    grid = iosKeyboardGrid(await session.source())
+    if (grid.length && !commitKey(grid)) {
+      return
+    }
+  }
+  throw new Error(
+    `iOS kept its composition open after tapping 確定; it shows ${describe(grid)} with Return reading 確定.`,
+  )
+}
+
 /** Read the field until it is empty, so a clear has landed, and fail after ten reads. */
 async function clearedField(session: IosKeyboardSession): Promise<void> {
   let text = ''
@@ -268,10 +375,11 @@ function signature(xml: string): string {
 /**
  * Read until two consecutive reads show the same keyboard and tip, other than `before` and not empty, and fail
  * after ten reads. A switch can take longer than two reads to land, and a second tap on one that has not landed
- * yet would move on from it or toggle it back, so this fails rather than letting the caller tap again.
+ * yet would move on from it or toggle it back, so this fails rather than letting the caller tap again. A switch
+ * to a keyboard with the same keys fails the same way, since the keys cannot tell the two apart.
  */
 async function changedSource(
-  session: IosKeyboardSession,
+  session: IosKeys,
   before: string,
   tapped: string,
 ): Promise<string> {
@@ -281,9 +389,9 @@ async function changedSource(
     const xml = await session.source()
     if (
       iosKeyboardGrid(xml).length &&
-      signature(xml) !== unchanged &&
       last !== undefined &&
-      signature(xml) === signature(last)
+      signature(xml) === signature(last) &&
+      signature(xml) !== unchanged
     ) {
       return xml
     }
@@ -295,7 +403,9 @@ async function changedSource(
 }
 
 /** Read until two consecutive reads show the same keys and tip, and fail after five reads. */
-async function settledSource(session: IosKeyboardSession): Promise<string> {
+async function settledSource(
+  session: Pick<IosKeys, 'source'>,
+): Promise<string> {
   const reads = [await session.source()]
   for (let read = 1; read < 5; read++) {
     const next = await session.source()
@@ -315,7 +425,7 @@ async function settledSource(session: IosKeyboardSession): Promise<string> {
  * shows iOS's quick-switch tip instead. The tip is dismissed once; it showing again fails.
  */
 export async function selectIosLayout(
-  session: IosKeyboardSession,
+  session: IosKeys,
   wanted: IosLayout,
   enabled: number,
 ): Promise<void> {
@@ -362,4 +472,127 @@ export async function selectIosLayout(
       `the globe on ${layout ?? 'unknown'} ${iosPage(grid)}`,
     )
   }
+}
+
+/** What typing through the key map needs: the walk's reads and taps, and the page's text and `beforeinput` events. */
+export type IosTypingSession = IosKeys & {
+  input(): Promise<TapInput>
+}
+
+/**
+ * Type `text` by following the key map from the page on screen to each character's key, checking each tap typed
+ * what the map says, then go back to the letters. `onTap` hears each key before its tap. When the keyboard no
+ * longer fits the map, because it shows a page the map lacks, a tap types something else, or a key the map says
+ * types types nothing, this calls `invalidate` and fails with a `StaleKeyMapError`.
+ */
+export async function typeIosText(
+  session: IosTypingSession,
+  map: KeyMap,
+  text: string,
+  onTap: (key: Key) => void,
+  invalidate: () => void,
+): Promise<void> {
+  let grid: IosKey[] = []
+  let page = ''
+  // Typing can move the keyboard on, a capital back to the letters, so each route starts from a settled read.
+  async function settle(): Promise<string> {
+    const keys = iosKeyboardGrid(await settledSource(session))
+    grid = iosWalkableKeys(keys)
+    page = pageIdentity(grid)
+    if (!map.pages.some(({id}) => id === page)) {
+      invalidate()
+      throw new StaleKeyMapError(
+        `Key map out of date. It has no page for the keyboard on screen, ${describe(keys)}. Run thumbjar again to rebuild the map.`,
+      )
+    }
+    return page
+  }
+  async function tap(next: ClassifiedKey): Promise<string> {
+    const live = grid.find(
+      ({id, label, slot}) =>
+        id === next.id && label === next.label && slot === next.slot,
+    )
+    if (!live) {
+      throw new Error(
+        `iOS key ${JSON.stringify(next.label)} is not on the keyboard page on screen.`,
+      )
+    }
+    const expected =
+      next.effect === 'types' ? next.typed.replaceAll('\u00a0', ' ') : ''
+    const before = await session.input()
+    onTap(next)
+    await session.tapAt(...live.center)
+    for (let read = 0; read < 10; read++) {
+      const shown = pageIdentity(
+        iosWalkableKeys(iosKeyboardGrid(await session.source())),
+      )
+      const typed = typedSince(before, await session.input())
+      if (typed || (next.effect !== 'types' && shown !== page)) {
+        verifyTyped(expected, typed.replaceAll('\u00a0', ' '), invalidate)
+        return settle()
+      }
+    }
+    if (next.effect === 'types') {
+      verifyTyped(expected, '', invalidate)
+    }
+    throw new Error(
+      `iOS did not change its keyboard page after the ${JSON.stringify(next.label)} tap.`,
+    )
+  }
+  /**
+   * Type a space on the space key, read live. An open composition is committed with 確定 first, so the key never
+   * reads 次候補, which types the next candidate. A label that types another character, or one never seen to type,
+   * fails rather than toggling the key.
+   */
+  async function typeSpace(character: string): Promise<void> {
+    let xml = await settledSource(session)
+    const commit = commitKey(iosKeyboardGrid(xml))
+    if (commit) {
+      onTap(commit)
+      await session.tapAt(...commit.center)
+      await committed(session)
+      xml = await settledSource(session)
+    }
+    const keys = iosKeyboardGrid(xml)
+    const space = iosSpaceKey(keys)
+    if (!space) {
+      throw new KeyUnavailableError(
+        `The iOS keyboard cannot type ${JSON.stringify(character)} now: it shows no space key on ${describe(keys)}.`,
+      )
+    }
+    if (SPACE_TYPES[space.label] !== character) {
+      throw new KeyUnavailableError(
+        `The iOS keyboard cannot type ${JSON.stringify(character)} now: its space key reads ${JSON.stringify(space.label)}.`,
+      )
+    }
+    const before = await session.input()
+    onTap(space)
+    await session.tapAt(...space.center)
+    // As a mapped key: what it typed, from the first read that shows any, else nothing after ten reads.
+    let typed = ''
+    for (let read = 0; read < 10 && !typed; read++) {
+      typed = typedSince(before, await session.input())
+    }
+    verifyTyped(character, typed.replaceAll('\u00a0', ' '), invalidate)
+    await settle()
+  }
+  await settle()
+  for (const character of graphemes(text)) {
+    if (SPACES.has(character)) {
+      await typeSpace(character)
+      continue
+    }
+    await followKeyRoute(
+      page,
+      (from, tried) => routeToCharacter(map.pages, from, character, tried),
+      tap,
+    )
+  }
+  // Letters and compose steps after this one tap keys by name on the letters.
+  const letters = ({name}: KeyPage) => name.endsWith(' letters')
+  await followKeyRoute(
+    page,
+    (from, tried) => routeToPage(map.pages, from, letters, tried),
+    tap,
+  )
 }

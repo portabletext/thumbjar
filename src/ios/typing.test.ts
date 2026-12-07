@@ -13,11 +13,14 @@ import {
   thrownFault,
 } from '../driver.ts'
 import {unsupportedNote} from '../gboard/support.ts'
+import {KeyUnavailableError, walkKeyboard, type KeyMap} from '../key-map.ts'
 import {connectJar} from '../page.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
 import {runSteps} from '../vitest/run-steps.ts'
 import {summaryLines, testOutcome} from '../vitest/summary.ts'
 import {verdictTest} from '../vitest/verdict.ts'
+import {iosKeyboardWalk} from './key-map.ts'
+import {dumped, simulator, type Page} from './simulator.test-support.ts'
 import {runOnSimulator, simulatorUnsupportedNote} from './typing.ts'
 
 const device = vi.hoisted(() => ({
@@ -46,10 +49,6 @@ const device = vi.hoisted(() => ({
   /** Replaces the default effect and events of a tap on any other key when set. */
   onKey: undefined as ((name: string) => void) | undefined,
   keyboard: 'ja-JP',
-  /** The name the simulator's language gives the globe key, the only one its keyboard answers to. */
-  globe: 'Next keyboard',
-  /** The keyboard on screen, which a globe tap flips. Defaults to the one `keyboard` asks for. */
-  layout: undefined as 'en' | 'ja' | undefined,
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
   window: {} as Record<string, unknown>,
@@ -59,6 +58,16 @@ const device = vi.hoisted(() => ({
   deleteSession: vi.fn(),
   /** The out directory global setup provides, a new one for each test. */
   out: '',
+  /** The keyboard's page when the session opens, the letters of `keyboard` when unset. */
+  start: undefined as Page | undefined,
+  /** The keyboards the globe moves through. */
+  cycle: [] as Page[],
+  /** The simulated keyboard behind `mobile: source` and `mobile: tap`, made when the session first reads it. */
+  keys: undefined as ReturnType<typeof simulator> | undefined,
+  /** How the simulated keyboard is made, besides its start page and cycle. */
+  options: {} as Parameters<typeof simulator>[1],
+  /** The map the global setup provides. */
+  keyMap: undefined as KeyMap | undefined,
 }))
 
 vi.mock('vitest', async (importOriginal) => ({
@@ -73,7 +82,14 @@ vi.mock('vitest', async (importOriginal) => ({
         }
       : key === 'thumbjarOutDir'
         ? device.out
-        : undefined,
+        : key === 'thumbjarKeys'
+          ? device.keyMap
+          : undefined,
+}))
+
+vi.mock('./keys.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./keys.ts')>()),
+  enabledKeyboards: () => Math.max(device.cycle.length, 1),
 }))
 
 vi.mock('../device/util.ts', async (importOriginal) => ({
@@ -82,29 +98,6 @@ vi.mock('../device/util.ts', async (importOriginal) => ({
 }))
 
 vi.mock('webdriverio', () => ({remote: device.remote}))
-
-/** The globe key's names, one per simulator language. */
-const GLOBE_NAMES = new Set(['Next keyboard', '次のキーボード'])
-
-/** The names a selector accepts, in the order its predicate lists them, empty when it names no key. */
-function keyNames(selector: unknown): string[] {
-  if (typeof selector !== 'string') {
-    return []
-  }
-  return [...selector.matchAll(/name ==(?:\[c\])? ("(?:[^"\\]|\\.)*")/g)].map(
-    ([, json]) => JSON.parse(json!) as string,
-  )
-}
-
-/**
- * The key the simulator's keyboard has among the `selector`'s names, `undefined` when it has none. It has
- * one globe key, under the name its language gives it, and every other name the driver asks for.
- */
-function keyOnKeyboard(selector: unknown): string | undefined {
-  return keyNames(selector).find(
-    (name) => !GLOBE_NAMES.has(name) || name === device.globe,
-  )
-}
 
 beforeEach(() => {
   device.out = mkdtempSync(join(tmpdir(), 'thumbjar-ios-'))
@@ -131,40 +124,28 @@ beforeEach(() => {
   device.onDelete = undefined
   device.onKey = undefined
   device.keyboard = 'ja-JP'
-  device.globe = 'Next keyboard'
-  device.layout = undefined
   device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
   device.outcomePolls = []
   device.onOutcomePoll = undefined
   device.deleteSession.mockReset()
+  device.start = undefined
+  device.cycle = []
+  device.keys = undefined
+  device.options = {}
+  device.keyMap = undefined
   vi.stubGlobal('window', device.window)
   const element = (selector: unknown) => ({
-    waitForExist: ({timeout}: {timeout: number} = {timeout: 0}) => {
-      if (
-        keyNames(selector).length > 0 &&
-        keyOnKeyboard(selector) === undefined
-      ) {
-        throw new Error(
-          `element ("${String(selector)}") still not existing after ${timeout}ms`,
-        )
-      }
-    },
-    getAttribute: () =>
-      (device.layout ?? (device.keyboard === 'ja-JP' ? 'ja' : 'en')) === 'ja'
-        ? '削除'
-        : 'Delete',
+    waitForExist: () => {},
     isExisting: device.candidate,
     click: () => {
       device.calls.push('click')
-      const name = keyOnKeyboard(selector)
-      if (name === undefined) {
+      if (typeof selector !== 'string' || !selector.includes('name ==')) {
         return
       }
+      const name = JSON.parse(
+        selector.slice(selector.lastIndexOf(' ') + 1),
+      ) as string
       device.taps.push(name)
-      if (GLOBE_NAMES.has(name)) {
-        device.layout = device.layout === 'ja' ? 'en' : 'ja'
-        return
-      }
       if (device.dropped && device.taps.length === 1) {
         return
       }
@@ -213,7 +194,12 @@ beforeEach(() => {
   device.settings = {keyboardAutocorrection: false, keyboardPrediction: false}
   device.appliesSettings = true
   device.calls = []
-  device.remote.mockResolvedValue({
+  // Each session opens on a keyboard of its own.
+  device.remote.mockImplementation(() => {
+    device.keys = undefined
+    return Promise.resolve(session)
+  })
+  const session = {
     updateSettings: (settings: Record<string, unknown>) => {
       device.calls.push('updateSettings')
       if (device.appliesSettings) {
@@ -232,29 +218,33 @@ beforeEach(() => {
     // A function and a page action's script run against the stubbed page `window`, as Safari runs them
     // against the page's. Other scripts read the page's state.
     execute: (script: unknown, ...args: unknown[]) =>
-      typeof script === 'function'
-        ? (script as (...args: unknown[]) => unknown)(...args)
-        : typeof script === 'string' && script.includes('__thumbjarAction')
-          ? pageScript(script, args)
-          : typeof script === 'string'
-            ? JSON.stringify(
-                script.includes('focused:')
-                  ? {
-                      state: {
-                        text: device.text,
-                        events: device.events,
-                        state: {foo: 'bar'},
-                      },
-                      selection: {
-                        text: device.text,
-                        anchor: device.text.length,
-                        focus: device.text.length,
-                      },
-                      focused: true,
-                    }
-                  : {text: device.text, events: device.events},
-              )
-            : true,
+      script === 'mobile: source'
+        ? keys().session.source()
+        : script === 'mobile: tap'
+          ? tapKeyboard(args[0] as {x: number; y: number})
+          : typeof script === 'function'
+            ? (script as (...args: unknown[]) => unknown)(...args)
+            : typeof script === 'string' && script.includes('__thumbjarAction')
+              ? pageScript(script, args)
+              : typeof script === 'string'
+                ? JSON.stringify(
+                    script.includes('focused:')
+                      ? {
+                          state: {
+                            text: device.text,
+                            events: device.events,
+                            state: {foo: 'bar'},
+                          },
+                          selection: {
+                            text: device.text,
+                            anchor: device.text.length,
+                            focus: device.text.length,
+                          },
+                          focused: true,
+                        }
+                      : {text: device.text, events: device.events},
+                  )
+                : true,
     $: element,
     $$: () => ({map: () => ['きょう']}),
     // With an interval, polls as WebdriverIO 9 does: every `interval` until `timeout`, keeping a failed
@@ -299,8 +289,46 @@ beforeEach(() => {
     getPageSource: () => '<page/>',
     saveScreenshot: device.saveScreenshot,
     deleteSession: device.deleteSession,
-  })
+  }
 })
+
+/** The simulated keyboard, on the letters of the session's keyboard unless `device.start` says otherwise. */
+function keys() {
+  device.keys ??= simulator(
+    device.start ??
+      (device.keyboard === 'ja-JP' ? 'romaji-letters' : 'english-letters'),
+    {...device.options, cycle: device.cycle},
+  )
+  return device.keys
+}
+
+/** Tap the simulated keyboard, and put what the tap typed into the page with its events. */
+async function tapKeyboard({x, y}: {x: number; y: number}) {
+  const {session, state} = keys()
+  await session.tapAt(x, y)
+  const typed = state.text
+  state.text = ''
+  if (typed) {
+    device.text += typed
+    device.events.push(
+      {type: 'beforeinput', inputType: 'insertText', data: typed},
+      {type: 'input', inputType: 'insertText', data: typed},
+    )
+  }
+}
+
+/** The map the walk makes of the simulated keyboard from `start`, its pages replaced by `extra`. */
+async function walkedMap(
+  start: Page,
+  keyboard: string,
+  layout: string,
+  extra: Record<string, string> = {},
+) {
+  const walked = await walkKeyboard(
+    iosKeyboardWalk(simulator(start, {extra}).session),
+  )
+  return {...walked, keyboard, layout}
+}
 
 /** Run a page action's script against the stubbed page `window`, noting each poll of its outcome. */
 function pageScript(script: string, args: unknown[]): unknown {
@@ -583,21 +611,6 @@ test('a dropped first tap fails with the letter missing instead of tapping it ag
   )
   expect(device.taps).toEqual(['f', 'o', 'o', 'space'])
   expect(device.text).toEqual('oospace')
-})
-
-test('switches to the Japanese keyboard on a simulator whose globe key is 次のキーボード', async (context) => {
-  // A simulator set to Japanese names the globe key 次のキーボード and has no 'Next keyboard'.
-  device.globe = '次のキーボード'
-  device.layout = 'en'
-  device.candidate.mockReturnValue(true)
-  const run = await runOnSimulator(context, {
-    url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja-JP',
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-    out: device.out,
-  })
-  expect(run.text).toEqual('kyou今日')
-  expect(device.taps).toEqual(['次のキーボード', 'k', 'y', 'o', 'u', '今日'])
 })
 
 test('an iOS session fault before a typing tap ends faulted', async (context) => {
@@ -1207,12 +1220,15 @@ test('skips a case with the same note as Android, apart from the keyboard name',
   steps[2] = {type: 'compose', letters: 'kyou'} as never
   steps[3] = {type: 'moveCaret'} as never
   steps[4] = {type: 'enter'}
-  const ios = simulatorUnsupportedNote({
-    url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja-JP',
-    steps,
-    out: device.out,
-  })
+  const ios = simulatorUnsupportedNote(
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'ja-JP',
+      steps,
+      out: device.out,
+    },
+    false,
+  )
   expect(ios).toEqual(
     unsupportedNote(steps, 'ja-JP')?.replace('Gboard', 'The iOS keyboard'),
   )
@@ -1227,12 +1243,15 @@ test('names a step only one keyboard cannot drive in the same sentence, with its
     {type: 'compose', letters: 'F', commit: 'space'},
   ]
   expect({
-    ios: simulatorUnsupportedNote({
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en-US',
-      steps,
-      out: device.out,
-    }),
+    ios: simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'en-US',
+        steps,
+        out: device.out,
+      },
+      false,
+    ),
     android: unsupportedNote(steps, 'en-US'),
   }).toEqual({
     ios: 'The iOS keyboard cannot drive step 2 (compose): iOS simulator supports lowercase a-z letter keys only',
@@ -1243,15 +1262,18 @@ test('names a step only one keyboard cannot drive in the same sentence, with its
 
 test('runs cases with page steps on the simulator', () => {
   expect(
-    simulatorUnsupportedNote({
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en-US',
-      steps: [
-        {type: 'page', name: 'load', args: 'foo'},
-        {type: 'compose', letters: 'foo', commit: 'space'},
-      ],
-      out: device.out,
-    }),
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'en-US',
+        steps: [
+          {type: 'page', name: 'load', args: 'foo'},
+          {type: 'compose', letters: 'foo', commit: 'space'},
+        ],
+        out: device.out,
+      },
+      false,
+    ),
   ).toEqual(undefined)
 })
 
@@ -1477,12 +1499,15 @@ test('aborting while the Return tap is in flight ends the enter step without wai
 
 test('runs cases with enter and backspace steps on the simulator', () => {
   const note = (steps: Step[]) =>
-    simulatorUnsupportedNote({
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'ja-JP',
-      steps,
-      out: device.out,
-    })
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'ja-JP',
+        steps,
+        out: device.out,
+      },
+      false,
+    )
   expect({
     enter: note([
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
@@ -1494,12 +1519,15 @@ test('runs cases with enter and backspace steps on the simulator', () => {
 
 test('skips a backspace step whose times is not a positive integer, as on Android', () => {
   const note = (times: number) =>
-    simulatorUnsupportedNote({
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en-US',
-      steps: [{type: 'backspace', times}],
-      out: device.out,
-    })
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'en-US',
+        steps: [{type: 'backspace', times}],
+        out: device.out,
+      },
+      false,
+    )
   expect([0, -1, 1.5, Infinity].map(note)).toEqual([
     'The iOS keyboard cannot drive step 1 (backspace): `times` is 0, not a positive integer',
     'The iOS keyboard cannot drive step 1 (backspace): `times` is -1, not a positive integer',
@@ -1755,6 +1783,21 @@ async function useConnectedPage(
     execute: (script: unknown, ...args: unknown[]) => {
       if (typeof script === 'function') {
         return (script as (...args: unknown[]) => unknown)(...args)
+      }
+      // The keyboard's native reads go to the simulated keyboard, and what a tap types goes into the field.
+      if (script === 'mobile: tap') {
+        const {x, y} = args[0] as {x: number; y: number}
+        const {session: keyboard, state} = keys()
+        return keyboard.tapAt(x, y).then(() => {
+          const typed = state.text
+          state.text = ''
+          if (typed) {
+            page.edit('insertText', (text) => text + typed)
+          }
+        })
+      }
+      if (script === 'mobile: source') {
+        return session.execute(script, ...args)
       }
       page.beforeScript(String(script))
       const disconnected = !('__thumbjar' in window)
@@ -2084,4 +2127,287 @@ test('a page that re-mounts its field while the last read before the deadline is
     error: undefined,
     text: 'foo ',
   })
+})
+
+test('selects the keyboard by the layout its keys show, tapping the globe until it does', async (context) => {
+  device.start = 'english-letters'
+  device.cycle = ['english-letters', 'kana-letters', 'romaji-letters']
+  device.candidate.mockReturnValue(true)
+  await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+    out: device.out,
+  })
+  expect(device.keys!.state.taps).toEqual(['globe', 'globe'])
+  expect(device.keys!.state.page).toEqual('romaji-letters')
+  expect(device.taps).toEqual(['k', 'y', 'o', 'u', '今日'])
+})
+
+test('fails before typing when the globe never shows the keyboard the project types on', async (context) => {
+  device.keyboard = 'en-US'
+  device.start = 'romaji-letters'
+  device.cycle = ['romaji-letters', 'kana-letters']
+  await expect(
+    runOnSimulator(context, {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en-US',
+      steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
+      out: device.out,
+    }),
+  ).rejects.toThrow('iOS did not show the english keyboard after 2 globe taps')
+  expect(device.taps).toEqual([])
+})
+
+test('a type step taps the keys the map routes to each character, returns to the letters and adds no commit', async (context) => {
+  device.keyboard = 'en-US'
+  const keyMap = await walkedMap('english-letters', 'en-US', 'english')
+  const run = await runOnSimulator(
+    context,
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en-US',
+      steps: [{type: 'type', text: 'A&€'}],
+      out: device.out,
+    },
+    undefined,
+    undefined,
+    keyMap,
+  )
+  expect(run.text).toEqual('A&€')
+  // Each key by its label, as on Android: `more` reads `numbers` and then `letters`, Shift `symbols`.
+  expect(run.steps[0]!.keys).toEqual([
+    'shift',
+    'A',
+    'numbers',
+    'ampersand',
+    'symbols',
+    '€',
+    'letters',
+  ])
+  expect(device.taps).toEqual([])
+  expect(device.keys!.state.page).toEqual('english-letters')
+})
+
+test('runs type steps when the key map is provided, and skips them without one', () => {
+  const options = {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en-US',
+    steps: [{type: 'type', text: 'Hello, World!'}] satisfies Step[],
+    out: device.out,
+  }
+  expect(simulatorUnsupportedNote(options, true)).toEqual(undefined)
+  expect(simulatorUnsupportedNote(options, false)).toEqual(
+    'The iOS keyboard cannot drive step 1 (type): iOS simulator types `text` through the key map the global setup provides, and it provided none',
+  )
+})
+
+test('skips a type step with letters on Japanese, as on Android, and runs one with digits and symbols', () => {
+  const note = (text: string) =>
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'ja-JP',
+        steps: [{type: 'type', text}],
+        out: device.out,
+      },
+      true,
+    )
+  expect({letters: note('kyou'), symbols: note('1+1=2')}).toEqual({
+    letters:
+      'The iOS keyboard cannot drive step 1 (type): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
+    symbols: undefined,
+  })
+})
+
+test('a character the key map has no key for fails the call before a session opens', async (context) => {
+  device.keyboard = 'en-US'
+  device.keyMap = await walkedMap('english-letters', 'en-US', 'english')
+  // A skip fails the test, so a step skipped as unsupported never passes as one that failed before a session.
+  const skip = vi.fn((reason?: string | boolean) => {
+    throw new Error(String(reason))
+  })
+  await expect(
+    runSteps({...context, skip}, [
+      {type: 'compose', letters: 'foo', commit: 'space'},
+      {type: 'type', text: 'a😀'},
+    ]),
+  ).rejects.toThrow(
+    'The iOS keyboard has no key for "😀" on any page thumbjar can see.',
+  )
+  expect(driverRuns.at(-1)?.state).toEqual('faulted')
+  expect(device.remote.mock.calls).toEqual([])
+})
+
+test('a type step whose page is between disconnect and connect when it reads the field waits for the page to connect again', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en-US'
+  const keyMap = await walkedMap('english-letters', 'en-US', 'english')
+  const page = await useConnectedPage()
+  page.beforeScript = (script) => {
+    if (script.includes('beforeinput')) {
+      page.beforeScript = () => {}
+      page.remount()
+    }
+  }
+  const ended = runOnSimulator(
+    context,
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en-US',
+      steps: [{type: 'type', text: '1'}],
+      out: device.out,
+    },
+    undefined,
+    undefined,
+    keyMap,
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  const run = await ended
+  expect({
+    status: run.steps.map((step) => step.status),
+    keys: run.steps[0]!.keys,
+    waited: page.disconnectedReads,
+  }).toEqual({status: ['done'], keys: ['numbers', '1', 'letters'], waited: 1})
+})
+
+/** The Romaji pages read from the simulator, each trimmed to its keyboard, with uppercase reading 半角空白. */
+const dumpedRomaji = {
+  'romaji-letters': dumped['romaji-letters'],
+  'romaji-uppercase': dumped['romaji-uppercase-halfwidth'],
+  'romaji-numbers': dumped['romaji-numbers'],
+  'romaji-symbols': dumped['romaji-symbols'],
+}
+
+/** Type `text` on Romaji through the map of `dumpedRomaji`, with the keyboard on `start`. */
+async function typeOnRomaji(
+  context: Parameters<typeof runOnSimulator>[0],
+  text: string,
+  start: Page,
+  pages: Record<string, string>,
+) {
+  device.start = start
+  device.options = {...device.options, extra: {...dumpedRomaji, ...pages}}
+  const keyMap = await walkedMap(
+    'romaji-letters',
+    'ja-JP',
+    'romaji',
+    dumpedRomaji,
+  )
+  return runOnSimulator(
+    context,
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'ja-JP',
+      steps: [{type: 'type', text}],
+      out: device.out,
+    },
+    undefined,
+    undefined,
+    keyMap,
+  )
+}
+
+test('a type step on Romaji types U+0020 with the space key reading 空白', async (context) => {
+  const run = await typeOnRomaji(context, ' ', 'romaji-letters', {})
+  expect(run.text).toEqual(' ')
+  expect(device.keys!.state.taps).toEqual(['空白'])
+})
+
+test('a type step on Romaji types U+3000 with the space key reading 全角空白', async (context) => {
+  // dump5 ja-JP event 2789: the tap on 全角空白 typed U+3000.
+  const run = await typeOnRomaji(context, '\u3000', 'romaji-uppercase', {
+    'romaji-uppercase': dumped['romaji-uppercase-fullwidth'],
+  })
+  expect(run.text).toEqual('\u3000')
+  expect(device.keys!.state.taps).toEqual(['全角空白'])
+})
+
+test('a type step on Romaji fails for U+0020 with the space key reading 全角空白, and taps nothing', async (context) => {
+  const error = await typeOnRomaji(context, ' ', 'romaji-uppercase', {
+    'romaji-uppercase': dumped['romaji-uppercase-fullwidth'],
+  }).catch((error: unknown) => error)
+  expect((error as Error).cause).toBeInstanceOf(KeyUnavailableError)
+  expect(((error as Error).cause as Error).message).toEqual(
+    'The iOS keyboard cannot type " " now: its space key reads "全角空白".',
+  )
+  expect(device.keys!.state.taps).toEqual([])
+})
+
+test('a type step commits an open composition with 確定 before it taps the space key, and never taps 次候補', async (context) => {
+  // A composition left open reads space as 次候補 and Return as 確定, as in dump5 ja-JP source 11.
+  const session = await device.remote()
+  device.remote.mockImplementationOnce(() => {
+    device.keys = simulator('romaji-letters', {extra: dumpedRomaji})
+    device.keys.state.composition = {text: '', shown: 0, marked: 0}
+    return Promise.resolve(session)
+  })
+  const run = await typeOnRomaji(context, ' ', 'romaji-letters', {})
+  expect(run.text).toEqual(' ')
+  expect(device.keys!.state.taps).toEqual(['Return', '空白'])
+})
+
+test('a type step on English taps the space key and types exactly "a b", also after iOS renames it " "', async (context) => {
+  // The map is walked while the space key reads `space`. iOS then reloads the keyboard and it reads " ", as from
+  // dump5 en-US source 244 on.
+  device.keyboard = 'en-US'
+  const keyMap = await walkedMap('english-letters', 'en-US', 'english', {
+    'english-letters': dumped['english-letters-space'],
+    'english-uppercase': dumped['english-uppercase-reloaded'],
+    'english-numbers': dumped['english-numbers-reloaded'],
+    'english-symbols': dumped['english-symbols-reloaded'],
+  })
+  device.options = {
+    extra: {
+      'english-letters': dumped['english-letters-reloaded'],
+      'english-uppercase': dumped['english-uppercase-reloaded'],
+      'english-numbers': dumped['english-numbers-reloaded'],
+      'english-symbols': dumped['english-symbols-reloaded'],
+    },
+  }
+  const run = await runOnSimulator(
+    context,
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en-US',
+      steps: [{type: 'type', text: 'a b'}],
+      out: device.out,
+    },
+    undefined,
+    undefined,
+    keyMap,
+  )
+  expect(run.text).toEqual('a b')
+  expect(device.keys!.state.taps).toEqual(['a', ' ', 'b'])
+})
+
+test('runs a type step with U+0020 on every keyboard and U+3000 on one that composes', () => {
+  const note = (keyboard: string, text: string) =>
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard,
+        steps: [{type: 'type', text}],
+        out: device.out,
+      },
+      true,
+    )
+  expect([note('en-US', ' 1 '), note('ja-JP', ' 1\u3000')]).toEqual([
+    undefined,
+    undefined,
+  ])
+})
+
+test('a U+3000 on a keyboard that does not compose fails the call before a session opens', async (context) => {
+  device.keyboard = 'en-US'
+  device.keyMap = await walkedMap('english-letters', 'en-US', 'english')
+  const skip = vi.fn((reason?: string | boolean) => {
+    throw new Error(String(reason))
+  })
+  await expect(
+    runSteps({...context, skip}, [{type: 'type', text: 'a b\u3000'}]),
+  ).rejects.toThrow(
+    'The iOS keyboard has no key for "\u3000" on any page thumbjar can see.',
+  )
+  expect(device.remote.mock.calls).toEqual([])
 })
