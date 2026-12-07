@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {expect, test, vi} from 'vitest'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
+import {runAbortable} from '../device/util.ts'
 import {fixtureKeyMap} from '../fixtures/suites/key-map-fixture.ts'
 import {walkKeyboard} from '../key-map.ts'
 import {
@@ -284,6 +285,52 @@ test('a tap that produces no input fails once and leaves the cached map alone', 
   expect(device.click).toHaveBeenCalledTimes(1)
   expect(map.pages.length).toBe(pagesBefore)
   expect(map.panelComplete).toBe(true)
+})
+
+test('prepareMappedText removes the scratch iframe even when the attempt aborts during the search', async () => {
+  // Without a finally, throwIfAborted() in the catch skipped the frame?.remove()
+  // cdpEval. CI would then leave an overlay iframe stealing focus from the page.
+  const controller = new AbortController()
+  const incomplete = structuredClone(fixtureKeyMap)
+  incomplete.panelComplete = false
+  // Drop the symbols page so '=' triggers the rich-panel search path.
+  incomplete.pages = incomplete.pages.slice(0, 2)
+  const removed: string[] = []
+  vi.mocked(cdpEval).mockImplementation((expression) => {
+    if (
+      expression.includes('thumbjar-key-discovery') &&
+      expression.includes('createElement')
+    ) {
+      return Promise.resolve()
+    }
+    if (expression.includes('?.remove()')) {
+      removed.push(expression)
+      return Promise.resolve()
+    }
+    // Any other call during the walk aborts the attempt, mirroring what a
+    // timed-out parent attempt does mid-search.
+    controller.abort(new Error('attempt aborted'))
+    return Promise.reject(controller.signal.reason)
+  })
+  const device = {
+    dumpHierarchy: () => {
+      // First the walk touches the device after the iframe exists, then the
+      // attempt is aborted via the next cdp call, so the dump rejects with it.
+      if (!controller.signal.aborted) {
+        controller.abort(new Error('attempt aborted'))
+      }
+      return Promise.reject(controller.signal.reason)
+    },
+    click: vi.fn(),
+    swipe: vi.fn(),
+  } as unknown as Device
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-iframe-leak-'))
+  await expect(
+    runAbortable(controller.signal, () =>
+      prepareMappedText(device, incomplete, ['='], out),
+    ),
+  ).rejects.toThrow('attempt aborted')
+  expect(removed).toHaveLength(1)
 })
 
 test('typing accepts a tap whose composition update is committed by an insertText with the same characters', async () => {

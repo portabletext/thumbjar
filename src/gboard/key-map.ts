@@ -5,7 +5,6 @@ import {
   DeadlineError,
   remainingDeadlineSeconds,
   sleep,
-  throwIfAborted,
   withDeadline,
 } from '../device/util.ts'
 import {
@@ -492,9 +491,6 @@ export async function prepareMappedText(
         persist()
       })
     } catch (error) {
-      throwIfAborted()
-      // Scratch cleanup uses the attempt signal after the search signal expires.
-      await cleanup().catch(() => {})
       if (
         error instanceof DeadlineError &&
         error.message === `${SEARCH_LABEL} timed out after ${seconds}s`
@@ -502,8 +498,11 @@ export async function prepareMappedText(
         throw timeout()
       }
       throw error
+    } finally {
+      // Scratch cleanup uses the attempt signal after the search signal expires,
+      // and must run even when the attempt itself aborted before it could.
+      await cleanup().catch(() => {})
     }
-    await cleanup()
   }
   const unavailable = missing()
   if (unavailable !== undefined) {
