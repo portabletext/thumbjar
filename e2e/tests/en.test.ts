@@ -2,7 +2,11 @@ import {runOnDevice} from 'thumbjar'
 import {expect, inject, test} from 'vitest'
 import {ATTEMPT_SECONDS} from '../../src/device/budget.ts'
 import {pagePort, pageUrl} from '../../src/device/page-url.ts'
-import {Device, type EventWaitTimeout} from '../../src/device/u2.ts'
+import {
+  Device,
+  EVENT_DRAIN_MS,
+  type EventWaitTimeout,
+} from '../../src/device/u2.ts'
 import {pyRepr, runAbortable, withDeadline} from '../../src/device/util.ts'
 import {packageKeys} from '../../src/gboard/hierarchy.ts'
 import {closeChrome, openKeyboard} from '../../src/gboard/typing.ts'
@@ -93,10 +97,11 @@ test('Scenario: afterTap on a delivers a Gboard accessibility event within a sec
         if (a === undefined) {
           throw new Error(`no a key, labels: ${pyRepr([...keys.keys()])}`)
         }
-        // `afterTap` arms, taps and polls under one 1000 ms absolute deadline. An `until` that never matches
-        // lets the wait run to the bound and returns the events it collected in the `EventWaitTimeout`. The
-        // host measurement around it rejects a listener whose wait drifts past the bound, however slowly the
-        // transport answered.
+        // `afterTap` arms, taps and polls under one 1000 ms absolute deadline, then gives one last read up to
+        // `EVENT_DRAIN_MS` for the events Gboard recorded meanwhile. An `until` that never matches lets the
+        // wait run to the bound and returns the events it collected in the `EventWaitTimeout`. The host
+        // measurement around it rejects a listener whose wait drifts past the bound and that read, however
+        // slowly the transport answered.
         const BOUND_MS = 1000
         const started = Date.now()
         const error = await device
@@ -106,8 +111,8 @@ test('Scenario: afterTap on a delivers a Gboard accessibility event within a sec
         expect((error as Error | undefined)?.name).toEqual('EventWaitTimeout')
         expect(
           elapsed,
-          `afterTap resolved within ${BOUND_MS} ms of the arm`,
-        ).toBeLessThanOrEqual(BOUND_MS + 50)
+          `afterTap resolved within ${BOUND_MS} ms of the arm and ${EVENT_DRAIN_MS} ms of the last read`,
+        ).toBeLessThanOrEqual(BOUND_MS + EVENT_DRAIN_MS + 50)
         expect(
           (error as EventWaitTimeout).events,
           'Gboard events within one second of the tap on a',
