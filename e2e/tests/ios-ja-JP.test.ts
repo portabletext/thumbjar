@@ -59,3 +59,10 @@ test('Scenario: Composing ka twice, each committed with Space', async (context) 
   expect(first?.textAfter).not.toEqual('')
   expect(second?.textAfter).not.toEqual(first?.textAfter)
 })
+
+// A type step taps each character's key from the map setup walked, here on the Romaji keyboard's number page.
+test('Scenario: Typing digits', async (context) => {
+  const run = await jar(context).page('load', 'x').thumb.type('12').run()
+
+  expect(run.text).toEqual('x12')
+})

@@ -1,0 +1,38 @@
+<!-- Trimmed to the keyboard from mac-proof/dump5/thumbjar-ios-proof-78-dump5-en-US/xml/00244.xml (iOS 18.3.1), the first read after iOS reloaded the keyboard -->
+  <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" x="0" y="583" width="402" height="233">
+    <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="233">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" name="UIKeyboardLayoutStar Preview" x="0" y="583" width="402" height="233">
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="q" label="q" x="0" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="w" label="w" x="40" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="e" label="e" x="80" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="r" label="r" x="120" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="t" label="t" x="160" y="590" width="42" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="y" label="y" x="201" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="u" label="u" x="241" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="i" label="i" x="281" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="o" label="o" x="321" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="p" label="p" x="361" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="a" label="a" x="19" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="s" label="s" x="60" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="d" label="d" x="100" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="f" label="f" x="140" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="g" label="g" x="181" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="h" label="h" x="221" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="j" label="j" x="261" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="k" label="k" x="301" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="l" label="l" x="341" y="644" width="42" height="46"/>
+        <XCUIElementTypeButton type="XCUIElementTypeButton" name="shift" label="shift" x="0" y="698" width="52" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="z" label="z" x="60" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="x" label="x" x="100" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="c" label="c" x="140" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="v" label="v" x="181" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="b" label="b" x="221" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="n" label="n" x="261" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="m" label="m" x="301" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="delete" label="delete" x="350" y="698" width="52" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="more" label="numbers" x="0" y="752" width="101" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name=" " label=" " x="100" y="752" width="202" height="46"/>
+        <XCUIElementTypeButton type="XCUIElementTypeButton" name="Return" label="return" x="301" y="752" width="101" height="46"/>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeOther>
+  </XCUIElementTypeKeyboard>
