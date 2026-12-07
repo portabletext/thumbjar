@@ -232,16 +232,18 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
     expect(driverRuns.at(-1)?.state).toBe('inconclusive')
   })
 
-  test('retries a silent mapped tap once and fails if it stays silent', async (context) => {
+  test('a mapped tap that produces no input fails once and leaves the cached map alone', async (context) => {
+    const cacheFile = inject('thumbjarKeys')!.cacheFile!
     gboardDevice.typedByLabel = [{Dash: ''}]
     const run = runOnDevice(context, {
       steps: [{type: 'compose', text: '-', commit: 'none'}],
     }).catch((error: Error) => error.message)
     await vi.runAllTimersAsync()
-    expect(await run).toContain('Gboard key map out of date')
+    expect(await run).toContain('Gboard typed nothing for the "Dash" tap.')
     expect(
       gboardDevice.calls.filter((call) => call === 'tap Dash'),
-    ).toHaveLength(2)
+    ).toHaveLength(1)
+    expect(existsSync(cacheFile)).toBe(true)
     expect(gboardDevice.layout).toBe('letters')
   })
 
