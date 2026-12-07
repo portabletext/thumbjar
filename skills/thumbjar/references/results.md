@@ -22,9 +22,10 @@ Start with `verdict.json`. Then `phases.log` and `timing.txt`.
 | `logcat.txt`, `boot-logcat.txt`, `logcat-crash.txt`                | Device logs; `logcat.txt` starts at the test stage.                                                                                                         |
 | `chrome-exit-info.txt`, `final.png`                                | Collected after the test stage.                                                                                                                             |
 | `http.log`                                                         | The page server's requests.                                                                                                                                 |
-| `<name>.json`                                                      | Per test: the options, step records and result. `<name>` is the keyboard plus the test name in lowercase with dashes, such as `ja-kyou-converts-to.json`.   |
-| `<name>-keyboard.xml` and its screenshot                           | The keyboard after loading.                                                                                                                                 |
-| `<name>-fail.xml` and its screenshot                               | The screen after a failed attempt.                                                                                                                          |
+| `<project>/<test>/<n>/`                                            | One directory per `runOnDevice` call, numbered from 1, such as `ja/kyou-converts-to/1/`.                                                                    |
+| `<test>.json`                                                      | In the call's directory: the options, step records and result. `<test>` is the test name in lowercase with dashes.                                          |
+| `<test>-keyboard.xml` and its screenshot                           | The keyboard after loading.                                                                                                                                 |
+| `<test>-fail.xml` and its screenshot                               | The screen after a failed attempt.                                                                                                                          |
 | `*-retry*`                                                         | Artifacts of a driver retry within one `runOnDevice` call.                                                                                                  |
 | `attempt-1/`                                                       | The first run's files when `thumbjar run` retried on a fresh emulator; the retry's files are in `out/`.                                                     |
 
@@ -32,7 +33,7 @@ There are no video recordings: the visual record is the screenshots and the XML 
 
 ## Which kind of failure
 
-**Test failure (a result about the page).** `verdict.json` has the test with `"outcome": "failed"`. `reason` is the page's exception or the assertion's message, and `firstDivergingStep`, when present, names the first step that did not end `done`; it is absent when every step was typed and only the assertion failed. Read the test's `<name>.json` for each step's `keys`, `events` and `textAfter`. Report it as a failure of the page or the test; it is never retried, and rerunning to get a pass hides it.
+**Test failure (a result about the page).** `verdict.json` has the test with `"outcome": "failed"`. `reason` is the page's exception or the assertion's message, and `firstDivergingStep`, when present, names the first step that did not end `done`; it is absent when every step was typed and only the assertion failed. Read `<test>.json` in each of the test's `<project>/<test>/<n>/` directories for each step's `keys`, `events` and `textAfter`. Report it as a failure of the page or the test; it is never retried, and rerunning to get a pass hides it.
 
 **Infrastructure failure (the run happened, the result says nothing about the page).** Either:
 

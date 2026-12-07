@@ -38,7 +38,7 @@ export default async function setup(
   const thumbjar = context.thumbjar
   if (thumbjar === undefined) {
     throw new Error(
-      'The global setup needs `thumbjar` in the provided context; define the project with `deviceProject`.',
+      'The global setup needs `thumbjar` in the provided context; define the project with `jarProject`.',
     )
   }
   if (thumbjar.device === 'ios') {

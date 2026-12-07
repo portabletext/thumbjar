@@ -9,7 +9,7 @@ export {countDeviceTests, runStepWorstSeconds} from '../device/budget.ts'
 
 declare module 'vitest' {
   /**
-   * Device project metadata supplied by `deviceProject`.
+   * Device project metadata supplied by `jarProject`.
    *
    * @public
    */
@@ -27,14 +27,12 @@ declare module 'vitest' {
 }
 
 /**
- * Options of `deviceProject`.
- *
- * @public
+ * The options both devices take.
  */
-export type DeviceProjectOptions = {
-  /** The keyboard backend. Defaults to `android`. */
-  device?: 'android' | 'ios'
-  /** `ja` switches Gboard to its Japanese QWERTY layout first, `en` leaves it on English. */
+type CommonOptions = {
+  /** The project name. Defaults to the keyboard, plus `-<layout>` when given, prefixed `ios-` on iOS. */
+  name?: string
+  /** `ja` switches the keyboard to its Japanese QWERTY layout first, `en` leaves it on English. */
   keyboard: 'ja' | 'en'
   /**
    * The built page, relative to the config's root. thumbjar serves its directory and opens this file.
@@ -43,9 +41,20 @@ export type DeviceProjectOptions = {
   page: string
   /** The device test files. */
   include: string[]
-  /** More setup files, run after thumbjar's own. */
-  setupFiles?: string[]
 }
+
+/**
+ * Options of `jarProject`: Gboard on an Android device, the default, or the iOS Simulator's keyboard.
+ *
+ * @public
+ */
+export type JarProjectOptions =
+  | (CommonOptions & {
+      device?: 'android'
+      /** The Gboard layout, which only the default project name uses. */
+      layout?: string
+    })
+  | (CommonOptions & {device: 'ios'})
 
 /**
  * A Vitest project that types on one device (`android` by default, or the iOS Simulator): Node environment, one file at a
@@ -59,19 +68,20 @@ export type DeviceProjectOptions = {
  * never completed. It appends each test file's outcome counts and a table of its tests to
  * `GITHUB_STEP_SUMMARY` when set, so a GitHub Actions run gets them in its job summary.
  *
- * The project is named after its keyboard: `ja`, `en`, `ios-ja` or `ios-en`.
+ * The project is named `name`, or after its keyboard: `ja`, `en`, `ios-ja` or `ios-en`, with `-<layout>` added
+ * when a layout is given. Add setup files of your own with Vitest's `mergeConfig`; they run after thumbjar's.
  *
- * Artifacts go to `out/` under the Vitest root, regardless of the working directory.
+ * Artifacts go to `out/<project name>/` under the Vitest root, regardless of the working directory.
  *
  * @example
  * ```ts
- * import {deviceProject} from 'thumbjar/vitest'
+ * import {jarProject} from 'thumbjar/vitest'
  * import {defineConfig} from 'vitest/config'
  *
  * export default defineConfig({
  *   test: {
  *     projects: [
- *       deviceProject({
+ *       jarProject({
  *         keyboard: 'ja',
  *         page: 'dist/index.html',
  *         include: ['tests/*.test.ts'],
@@ -83,14 +93,15 @@ export type DeviceProjectOptions = {
  *
  * @public
  */
-export function deviceProject({
-  device = 'android',
-  keyboard,
-  page,
-  include,
-  setupFiles = [],
-}: DeviceProjectOptions): TestProjectInlineConfiguration {
-  const name = device === 'ios' ? `ios-${keyboard}` : keyboard
+export function jarProject(
+  options: JarProjectOptions,
+): TestProjectInlineConfiguration {
+  const {keyboard, page, include} = options
+  const device = options.device ?? 'android'
+  const layout = options.device === 'ios' ? undefined : options.layout
+  const name =
+    options.name ??
+    `${device === 'ios' ? 'ios-' : ''}${keyboard}${layout === undefined ? '' : `-${layout}`}`
   return {
     test: {
       name,
@@ -99,10 +110,7 @@ export function deviceProject({
       globalSetup: [
         fileURLToPath(import.meta.resolve('thumbjar/vitest/global-setup')),
       ],
-      setupFiles: [
-        fileURLToPath(import.meta.resolve('thumbjar/vitest/setup')),
-        ...setupFiles,
-      ],
+      setupFiles: [fileURLToPath(import.meta.resolve('thumbjar/vitest/setup'))],
       provide: {
         thumbjar: {version: 2, device, keyboard, page},
       },

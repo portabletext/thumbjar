@@ -5,7 +5,7 @@ import {createVitest} from 'vitest/node'
 // `thumbjar run` starts this as a child, `project.ts <cwd> <config> <file>`, in the environment Vitest's CLI
 // sets before it resolves the config, and caps it at `PAGE_URL_READ_SECONDS`. It works in `cwd`, the run's own,
 // as the later `vitest run` does, so `config` and `file` are relative to it. Its last stdout line is the JSON
-// {@link Found} of the one device project, as `deviceProject` defines it, whose test files include `file`, or
+// {@link Found} of the one device project, as `jarProject` defines it, whose test files include `file`, or
 // `{error, root?}`, with the root once Vitest resolved it. Vitest resolves the config and its projects without running global setup or collecting tests, and is
 // closed before the line is written.
 

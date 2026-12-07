@@ -1,5 +1,5 @@
 import {fileURLToPath} from 'node:url'
-import {deviceProject} from 'thumbjar/vitest'
+import {jarProject} from 'thumbjar/vitest'
 import {defineConfig} from 'vitest/config'
 
 /**
@@ -17,12 +17,12 @@ export default defineConfig({
         ? ['default', 'github-actions']
         : ['default'],
     projects: [
-      deviceProject({
+      jarProject({
         keyboard: 'en',
         page: 'page/editor.html',
         include: ['tests/en.test.ts'],
       }),
-      deviceProject({
+      jarProject({
         keyboard: 'ja',
         page: 'page/editor.html',
         include: ['tests/ja.test.ts'],

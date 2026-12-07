@@ -576,12 +576,12 @@ test("lists the page source, screenshot and result JSON of each of a test's call
     records: failedStepRecords(driverRuns.at(-1)!),
   }).toEqual({
     artifacts: [
-      `en-${name}.json`,
-      `en-${name}.png`,
-      `en-${name}.xml`,
-      `ja-${name}.json`,
-      `ja-${name}.png`,
-      `ja-${name}.xml`,
+      // The unit project's name, which the calls on both keyboards share.
+      ...[1, 2, 3].flatMap((call) =>
+        ['json', 'png', 'xml'].map(
+          (extension) => `unit/${name}/${call}/${name}.${extension}`,
+        ),
+      ),
     ],
     records: undefined,
   })
@@ -609,7 +609,7 @@ test('keeps the step records of a failed step for the verdict, and lists no scre
     })),
     fault: thrownFault(run),
   }).toEqual({
-    artifacts: [`ja-${name}.json`, `ja-${name}.xml`],
+    artifacts: [`unit/${name}/1/${name}.json`, `unit/${name}/1/${name}.xml`],
     records: [
       {
         status: 'failed',

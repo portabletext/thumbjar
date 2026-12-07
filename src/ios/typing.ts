@@ -1,11 +1,10 @@
-import {mkdirSync} from 'node:fs'
 import {join} from 'node:path'
 import type {TestContext} from 'vitest'
 import {remote} from 'webdriverio'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {pyRepr, recordArtifact, sleep, writeArtifact} from '../device/util.ts'
-import {slug} from '../driver.ts'
+import {claimArtifactName} from '../driver.ts'
 import {unsupportedReason} from '../gboard/support.ts'
 import {
   FIELD_BOUNDARY,
@@ -94,11 +93,9 @@ export async function runOnSimulator(
   context.signal.throwIfAborted()
   const records: StepRecord[] = []
   let activeKeys: string[] | undefined
-  const directory = options.out
-  mkdirSync(directory, {recursive: true})
   const artifact = join(
-    directory,
-    `${options.keyboard}-${slug(context.task.name)}`,
+    options.out,
+    claimArtifactName(options.out, context.task, options.keyboard),
   )
   const result: Record<string, unknown> = {
     options,

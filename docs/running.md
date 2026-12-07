@@ -19,7 +19,7 @@ Finds the device project that includes the file, serves its page, prepares the d
 - `--config` is the Vitest config file. It defaults to `vitest.config.ts`.
 - `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL, forwards that port on the device to your machine with `adb reverse`, so Chrome on the device reaches the page at `localhost`, and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
 
-`run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests, and closes it again. It takes the projects made with `deviceProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. It fails before any device work when none does, when more than one does, when the match is an iOS project, when the project's page does not exist, or when Vitest does not resolve the config within 60 seconds.
+`run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set), without running global setup or tests, and closes it again. It takes the projects made with `jarProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. It fails before any device work when none does, when more than one does, when the match is an iOS project, when the project's page does not exist, or when Vitest does not resolve the config within 60 seconds.
 
 The project's `page` is resolved against the Vitest root, the config's `root` or the working directory, even for a project with a `root` of its own. `run` serves the page's directory and opens the page by its file name. Everything `run` and the tests write goes to `out/` under the same root, which `run` empties before it writes anything, so `out/` holds that run's files only. An `out/` that is a symlink it leaves as it is, naming that in a phase line, rather than delete through the link.
 
@@ -77,13 +77,13 @@ Serves a directory over HTTP and logs one line per request. `--port` defaults to
 
 ## Artifacts
 
-`runOnDevice` writes to `{project root}/out`. File names start with the keyboard and the test name in lowercase with dashes, such as `ja-kyou-converts-to.json`. A leading `Scenario: ` is dropped. Retry artifacts add `-retry`.
+Each `runOnDevice` call writes to a directory of its own under `{project root}/out`: `<project>/<test name>/<n>/`, where `<project>` is the Vitest project's name, `<test name>` is the test name in lowercase with dashes, and `<n>` counts the calls from 1. A leading `Scenario: ` is dropped. The files in it start with the test name, such as `ja/kyou-converts-to/1/kyou-converts-to.json`, so two projects, two tests of the same name, or two calls in one test never write to the same file. Retry artifacts add `-retry`.
 
-Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run`, as the iOS tests use, writes into whatever is there, so files an earlier run left stay until you remove them.
+Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run`, as the iOS tests use, keeps the directories an earlier run left and numbers its own calls after them. `verdict.json` lists the files of this run.
 
-- `<name>.json` holds the options, step records and result.
-- `<name>-keyboard.xml` and a screenshot capture the keyboard after loading.
-- `<name>-fail.xml` and a screenshot capture the screen after a failed attempt.
+- `<test name>.json` holds the options, step records and result.
+- `<test name>-keyboard.xml` and a screenshot capture the keyboard after loading.
+- `<test name>-fail.xml` and a screenshot capture the screen after a failed attempt.
 
 - `verdict.json` is the run's verdict, one file for every test file. See [below](#verdictjson).
 
@@ -105,7 +105,7 @@ Start here after downloading the artifact. thumbjar's setup file writes `verdict
 
 Each test has the outcome the job summary counts it by and, for a test that did not pass, the `reason`. For `inconclusive`, `device offline` and `driver fault` it is the driver's own reason, or else the message of the error the test's last driver call threw. For a test that timed out before that call settled, that message is the test's timeout. It is never the test's own error, which can be an unrelated assertion after the test caught the call's error. For `failed` it is the page's exception or else the assertion's message. The entry also holds the first step of the last attempt that did not end `done`, the keys and events counted per step, and the files every driver call of the test wrote in this run.
 
-`artifacts` is read once the test file's tests have ended. A test cut off by its timeout lists only the files written before then. Files the driver's cleanup writes after that are missing, such as the iOS page source, screenshot and step JSON, though they are still in `outDir`. A test that did not run has no `outcome`. The `Verdict` type from `thumbjar` describes the shape.
+`artifacts` is read once the test file's tests have ended. A test cut off by its timeout lists only the files written before then. Files the driver's cleanup writes after that are missing, such as the iOS page source, screenshot and step JSON, though they are still in the call's directory. A test that did not run has no `outcome`. The `Verdict` type from `thumbjar` describes the shape.
 
 ```json
 {
@@ -127,7 +127,10 @@ Each test has the outcome the job summary counts it by and, for a test that did 
       "name": "Scenario: Typing foo",
       "outcome": "passed",
       "taps": [{"keys": 3, "events": 3}],
-      "artifacts": ["en-typing-foo-keyboard.xml", "en-typing-foo.json"]
+      "artifacts": [
+        "device/typing-foo/1/typing-foo-keyboard.xml",
+        "device/typing-foo/1/typing-foo.json"
+      ]
     },
     {
       "project": "device",
@@ -147,9 +150,9 @@ Each test has the outcome the job summary counts it by and, for a test that did 
       },
       "taps": [{"keys": 1, "events": 0}],
       "artifacts": [
-        "en-enter-after-foo-fail.xml",
-        "en-enter-after-foo-keyboard.xml",
-        "en-enter-after-foo.json"
+        "device/enter-after-foo/1/enter-after-foo-fail.xml",
+        "device/enter-after-foo/1/enter-after-foo-keyboard.xml",
+        "device/enter-after-foo/1/enter-after-foo.json"
       ]
     }
   ]

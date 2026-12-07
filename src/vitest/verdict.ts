@@ -1,5 +1,5 @@
 // `verdict.json` in the out directory: every test of the run, its outcome and why, in one file. The setup
-// file `deviceProject` adds merges each test file's entries into it after the file's tests.
+// file `jarProject` adds merges each test file's entries into it after the file's tests.
 
 import {randomBytes} from 'node:crypto'
 import {
@@ -20,7 +20,7 @@ import type {PageEvent, StepRecord} from '../steps.ts'
 import {OUTCOMES, type Outcome} from './summary.ts'
 
 /**
- * The shape of `verdict.json`, which the setup file of `deviceProject` writes to its `outDir`. It holds
+ * The shape of `verdict.json`, which the setup file of `jarProject` writes to its `outDir`. It holds
  * every test of every test file the run ran so far, a file's entries replaced when that file runs again in
  * the same project, and an entry dropped once its test file no longer exists.
  *

@@ -1,15 +1,15 @@
 # Configuring Vitest
 
-`deviceProject` from `thumbjar/vitest` returns a Vitest project for device tests. Add it to `test.projects`.
+`jarProject` from `thumbjar/vitest` returns a Vitest project for device tests. Add it to `test.projects`.
 
 ```ts
-import {deviceProject} from 'thumbjar/vitest'
+import {jarProject} from 'thumbjar/vitest'
 import {defineConfig} from 'vitest/config'
 
 export default defineConfig({
   test: {
     projects: [
-      deviceProject({
+      jarProject({
         keyboard: 'en',
         page: 'dist/editor.html',
         include: ['tests/*.test.ts'],
@@ -25,11 +25,33 @@ export default defineConfig({
 - `page` is the built page file, relative to the config's root. thumbjar serves its directory, and global setup fetches it before any test runs.
 - `include` lists the device test files.
 - `device` is `'android'` or `'ios'`. It defaults to `'android'`. See [ios.md](ios.md).
-- `setupFiles` adds your own setup files. They run after thumbjar's.
+- `name` is the project name. It defaults to the keyboard, prefixed `ios-` on iOS: `en`, `ja`, `ios-en` or `ios-ja`. Two projects on the same keyboard, for two pages for instance, each need a `name`.
+
+To add your own setup files, merge them in with Vitest's `mergeConfig`. They run after thumbjar's.
+
+```ts
+import {jarProject} from 'thumbjar/vitest'
+import {defineConfig, mergeConfig} from 'vitest/config'
+
+export default defineConfig({
+  test: {
+    projects: [
+      mergeConfig(
+        jarProject({
+          keyboard: 'en',
+          page: 'dist/editor.html',
+          include: ['tests/*.test.ts'],
+        }),
+        {test: {setupFiles: ['tests/setup.ts']}},
+      ),
+    ],
+  },
+})
+```
 
 ## What the project sets
 
-The project name is derived from the keyboard and device: `en` or `ja` for Android, `ios-en` or `ios-ja` for iOS. Artifacts go to `{project root}/out`.
+Each driver call writes its artifacts to its own directory, `{project root}/out/<project name>/<test name>/<n>/`. See [running.md](running.md#artifacts).
 
 The project uses the Node environment and runs one file at a time. It sets `retry: 0`, because a failed assertion is a result about your page. On Android the driver retries some of its own faults. See [cases.md](cases.md#retries). On Android the test and hook timeouts are 661 seconds, which covers the worst case of one `runOnDevice` call. On iOS they are 1200 seconds.
 
@@ -40,7 +62,7 @@ Before any test runs, global setup checks:
 - On Android, `adb get-state` must report a device. On iOS, the `webdriverio` package must resolve and an Appium server must answer on port 4723.
 - The project's `page` must answer with HTTP 200.
 
-If either check fails, the run fails at once with a message instead of failing in every test. The setup is the default export of `thumbjar/vitest/global-setup`. `deviceProject` wires it up for you.
+If either check fails, the run fails at once with a message instead of failing in every test. The setup is the default export of `thumbjar/vitest/global-setup`. `jarProject` wires it up for you.
 
 ## The setup file
 
