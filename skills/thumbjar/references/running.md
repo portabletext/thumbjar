@@ -6,7 +6,6 @@ Full docs: `docs/host.md` and `docs/running.md` in the thumbjar repo at the inst
 
 ```sh
 npx thumbjar setup
-npx thumbjar setup --api 35
 npx thumbjar setup --with-kvm   # Linux CI only
 ```
 

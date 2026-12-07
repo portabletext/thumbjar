@@ -104,7 +104,7 @@ type Dependencies = {
 
 /** Sets up the host for `thumbjar run` and resolves with the exit status. */
 export async function setup(
-  options: {api: string; withKvm: boolean},
+  options: {withKvm: boolean},
   dependencies: Dependencies = {},
 ): Promise<number> {
   const platform = dependencies.platform ?? process.platform
@@ -124,13 +124,7 @@ export async function setup(
     ])
     return 1
   }
-  const imagePin = systemImagePin(options.api, host)
-  if (imagePin === undefined) {
-    fail([
-      `Android API ${options.api} has no pinned Play Store image. Use --api 34, 35 or 36.`,
-    ])
-    return 1
-  }
+  const imagePin = systemImagePin(host)
   const image = imagePin.name
   const sdk =
     process.env.ANDROID_HOME ||

@@ -14,7 +14,7 @@ thumbjar is a Vitest library and CLI that taps keys on Gboard in an Android emul
 This skill is not versioned with the package. Before you rely on a command, an option or an API here, read what the installed version says:
 
 ```sh
-npx thumbjar --help                          # the usage for this version (it exits 2)
+npx thumbjar --help                          # the usage for this version
 node -p "require('thumbjar/package.json').version"
 cat node_modules/thumbjar/README.md
 ```
@@ -40,8 +40,6 @@ npx thumbjar run tests/ja.test.ts  # run one device test file; writes out/ under
 npx thumbjar run <file> --config vitest.android.config.ts --port 9000
 npx thumbjar serve dist --port 8765  # serve a page directory when you run Vitest yourself
 ```
-
-`thumbjar prepare` exists but is internal to `thumbjar run`; don't call it.
 
 ## Rules
 

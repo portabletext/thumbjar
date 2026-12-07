@@ -45,10 +45,6 @@
       "source": "./src/page.ts",
       "default": "./dist/page.js"
     },
-    "./testing": {
-      "source": "./src/testing.ts",
-      "default": "./dist/testing.js"
-    },
     "./vitest": {
       "source": "./src/vitest/index.ts",
       "default": "./dist/vitest/index.js"
@@ -67,7 +63,6 @@
     "exports": {
       ".": "./dist/index.js",
       "./page": "./dist/page.js",
-      "./testing": "./dist/testing.js",
       "./vitest": "./dist/vitest/index.js",
       "./vitest/global-setup": "./dist/vitest/global-setup.js",
       "./vitest/setup": "./dist/vitest/setup.js",

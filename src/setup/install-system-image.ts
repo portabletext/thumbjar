@@ -13,23 +13,20 @@ import {
   ARCHIVE_RETRY_SECONDS,
   installArchive,
 } from './install-archive.mjs'
-import pins from './system-image-pin.json' with {type: 'json'}
+import pinned from './system-image-pin.json' with {type: 'json'}
 
-type Host = keyof (typeof pins)['36']['archives']
+type Host = keyof (typeof pinned)['archives']
 
-// To move a pin, use Google's sys-img2-3.xml in the archive directory for the revision, extension, licence and size.
+// To move the pin, use Google's sys-img2-3.xml in the archive directory for the revision, extension, licence and size.
 // Stream the ZIP through SHA-256 and compare its size and SHA-1 with the repository entry before recording the pin.
-export function systemImagePin(api: string, host: Host) {
-  if (!Object.hasOwn(pins, api)) {
-    return undefined
-  }
-  const {revision, extension, archives} = pins[api as keyof typeof pins]
+export function systemImagePin(host: Host) {
+  const {api, revision, extension, archives} = pinned
   const abi = host === 'darwin-arm64' ? 'arm64-v8a' : 'x86_64'
   const name = `system-images;android-${api};google_apis_playstore;${abi}`
   return {api, abi, name, revision, extension, ...archives[host]}
 }
 
-type SystemImagePin = NonNullable<ReturnType<typeof systemImagePin>>
+type SystemImagePin = ReturnType<typeof systemImagePin>
 
 export function imageRevision(directory: string): string | undefined {
   const properties = join(directory, 'source.properties')

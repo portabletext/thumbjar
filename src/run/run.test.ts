@@ -1012,7 +1012,7 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
     }
   }, 120_000)
 
-  test('rejects the flags the project now gives, and the ci android and fetch-u2-jar commands that are gone', () => {
+  test('rejects the flags the project now gives, setup --api, and the ci android and fetch-u2-jar commands that are gone', () => {
     const directory = realpathSync(
       mkdtempSync(join(tmpdir(), 'thumbjar-flags-')),
     )
@@ -1059,6 +1059,7 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
           thumbjar('ci', 'android', 'sdk-cache-key', '--api', '36'),
           thumbjar('ci', 'android', 'check-emulator'),
           thumbjar('fetch-u2-jar'),
+          thumbjar('setup', '--api', '33'),
         ],
         // Rejected before any run began.
         wrote: [
@@ -1077,6 +1078,7 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
           {status: 2, unknown: undefined, usage: true},
           {status: 2, unknown: undefined, usage: true},
           {status: 2, unknown: undefined, usage: true},
+          {status: 1, unknown: '--api', usage: false},
         ],
         wrote: [false, false],
       })
@@ -1084,6 +1086,23 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
       rmSync(directory, {recursive: true, force: true})
     }
   }, 60_000)
+
+  test.for(['--help', '-h'])(
+    '%s prints the usage on stdout and exits 0',
+    {timeout: 30_000},
+    (flag) => {
+      const result = childProcesses.spawnSync(
+        process.execPath,
+        [fileURLToPath(new URL('../bin.ts', import.meta.url)), flag],
+        {encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL'},
+      )
+      expect({
+        status: result.status,
+        usage: result.stdout.startsWith('Usage:'),
+        stderr: result.stderr,
+      }).toEqual({status: 0, usage: true, stderr: ''})
+    },
+  )
 })
 
 describe('thumbjar run when the test stage cap cannot be read', () => {
