@@ -508,6 +508,31 @@ test('an iOS session turns on autocorrect and predictive text before typing', as
   ])
 })
 
+test('an iOS session opens on the simulator THUMBJAR_IOS_UDID and THUMBJAR_IOS_VERSION select, and ignores UDID and IOS_VERSION', async (context) => {
+  device.keyboard = 'en'
+  vi.stubEnv('THUMBJAR_IOS_UDID', 'udid-a')
+  vi.stubEnv('THUMBJAR_IOS_VERSION', '26.1')
+  vi.stubEnv('UDID', 'udid-b')
+  vi.stubEnv('IOS_VERSION', '18.0')
+  await runOnDevice(context, {
+    steps: [{type: 'compose', letters: 'foo'}],
+  })
+  vi.stubEnv('THUMBJAR_IOS_UDID', undefined)
+  vi.stubEnv('THUMBJAR_IOS_VERSION', undefined)
+  await runOnDevice(context, {
+    steps: [{type: 'compose', letters: 'foo'}],
+  })
+  expect(
+    device.remote.mock.calls.map(([options]) => [
+      options.capabilities['appium:udid'],
+      options.capabilities['appium:platformVersion'],
+    ]),
+  ).toEqual([
+    ['udid-a', '26.1'],
+    [undefined, undefined],
+  ])
+})
+
 test('an iOS session that WebDriverAgent leaves with autocorrect off ends faulted before a typing tap', async (context) => {
   device.keyboard = 'en'
   device.appliesSettings = false

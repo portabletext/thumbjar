@@ -49,7 +49,7 @@ Run setup after checkout, Node setup, the install that brings in `thumbjar` and 
 - lets the runner's user open `/dev/kvm`, see [KVM](#kvm);
 - installs platform-tools with `sdkmanager` if missing;
 - installs the pinned emulator build after checking its archive's size and SHA-256, see [the pinned emulator](#the-pinned-emulator);
-- installs the pinned Play Store system image if needed, after checking its licence acceptance and verifying the archive’s size and SHA-256. The download is 1.5–1.9 GB;
+- installs the pinned Play Store system image if needed, after checking its licence acceptance and verifying the archive’s size and SHA-256. The download is about 1.9 GB;
 - creates the `thumbjar` AVD;
 - checks the uiautomator2 server jar that thumbjar ships.
 

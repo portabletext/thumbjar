@@ -27,15 +27,15 @@ export default defineConfig({
 - An Appium server with the XCUITest driver, listening on `127.0.0.1:4723`.
 - For `keyboard: 'ja'`, the Japanese Romaji (QWERTY) keyboard enabled in the simulator.
 
-To enable the Japanese keyboard, run this with the simulator's UDID from `xcrun simctl list devices booted`, then shut the simulator down and boot it again. Or add it in the simulator's Settings > General > Keyboard > Keyboards > Add New Keyboard > Japanese > Romaji.
+To enable the Japanese keyboard, set `THUMBJAR_IOS_UDID` to the simulator's UDID from `xcrun simctl list devices booted` and run this, then shut the simulator down and boot it again. Or add it in the simulator's Settings > General > Keyboard > Keyboards > Add New Keyboard > Japanese > Romaji.
 
 ```sh
-xcrun simctl spawn "$UDID" defaults write -g AppleKeyboards -array 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic' 'en_US@sw=QWERTY;hw=Automatic'
-xcrun simctl shutdown "$UDID"
-xcrun simctl boot "$UDID"
+xcrun simctl spawn "$THUMBJAR_IOS_UDID" defaults write -g AppleKeyboards -array 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic' 'en_US@sw=QWERTY;hw=Automatic'
+xcrun simctl shutdown "$THUMBJAR_IOS_UDID"
+xcrun simctl boot "$THUMBJAR_IOS_UDID"
 ```
 
-The `UDID` and `IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
+The `THUMBJAR_IOS_UDID` and `THUMBJAR_IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
 
 The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja`. `thumbjar run` is Android only: it fails before any device work when the file is in an iOS project.
 

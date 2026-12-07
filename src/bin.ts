@@ -12,17 +12,16 @@ const USAGE = `Usage:
       prepare the device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
       Vitest root. The device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
       that AVD booted for the run and closed when it ends.
-  thumbjar setup [--api 36] [--with-kvm]
+  thumbjar setup [--with-kvm]
       Check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open, install
-      the pinned emulator, platform-tools and a pinned Play Store system image for API 34, 35 or 36, create the
-      thumbjar AVD that thumbjar run boots and check the uiautomator2 server jar. Anything already in place is left
-      as it is. With --with-kvm on Linux, when this user cannot open /dev/kvm, install a udev rule with sudo -n that
-      lets every user open it. Runs on macOS arm64 and Linux x86_64.
+      the pinned emulator, platform-tools and the pinned API 36 Play Store system image, create the thumbjar AVD
+      that thumbjar run boots and check the uiautomator2 server jar. Anything already in place is left as it is.
+      With --with-kvm on Linux, when this user cannot open /dev/kvm, install a udev rule with sudo -n that lets
+      every user open it. Runs on macOS arm64 and Linux x86_64.
   thumbjar serve <dir> [--port 8765]
       Serve a built page directory over HTTP, one log line per request.
-
-The other command, \`prepare\`, is what \`thumbjar run\` calls internally. It is not for direct use and may
-change in any release.`
+  thumbjar --help
+      Print this help.`
 
 // The internal command:
 //
@@ -54,19 +53,13 @@ if (command === 'serve') {
   const {values, positionals} = parseArgs({
     args: rest,
     allowPositionals: true,
-    options: {
-      'api': {type: 'string', default: '36'},
-      'with-kvm': {type: 'boolean', default: false},
-    },
+    options: {'with-kvm': {type: 'boolean', default: false}},
   })
-  if (positionals.length !== 0 || !/^\d+$/.test(values.api)) {
+  if (positionals.length !== 0) {
     usage()
   }
   const {setup} = await import('./setup/setup.ts')
-  process.exitCode = await setup({
-    api: values.api,
-    withKvm: values['with-kvm'],
-  })
+  process.exitCode = await setup({withKvm: values['with-kvm']})
 } else if (command === 'run') {
   process.exitCode = await runCommand(rest)
 } else if (command === 'prepare') {
@@ -96,6 +89,8 @@ if (command === 'serve') {
     booted: Number(values.booted ?? Math.floor(Date.now() / 1000)),
     ...(values.reused ? {reused: true} : {}),
   })
+} else if (command === '--help' || command === '-h') {
+  process.stdout.write(`${USAGE}\n`)
 } else {
   usage()
 }

@@ -100,7 +100,7 @@ describe('the global setup', () => {
         (GLOBAL_SETUP_ADB_SECONDS + JOIN_GRACE_SECONDS) * 1000,
     }).toEqual({
       settled:
-        'No Android device to type on (adb get-state timed out after 0.5s). Boot an API 36 Play Store emulator and run `thumbjar prepare`, see the thumbjar README.',
+        'No Android device to type on (adb get-state timed out after 0.5s). Run the test file with `thumbjar run <file>`, which boots and prepares the emulator, see the thumbjar README.',
       inBound: true,
     })
   }, 10_000)
@@ -126,7 +126,7 @@ describe('the global setup', () => {
         Date.now() - start <
         (GLOBAL_SETUP_ADB_SECONDS + JOIN_GRACE_SECONDS) * 1000,
     }).toEqual({
-      settled: `No Android device to type on (adb get-state (pid ${shell}) still runs after SIGKILL). Boot an API 36 Play Store emulator and run \`thumbjar prepare\`, see the thumbjar README.`,
+      settled: `No Android device to type on (adb get-state (pid ${shell}) still runs after SIGKILL). Run the test file with \`thumbjar run <file>\`, which boots and prepares the emulator, see the thumbjar README.`,
       inBound: true,
     })
   }, 10_000)
@@ -238,7 +238,7 @@ describe('the global setup', () => {
     vi.stubEnv('PATH', directory)
 
     await expect(setup()).rejects.toThrow(
-      'No Android device to type on (adb is not on PATH). Boot an API 36 Play Store emulator and run `thumbjar prepare`, see the thumbjar README.',
+      'No Android device to type on (adb is not on PATH). Run the test file with `thumbjar run <file>`, which boots and prepares the emulator, see the thumbjar README.',
     )
   })
 

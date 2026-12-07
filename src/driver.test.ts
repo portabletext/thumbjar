@@ -10,7 +10,7 @@ import {
   fixtureKeyMap,
 } from './fixtures/suites/key-map-fixture.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
-import {runSuite} from './testing.ts'
+import {runSuite} from './suite.test-support.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const EVERY_OUTCOME = 'src/fixtures/suites/every-outcome.ts'

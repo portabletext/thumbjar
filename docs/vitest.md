@@ -54,28 +54,28 @@ The last rule exists because `test.fails` counts any error as the expected failu
 
 For a failed test, the setup file prints the keys the driver tapped and the events each step recorded. It writes the run's [verdict.json](running.md#verdictjson). It also appends the file's summary to `$GITHUB_STEP_SUMMARY`, when set.
 
-## runSuite
+## Testing that a test fails
 
-`runSuite` from `thumbjar/testing` runs one test file in a Vitest of its own, without reporters. It returns a `SuiteResult`: the file's outcome, its errors, and each test's state. A test skipped with a note also gets that note.
-
-Use it for self-tests: tests that prove a device test fails, or passes, against a page.
-
-- `root` is the root of the inner Vitest.
-- `file` is the test file to run, relative to `root`.
-- `setupFiles` lists setup files, relative to `root`.
-- `provide` is optional. It sets the inner Vitest's `provide`, for example the `thumbjar` context a device project would give.
-- `testTimeout` is optional. It defaults to 5000 ms.
+To prove that a device test fails, or passes, against a page, run its file in a Vitest of its own with Vitest's `startVitest` and read the file's state, `'passed'` or `'failed'`. `include` is relative to `root`:
 
 ```ts
-import {runSuite} from 'thumbjar/testing'
 import {expect, test} from 'vitest'
+import {startVitest} from 'vitest/node'
 
 test('the kyou test fails against the broken page', async () => {
-  const result = await runSuite({
+  const exitCode = process.exitCode
+  const vitest = await startVitest('test', [], {
     root: import.meta.dirname,
-    file: 'fixtures/kyou.ts',
-    setupFiles: [],
+    config: false,
+    watch: false,
+    include: ['fixtures/kyou.ts'],
+    reporters: [],
   })
-  expect(result.file).toBe('failed')
+  const [testModule] = vitest.state.getTestModules()
+  const state = testModule!.state()
+  await vitest.close()
+  // A failing inner run sets this process's exit code, which would fail the outer run too.
+  process.exitCode = exitCode
+  expect(state).toBe('failed')
 })
 ```

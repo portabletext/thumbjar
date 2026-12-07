@@ -4,7 +4,7 @@
 
 feat: add thumbjar setup to install the emulator and create the thumbjar AVD
 
-`thumbjar setup [--api 36]` gets macOS on Apple Silicon or Linux x86_64
+`thumbjar setup` gets macOS on Apple Silicon or Linux x86_64
 ready to run the emulator. It checks for Java 17 or later and the
 Android SDK command-line tools (`sdkmanager`, `avdmanager`) of the SDK
 it installs into and for `unzip`, and when one is missing prints the command that

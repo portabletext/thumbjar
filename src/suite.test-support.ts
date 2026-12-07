@@ -1,11 +1,7 @@
 import {startVitest} from 'vitest/node'
 
-/**
- * The file outcome, errors and test results from `runSuite`.
- *
- * @public
- */
-export type SuiteResult = {
+/** The file outcome, errors and test results from `runSuite`. */
+type SuiteResult = {
   file: string
   errors: string[]
   /** Each test's state, and for a skipped test the note it was skipped with, if any. */
@@ -15,9 +11,8 @@ export type SuiteResult = {
 /**
  * Run one test file in a Vitest of its own, without reporters, and collect the
  * file's errors, each test's state and the note of a test skipped with one.
- * `file` and `setupFiles` are relative to `root`.
- *
- * @public
+ * `file` and `setupFiles` are relative to `root`. For thumbjar's own tests of its
+ * setup file and driver.
  */
 export async function runSuite({
   root,

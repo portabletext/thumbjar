@@ -29,11 +29,8 @@ vi.mock(import('./install-system-image.ts'), async (importOriginal) => {
   const actual = await importOriginal()
   return {
     ...actual,
-    systemImagePin(api, host) {
-      const pin = actual.systemImagePin(api, host)
-      if (pin === undefined) {
-        return undefined
-      }
+    systemImagePin(host) {
+      const pin = actual.systemImagePin(host)
       const body = `${pin.abi} ${pin.revision}`
       return {
         ...pin,
@@ -224,7 +221,6 @@ put(path.join(image,'system.img'),'image')
   const jar: (string | Error)[] = []
   const run = (
     options: {
-      api?: string
       platform?: NodeJS.Platform
       arch?: string
       sdkmanagerSeconds?: number
@@ -233,7 +229,7 @@ put(path.join(image,'system.img'),'image')
     } = {},
   ) =>
     setup(
-      {api: options.api ?? '36', withKvm: options.withKvm ?? false},
+      {withKvm: options.withKvm ?? false},
       {
         kvmAccess: () => kvmAccess.shift() ?? 'usable',
         sudo: (args) => {
@@ -462,21 +458,6 @@ test('installs the arm64-v8a image and the macOS arm64 emulator on a Mac', async
     'avdmanager create avd --name thumbjar --package system-images;android-36;google_apis_playstore;arm64-v8a --device pixel_6 < "no\\n"',
     'jar',
   ])
-})
-
-test('--api picks the image and the AVD is created on it', async () => {
-  const f = fixture({installed: true})
-
-  expect(await f.run({api: '35'})).toEqual(0)
-  expect(f.calls()).toEqual([
-    'java -version',
-    'unzip x86_64 revision 9',
-    'avdmanager create avd --name thumbjar --package system-images;android-35;google_apis_playstore;x86_64 --device pixel_6 < "no\\n"',
-    'jar',
-  ])
-  expect(f.config()).toContain(
-    'image.sysdir.1=system-images/android-35/google_apis_playstore/x86_64/\n',
-  )
 })
 
 test('leaves a thumbjar AVD on another image alone and fails, saying how to replace it', async () => {
@@ -842,7 +823,7 @@ test('fails naming the build it found when the install leaves another emulator b
 
   expect(
     await setup(
-      {api: '36', withKvm: false},
+      {withKvm: false},
       {
         platform: 'linux',
         arch: 'x64',
@@ -921,15 +902,6 @@ test('reports the matching image revision without downloading it', async () => {
   expect(await f.run()).toEqual(0)
   expect(fetch).not.toHaveBeenCalled()
   expect(f.stdout()).toContain(`✓ ${IMAGE} (revision 7)`)
-})
-
-test('rejects an API without a pinned image before running any tools', async () => {
-  const f = fixture()
-  expect(await f.run({api: '33'})).toBe(1)
-  expect(f.stderr()).toContain(
-    'Android API 33 has no pinned Play Store image. Use --api 34, 35 or 36.',
-  )
-  expect(f.calls()).toEqual([])
 })
 
 test('requires unzip when only the image is missing', async () => {

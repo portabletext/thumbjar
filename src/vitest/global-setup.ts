@@ -67,7 +67,7 @@ export default async function setup(
     )
     if (state !== 'device') {
       throw new Error(
-        `No Android device to type on (${state}). Boot an API 36 Play Store emulator and run \`thumbjar prepare\`, see the thumbjar README.`,
+        `No Android device to type on (${state}). Run the test file with \`thumbjar run <file>\`, which boots and prepares the emulator, see the thumbjar README.`,
       )
     }
   }

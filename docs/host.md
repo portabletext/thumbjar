@@ -20,7 +20,6 @@ Use the image for your CPU, `arm64-v8a` or `x86_64`. See [running.md](running.md
 
 ```sh
 npx thumbjar setup
-npx thumbjar setup --api 35
 npx thumbjar setup --with-kvm
 ```
 
@@ -37,7 +36,7 @@ The SDK is `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk`
 
 1. Platform-tools via `sdkmanager`, which can prompt for license acceptance. Setup gives this step 30 minutes, including license prompts.
 2. Emulator 37.2.12, build `16428233`, the build this thumbjar release [pins](ci.md#the-pinned-emulator), once its archive's size and SHA-256 match the pin, and setup then checks the SDK's emulator names that build. It replaces any other emulator build in the SDK, and setup registers it with the SDK as `emulator` 37.2.12 so `avdmanager` can create AVDs on it. A later `sdkmanager --install emulator` sees a newer emulator and replaces it; run setup again to put the pinned build back.
-3. The pinned Google Play system image for your host and API level. Use `--api 34`, `--api 35` or `--api 36` (the default). If the image licence is missing from the SDK, setup runs `sdkmanager --licenses` and gives you 30 minutes to respond. Setup starts the download only after the licence has been accepted. The image download is 1.5–1.9 GB. Setup checks the archive’s size and SHA-256, then replaces any other revision for that API and host. Setup needs about 4.4 GB of free space on the SDK volume while it installs the image. A later `sdkmanager --update` can replace the pinned image. Run setup again to put the pinned image back.
+3. The pinned API 36 Google Play system image for your host. If the image licence is missing from the SDK, setup runs `sdkmanager --licenses` and gives you 30 minutes to respond. Setup starts the download only after the licence has been accepted. The image download is about 1.9 GB. Setup checks the archive’s size and SHA-256, then replaces any other revision of that image. Setup needs about 4.4 GB of free space on the SDK volume while it installs the image. A later `sdkmanager --update` can replace the pinned image. Run setup again to put the pinned image back.
 4. The `thumbjar` AVD: the `pixel_6` profile on that image, with 4096 MB of RAM, 4 cores and a 512 MB heap. It goes where thumbjar puts it: `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. Setup creates that directory and gives it to `avdmanager` as `ANDROID_AVD_HOME`, and `thumbjar run` gives the emulator the same, so a `XDG_CONFIG_HOME`, which leads some `avdmanager` builds to `$XDG_CONFIG_HOME/.android/avd`, changes nothing. This is thumbjar's rule, not the emulator's: the emulator passes over an `ANDROID_AVD_HOME` that is not an existing directory and looks in other folders, such as under `ANDROID_PREFS_ROOT` or `ANDROID_SDK_HOME`, so once setup has created the directory, an AVD the emulator found in one of those before is no longer the one `thumbjar run` boots. Setup gives `avdmanager` 2 minutes to create the AVD. If it runs out of time, setup stops it and every process it started.
 
 5. The uiautomator2 server jar, which the driver installs on the device. thumbjar ships it in its package, so setup only checks that its SHA-256 matches the pin. The driver checks it again before installing it, so a run on a device you set up yourself still works.

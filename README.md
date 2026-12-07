@@ -135,7 +135,7 @@ npx skills add portabletext/thumbjar
 ## Docs
 
 - [Setting up the page](docs/page.md): `recordInput`, the field and what gets recorded.
-- [Configuring Vitest](docs/vitest.md): `deviceProject`, global setup, the setup file and `runSuite`.
+- [Configuring Vitest](docs/vitest.md): `deviceProject`, global setup, the setup file and testing that a test fails.
 - [Writing cases](docs/cases.md): `runOnDevice`, steps, `Run` and `StepRecord`, retries.
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
 - [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps, KVM, the pinned emulator, the retry, time budgets and flakes.
