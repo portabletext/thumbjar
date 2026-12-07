@@ -1,6 +1,6 @@
 # Writing thumbjar tests
 
-A thumbjar test has three parts: a page that calls `recordInput`, a device project in the Vitest config, and a test file whose tests call `runOnDevice`. Full docs: `docs/page.md`, `docs/vitest.md` and `docs/cases.md` in the thumbjar repo at the installed version's tag.
+A thumbjar test has three parts: a page that calls `connectJar`, a device project in the Vitest config, and a test file whose tests call `runOnDevice`. Full docs: `docs/page.md`, `docs/vitest.md` and `docs/cases.md` in the thumbjar repo at the installed version's tag.
 
 ## The device project
 
@@ -35,30 +35,32 @@ The project sets `retry: 0`, runs one file at a time, and gives tests a 661-seco
 
 ## The page
 
-The page under test calls `recordInput` from `thumbjar/page` once. Bundle it into the page you serve.
+The page under test connects its field with `connectJar` from `thumbjar/page`. Bundle it into the page you serve.
 
 ```ts
-import {recordInput} from 'thumbjar/page'
+import {connectJar} from 'thumbjar/page'
 
 const field = document.querySelector<HTMLElement>('[contenteditable]')!
 
-recordInput({
+connectJar({
   field,
   getText: () => field.textContent,
   actions: {
     load: (text) => {
       field.textContent = String(text)
-      getSelection().selectAllChildren(field)
-      getSelection().collapseToEnd()
+      getSelection()?.selectAllChildren(field)
+      getSelection()?.collapseToEnd()
     },
   },
 })
 ```
 
+- `field` is the element to type into: a `textarea`, a text `input` or a `contenteditable` element.
 - `getText` returns the text tests assert on, a string or `null`. Read it from the editor's model when it has one.
 - `getState` (optional) returns more JSON-serializable state, such as the editor's document. It shows up as `run.state`.
-- `actions` (optional) maps names to handlers that `page` steps await. thumbjar defines none; `load` above is just a name.
-- `field` (optional) is the element to type into. Without it, the driver types into the first match of `TEXT_FIELD_SELECTOR`, exported from `thumbjar/page`.
+- `actions` (optional) maps names to handlers that `page` steps await. A step without `args` passes `null`. `load` above is just a name.
+
+`connectJar` returns `disconnect`. In a component, return it from the effect that mounts the editor. Connecting again before `disconnect` throws `this page is already connected to the jar`.
 
 Set up the field, then leave it to the keyboard. A page that writes the field's value back from its own state on every input, as a React `value` prop does, restarts Gboard's composition.
 

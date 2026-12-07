@@ -5,7 +5,7 @@ import {JSDOM} from 'jsdom'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
-import {recordInput} from '../page.ts'
+import {connectJar} from '../page.ts'
 import {
   openScratchKeyboard,
   scratchKeyboard,
@@ -323,7 +323,7 @@ function withoutKey(xml: string, label: string): string {
   return xml.replaceAll(`content-desc="${label}"`, 'content-desc="か"')
 }
 
-/** A page with a textarea at (110, 60) that installs `window.__state`, as the scratch page does. */
+/** A page with a textarea at (110, 60) that connects to the jar, as the scratch page does. */
 function loadScratchPage(): void {
   const {window} = new JSDOM('<textarea></textarea>', {
     url: 'https://example.test/textarea.html',
@@ -344,7 +344,7 @@ function loadScratchPage(): void {
     vi.stubGlobal(global, window[global])
   }
   vi.stubGlobal('window', window)
-  recordInput({getText: () => field.value, field})
+  connectJar({getText: () => field.value, field})
 }
 
 /**

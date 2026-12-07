@@ -1335,7 +1335,8 @@ describe('a page exception in the read of a failed step', () => {
           file: 'src/fixtures/suites/readback-page-exception.ts',
           name,
           outcome: 'failed',
-          reason: 'Uncaught in `window.__state()`: Error: getSnapshot failed',
+          reason:
+            'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
           firstDivergingStep: {
             index: 1,
             type: 'compose',
@@ -1357,7 +1358,8 @@ describe('a page exception in the read of a failed step', () => {
           file: 'src/fixtures/suites/readback-page-exception.ts',
           name: 'Scenario: A page exception in the read of a step that failed after input ends the call on it, not inconclusive',
           outcome: 'failed',
-          reason: 'Uncaught in `window.__state()`: Error: getSnapshot failed',
+          reason:
+            'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
           firstDivergingStep: {
             index: 1,
             type: 'enter',
@@ -1390,7 +1392,7 @@ describe('a page exception in the read of a failed step', () => {
     expect(result).toEqual({
       file: 'failed',
       errors: [
-        'The page threw while the driver typed, which can be an editor failure, so it is not retried: "Scenario: A page exception in the read of a step that failed before input ends the call on it": Uncaught in `window.__state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed on the retry ends the call on it": Uncaught in `window.__state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed after input ends the call on it, not inconclusive": Uncaught in `window.__state()`: Error: getSnapshot failed.',
+        'The page threw while the driver typed, which can be an editor failure, so it is not retried: "Scenario: A page exception in the read of a step that failed before input ends the call on it": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed on the retry ends the call on it": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed after input ends the call on it, not inconclusive": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed.',
       ],
       tests: [
         {

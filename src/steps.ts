@@ -2,7 +2,7 @@
 // what the page held after it.
 
 /**
- * One event `recordInput` recorded in the page.
+ * One input event `connectJar` recorded on the page's field.
  *
  * @public
  */

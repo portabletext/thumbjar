@@ -616,7 +616,7 @@ test("Scenario: An exception in the page, with the read of the page done before 
   expect({cause: String(error.cause ?? error), run: driverRuns.at(-1)}).toEqual(
     {
       cause:
-        'PageExceptionError: Uncaught in `window.__state()`: Error: getSnapshot failed',
+        'PageExceptionError: Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
       run: {
         test: "Scenario: An exception in the page, with the read of the page done before the test's deadline, ends the call on the page's exception",
         fails: false,
@@ -626,7 +626,7 @@ test("Scenario: An exception in the page, with the read of the page done before 
           {keys: ['Enter'], events: []},
         ],
         pageException:
-          'Uncaught in `window.__state()`: Error: getSnapshot failed',
+          'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
       },
     },
   )
@@ -649,7 +649,7 @@ test("Scenario: An exception in the page, with the read of the page still runnin
   expect({cause: String(error.cause ?? error), run: driverRuns.at(-1)}).toEqual(
     {
       cause:
-        'PageExceptionError: Uncaught in `window.__state()`: Error: getSnapshot failed',
+        'PageExceptionError: Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
       run: {
         test: "Scenario: An exception in the page, with the read of the page still running at the test's deadline, ends the call on the page's exception",
         fails: false,
@@ -659,7 +659,7 @@ test("Scenario: An exception in the page, with the read of the page still runnin
           {keys: ['Enter'], events: []},
         ],
         pageException:
-          'Uncaught in `window.__state()`: Error: getSnapshot failed',
+          'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
       },
     },
   )

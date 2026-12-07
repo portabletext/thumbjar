@@ -28,7 +28,7 @@ import {
   type KeyboardWalkBackend,
 } from '../key-map.ts'
 import {avdHome} from '../setup/setup.ts'
-import {FIELD_RECT} from './field.ts'
+import {FIELD_RECT, evalOnField, fieldRect} from './field.ts'
 import {nodeBounds, parseXml} from './hierarchy.ts'
 import {cutOffKeys, panelTabs, scrollIntoView} from './symbols.ts'
 
@@ -188,9 +188,12 @@ export const isRichPanelSwitch = (key: Key): boolean =>
 
 export function androidKeyboardWalk(
   device: Device,
-  field = 'window.__field()',
+  field = 'window.__thumbjar.field()',
   document = 'window.document',
 ): KeyboardWalkBackend {
+  // The page's own field has the driver's rect expression; a scratch field gets one of its own.
+  const rectExpression =
+    field === 'window.__thumbjar.field()' ? FIELD_RECT : fieldRect(field)
   let xml: string
   let keys: AndroidKey[] = []
   return {
@@ -260,9 +263,7 @@ export function androidKeyboardWalk(
       // Chrome can complete an IME hide after DOM focus changes. A native
       // tap requests the IME for the new input session. The scratch iframe
       // starts at the top-left of the viewport and has no border.
-      const rect = (await cdpEval(
-        FIELD_RECT.replaceAll('window.__field()', field),
-      )) as {
+      const rect = (await cdpEval(rectExpression)) as {
         x: number
         y: number
         devicePixelRatio: number
@@ -337,8 +338,10 @@ export async function restoreLetterPage(
   throw new Error('Gboard did not return to the letters page.')
 }
 
+// `null` while the page is not connected, which `evalOnField` waits out.
 const READ_TAP_INPUT = `(() => {
-  const {text, events} = window.__state()
+  if (window.__thumbjar === undefined) return null
+  const {text, events} = window.__thumbjar.state()
   return {text, events: events.filter(event => event.type === 'beforeinput').map(({inputType, data}) => ({inputType, data}))}
 })()`
 
@@ -348,7 +351,7 @@ type TapInput = {
 }
 
 async function readInput(): Promise<TapInput> {
-  return (await cdpEval(READ_TAP_INPUT)) as TapInput
+  return (await evalOnField(READ_TAP_INPUT)) as TapInput
 }
 
 function typedSince(before: TapInput, after: TapInput): string {
@@ -450,7 +453,7 @@ export async function prepareMappedText(
     }
     const cleanup = () =>
       cdpEval(
-        `window.__field().focus({preventScroll: true}); ${frame}?.remove()`,
+        `${frame}?.remove(); window.__thumbjar?.field().focus({preventScroll: true})`,
         false,
       )
     try {

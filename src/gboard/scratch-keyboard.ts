@@ -6,7 +6,6 @@
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {adb} from '../device/adb.ts'
-import {cdpEval} from '../device/cdp.ts'
 import {purposePageUrl} from '../device/page-url.ts'
 import type {Device} from '../device/u2.ts'
 import {pyRepr, pySorted, sleep} from '../device/util.ts'
@@ -16,6 +15,7 @@ import {
   type Capture,
   type ScratchKeyboard,
 } from './dictionary.ts'
+import {evalOnField, PAGE_STATE} from './field.ts'
 import {packageNodes} from './hierarchy.ts'
 import {
   dismissAnr,
@@ -98,7 +98,7 @@ export async function selectGboard(): Promise<void> {
   }
 }
 
-/** The `ScratchKeyboard` over `device`, the capture in `out` and the page's `window.__state`. */
+/** The `ScratchKeyboard` over `device`, the capture in `out` and the page's `window.__thumbjar`. */
 export function scratchKeyboard(device: Device, out: string): ScratchKeyboard {
   return {
     isJapanese: async () => isJapanese((await gboardKeys(device)).keys()),
@@ -172,7 +172,7 @@ async function scratchField(): Promise<{
   text: string | null
   events: Array<{type: string}>
 }> {
-  return (await cdpEval('window.__state()')) as {
+  return (await evalOnField(PAGE_STATE)) as {
     text: string | null
     events: Array<{type: string}>
   }

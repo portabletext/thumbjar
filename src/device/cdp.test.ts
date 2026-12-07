@@ -28,7 +28,7 @@ describe(cdpEval.name, () => {
     const targetLists = stubDroppedTargets()
     setCurrentUrl(page)
     await expect(
-      cdpEval('window.__action("select", null)', false),
+      cdpEval('window.__thumbjar.action("select", null)', false),
     ).rejects.toThrow('target list dropped')
     expect(targetLists).toEqual(['/json'])
     expect(forward.calls).toEqual(0)
@@ -49,10 +49,10 @@ describe(cdpEval.name, () => {
     })
     setCurrentUrl(page)
 
-    await expect(cdpEval('window.__state()')).rejects.toThrow(
-      'Uncaught in `window.__state()`: TypeError: Cannot read properties of undefined (reading "context")',
+    await expect(cdpEval('window.__thumbjar.state()')).rejects.toThrow(
+      'Uncaught in `window.__thumbjar.state()`: TypeError: Cannot read properties of undefined (reading "context")',
     )
-    expect(evaluations).toEqual(['window.__state()'])
+    expect(evaluations).toEqual(['window.__thumbjar.state()'])
   })
 
   test('every evaluation waits for promises in the page', async () => {

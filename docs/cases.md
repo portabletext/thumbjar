@@ -51,7 +51,7 @@ Before touching the device, `runOnDevice` checks that it can drive every step. I
 
 ## Page steps
 
-A page step awaits the handler registered under `action` in `recordInput({actions})`. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol on Android, and in Safari over WebDriver on iOS, and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and the keyboard (Gboard on Android, the iOS keyboard on iOS) sees the DOM, as soon as it resolves.
+A page step awaits the handler registered under `action` in `connectJar({actions})`. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol on Android, and in Safari over WebDriver on iOS, and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and the keyboard (Gboard on Android, the iOS keyboard on iOS) sees the DOM, as soon as it resolves.
 
 An unknown action fails with `Unknown page action: <name>`, and a handler that throws fails with its error. Either is a page exception. It is never retried, and the setup file fails the test file. An action may put any text in the field, so cases with page steps skip the mistap check for digits that no step typed, see [retries](#retries).
 
@@ -60,7 +60,7 @@ An unknown action fails with `Unknown page action: <name>`, and a handler that t
 Type the starting text with a `compose` step, create it in the page when it loads, or load it with a page step (see [page.md](page.md#starting-text)). A page with a `load` action:
 
 ```ts
-recordInput({
+connectJar({
   field,
   getText: () => field.textContent,
   actions: {
@@ -112,7 +112,7 @@ The driver reads the page at boundaries. Each boundary reads the text, state, se
 
 A step's `events` are the events between the boundary before it and the boundary after it. Events from loading the page or focusing the field are in no step.
 
-Driver selections in `Run` and `StepRecord` count grapheme clusters. Event selections from `recordInput` count UTF-16 offsets.
+Driver selections in `Run` and `StepRecord` count grapheme clusters. Event selections from `connectJar` count UTF-16 offsets.
 
 ## Failed steps
 

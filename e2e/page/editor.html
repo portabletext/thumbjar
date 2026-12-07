@@ -7,14 +7,13 @@
     contenteditable="true"
     style="border: 1px solid #888; min-height: 3em; font-size: 20px"
   ></div>
-  <pre id="log" style="font-size: 10px"></pre>
   <script type="module">
     // The correct page: it starts empty, a test can load text with its `load` action, and the field is
     // left to the keyboard.
-    import {recordInput} from './page.js'
+    import {connectJar} from './page.js'
 
     const field = document.getElementById('ed')
-    recordInput({
+    connectJar({
       field,
       getText: () => field.textContent,
       actions: {

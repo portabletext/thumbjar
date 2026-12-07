@@ -1,7 +1,6 @@
 import {randomUUID} from 'node:crypto'
 import {appendFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {cdpEval} from '../device/cdp.ts'
 import {purposePageUrl} from '../device/page-url.ts'
 import {Device} from '../device/u2.ts'
 import {
@@ -10,6 +9,7 @@ import {
   MistapError,
   runInChrome,
 } from '../gboard/typing.ts'
+import {evalOnField, PAGE_STATE} from './field.ts'
 
 export type WarmupOutcome = {
   attempt: number
@@ -57,7 +57,7 @@ export async function prepareEnglishKeyboard(
           throw error
         }
         // The digit and symbol mistap checks run after the compose step, so the field holds the whole `hello` and Space attempt to record.
-        const state: unknown = await cdpEval('window.__state()')
+        const state: unknown = await evalOnField(PAGE_STATE)
         if (
           state !== null &&
           typeof state === 'object' &&

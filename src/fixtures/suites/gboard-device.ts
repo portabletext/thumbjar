@@ -6,8 +6,9 @@ import {PassThrough} from 'node:stream'
 import {vi} from 'vitest'
 import {PageExceptionError} from '../../device/cdp.ts'
 import {currentSignal} from '../../device/util.ts'
-import {FIELD_FOCUSED, FIELD_RECT} from '../../gboard/field.ts'
+import {FIELD_FOCUSED, FIELD_RECT, PAGE_STATE} from '../../gboard/field.ts'
 import {packageNodes, parseXml} from '../../gboard/hierarchy.ts'
+import {FIELD_BOUNDARY} from '../../gboard/typing.ts'
 
 // A fake device the real driver runs on: Gboard shows the recorded dumps of its layouts, a tap on a key
 // edits the page's field the way Chrome does, Chrome runs in a process whose pid the device shell reports,
@@ -253,7 +254,7 @@ vi.mock(import('../../device/cdp.ts'), async (importOriginal) => ({
   ...(await importOriginal()),
   targets: () => Promise.resolve([]),
   cdpEval: (expression: string, retry?: boolean) => {
-    if (expression.startsWith('window.__action(')) {
+    if (expression.startsWith('(window.__thumbjar?.action(')) {
       device.pageActionRetries.push(retry)
     }
     try {
@@ -767,14 +768,8 @@ function pageReply(expression: string): unknown {
     }
     return 'complete'
   }
-  if (expression === 'typeof window.__state') {
-    return 'function'
-  }
-  if (
-    expression ===
-    "typeof window.__field === 'function' && window.__field() !== null"
-  ) {
-    return true
+  if (expression === 'typeof window.__thumbjar') {
+    return 'object'
   }
   if (expression === 'location.href') {
     return 'http://localhost:8765/editor.html'
@@ -788,7 +783,7 @@ function pageReply(expression: string): unknown {
     device.calls.push(`attempt ${device.attempt}`)
     return fieldRect
   }
-  if (expression.startsWith('window.__action(')) {
+  if (expression.startsWith('(window.__thumbjar?.action(')) {
     device.pageActions.push(expression)
     device.pageActionTaps.push(device.taps)
     const error = device.pageActionErrors.shift()
@@ -796,7 +791,10 @@ function pageReply(expression: string): unknown {
       throw error
     }
     // The page's own `load` action replaces the field's text, leaving the caret at its end.
-    const load = /^window\.__action\("load", (.*)\)$/.exec(expression)
+    const load =
+      /^\(window\.__thumbjar\?\.action\("load", (.*)\) \?\? null\)$/.exec(
+        expression,
+      )
     if (load !== null) {
       device.text = JSON.parse(load[1]!) as string
       device.composing = ''
@@ -807,13 +805,8 @@ function pageReply(expression: string): unknown {
     device.evaluations.push('focused')
     return device.focused
   }
-  if (
-    expression.startsWith('({state: window.__state()') ||
-    expression === 'window.__state()'
-  ) {
-    device.evaluations.push(
-      expression === 'window.__state()' ? 'state' : 'boundary',
-    )
+  if (expression === FIELD_BOUNDARY || expression === PAGE_STATE) {
+    device.evaluations.push(expression === PAGE_STATE ? 'state' : 'boundary')
     device.reads += 1
     const hungFrom = device.hungReads[device.attempt - 1]
     if (hungFrom !== undefined && device.reads >= hungFrom) {
@@ -821,7 +814,7 @@ function pageReply(expression: string): unknown {
     }
     if (device.pageExceptionReads[device.attempt - 1] === device.reads) {
       throw new PageExceptionError(
-        'Uncaught in `window.__state()`: Error: getSnapshot failed',
+        'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
       )
     }
     const lostFrom = device.lostReads[device.attempt - 1]
@@ -838,7 +831,7 @@ function pageReply(expression: string): unknown {
           : []
         : [],
     }
-    if (expression === 'window.__state()') {
+    if (expression === PAGE_STATE) {
       return state
     }
     const selection = {text, anchor: text.length, focus: text.length}

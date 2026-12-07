@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
-import {beforeEach, expect, test} from 'vitest'
-import {recordInput} from '../page.ts'
+import {afterEach, expect, test} from 'vitest'
+import {connectJar} from '../page.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 
-beforeEach(() => {
-  Reflect.deleteProperty(window, '__field')
+let disconnect: (() => void) | undefined
+
+afterEach(() => {
+  disconnect?.()
+  disconnect = undefined
 })
+
+function connect(options: Parameters<typeof connectJar>[0]): void {
+  disconnect = connectJar(options)
+}
 
 test('the driver taps and focuses the textarea the page names, with the caret after its text', () => {
   document.body.innerHTML =
@@ -14,7 +21,7 @@ test('the driver taps and focuses the textarea the page names, with the caret af
     new DOMRect(0, 0, 10, 10)
   const field = document.querySelector('textarea')!
   field.getBoundingClientRect = () => new DOMRect(10, 20, 200, 80)
-  recordInput({getText: () => field.value, field})
+  connect({getText: () => field.value, field})
 
   const rect = evaluate(FIELD_RECT)
   const focusedBefore = evaluate(FIELD_FOCUSED)
@@ -43,11 +50,11 @@ test('the driver taps and focuses the textarea the page names, with the caret af
   })
 })
 
-test('the driver focuses the first text input when the page names no field', () => {
+test('the driver focuses a text input the page names', () => {
   document.body.innerHTML =
-    '<input type="text" value="foo" /><div contenteditable="true"></div>'
-  recordInput({getText: () => null})
+    '<div contenteditable="true"></div><input type="text" value="foo" />'
   const field = document.querySelector('input')!
+  connect({getText: () => field.value, field})
 
   evaluate(FOCUS_FIELD)
 
@@ -58,70 +65,20 @@ test('the driver focuses the first text input when the page names no field', () 
   }).toEqual({focused: true, activeElement: field, selection: [3, 3]})
 })
 
-test.for(['checkbox', 'hidden', 'button'])(
-  'the driver skips an input of type %s before the textarea when the page names no field',
-  (type) => {
-    document.body.innerHTML = `<input type="${type}" value="bar" /><textarea>foo</textarea>`
-    document.querySelector('input')!.getBoundingClientRect = () =>
-      new DOMRect(0, 0, 10, 10)
-    const field = document.querySelector('textarea')!
-    field.getBoundingClientRect = () => new DOMRect(10, 20, 200, 80)
-    recordInput({getText: () => null})
+test('before the page connects, the field expressions find no field instead of throwing', () => {
+  document.body.innerHTML = '<textarea>foo</textarea>'
 
-    const rect = evaluate(FIELD_RECT)
-    evaluate(FOCUS_FIELD)
-
-    expect({
-      rect,
-      focused: evaluate(FIELD_FOCUSED),
-      activeElement: document.activeElement,
-      selection: [field.selectionStart, field.selectionEnd],
-    }).toEqual({
-      rect: {
-        x: 110,
-        y: 60,
-        devicePixelRatio: 1,
-        innerHeight: 768,
-        screenHeight: 0,
-      },
-      focused: true,
-      activeElement: field,
-      selection: [3, 3],
-    })
-  },
-)
-
-test('the driver finds the field in a document that has not called `recordInput` yet', () => {
-  document.body.innerHTML = '<input type="checkbox" /><textarea>foo</textarea>'
-  const field = document.querySelector('textarea')!
-  field.getBoundingClientRect = () => new DOMRect(10, 20, 200, 80)
-
-  const rect = evaluate(FIELD_RECT)
-  evaluate(FOCUS_FIELD)
-
-  expect({
-    rect,
-    focused: evaluate(FIELD_FOCUSED),
-    activeElement: document.activeElement,
-    selection: [field.selectionStart, field.selectionEnd],
-  }).toEqual({
-    rect: {
-      x: 110,
-      y: 60,
-      devicePixelRatio: 1,
-      innerHeight: 768,
-      screenHeight: 0,
-    },
-    focused: true,
-    activeElement: field,
-    selection: [3, 3],
-  })
+  expect([
+    evaluate(FIELD_RECT),
+    evaluate(FOCUS_FIELD),
+    evaluate(FIELD_FOCUSED),
+  ]).toEqual([null, null, false])
 })
 
 test('the field is not focused while another input has focus', () => {
   document.body.innerHTML = '<textarea>foo</textarea><input value="bar" />'
   const field = document.querySelector('textarea')!
-  recordInput({getText: () => field.value, field})
+  connect({getText: () => field.value, field})
 
   document.querySelector('input')!.focus()
 
@@ -131,16 +88,19 @@ test('the field is not focused while another input has focus', () => {
 test('the contenteditable is focused while an element inside it has focus', () => {
   document.body.innerHTML =
     '<div contenteditable="true"><p tabindex="0">foo</p></div>'
-  recordInput({getText: () => null})
+  const field = document.querySelector('div')!
+  connect({getText: () => field.textContent, field})
 
   document.querySelector('p')!.focus()
 
   expect(evaluate(FIELD_FOCUSED)).toEqual(true)
 })
 
-test('without a field in the document, the field expressions find none instead of throwing', () => {
-  document.body.innerHTML = '<input type="checkbox" />'
-  recordInput({getText: () => null})
+test('after the page disconnects, the field expressions find no field instead of throwing', () => {
+  document.body.innerHTML = '<textarea>foo</textarea>'
+  const field = document.querySelector('textarea')!
+  connect({getText: () => field.value, field})
+  disconnect!()
 
   expect([
     evaluate(FIELD_RECT),
