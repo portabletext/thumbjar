@@ -9,19 +9,23 @@ import {
 } from '../device/util.ts'
 import {
   followKeyRoute,
+  graphemes,
   invalidateKeyMap,
   isKeyMapCache,
   pageIdentity,
   hasCharacter,
   KeyUnavailableError,
   StaleKeyMapError,
+  READ_TAP_INPUT,
   readKeyMap,
   routeToCharacter,
   routeToPage,
+  typedSince,
   verifyTyped,
   walkKeyboard,
   writeKeyMap,
   type ClassifiedKey,
+  type TapInput,
   type Key,
   type KeyMap,
   type KeyPage,
@@ -337,63 +341,13 @@ export async function restoreLetterPage(
   throw new Error('Gboard did not return to the letters page.')
 }
 
-const READ_TAP_INPUT = `(() => {
-  const {text, events} = window.__state()
-  return {text, events: events.filter(event => event.type === 'beforeinput').map(({inputType, data}) => ({inputType, data}))}
-})()`
-
-type TapInput = {
-  text: string | null
-  events: {inputType: string; data: string | null}[]
-}
-
 async function readInput(): Promise<TapInput> {
   return (await cdpEval(READ_TAP_INPUT)) as TapInput
-}
-
-function typedSince(before: TapInput, after: TapInput): string {
-  // Read what Gboard sent before the editor could replace or cancel it.
-  const event = after.events
-    .slice(before.events.length)
-    .findLast(({data}) => data)
-  const previous = before.events.at(-1)
-  if (event?.data) {
-    if (
-      event.inputType === 'insertCompositionText' &&
-      previous?.inputType === 'insertCompositionText' &&
-      event.data.startsWith(previous.data ?? '')
-    ) {
-      return event.data.slice(previous.data?.length ?? 0)
-    }
-    return event.data
-  }
-
-  const oldText = before.text ?? ''
-  const newText = after.text ?? ''
-  let start = 0
-  while (start < oldText.length && oldText[start] === newText[start]) {
-    start++
-  }
-  let oldEnd = oldText.length
-  let newEnd = newText.length
-  while (
-    oldEnd > start &&
-    newEnd > start &&
-    oldText[oldEnd - 1] === newText[newEnd - 1]
-  ) {
-    oldEnd--
-    newEnd--
-  }
-  return newText.slice(start, newEnd)
 }
 
 const SEARCH_SECONDS = 90
 const SEARCH_LABEL = 'Gboard symbol search'
 const AFTER_SEARCH_SECONDS = 30
-
-function graphemes(text: string): string[] {
-  return Array.from(new Intl.Segmenter().segment(text), ({segment}) => segment)
-}
 
 function mapCache(map: KeyMap): string | undefined {
   return map.cacheFile && isKeyMapCache(map.cacheFile, avdHome())
