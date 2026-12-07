@@ -50,7 +50,7 @@ npx thumbjar serve dist --port 8765  # serve a page directory when you run Vites
 
 ## References
 
-- [references/writing-tests.md](references/writing-tests.md): the device project, `runOnDevice` and its steps, the page side, assertions, the test count rule.
+- [references/writing-tests.md](references/writing-tests.md): the device project, `runOnDevice` and its steps, the page side, assertions, tests per file.
 - [references/running.md](references/running.md): `thumbjar setup`, `thumbjar run`, device selection, the retry, `thumbjar serve`.
 - [references/results.md](references/results.md): what `out/` holds and how to read a run.
 - [references/ci.md](references/ci.md): the GitHub Actions steps, and dispatching CI from a host that cannot run the emulator.

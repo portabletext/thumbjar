@@ -207,8 +207,8 @@ export const COMMAND_KILL_SECONDS = 5
 
 /**
  * `thumbjar run`'s search for the file's device project: Vitest resolves the config and its projects, running the config
- * and its plugins' hooks, and closes. It usually takes about 1.5 seconds. The reader gets `COMMAND_KILL_SECONDS` to
- * stop after it.
+ * and its plugins' hooks, collects the file's tests in the project that includes it, and closes. It usually takes about
+ * 2 seconds. The reader gets `COMMAND_KILL_SECONDS` to stop after it.
  */
 export const PAGE_URL_READ_SECONDS = 60
 export const DIAGNOSTICS_SECONDS = 60
@@ -230,22 +230,6 @@ export const HTTP_ATTEMPT_SECONDS = 5
 export const HTTP_RETRY_SECONDS = 1
 export const RUN_TEST_KILL_SECONDS = 10
 export const RUN_SERVER_KILL_SECONDS = 0
-
-/**
- * The number of tests in a device test file, from its `thumbjar-test-count` declaration
- * or its `test(` and `test.fails(` calls at the start of a line. Declare
- * `thumbjar-test-count` when those calls do not match the tests Vitest collects,
- * for example when tests are generated in a loop.
- *
- * @public
- */
-export function countDeviceTests(source: string): number {
-  const declared = /^\/\/ thumbjar-test-count: ([1-9]\d*)$/m.exec(source)
-  if (declared) {
-    return Number(declared[1])
-  }
-  return source.match(/^test(\.fails)?\(/gm)?.length ?? 0
-}
 
 /**
  * How long `thumbjar run` waits for the emulator it booted to come online, finish booting and take the settings it
@@ -277,22 +261,21 @@ export const EMULATOR_START_WORST_SECONDS =
   2 * EMULATOR_SIGNAL_EXIT_SECONDS
 
 /**
- * The longest one `thumbjar run` that boots its own emulator takes when every stage hangs to its bound:
- * the boot and close of the emulator, the cap read, the page URL read, the prep with its kill-after, the test file with
- * its kill-after, the device check and the final diagnostics, each with the time it gets to stop, plus one kill grace
- * for each of the nine `execute` calls, an upper bound because the diagnostics share one deadline. A step cap below
- * this lets the CI system cut the step off before thumbjar can report why it ended.
+ * The longest one attempt of `thumbjar run` that boots its own emulator takes for a file of `testCount` tests when every
+ * stage hangs to its bound: the boot and close of the emulator, the config read with the collection of the tests, the
+ * prep with its kill-after, the test file with its kill-after, the device check and the final diagnostics, each with the
+ * time it gets to stop, plus one kill grace for each of the eight `execute` calls, an upper bound because the
+ * diagnostics share one deadline.
  *
- * @public
+ * @internal
  */
-export function runStepWorstSeconds(
+export function runAttemptWorstSeconds(
   keyboard: 'ja' | 'en',
   testCount: number,
 ): number {
   return (
     EMULATOR_START_WORST_SECONDS +
-    9 * KILL_GRACE_SECONDS +
-    (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS) +
+    8 * KILL_GRACE_SECONDS +
     (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +
     prepWorstSeconds(keyboard) +
     deviceTestFileSeconds(testCount) +
@@ -301,3 +284,13 @@ export function runStepWorstSeconds(
     (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS)
   )
 }
+
+/**
+ * `thumbjar run`'s own deadline for the whole command, the retry included. Each stage has its own bound below it; this
+ * one keeps the command inside a CI step's fixed `timeout-minutes: 200` however many tests the file has. Once it
+ * passes, the run stops the stage it is in, closes the emulator it booted and exits 1, which takes well under the
+ * 5 minutes left.
+ *
+ * @internal
+ */
+export const RUN_DEADLINE_SECONDS = 195 * 60

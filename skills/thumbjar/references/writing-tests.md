@@ -107,12 +107,6 @@ When a step of the final attempt threw, `runOnDevice` rejects with an error list
 
 To assert that a page bug is caught, use `test.fails`. thumbjar's setup file fails the file if such a test made no driver call or its call ended on a driver fault, inconclusive or device offline, so infrastructure can't pass as the expected failure.
 
-## The test count rule
+## Tests per file
 
-`thumbjar run` caps the test stage by the number of tests in the file. It counts lines that start with `test(` or `test.fails(` (`countDeviceTests` from `thumbjar/vitest`). When that does not match what Vitest collects, as with `test.for`, `describe` blocks with indented tests, or tests generated in a loop, declare the total, skipped tests included, on a line of its own:
-
-```ts
-// thumbjar-test-count: 13
-```
-
-The number must be 1 or more. Keep a collection test that checks the declaration against the count Vitest collects. A file where neither finds a test fails `thumbjar run` before the tests (`PREP FAILED: read the test stage timeout for <file>`), and too low a count gives the test stage too short a cap.
+`thumbjar run` asks Vitest which tests the file has and gives the test stage 661 seconds for each, so `test.for` tables, loops and `describe` blocks need nothing extra. Collecting imports the file, running its setup files and top-level code before thumbjar prepares the device or serves the page, so put work that needs the device or the page in hooks such as `beforeAll`. A file Vitest collects no test from, or cannot import, fails `thumbjar run` before it boots or prepares the device with `PREP FAILED: find the device project of <file> in <config>:` and Vitest's reason.

@@ -69,7 +69,9 @@ const orphanTestTimeout =
 test(
   'bounds every stage after the run process group is killed',
   async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'thumbjar-orphan-'))
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), 'thumbjar-orphan-')),
+    )
     const pids = join(directory, 'pids')
     const cap = orphanTestCap
     const logcatBound = orphanRecorderBound
@@ -89,11 +91,23 @@ setInterval(()=>{},1000)
 `
       const stageFile = join(directory, 'stage.mjs')
       writeFileSync(stageFile, stage)
+      // The config reader's answer, with the test stage's cap at `cap` seconds.
+      const answer = JSON.stringify({
+        project: 'en',
+        keyboard: 'en',
+        page: join(directory, 'index.html'),
+        file: join(directory, 'foo.test.ts'),
+        root: directory,
+        seconds: cap,
+      })
       const loader = join(directory, 'loader.mjs')
       writeFileSync(
         loader,
         `import {registerHooks} from 'node:module'
-registerHooks({load(url,context,next){if(url.endsWith('/bin.ts') && ['serve','prepare'].includes(process.argv[2]))return {format:'module',shortCircuit:true,source:${JSON.stringify(`await import(${JSON.stringify(stageFile)})`)}};if(url.endsWith('/run/cap.ts'))return {format:'module',shortCircuit:true,source:'process.stdout.write("${cap}")'};return next(url,context)}})
+registerHooks({load(url,context,next){if(url.endsWith('/bin.ts') && ['serve','prepare'].includes(process.argv[2]))return {format:'module',shortCircuit:true,source:${JSON.stringify(`await import(${JSON.stringify(stageFile)})`)}};if(url.endsWith('/run/project.ts'))return {format:'module',shortCircuit:true,source:${JSON.stringify(
+          `process.stdout.write(${JSON.stringify(`${answer}
+`)})`,
+        )}};return next(url,context)}})
 `,
       )
       const vitest = join(directory, 'node_modules/vitest')
@@ -379,6 +393,46 @@ test('${name}', () => appendFileSync(new URL('../../ran', import.meta.url), '${n
     })
   })
 
+  test('caps the test stage by the tests Vitest collects: a `test.for` table of 3 cases, tests made in a loop, and tests inside `describe`', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: vitestConfig([jarProject('en', 'tests/en.test.ts')]),
+      files: {
+        'android/tests/en.test.ts': `import {describe, test} from 'vitest'
+test.for(['a', 'b', 'c'])('case %s', () => {})
+`,
+      },
+    })
+    const loop = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: vitestConfig([jarProject('en', 'tests/en.test.ts')]),
+      files: {
+        'android/tests/en.test.ts': `import {describe, test} from 'vitest'
+for (const name of ['a', 'b']) test(name, () => {})
+describe('nested', () => {
+  test.each([1, 2])('case %i', () => {})
+  test.skip('skipped', () => {})
+})
+`,
+      },
+    })
+    expect({
+      table: result.phases[1],
+      loop: loop.phases[1],
+      setupRan: [result.setupRan, loop.setupRan],
+    }).toEqual({
+      table: `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(3)} seconds`,
+      loop: `tests start, android/tests/en.test.ts under ${deviceTestFileSeconds(5)} seconds`,
+      setupRan: [false, false],
+    })
+  })
+
   test('finds the device project when the working directory, config and file are reached through a symlink', async () => {
     const result = await controlledRun({
       file: 'android/tests/en.test.ts',
@@ -540,7 +594,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
       closed: false,
       calls: [],
       phases: [
-        'PREP FAILED: find the device project of android/tests/en.test.ts in vitest.android.config.ts: Vitest did not resolve the config within 1 seconds',
+        "PREP FAILED: find the device project of android/tests/en.test.ts in vitest.android.config.ts: Vitest did not resolve the config and collect the file's tests within 1 seconds",
       ],
       timing: ['BOOTED', 'CHECKED skipped'],
       inTime: true,
@@ -1103,23 +1157,41 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
   )
 })
 
-describe('thumbjar run when the test stage cap cannot be read', () => {
-  test('skips the device check and runs no device work for a file with no tests', async () => {
-    expect(
-      await controlledRun({
-        file: 'android/tests/empty.test.ts',
-        prep: 0,
-        tests: 0,
-        getState: 'device',
-      }),
-    ).toEqual({
-      status: 1,
-      calls: [],
-      phases: [
-        'PREP FAILED: read the test stage timeout for android/tests/empty.test.ts',
-      ],
-      timing: ['BOOTED', 'CHECKED skipped'],
+describe('thumbjar run when Vitest collects no tests from the file', () => {
+  test('skips the device check and runs no device work for a file with no tests, or one Vitest cannot import', async () => {
+    const empty = await controlledRun({
+      file: 'android/tests/empty.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
     })
+    const broken = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      files: {
+        'android/tests/en.test.ts': "throw new Error('broken test file')\n",
+      },
+    })
+    expect([empty, broken]).toEqual([
+      {
+        status: 1,
+        calls: [],
+        phases: [
+          'PREP FAILED: find the device project of android/tests/empty.test.ts in vitest.android.config.ts: Vitest collected no tests in android/tests/empty.test.ts',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped'],
+      },
+      {
+        status: 1,
+        calls: [],
+        phases: [
+          'PREP FAILED: find the device project of android/tests/en.test.ts in vitest.android.config.ts: Vitest could not collect the tests in android/tests/en.test.ts: broken test file',
+        ],
+        timing: ['BOOTED', 'CHECKED skipped'],
+      },
+    ])
   })
 })
 
@@ -1534,6 +1606,256 @@ describe('thumbjar run on the device it chooses', () => {
       timing: ['BOOTED at 1700000000'],
     })
   }, 15_000)
+
+  test('stops itself at its own deadline, says so, closes the emulator it booted and exits 1', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device,
+      },
+      {stopAt: 'tests', signal: 'none', runSeconds: 2},
+    )
+    expect({
+      status: result.status,
+      events: result.events,
+      phases: result.phases.slice(-2),
+      timing: result.timing,
+    }).toEqual({
+      status: 1,
+      events: [
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'tests ANDROID_SERIAL=emulator-5556',
+        'close',
+      ],
+      phases: [
+        'RUN TIMED OUT: thumbjar run stopped itself after 2 seconds, its own limit, retry included',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      timing: ['BOOTED at 1700000000'],
+    })
+  }, 15_000)
+
+  test('stops the logcat recorder and its adb at its own deadline, leaving neither running', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'thumbjar-recorder-'))
+    const pids = join(directory, 'pids')
+    writeFileSync(pids, '')
+    onTestFinished(() => {
+      for (const line of readFileSync(pids, 'utf8').trim().split('\n')) {
+        for (const pid of line.split(' ').filter(Boolean)) {
+          try {
+            process.kill(Number(pid), 'SIGKILL')
+          } catch {}
+        }
+      }
+      rmSync(directory, {recursive: true, force: true})
+    })
+    // An adb whose `logcat -v time` records its pid and its parent's, the recorder's, and runs until it is stopped.
+    writeFileSync(
+      join(directory, 'adb'),
+      `#!${process.execPath}
+if(process.argv.slice(2).join(' ')==='logcat -v time'){require('node:fs').appendFileSync(${JSON.stringify(pids)},process.pid+' '+process.ppid+'\\n');setInterval(()=>{},1000)}
+`,
+    )
+    chmodSync(join(directory, 'adb'), 0o755)
+    vi.stubEnv('PATH', `${directory}:${process.env.PATH}`)
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device: fakeDevice(),
+        realRecorder: true,
+      },
+      // Room for the config read, and for the recorder to start adb while the tests are held.
+      {stopAt: 'tests', signal: 'none', runSeconds: 12},
+    )
+    const [adb, parent] = readFileSync(pids, 'utf8')
+      .trim()
+      .split(' ')
+      .map(Number)
+    expect({
+      status: result.status,
+      timedOut: result.phases.some((line) => /^RUN TIMED OUT/.test(line)),
+      adbStarted: adb !== undefined && parent === result.recorder,
+      alive: [result.recorder!, adb!].filter((pid) => processAlive(pid)),
+    }).toEqual({status: 1, timedOut: true, adbStarted: true, alive: []})
+  }, 30_000)
+
+  test('signals a recorder that exited early once, as it exits, and never at the stop, when its pid may name another process', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'thumbjar-recorder-'))
+    const pids = join(directory, 'pids')
+    writeFileSync(pids, '')
+    onTestFinished(() => {
+      rmSync(directory, {recursive: true, force: true})
+    })
+    // An adb whose `logcat -v time` records its parent, the recorder, and exits at once, as one that lost the device
+    // does, so the recorder exits long before the stages end.
+    writeFileSync(
+      join(directory, 'adb'),
+      `#!${process.execPath}
+if(process.argv.slice(2).join(' ')==='logcat -v time'){require('node:fs').appendFileSync(${JSON.stringify(pids)},process.ppid+'\\n')}
+`,
+    )
+    chmodSync(join(directory, 'adb'), 0o755)
+    vi.stubEnv('PATH', `${directory}:${process.env.PATH}`)
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device: fakeDevice(),
+        realRecorder: true,
+      },
+      // Room for the config read, and for the recorder to start adb and exit while the tests are held.
+      {stopAt: 'tests', signal: 'none', runSeconds: 12},
+    )
+    expect({
+      status: result.status,
+      adbStarted: Number(readFileSync(pids, 'utf8').trim()) === result.recorder,
+      signals: result.recorderSignals,
+    }).toEqual({
+      status: 1,
+      adbStarted: true,
+      // The group cleanup as the recorder exits; nothing once its pid is no longer the recorder's.
+      signals: ['SIGKILL before the stop'],
+    })
+  }, 30_000)
+
+  test('says it timed out, once, when the deadline passes while it closes the emulator after passing tests, and exits 1', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      // The close outlasts the deadline, which passes once the stages have ended.
+      device: fakeDevice({closeMs: 9_000}),
+      runSeconds: 8,
+    })
+    expect({
+      status: result.status,
+      phases: result.phases.slice(-2),
+      timedOut: result.phases.filter((line) => /^RUN TIMED OUT/.test(line))
+        .length,
+    }).toEqual({
+      status: 1,
+      phases: [
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+        'RUN TIMED OUT: thumbjar run stopped itself after 8 seconds, its own limit, retry included, while it closed the emulator',
+      ],
+      timedOut: 1,
+    })
+  }, 30_000)
+
+  test('says the deadline cut the retry short and why the first run failed, naming its failing test', async () => {
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 1,
+        // adb lost the device after the tests failed, so the run retries once on a fresh emulator.
+        getState: 'none',
+        testsOutput: {
+          stdout:
+            '\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m \u001b[30m\u001b[43m en \u001b[49m\u001b[39m android/tests/en.test.ts\u001b[2m > \u001b[22mtypes the word\n\u001b[31m\u001b[1mAssertionError\u001b[22m: expected 1 to deeply equal 2\u001b[39m\n',
+        },
+        device: fakeDevice(),
+        retry: {device: fakeDevice(), prep: 0},
+      },
+      // Room for both runs' config reads, which collect the file's tests with Vitest.
+      {stopAt: 'retry tests', signal: 'none', runSeconds: 8},
+    )
+    expect({
+      status: result.status,
+      timedOut: result.phases.filter((line) => /^RUN TIMED OUT/.test(line)),
+    }).toEqual({
+      status: 1,
+      timedOut: [
+        'RUN TIMED OUT: thumbjar run stopped itself after 8 seconds, its own limit, retry included, and cut the retry short. The first run failed: tests rc=1; FAIL en android/tests/en.test.ts > types the word; see attempt-1/vitest.log',
+      ],
+    })
+  }, 30_000)
+
+  test('names at most the first three Vitest failure headings when the deadline cuts the retry short, each cut to 200 characters', async () => {
+    const heading = (name: string) =>
+      `\u001b[41m\u001b[1m FAIL \u001b[22m\u001b[49m \u001b[30m\u001b[43m en \u001b[49m\u001b[39m android/tests/en.test.ts\u001b[2m > \u001b[22m${name}\n\u001b[31mAssertionError\u001b[39m\n`
+    const long = `types ${'a very long word '.repeat(20)}`
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 1,
+        getState: 'none',
+        testsOutput: {
+          stdout: [
+            // Application output that starts with FAIL is not a heading Vitest wrote.
+            'FAIL application log message\n',
+            heading(long),
+            heading('types the word'),
+            heading(long),
+            heading('types the space'),
+            heading('types the period'),
+            heading('types the comma'),
+          ].join(''),
+        },
+        device: fakeDevice(),
+        retry: {device: fakeDevice(), prep: 0},
+      },
+      {stopAt: 'retry tests', signal: 'none', runSeconds: 8},
+    )
+    const longHeading = `FAIL en android/tests/en.test.ts > ${long.trim()}`
+    expect({
+      status: result.status,
+      longHeading: longHeading.length > 200,
+      timedOut: result.phases.filter((line) => /^RUN TIMED OUT/.test(line)),
+    }).toEqual({
+      status: 1,
+      longHeading: true,
+      timedOut: [
+        `RUN TIMED OUT: thumbjar run stopped itself after 8 seconds, its own limit, retry included, and cut the retry short. The first run failed: tests rc=1; ${longHeading.slice(0, 199)}…; FAIL en android/tests/en.test.ts > types the word; FAIL en android/tests/en.test.ts > types the space; see attempt-1/vitest.log`,
+      ],
+    })
+  }, 30_000)
+
+  test('says the deadline came before the retry could start, and why the first run failed, when it passes while the first emulator closes', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      // The close outlasts the deadline, which passes once the first run's stages have ended.
+      device: fakeDevice({closeMs: 9_000}),
+      retry: {device: fakeDevice(), prep: 0},
+      runSeconds: 8,
+    })
+    expect({
+      status: result.status,
+      events: result.events,
+      phases: result.phases.slice(-2),
+    }).toEqual({
+      status: 1,
+      events: [
+        'start',
+        'prepare ANDROID_SERIAL=emulator-5556',
+        'tests ANDROID_SERIAL=emulator-5556',
+        'adb logcat ANDROID_SERIAL=emulator-5556',
+        'adb shell ANDROID_SERIAL=emulator-5556',
+        'adb exec-out ANDROID_SERIAL=emulator-5556',
+        'close',
+        'retry device:',
+      ],
+      phases: [
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+        'RUN TIMED OUT: thumbjar run stopped itself after 8 seconds, its own limit, retry included, before the retry could start. The first run failed: tests rc=1; see vitest.log',
+      ],
+    })
+  }, 30_000)
 
   test('closes the emulator it booted when SIGTERM stops the tests', async () => {
     const device = fakeDevice()
@@ -2882,7 +3204,7 @@ function runBootstrap(
     `import {deepStrictEqual} from 'node:assert'
 const keys=['THUMBJAR_RUN_CAP','THUMBJAR_RUN_CHECK','THUMBJAR_KEYBOARD','THUMBJAR_OUT_DIR','THUMBJAR_PAGE_URL','THUMBJAR_PAGE_PORT','THUMBJAR_BOOTED']
 deepStrictEqual(Object.fromEntries(keys.map(key=>[key,process.env[key]??null])),{
-  THUMBJAR_RUN_CAP:${JSON.stringify(fileURLToPath(new URL('cap.ts', import.meta.url)))},
+  THUMBJAR_RUN_CAP:null,
   THUMBJAR_RUN_CHECK:${JSON.stringify(fileURLToPath(new URL('check.ts', import.meta.url)))},
   THUMBJAR_KEYBOARD:null,THUMBJAR_OUT_DIR:null,THUMBJAR_PAGE_URL:null,THUMBJAR_PAGE_PORT:${JSON.stringify(port)},THUMBJAR_BOOTED:null
 })
@@ -3026,7 +3348,7 @@ export default () => writeFileSync(new URL('setup-ran', import.meta.url), '')
   for (const file of ['ja', 'en', 'en-textarea', 'en kyou', 'nested/en']) {
     writeFileSync(
       join(directory, `android/tests/${file}.test.ts`),
-      "test('foo', () => {})\n".repeat(file === 'en-textarea' ? 1 : 3),
+      `import {test} from 'vitest'\n${"test('foo', () => {})\n".repeat(file === 'en-textarea' ? 1 : 3)}`,
     )
   }
 }
@@ -3117,6 +3439,8 @@ function fakeDevice(
     spawned?: boolean
     /** What the boot writes to `emulator.log` in out, as the emulator's own output. */
     log?: string
+    /** Milliseconds the close takes, as a slow emulator shutdown does. */
+    closeMs?: number
   } = {},
 ): FakeDevice {
   const events: string[] = []
@@ -3179,6 +3503,9 @@ function fakeDevice(
           handlers[0]!.call(process, signal)
           await new Promise((resolve) => setTimeout(resolve, 20))
         }
+        if (options.closeMs !== undefined) {
+          await new Promise((resolve) => setTimeout(resolve, options.closeMs))
+        }
         const closed = options.closes ?? true
         return {
           closed,
@@ -3212,6 +3539,8 @@ async function controlledRun(
     earlierTiming?: string[]
     /** Run as if stdout were a terminal, so the run prints its short account instead of every line. */
     tty?: boolean
+    /** The run's own deadline, in seconds, for a run nothing holds. */
+    runSeconds?: number
     /** What the prep stage writes to its stdout and stderr, as `thumbjar prepare` does. */
     prepOutput?: {stdout?: string; stderr?: string}
     /**
@@ -3232,10 +3561,21 @@ async function controlledRun(
      * result lists every file in out with its size, or its text for the prep's file.
      */
     prepFiles?: boolean
+    /** Start the real logcat recorder, with the `adb` PATH finds, instead of a stub, and answer its pid. */
+    realRecorder?: boolean
   },
   interruption?: {
-    stopAt: 'tests' | 'device check log' | 'page url' | 'device choice'
-    signal?: 'SIGTERM' | 'SIGINT'
+    /** `retry tests` holds the retry's test stage only, after a first run that went through to its end. */
+    stopAt:
+      | 'tests'
+      | 'retry tests'
+      | 'device check log'
+      | 'page url'
+      | 'device choice'
+    /** The signal the run gets once the stage is held, or `none` to hold it until the run's own deadline stops it. */
+    signal?: 'SIGTERM' | 'SIGINT' | 'none'
+    /** The run's own deadline, in seconds, `RUN_WORST_SECONDS` unless given. */
+    runSeconds?: number
   },
 ) {
   const reached = Promise.withResolvers<void>()
@@ -3244,7 +3584,11 @@ async function controlledRun(
   let holdingStage = false
   let removeHeldAbort = () => {}
   let running: ReturnType<typeof run> | undefined
-  const signal = interruption?.signal ?? 'SIGTERM'
+  // With `none` the run's own deadline stops it; the cleanup still stops a run left holding with SIGTERM.
+  const signal =
+    interruption?.signal === undefined || interruption.signal === 'none'
+      ? 'SIGTERM'
+      : interruption.signal
   const earlierHandlers = new Set(process.listeners(signal))
   const real = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-run-')))
   const directory = options.throughSymlink ? `${real}-link` : real
@@ -3259,10 +3603,13 @@ async function controlledRun(
   let preps = 0
   let choices = 0
   let leakedAtPrep: string[] | undefined
+  let recorder: number | undefined
+  // Each signal sent to the recorder's group, and whether the held stage had been stopped when it was sent.
+  const recorderSignals: string[] = []
   const argv = process.argv
   const exitCode = process.exitCode
   // What the run wrote to each stream, with the `isTTY` the run reads stubbed to the test's. Assigned rather than
-  // spied: the cap and check stages spy on `process.stdout.write` themselves and restore what they found.
+  // spied: the check stage spies on `process.stdout.write` itself and restores what it found.
   const streams = {stdout: '', stderr: ''}
   // Both streams in the order they were written, as a terminal interleaves them.
   let printed = ''
@@ -3338,15 +3685,33 @@ async function controlledRun(
     }
     Reflect.get(Module, '_initPaths')()
     vi.spyOn(process, 'cwd').mockReturnValue(directory)
-    // Stubs the logcat recorder only; the page URL read's guard and reader really run.
+    // Stubs the logcat recorder only, unless it is to run; the page URL read's guard and reader really run.
     vi.spyOn(childProcesses, 'spawn').mockImplementation(((
       command: string,
       args: readonly string[],
       settings: childProcesses.SpawnOptions,
-    ) =>
-      args[0] === processes.entry('run/logcat')
-        ? new childProcesses.ChildProcess()
-        : realSpawn(command, args, settings)) as typeof childProcesses.spawn)
+    ) => {
+      if (args[0] !== processes.entry('run/logcat')) {
+        return realSpawn(command, args, settings)
+      }
+      if (!options.realRecorder) {
+        return new childProcesses.ChildProcess()
+      }
+      const child = realSpawn(command, args, settings)
+      recorder = child.pid
+      return child
+    }) as typeof childProcesses.spawn)
+    if (options.realRecorder) {
+      const realKill = process.kill.bind(process)
+      vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+        if (recorder !== undefined && pid === -recorder) {
+          recorderSignals.push(
+            `${String(signal)} ${heldStageAborted ? 'after' : 'before'} the stop`,
+          )
+        }
+        return realKill(pid, signal)
+      })
+    }
     vi.spyOn(childProcesses, 'spawnSync').mockImplementation(
       (command, args = []) => {
         expect([command, ...args]).toEqual(['adb', 'get-state'])
@@ -3369,9 +3734,7 @@ async function controlledRun(
     vi.spyOn(processes, 'execute').mockImplementation(
       async (command, args, settings) => {
         settings.signal?.throwIfAborted()
-        expect(settings.env?.THUMBJAR_RUN_CAP).toEqual(
-          processes.entry('run/cap'),
-        )
+        expect(settings.env?.THUMBJAR_RUN_CAP).toEqual(undefined)
         expect(settings.env?.THUMBJAR_RUN_CHECK).toEqual(
           processes.entry('run/check'),
         )
@@ -3444,11 +3807,7 @@ async function controlledRun(
         }
         let stdout = ''
         let status = 0
-        if (
-          args[0] === processes.entry('run/cap') ||
-          args[0] === processes.entry('run/check')
-        ) {
-          const checker = args[0] === processes.entry('run/check')
+        if (args[0] === processes.entry('run/check')) {
           process.argv = [process.execPath, ...args]
           const output = vi
             .spyOn(process.stdout, 'write')
@@ -3458,16 +3817,7 @@ async function controlledRun(
             })
           try {
             vi.resetModules()
-            if (checker) {
-              await import('./check.ts')
-            } else {
-              await import('./cap.ts')
-            }
-          } catch (error) {
-            if (checker) {
-              throw error
-            }
-            status = 1
+            await import('./check.ts')
           } finally {
             output.mockRestore()
             process.argv = argv
@@ -3562,10 +3912,11 @@ async function controlledRun(
           interruption.stopAt !== 'page url' &&
           (interruption.stopAt === 'device check log'
             ? args[0] === processes.entry('run/check')
-            : command !== 'adb' &&
-              args[0] !== processes.entry('run/cap') &&
-              args[1] !== 'serve' &&
-              args[1] !== 'prepare')
+            : interruption.stopAt === 'retry tests'
+              ? args[0] === processes.entry('run/tests') && choices > 1
+              : command !== 'adb' &&
+                args[1] !== 'serve' &&
+                args[1] !== 'prepare')
         ) {
           const stageSignal = settings.signal
           if (stageSignal === undefined) {
@@ -3607,6 +3958,9 @@ async function controlledRun(
         ...(options.pageUrlSeconds === undefined
           ? {}
           : {pageUrlSeconds: options.pageUrlSeconds}),
+        ...((interruption?.runSeconds ?? options.runSeconds) === undefined
+          ? {}
+          : {runSeconds: interruption?.runSeconds ?? options.runSeconds}),
         ...(options.device === undefined
           ? {}
           : {
@@ -3648,12 +4002,18 @@ async function controlledRun(
           throw new Error('run finished before reaching the held stage')
         }),
       ])
-      const handlers = process
-        .listeners(signal)
-        .filter((handler) => !earlierHandlers.has(handler))
-      expect(handlers.length).toEqual(1)
-      handlers[0]!.call(process, signal)
-      expect(heldStageAborted).toEqual(true)
+      if (interruption.signal === 'none') {
+        await vi.waitFor(() => expect(heldStageAborted).toEqual(true), {
+          timeout: ((interruption.runSeconds ?? 0) + 5) * 1000,
+        })
+      } else {
+        const handlers = process
+          .listeners(signal)
+          .filter((handler) => !earlierHandlers.has(handler))
+        expect(handlers.length).toEqual(1)
+        handlers[0]!.call(process, signal)
+        expect(heldStageAborted).toEqual(true)
+      }
     }
     // A run that was made to throw reports what reached its caller, unchanged, instead of a status.
     let thrown: string | undefined
@@ -3669,6 +4029,7 @@ async function controlledRun(
           )
     return {
       status,
+      ...(options.realRecorder ? {recorder, recorderSignals} : {}),
       ...(options.earlierFiles === undefined
         ? {}
         : {

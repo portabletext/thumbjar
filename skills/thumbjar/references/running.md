@@ -33,9 +33,9 @@ npx thumbjar run tests/ja.test.ts --config vitest.android.config.ts --port 9000
 - `--config`: the Vitest config, default `vitest.config.ts`.
 - `--port`: the page server's port, default `8765`.
 
-Build the page first. `run` loads the config, picks the one Android device project that includes the file, serves the directory of its `page`, empties `out/` under the Vitest root, chooses or boots a device, prepares Chrome and Gboard for the keyboard, runs the file through Vitest and collects diagnostics into `out/`. It fails before any device work when no project or more than one includes the file, the match is iOS, or the page file doesn't exist.
+Build the page first. `run` loads the config, picks the one Android device project that includes the file, serves the directory of its `page`, empties `out/` under the Vitest root, chooses or boots a device, prepares Chrome and Gboard for the keyboard, runs the file through Vitest and collects diagnostics into `out/`. It fails before it boots or prepares the device when no project or more than one includes the file, the match is iOS, the page file doesn't exist, or Vitest collects no test from the file. Collecting imports the file and runs its setup files and top-level code first, so keep work that needs the device or the page in hooks.
 
-Exit status: `1` when preparation failed; otherwise the test stage's status (or `1` when it booted the emulator and could not close it). After a retry it is the retry's status. The exit status alone is not a verdict; read `out/verdict.json`, see [results.md](results.md).
+Exit status: `1` when preparation failed or the run hit its own 195-minute limit; otherwise the test stage's status (or `1` when it booted the emulator and could not close it). After a retry it is the retry's status. The exit status alone is not a verdict; read `out/verdict.json`, see [results.md](results.md).
 
 Runs take minutes: booting, preparation (up to about 15 minutes) and up to 661 seconds per test. Run it in the background or with a long timeout rather than killing it early.
 

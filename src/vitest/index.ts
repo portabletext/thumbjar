@@ -5,8 +5,6 @@ import type {KeyMap} from '../key-map.ts'
 
 const IOS_TEST_TIMEOUT_SECONDS = 1200
 
-export {countDeviceTests, runStepWorstSeconds} from '../device/budget.ts'
-
 declare module 'vitest' {
   /**
    * Device project metadata supplied by `jarProject`.

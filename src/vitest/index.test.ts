@@ -3,6 +3,10 @@ import {describe, expect, test} from 'vitest'
 import {mergeConfig} from 'vitest/config'
 import {jarProject} from './index.ts'
 
+test('exports only `jarProject`, no time budget helpers', async () => {
+  expect(Object.keys(await import('./index.ts'))).toEqual(['jarProject'])
+})
+
 describe(jarProject.name, () => {
   test('allows device hooks the same worst-case timeout as device tests', () => {
     const project = jarProject({

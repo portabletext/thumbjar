@@ -24,7 +24,6 @@ export default defineConfig({
       import: './dist/run/logcat.js',
       runtime: 'node',
     },
-    {source: './src/run/cap.ts', import: './dist/run/cap.js', runtime: 'node'},
     {
       source: './src/run/project.ts',
       import: './dist/run/project.js',

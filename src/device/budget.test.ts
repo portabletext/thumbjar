@@ -1,7 +1,9 @@
+import {execFileSync} from 'node:child_process'
+import {readFileSync} from 'node:fs'
+import {fileURLToPath} from 'node:url'
 import {describe, expect, test} from 'vitest'
 import {prepDeadlines} from '../prepare/prepare.ts'
 import {
-  countDeviceTests,
   CAPTURE_SEED_SECONDS,
   COMMAND_KILL_SECONDS,
   PAGE_URL_READ_SECONDS,
@@ -23,7 +25,8 @@ import {
   PREP_KILL_SECONDS,
   PREP_STAGES_SECONDS,
   prepWorstSeconds,
-  runStepWorstSeconds,
+  runAttemptWorstSeconds,
+  RUN_DEADLINE_SECONDS,
   EMULATOR_BOOT_SECONDS,
   EMULATOR_SIGNAL_EXIT_SECONDS,
   EMULATOR_START_WORST_SECONDS,
@@ -140,41 +143,13 @@ describe(prepWorstSeconds.name, () => {
   })
 })
 
-describe(countDeviceTests.name, () => {
-  test('counts top-level tests, failing ones included, and nothing nested or in comments', () => {
-    expect(
-      countDeviceTests(
-        "test('a', () => {})\n// test('b')\ntest.fails('c', () => {\n  test('d')\n})\n",
-      ),
-    ).toEqual(2)
-  })
-})
-
-test('accepts a declared count for data-driven device suites', () => {
-  expect(
-    countDeviceTests('// thumbjar-test-count: 13\nFeature({featureText})'),
-  ).toEqual(13)
-})
-
-describe(runStepWorstSeconds.name, () => {
-  test('adds the boot, the page URL read, the prep, the test file, the device check, the diagnostics and the close, each with its time to stop', () => {
+describe(runAttemptWorstSeconds.name, () => {
+  test('adds the boot, the config read with the collection of the tests, the prep, the test file, the device check, the diagnostics and the close, each with its time to stop', () => {
     expect({
-      en9: runStepWorstSeconds('en', 9),
-      ja3: runStepWorstSeconds('ja', 3),
-      en1: runStepWorstSeconds('en', 1),
-      ja4: runStepWorstSeconds('ja', 4),
-      en5: runStepWorstSeconds('en', 5),
-      en6: runStepWorstSeconds('en', 6),
-      ja5: runStepWorstSeconds('ja', 5),
-    }).toEqual({
-      en9: 7927,
-      ja3: 4628,
-      en1: 2639,
-      ja4: 5289,
-      en5: 5283,
-      en6: 5944,
-      ja5: 5950,
-    })
+      en1: runAttemptWorstSeconds('en', 1),
+      ja5: runAttemptWorstSeconds('ja', 5),
+      en7: runAttemptWorstSeconds('en', 7),
+    }).toEqual({en1: 2622, ja5: 5933, en7: 6588})
   })
 })
 
@@ -193,12 +168,79 @@ test("counts thumbjar run's own boot and close of the emulator, where the emulat
   expect(EMULATOR_START_WORST_SECONDS).toEqual(438)
 })
 
-test('includes the kill grace of the nine execute calls after the boot', () => {
-  expect(runStepWorstSeconds('en', 9) - 7471).toEqual(
-    EMULATOR_START_WORST_SECONDS + 9 * KILL_GRACE_SECONDS,
-  )
+test('adds one test timeout per test, and nothing else that depends on the count', () => {
+  expect(
+    runAttemptWorstSeconds('en', 9) - runAttemptWorstSeconds('en', 8),
+  ).toEqual(DEVICE_TEST_TIMEOUT_SECONDS)
 })
 
-test('charges the page URL read its deadline and its time to stop', () => {
+test('charges the config read its deadline and its time to stop', () => {
   expect(PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS).toEqual(65)
+})
+
+describe('the run step timeout', () => {
+  const read = (path: string) =>
+    readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  // The one `timeout-minutes` the docs give the run step: thumbjar run's own deadline plus 5 minutes to stop.
+  const runStepMinutes = RUN_DEADLINE_SECONDS / 60 + 5
+
+  test("leaves a whole worst-case attempt of thumbjar's own device test files inside thumbjar run's deadline", () => {
+    // Each file's tests as `thumbjar run` counts them, by collecting them with Vitest, so a test added to either
+    // file counts here too.
+    const e2e = fileURLToPath(new URL('../../e2e', import.meta.url))
+    const collected = (keyboard: 'ja' | 'en') => {
+      const stdout = execFileSync(
+        process.execPath,
+        [
+          fileURLToPath(new URL('../run/project.ts', import.meta.url)),
+          e2e,
+          'vitest.config.ts',
+          `tests/${keyboard}.test.ts`,
+        ],
+        {
+          cwd: e2e,
+          encoding: 'utf8',
+          stdio: ['ignore', 'pipe', 'ignore'],
+          env: {...process.env, VITEST: 'true', TEST: 'true'},
+        },
+      )
+      const found = JSON.parse(stdout.trimEnd().split('\n').at(-1)!) as {
+        keyboard: string
+        tests: number
+      }
+      expect(found.keyboard).toEqual(keyboard)
+      return found.tests
+    }
+    const tests = {ja: collected('ja'), en: collected('en')}
+    expect({
+      ja: runAttemptWorstSeconds('ja', tests.ja) <= RUN_DEADLINE_SECONDS,
+      en: runAttemptWorstSeconds('en', tests.en) <= RUN_DEADLINE_SECONDS,
+    }).toEqual({ja: true, en: true})
+  }, 30_000)
+
+  test('is the one fixed value in the workflow and the CI guide, and fits the job under GitHub’s 360-minute limit', () => {
+    const workflow = read('.github/workflows/device.yml')
+    const guide = read('docs/ci.md')
+    // The `timeout-minutes` of each step whose command is `thumbjar run`, before or after its `run:` line.
+    const stepTimeouts = (text: string) =>
+      text
+        .split(/\n(?= *- )/)
+        .filter((step) => /run: npx (?:--no )?thumbjar run /.test(step))
+        .map((step) => /timeout-minutes: (\S+)/.exec(step)?.[1])
+    const jobTimeout = (text: string) =>
+      Number(/^ {4}timeout-minutes: (\d+)$/m.exec(text)?.[1])
+    expect({
+      runStepMinutes,
+      workflow: stepTimeouts(workflow),
+      guide: stepTimeouts(guide),
+      workflowJob: jobTimeout(workflow) <= 360,
+      guideJob: jobTimeout(guide) <= 360,
+    }).toEqual({
+      runStepMinutes: 200,
+      workflow: ['200'],
+      guide: ['200'],
+      workflowJob: true,
+      guideJob: true,
+    })
+  })
 })
