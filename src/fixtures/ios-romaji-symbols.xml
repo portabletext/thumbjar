@@ -1,0 +1,192 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AppiumAUT>
+  <XCUIElementTypeApplication type="XCUIElementTypeApplication" name="Safari" label="Safari" x="0" y="0" width="402" height="874" processId="52210" bundleId="com.apple.mobilesafari">
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" x="0" y="0" width="402" height="874">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+          <XCUIElementTypeOther type="XCUIElementTypeOther" name="SafariWindow?IsSecure=false&amp;View=Narrow&amp;UUID=D31F01FF-2454-4889-8D20-2EA3306D7426&amp;SupportsTabBar=false&amp;UsingLoweredBar=true&amp;BarsKeptMinimized=false&amp;UsingUnifiedBar=false" x="0" y="0" width="402" height="874">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+                <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="62">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="62">
+                    <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="62"/>
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeOther>
+                <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="62"/>
+                <XCUIElementTypeScrollView type="XCUIElementTypeScrollView" x="0" y="0" width="402" height="874">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" name="TabDocument?IsLoadedUsingDesktopUserAgent=false&amp;InReaderMode=false&amp;UUID=933582FA-4EB7-401B-B7EC-C11CA13D2032&amp;IsPrivate=false&amp;IsPageLoaded=true&amp;WebViewProcessID=52211" x="0" y="0" width="402" height="874">
+                    <XCUIElementTypeWebView type="XCUIElementTypeWebView" name="WebView" x="0" y="0" width="402" height="874">
+                      <XCUIElementTypeWebView type="XCUIElementTypeWebView" x="0" y="0" width="402" height="874">
+                        <XCUIElementTypeWebView type="XCUIElementTypeWebView" x="0" y="0" width="402" height="874">
+                          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+                            <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+                              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="62" width="402" height="874">
+                                <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="62" width="402" height="678">
+                                  <XCUIElementTypeTextView type="XCUIElementTypeTextView" x="8" y="70" width="370" height="126" placeholderValue=""/>
+                                </XCUIElementTypeOther>
+                              </XCUIElementTypeOther>
+                            </XCUIElementTypeOther>
+                          </XCUIElementTypeOther>
+                        </XCUIElementTypeWebView>
+                        <XCUIElementTypeOther type="XCUIElementTypeOther" value="0%" name="垂直スクロールバー, 1ページ" label="垂直スクロールバー, 1ページ" x="369" y="62" width="30" height="410">
+                          <XCUIElementTypeOther type="XCUIElementTypeOther" x="396" y="65" width="3" height="277"/>
+                        </XCUIElementTypeOther>
+                        <XCUIElementTypeOther type="XCUIElementTypeOther" value="0%" name="水平スクロールバー, 1ページ" label="水平スクロールバー, 1ページ" x="0" y="438" width="402" height="31">
+                          <XCUIElementTypeOther type="XCUIElementTypeOther" x="3" y="465" width="393" height="4"/>
+                        </XCUIElementTypeOther>
+                        <XCUIElementTypeOther type="XCUIElementTypeOther" value="0%" name="垂直スクロールバー, 1ページ" label="垂直スクロールバー, 1ページ" x="369" y="62" width="30" height="410">
+                          <XCUIElementTypeOther type="XCUIElementTypeOther" x="396" y="65" width="3" height="277"/>
+                        </XCUIElementTypeOther>
+                        <XCUIElementTypeOther type="XCUIElementTypeOther" value="0%" name="水平スクロールバー, 1ページ" label="水平スクロールバー, 1ページ" x="0" y="438" width="402" height="31">
+                          <XCUIElementTypeOther type="XCUIElementTypeOther" x="3" y="465" width="393" height="4"/>
+                        </XCUIElementTypeOther>
+                      </XCUIElementTypeWebView>
+                    </XCUIElementTypeWebView>
+                  </XCUIElementTypeOther>
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" value="0%" name="水平スクロールバー, 1ページ" label="水平スクロールバー, 1ページ" x="56" y="841" width="290" height="30">
+                    <XCUIElementTypeOther type="XCUIElementTypeOther" x="336" y="868" width="7" height="3"/>
+                  </XCUIElementTypeOther>
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" value="0%" name="水平スクロールバー, 1ページ" label="水平スクロールバー, 1ページ" x="56" y="841" width="290" height="30">
+                    <XCUIElementTypeOther type="XCUIElementTypeOther" x="336" y="868" width="7" height="3"/>
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeScrollView>
+              </XCUIElementTypeOther>
+            </XCUIElementTypeOther>
+            <XCUIElementTypeOther type="XCUIElementTypeOther" name="CapsuleViewController" x="0" y="0" width="402" height="874">
+              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+                <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="403">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="403"/>
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="403">
+                    <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="2"/>
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeOther>
+                <XCUIElementTypeOther type="XCUIElementTypeOther" x="28" y="471" width="346" height="23">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" x="28" y="471" width="346" height="23">
+                    <XCUIElementTypeOther type="XCUIElementTypeOther" name="CapsuleNavigationBar?isSelected=true" x="28" y="471" width="346" height="23">
+                      <XCUIElementTypeOther type="XCUIElementTypeOther" value="‎127.0.0.1" name="TabBarItemTitle" label="アドレス" x="177" y="475" width="48" height="15">
+                        <XCUIElementTypeImage type="XCUIElementTypeImage" name="lock.fill" label="ロック" x="177" y="475" width="10" height="15"/>
+                      </XCUIElementTypeOther>
+                    </XCUIElementTypeOther>
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeOther>
+              </XCUIElementTypeOther>
+              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="403"/>
+            </XCUIElementTypeOther>
+          </XCUIElementTypeOther>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeWindow>
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" x="0" y="0" width="402" height="874">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874"/>
+        <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="403">
+          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="68">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="494" width="402" height="44">
+              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="494" width="402" height="44">
+                <XCUIElementTypeToolbar type="XCUIElementTypeToolbar" name="Toolbar" label="ツールバー" x="0" y="494" width="402" height="44">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="494" width="402" height="44">
+                    <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="494" width="402" height="44">
+                      <XCUIElementTypeButton type="XCUIElementTypeButton" name="前へ" label="前へ" x="0" y="494" width="48" height="44"/>
+                      <XCUIElementTypeButton type="XCUIElementTypeButton" name="次へ" label="次へ" x="50" y="494" width="35" height="44"/>
+                      <XCUIElementTypeButton type="XCUIElementTypeButton" name="完了" label="完了" x="346" y="494" width="56" height="44"/>
+                    </XCUIElementTypeOther>
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeToolbar>
+              </XCUIElementTypeOther>
+            </XCUIElementTypeOther>
+          </XCUIElementTypeOther>
+          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="278"/>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeWindow>
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" x="0" y="0" width="402" height="874">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="0" width="402" height="874">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="403">
+          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="471" width="402" height="68"/>
+          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45"/>
+            </XCUIElementTypeOther>
+          </XCUIElementTypeOther>
+          <XCUIElementTypeOther type="XCUIElementTypeOther" name="SystemInputAssistantView" x="0" y="538" width="402" height="45">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+              <XCUIElementTypeOther type="XCUIElementTypeOther" name="CenterPageView" x="0" y="538" width="402" height="45">
+                <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="-62" width="402" height="1245">
+                  <XCUIElementTypeScrollView type="XCUIElementTypeScrollView" x="0" y="538" width="402" height="45"/>
+                </XCUIElementTypeOther>
+                <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+                    <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+                      <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+                        <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="538" width="402" height="45">
+                          <XCUIElementTypeCollectionView type="XCUIElementTypeCollectionView" x="0" y="538" width="402" height="45"/>
+                        </XCUIElementTypeOther>
+                      </XCUIElementTypeOther>
+                    </XCUIElementTypeOther>
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeOther>
+              </XCUIElementTypeOther>
+            </XCUIElementTypeOther>
+          </XCUIElementTypeOther>
+          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="233">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="291">
+              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="291">
+                <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="291"/>
+              </XCUIElementTypeOther>
+            </XCUIElementTypeOther>
+          </XCUIElementTypeOther>
+          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="233">
+            <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" x="0" y="583" width="402" height="233">
+              <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="233">
+                <XCUIElementTypeOther type="XCUIElementTypeOther" name="UIKeyboardLayoutStar Preview" x="0" y="583" width="402" height="233">
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="[" label="[" x="0" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="]" label="]" x="40" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="{" label="{" x="80" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="}" label="}" x="120" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="#" label="#" x="160" y="590" width="42" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="%" label="%" x="201" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="^" label="^" x="241" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="*" label="*" x="281" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="+" label="+" x="321" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="=" label="=" x="361" y="590" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="_" label="_" x="0" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="\" label="\" x="40" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name=";" label=";" x="80" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="|" label="|" x="120" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="&lt;" label="&lt;" x="160" y="644" width="42" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="&gt;" label="&gt;" x="201" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="&quot;" label="&quot;" x="241" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="'" label="'" x="281" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="$" label="$" x="321" y="644" width="41" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="€" label="€" x="361" y="644" width="41" height="46"/>
+                  <XCUIElementTypeButton type="XCUIElementTypeButton" name="shift" label="数字" x="0" y="698" width="52" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="." label="." x="60" y="698" width="57" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="," label="," x="116" y="698" width="57" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="？" label="？" x="173" y="698" width="57" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="！" label="！" x="229" y="698" width="57" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="・" label="・" x="285" y="698" width="58" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="delete" label="削除" x="350" y="698" width="52" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="more" label="文字" x="0" y="752" width="50" height="46"/>
+                  <XCUIElementTypeButton type="XCUIElementTypeButton" name="絵文字" label="絵文字" x="50" y="752" width="51" height="46"/>
+                  <XCUIElementTypeKey type="XCUIElementTypeKey" name="空白" label="空白" x="100" y="752" width="202" height="46"/>
+                  <XCUIElementTypeButton type="XCUIElementTypeButton" name="Return" label="改行" x="301" y="752" width="101" height="46"/>
+                </XCUIElementTypeOther>
+              </XCUIElementTypeOther>
+            </XCUIElementTypeKeyboard>
+          </XCUIElementTypeOther>
+          <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="291">
+            <XCUIElementTypeButton type="XCUIElementTypeButton" value="English (Japan)" name="次のキーボード" label="次のキーボード" x="8" y="805" width="69" height="70">
+              <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" x="8" y="805" width="1" height="1"/>
+            </XCUIElementTypeButton>
+            <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="音声入力" x="325" y="805" width="69" height="70">
+              <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" x="325" y="805" width="1" height="1"/>
+            </XCUIElementTypeButton>
+            <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="音声入力" x="325" y="805" width="69" height="70">
+              <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" x="325" y="805" width="1" height="1"/>
+            </XCUIElementTypeButton>
+          </XCUIElementTypeOther>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeWindow>
+  </XCUIElementTypeApplication>
+</AppiumAUT>
