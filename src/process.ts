@@ -225,7 +225,6 @@ export function deviceEnvironment(options: {
   return {
     ...process.env,
     THUMBJAR_KEYBOARD: options.keyboard,
-    THUMBJAR_OUT_DIR: options.out,
     THUMBJAR_PAGE_URL: options.pageUrl,
     THUMBJAR_PAGE_PORT: options.port,
     THUMBJAR_BOOTED: String(options.booted),

@@ -97,7 +97,7 @@ thumbjar bounds every stage itself, and when one runs out of time it fails namin
 
 Every stage of thumbjar has a deadline. When it passes, thumbjar stops that stage and every process the stage started. They are caps, not expected durations.
 
-- One `runOnDevice` call takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier calls counts against it.
+- One `jar(context).run()` takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier runs counts against it.
 - Preparing the device takes at most 1,919 seconds for `ja` and 1,252 seconds for `en`. That includes the text-layout walk on a fresh emulator, capped at 1,020 seconds for `ja` and 420 seconds for `en`, plus 10 seconds to stop. Rich-symbol discovery on demand counts toward the test's deadline.
 - `thumbjar run` finds the file's device project in the Vitest config and collects the file's tests in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
 - The timed stages of `thumbjar setup --with-kvm` total 7404 seconds (123 minutes and 24 seconds). Allow 37 seconds for `java -version`, 86 for the KVM rule, 1807 each for the two `sdkmanager` calls (installing platform-tools and accepting the system image licence), 510 for the pinned emulator, 3030 for the pinned system image (three 900-second downloads, two 15-second waits and a 300-second unzip) and 127 for `avdmanager create avd`. The Java and SDK tools' bounds include 5 seconds to stop and 2 seconds of kill grace. When `sdkmanager` or `avdmanager` runs out of time, setup stops it and reports the call and its bound. Filesystem work such as swapping in the verified image and writing the AVD config runs outside these timers.

@@ -1,5 +1,5 @@
 import {beforeEach, expect, inject, test, vi} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
 import * as typing from '../../gboard/typing.ts'
 
 const contextKeyboard = () => inject('thumbjar')?.keyboard ?? 'en'
@@ -12,9 +12,9 @@ beforeEach(() => {
 test('Scenario: retries a digit', async (context) => {
   gboardDevice.recordEvents = true
   gboardDevice.typedOverrides = ['7']
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-  }).catch((error: Error) => error.message)
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ]).catch((error: Error) => error.message)
   await vi.runAllTimersAsync()
   const result = await typing
   expect(typeof result === 'string' ? result : result.text).toEqual('a')
@@ -24,9 +24,9 @@ test('Scenario: retries a digit', async (context) => {
 test('Scenario: repeated 7 is inconclusive', async (context) => {
   gboardDevice.recordEvents = true
   gboardDevice.typedOverrides = ['7', '7']
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-  }).catch((error: Error) => error.message)
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ]).catch((error: Error) => error.message)
   await vi.runAllTimersAsync()
   expect(typeof (await typing)).toEqual('string')
   expect(gboardDevice.attempt).toEqual(2)
@@ -40,9 +40,9 @@ test('Scenario: a page exception takes precedence over a digit mistap', async (c
   gboardDevice.recordEvents = true
   gboardDevice.typedOverrides = ['7']
   gboardDevice.pageExceptionReads = [2]
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-  }).catch((error: Error) => error.message)
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ]).catch((error: Error) => error.message)
   await vi.runAllTimersAsync()
   expect(await typing).toEqual(expect.stringContaining('getSnapshot failed'))
   expect(driverRuns.at(-1)?.state).toEqual('page-exception')
@@ -59,12 +59,9 @@ test('Scenario: a timeout after mistap classification keeps its reason', async (
     return Promise.resolve()
   })
   context.onTestFinished(() => dump.mockRestore())
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   await running
   expect({
@@ -86,12 +83,9 @@ test('Scenario: a timeout during a mistap restart keeps its reason', async (cont
   gboardDevice.typedOverrides = ['7']
   gboardDevice.adbAnswers = [{match: /force-stop/, answer: 'hangs'}]
   const deadline = new AbortController()
-  const running = runOnDevice(
-    {...context, signal: deadline.signal},
-    {
-      steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: deadline.signal}, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ]).catch((error: unknown) => error)
   await vi.waitFor(
     () => {
       expect(gboardDevice.calls.includes('force-stop chrome')).toEqual(true)
@@ -124,9 +118,9 @@ test('Scenario: a digit mistap restart with an offline force-stop ends device of
       answer: {stdout: '', stderr: 'error: device offline\n', code: 1},
     },
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   await running
 
@@ -148,9 +142,9 @@ test('Scenario: a digit mistap restart whose old Chrome never stops ends inconcl
   gboardDevice.recordEvents = true
   gboardDevice.typedOverrides = ['7']
   gboardDevice.forceStopStops = false
-  const running = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   await running
 
@@ -172,12 +166,10 @@ test('Scenario: a digit mistap restart whose old Chrome never stops ends inconcl
 test('Scenario: a digit a load step put in the field counts as an editor result', async (context) => {
   gboardDevice.typedOverrides = ['x7a']
   gboardDevice.rewrittenText = 'x7a'
-  const typing = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'x7'},
-      {type: 'compose', letters: 'a', commit: 'none'},
-    ],
-  })
+  const typing = runSteps(context, [
+    {type: 'page', name: 'load', args: 'x7'},
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ])
   await vi.runAllTimersAsync()
   expect((await typing).text).toEqual('x7a')
   expect(driverRuns.at(-1)?.mistapRetries).toEqual(undefined)
@@ -186,9 +178,9 @@ test('Scenario: a digit a load step put in the field counts as an editor result'
 
 test('Scenario: a digit the page created on load counts as an editor result', async (context) => {
   gboardDevice.pageText = 'x7'
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-  })
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ])
   await vi.runAllTimersAsync()
   expect((await typing).text).toEqual('x7a')
   expect(driverRuns.at(-1)?.mistapRetries).toEqual(undefined)
@@ -199,9 +191,9 @@ test('Scenario: a digit a long press typed after page-created digits is a mistap
   gboardDevice.recordEvents = true
   gboardDevice.pageText = 'x7'
   gboardDevice.typedOverrides = ['8']
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'a', commit: 'none'}],
-  })
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ])
   await vi.runAllTimersAsync()
   expect((await typing).text).toEqual('x7a')
   expect(driverRuns.at(-1)?.mistapRetries).toEqual(1)

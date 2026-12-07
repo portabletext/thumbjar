@@ -1,6 +1,6 @@
 # Writing thumbjar tests
 
-A thumbjar test has three parts: a page that calls `connectJar`, a device project in the Vitest config, and a test file whose tests call `runOnDevice`. Full docs: `docs/page.md`, `docs/vitest.md` and `docs/cases.md` in the thumbjar repo at the installed version's tag.
+A thumbjar test has three parts: a page that calls `connectJar`, a device project in the Vitest config, and a test file whose tests run a `jar(context)` chain. Full docs: `docs/page.md`, `docs/vitest.md` and `docs/cases.md` in the thumbjar repo at the installed version's tag.
 
 ## The device project
 
@@ -64,50 +64,51 @@ connectJar({
 
 Set up the field, then leave it to the keyboard. A page that writes the field's value back from its own state on every input, as a React `value` prop does, restarts Gboard's composition.
 
-## runOnDevice
+## jar(context)
 
 ```ts
-import {runOnDevice} from 'thumbjar'
+import {jar} from 'thumbjar'
 import {expect, test} from 'vitest'
 
 test('kyou converts to 今日', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  })
+  const run = await jar(context).thumb.keys('kyou').pick('今日').run()
 
   expect(run.text).toEqual('今日')
 })
 ```
 
-Pass the test's Vitest `context`. For parameterized tests use `test.for`, which passes it; `test.each` does not. The options are `steps` and an optional `page` override, resolved relative to the project's page URL.
+Pass the test's Vitest `context`. For parameterized tests use `test.for`, which passes it; `test.each` does not. End every chain with `.run()` and await it: a chain the test never runs fails the test. Each method returns the same chain, so start each case with its own `jar(context)`.
 
 ### Steps
 
-- `{type: 'compose', letters, commit?}` taps letter keys named by lowercase `a`–`z`. On `ja`, pass romaji such as `kyou`. Gboard decides capitals.
-- `{type: 'compose', text, commit?}` types text in the case given. On `en`: letters, digits, space and the symbols on Gboard's symbol page. On `ja`: no letters, but digits, space and the symbols of the number pad and the 記号 panel. Check `docs/cases.md` for the exact character sets.
-- `{type: 'enter'}` taps the action key.
-- `{type: 'backspace', times?}` taps Delete, once by default.
-- `{type: 'page', action, args?}` awaits a page action. `args` must be JSON. Unknown actions and handlers that throw fail the test file; they are page exceptions, never retried.
+Page side: `.page(name, args?)`, `.thumb`, `.steps(list)`, `.run()`. Finger side (after `.thumb`):
 
-A compose step's `commit` is `'space'` (default), `'none'` (leave the composition open) or `{candidate: '今日'}` (tap that conversion candidate; the step fails if Gboard doesn't offer it).
+- `.keys(letters)` taps letter keys named by lowercase `a`–`z`. On `ja`, pass romaji such as `kyou`. Gboard decides capitals.
+- `.pick(candidate)` directly after `.keys` taps that conversion candidate; the step fails if the keyboard doesn't offer it. `.space()` directly after `.keys` taps Space. Without either, the word stays open (Android only).
+- `.type(text)` types text in the case given, with no commit. On `en`: letters, digits, space and the symbols on Gboard's symbol page. On `ja`: no letters, but digits, space and the symbols of the number pad and the 記号 panel. Check `docs/cases.md` for the exact character sets.
+- `.enter()` taps the action key.
+- `.backspace(times = 1)` taps Delete.
+- `.page(name, args?)` awaits a page action and goes back to the page side. `args` must be JSON. Unknown actions and handlers that throw fail the test file; they are page exceptions, never retried.
 
-Before touching the device, `runOnDevice` checks it can drive every step. If it cannot, it skips the test with a note naming each step and why. Read that note; don't treat a skip as a pass.
+`.steps(list)` appends `Step` data: `{type: 'compose', letters, commit}` with `commit` `{candidate}`, `'space'` or `'none'`, `{type: 'type', text}`, `{type: 'enter'}`, `{type: 'backspace', times?}` and `{type: 'page', name, args?}`.
 
-There is no starting-text option. Type the text, create it in the page when it loads, or load it with a `page` step. A load step is `run.steps[0]`; the typing starts at `run.steps[1]`.
+Before touching the device, `.run()` checks it can drive every step. If it cannot, it skips the test with a note naming each step and why. Read that note; don't treat a skip as a pass.
+
+There is no starting-text option. Type the text, create it in the page when it loads, or load it with `.page('load', text)`. A load step is `run.steps[0]`; the typing starts at `run.steps[1]`.
 
 ## Assertions
 
-`runOnDevice` returns a `Run`:
+`.run()` returns a `Run`:
 
 - `text`, `selection` (grapheme clusters, or `null` outside the field) and `state` after the last step.
 - `events`: every recorded `beforeinput`, `input` and composition event from the first step on.
-- `steps`: one `StepRecord` per step, with `type`, `status` (`'done'`, `'failed'`, `'skipped'`), `reason`, `textAfter`, `selectionAfter`, `focusedAfter`, `stateAfter`, `events` and `keys`.
+- `steps`: one record per step, with `type`, `status` (`'done'`, `'failed'`, `'skipped'`), `reason`, `textAfter`, `selectionAfter`, `focusedAfter`, `stateAfter`, `events` and `keys`.
 
 Assert on what the editor ended with: `run.text`, `run.state`, a step's `textAfter`, or its `events`. Chrome may end a plain `contenteditable` with a non-breaking space; normalise it or use `toBeOneOf` rather than loosening the check further.
 
-When a step of the final attempt threw, `runOnDevice` rejects with an error listing every step's status, reason and `textAfter`. Assertions are never retried; the driver retries only some of its own faults (see `docs/cases.md`, "Retries").
+When a step of the final attempt threw, `.run()` rejects with an error listing every step's status, reason and `textAfter`. Assertions are never retried; the driver retries only some of its own faults (see `docs/cases.md`, "Retries").
 
-To assert that a page bug is caught, use `test.fails`. thumbjar's setup file fails the file if such a test made no driver call or its call ended on a driver fault, inconclusive or device offline, so infrastructure can't pass as the expected failure.
+To assert that a page bug is caught, use `test.fails`. thumbjar's setup file fails the file if such a test made no driver call or its run ended on a driver fault, inconclusive or device offline, so infrastructure can't pass as the expected failure.
 
 ## Tests per file
 

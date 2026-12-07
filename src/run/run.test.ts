@@ -156,7 +156,6 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
             ANDROID_HOME: directory,
             NODE_PATH: '',
             THUMBJAR_KEYBOARD: undefined,
-            THUMBJAR_OUT_DIR: undefined,
             THUMBJAR_PAGE_URL: undefined,
             THUMBJAR_PAGE_PORT: undefined,
             THUMBJAR_BOOTED: undefined,
@@ -618,7 +617,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
 
   test('reads vitest.config.ts unless given --config', () => {
     expect(
-      runOnDevice({
+      thumbjarRunOnFakeDevice({
         file: 'android/tests/en.test.ts',
         configFile: 'vitest.config.ts',
         prep: 0,
@@ -702,7 +701,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
 
   test('empties out before it writes anything, so it holds this run\u2019s files only', () => {
     expect(
-      runOnDevice({
+      thumbjarRunOnFakeDevice({
         file: 'android/tests/en.test.ts',
         earlierFiles: [
           'en-stale-fail.xml',
@@ -770,7 +769,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
     'leaves out as it is when it is a symlink to %s, so it deletes nothing through the link',
     (_target, make) => {
       const {link, sentinels} = make()
-      const result = runOnDevice({
+      const result = thumbjarRunOnFakeDevice({
         file: 'android/tests/en.test.ts',
         outLink: link,
         sentinels,
@@ -801,7 +800,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
 
   test('removes a symlink in out as a link, leaving what it points at', () => {
     const elsewhere = keptDirectory()
-    const result = runOnDevice({
+    const result = thumbjarRunOnFakeDevice({
       file: 'android/tests/en.test.ts',
       earlierLinks: {
         'en-stale-fail.xml': join(elsewhere, 'valuable.txt'),
@@ -871,14 +870,14 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
 describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
   test("boots the emulator, runs the file in its device project, with the project's keyboard and page, and closes it", () => {
     expect([
-      runOnDevice({
+      thumbjarRunOnFakeDevice({
         file: 'android/tests/ja.test.ts',
         boots: true,
         prep: 0,
         tests: 0,
         getState: 'device',
       }),
-      runOnDevice({
+      thumbjarRunOnFakeDevice({
         file: 'android/tests/en.test.ts',
         configFile: 'vitest.config.ts',
         boots: true,
@@ -934,7 +933,7 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
   }, 120_000)
 
   test('starts the run from an empty out', () => {
-    const result = runOnDevice({
+    const result = thumbjarRunOnFakeDevice({
       file: 'android/tests/en.test.ts',
       boots: true,
       earlierFiles: ['en-stale-fail.xml', 'verdict.json', 'nested/old.txt'],
@@ -949,7 +948,7 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
   }, 120_000)
 
   test("retries once on a fresh emulator in the same command when Gboard's dictionary never loaded, both runs writing to out under the Vitest root", () => {
-    const result = runOnDevice({
+    const result = thumbjarRunOnFakeDevice({
       file: 'android/tests/ja.test.ts',
       boots: true,
       prep: 3,
@@ -1355,7 +1354,7 @@ describe('thumbjar run cut off by its run step', () => {
 describe('thumbjar run with a device check that never completes', () => {
   test('records no `CHECKED` when the check runs past its own timeout', () => {
     expect(
-      runOnDevice({
+      thumbjarRunOnFakeDevice({
         file: 'android/tests/en.test.ts',
         prep: 0,
         tests: 1,
@@ -1384,7 +1383,7 @@ describe('thumbjar run with a device check that never completes', () => {
 
   test('records no `CHECKED` when `adb get-state` hangs past the check’s limit', () => {
     expect(
-      runOnDevice({
+      thumbjarRunOnFakeDevice({
         file: 'android/tests/en.test.ts',
         prep: 0,
         tests: 1,
@@ -2943,7 +2942,7 @@ describe('the test stage worker', () => {
   })
 })
 
-function runOnDevice(options: {
+function thumbjarRunOnFakeDevice(options: {
   file: string
   /** The source of the run's Vitest config, `vitestConfig()` unless given. */
   config?: string
@@ -3071,7 +3070,6 @@ while :; do sleep 0.1; done
       ANDROID_AVD_HOME: join(directory, 'avd'),
       NODE_PATH: '',
       THUMBJAR_KEYBOARD: undefined,
-      THUMBJAR_OUT_DIR: undefined,
       THUMBJAR_PAGE_URL: undefined,
       THUMBJAR_PAGE_PORT: undefined,
       THUMBJAR_BOOTED: undefined,
@@ -3202,11 +3200,11 @@ function runBootstrap(
   writeFileSync(
     join(directory, 'environment.mjs'),
     `import {deepStrictEqual} from 'node:assert'
-const keys=['THUMBJAR_RUN_CAP','THUMBJAR_RUN_CHECK','THUMBJAR_KEYBOARD','THUMBJAR_OUT_DIR','THUMBJAR_PAGE_URL','THUMBJAR_PAGE_PORT','THUMBJAR_BOOTED']
+const keys=['THUMBJAR_RUN_CAP','THUMBJAR_RUN_CHECK','THUMBJAR_KEYBOARD','THUMBJAR_PAGE_URL','THUMBJAR_PAGE_PORT','THUMBJAR_BOOTED']
 deepStrictEqual(Object.fromEntries(keys.map(key=>[key,process.env[key]??null])),{
   THUMBJAR_RUN_CAP:null,
   THUMBJAR_RUN_CHECK:${JSON.stringify(fileURLToPath(new URL('check.ts', import.meta.url)))},
-  THUMBJAR_KEYBOARD:null,THUMBJAR_OUT_DIR:null,THUMBJAR_PAGE_URL:null,THUMBJAR_PAGE_PORT:${JSON.stringify(port)},THUMBJAR_BOOTED:null
+  THUMBJAR_KEYBOARD:null,THUMBJAR_PAGE_URL:null,THUMBJAR_PAGE_PORT:${JSON.stringify(port)},THUMBJAR_BOOTED:null
 })
 `,
   )
@@ -3519,7 +3517,7 @@ function fakeDevice(
 }
 
 async function controlledRun(
-  options: Parameters<typeof runOnDevice>[0] & {
+  options: Parameters<typeof thumbjarRunOnFakeDevice>[0] & {
     /** Where the run writes its diagnostics, relative to the working directory. */
     out?: string
     /** Run the test stage with this package's Vitest rather than recording it. */
@@ -3671,7 +3669,6 @@ async function controlledRun(
     }
     for (const name of [
       'THUMBJAR_KEYBOARD',
-      'THUMBJAR_OUT_DIR',
       'THUMBJAR_PAGE_URL',
       'THUMBJAR_PAGE_PORT',
       'THUMBJAR_BOOTED',
@@ -3740,7 +3737,6 @@ async function controlledRun(
         )
         for (const name of [
           'THUMBJAR_KEYBOARD',
-          'THUMBJAR_OUT_DIR',
           'THUMBJAR_PAGE_URL',
           'THUMBJAR_BOOTED',
         ]) {

@@ -1,57 +1,20 @@
-// A case is data: a list of steps that `runOnDevice` drives on the keyboard, and one record per step of
-// what the page held after it.
+// A case is data: a list of steps that `jar(context).run()` drives on the keyboard, and one record per step
+// of what the page held after it.
 
-/**
- * One input event `connectJar` recorded on the page's field.
- *
- * @public
- */
+/** One input event `connectJar` recorded on the page's field. */
 export type PageEvent = {type: string; [key: string]: unknown}
 
 /**
  * Where the selection sat in the field, in grapheme clusters from the start of the field's text: its
  * `value` for a `textarea` or an `input` and its text content otherwise.
- *
- * @public
  */
 export type GraphemeSelection = {anchor: number; focus: number}
 
 /**
- * How a `compose` step ends: tap the conversion `candidate`, which fails the step when Gboard does not
- * offer it, tap Space, or leave the composition open for the next step.
- *
- * @public
+ * How a `compose` step ends: tap the conversion `candidate`, which fails the step when the keyboard does not
+ * offer it, tap Space, or leave the word open for the next step.
  */
 export type Commit = {candidate: string} | 'space' | 'none'
-
-/**
- * Tap keys on the keyboard and commit what they composed. `letters` names the keys to tap, one character
- * each, for example the romaji `kyou` on Japanese QWERTY. `text` looks up the characters Gboard's keys produced during prepare, including symbols on other keyboard pages and tabs. A character without a mapped key fails the step and lists the pages searched. `commit` defaults to `'space'`.
- *
- * `letters` names keys, not the text they type. Gboard names a letter key by its lowercase letter a to z
- * on both layouts, and a case with any other character is unsupported, a capital included: whether a
- * key named in `letters` types a capital is Gboard's to decide, by auto-capitalisation or its Shift state.
- * `letters: 'k'` taps the K key whether Gboard shows it as `k` or `K`. Use `text` for exact case.
- *
- * @public
- */
-export type ComposeStep =
-  | {type: 'compose'; letters: string; text?: never; commit?: Commit}
-  | {type: 'compose'; text: string; letters?: never; commit?: Commit}
-
-/**
- * Tap Enter.
- *
- * @public
- */
-export type EnterStep = {type: 'enter'}
-
-/**
- * Tap Backspace `times` times, once by default.
- *
- * @public
- */
-export type BackspaceStep = {type: 'backspace'; times?: number}
 
 /**
  * A JSON value passed to a page action.
@@ -67,26 +30,33 @@ export type Json =
   | {[key: string]: Json}
 
 /**
- * Call a handler registered by the page, then read the usual step boundary.
+ * One keyboard operation or named page action, as plain data for `jar(context).steps(list)`.
+ *
+ * - `compose` taps one key per character of `letters`, named by its lowercase letter `a` to `z` (romaji
+ *   on Japanese), and ends with `commit`: tap the conversion `candidate`, tap Space, or leave the word
+ *   open with `'none'`.
+ * - `type` taps the keys for `text`, case included, and adds no commit.
+ * - `enter` taps Enter, `backspace` taps Backspace `times` times, once by default.
+ * - `page` calls the action the page registered under `name` with `args`.
  *
  * @public
  */
-export type PageStep = {type: 'page'; action: string; args?: Json}
-
-/**
- * One keyboard operation or named page action.
- *
- * @public
- */
-export type Step = ComposeStep | EnterStep | BackspaceStep | PageStep
+export type Step =
+  | {
+      type: 'compose'
+      letters: string
+      commit: {candidate: string} | 'space' | 'none'
+    }
+  | {type: 'type'; text: string}
+  | {type: 'enter'}
+  | {type: 'backspace'; times?: number}
+  | {type: 'page'; name: string; args?: Json}
 
 /**
  * `done` when the step ran, `failed` when it threw, which ends the attempt, and `skipped` for a step that
  * never ran because an earlier one failed.
- *
- * @public
  */
-export type StepStatus = 'done' | 'failed' | 'skipped'
+type StepStatus = 'done' | 'failed' | 'skipped'
 
 /**
  * What one step did. Every step type has this shape.
@@ -101,8 +71,6 @@ export type StepStatus = 'done' | 'failed' | 'skipped'
  * it. The step's `events` are the events between its boundary before and its boundary after, so an
  * event the page recorded before the first boundary, while loading or focusing the field, is in no
  * record, and every other event is in exactly one.
- *
- * @public
  */
 export type StepRecord = {
   /** The optional page state at this boundary, absent when no state could be read. */
@@ -131,22 +99,8 @@ export type StepRecord = {
 }
 
 /**
- * What `runOnDevice` opens and drives.
- *
- * @public
- */
-export type RunOnDeviceOptions = {
-  steps: Step[]
-  /**
-   * A page in the same directory as the project's page, for example `'plain.html'`. Resolved against
-   * the project's page URL. Without it, the project's page is used.
-   */
-  page?: string
-}
-
-/**
- * The resolved inputs the driver backends use. `runOnDevice` resolves these from the project context and
- * the call's options before passing them to a backend.
+ * The resolved inputs the driver backends use. `jar(context).run()` resolves these from the project context
+ * and the chain's steps before passing them to a backend.
  *
  * @internal
  */

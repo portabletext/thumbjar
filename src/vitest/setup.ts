@@ -6,6 +6,7 @@ import {
   driverRuns,
   failedStepRecords,
   lastDriverRun,
+  openChainSentences,
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
@@ -45,8 +46,14 @@ afterAll(({}, file) => {
     // The hook of a setup file runs for the test file itself.
     const {projectName, filepath} = file.file
     const project = projectName ?? ''
+    const outDir = inject('thumbjarOutDir')
+    if (outDir === undefined) {
+      throw new Error(
+        "the out directory thumbjar's global setup provides is missing",
+      )
+    }
     writeVerdict({
-      outDir: inject('thumbjarOutDir') ?? process.env.THUMBJAR_OUT_DIR ?? 'out',
+      outDir,
       // Vitest names the file relative to the project's root.
       root: filepath.endsWith(file.name)
         ? filepath.slice(0, filepath.length - file.name.length)
@@ -136,7 +143,15 @@ afterAll(({}, file) => {
         lastDriverRun(test) === undefined,
     )
     .map((test) => `"${test.name}"`)
+  const unrun = leafTests(file.tasks)
+    .filter(
+      (test) =>
+        test.fails &&
+        (test.result?.state === 'pass' || test.result?.state === 'fail'),
+    )
+    .flatMap((test) => openChainSentences(test))
   const problems = [
+    ...unrun,
     ...unresolved,
     ...(faulted.length > 0
       ? [`The driver ended on a driver fault in ${faulted.join(', ')}.`]

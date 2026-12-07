@@ -1,5 +1,5 @@
 import {expect, test, vi} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
 
 let releaseFirstAttempt: () => void
 globalThis.holdFirstAttempt = new Promise<void>((resolve) => {
@@ -7,9 +7,7 @@ globalThis.holdFirstAttempt = new Promise<void>((resolve) => {
 })
 
 test.concurrent('Scenario: Pressing Enter in a concurrent test', async (context) => {
-  const run = runOnDevice(context, {
-    steps: [{type: 'enter'}],
-  })
+  const run = runSteps(context, [{type: 'enter'}])
   // The other test's call is made while this one is still on the device.
   await vi.waitFor(() => expect(driverRuns.length).toEqual(2))
   releaseFirstAttempt()
@@ -18,9 +16,7 @@ test.concurrent('Scenario: Pressing Enter in a concurrent test', async (context)
 })
 
 test.concurrent('Scenario: Pressing Backspace in a concurrent test', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  })
+  const run = await runSteps(context, [{type: 'backspace'}])
 
   expect(run.text).toEqual('foo')
 })

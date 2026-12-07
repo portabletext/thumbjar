@@ -1,4 +1,4 @@
-// Time bounds of one `runOnDevice` call, in seconds. Every stage of the call is cut off at
+// Time bounds of one `jar(context).run()` call, in seconds. Every stage of the call is cut off at
 // its bound, so the call ends within `RUN_ON_DEVICE_WORST_SECONDS` however
 // the device hangs, as long as its adb processes exit on SIGKILL. After one that does not, no typing starts
 // and no run completes, see `assertNoUnstoppedProcess`.
@@ -7,7 +7,7 @@
 export const ATTEMPT_SECONDS = 180
 
 /**
- * Reading the page's text, selection and focus into the record of a `runOnDevice` step that failed, once
+ * Reading the page's text, selection and focus into the record of a step that failed in `jar(context).run()`, once
  * the attempt's own deadline settled.
  */
 export const FAULT_READ_SECONDS = 30
@@ -28,7 +28,7 @@ export const CHROME_ADB_SECONDS = 15
 export const CHROME_PID_SECONDS = 5
 
 /**
- * Stopping Chrome between the two attempts of a `runOnDevice` call: reading its pid, the force-stop, and
+ * Stopping Chrome between the two attempts of a `jar(context).run()` call: reading its pid, the force-stop, and
  * reading the pid again until the old process is gone, which starts no read later than `CHROME_ADB_SECONDS`
  * after the force-stop, each of the three stages with an adb process's SIGTERM and SIGKILL graces.
  */
@@ -40,7 +40,7 @@ export const FRESH_RESTART_SECONDS =
   3 * 2 * KILL_GRACE_SECONDS
 
 /**
- * The one `adb get-state` of a `runOnDevice` call, after an adb call failed in a way that can mean adb lost
+ * The one `adb get-state` of a `jar(context).run()` call, after an adb call failed in a way that can mean adb lost
  * the device. It decides whether a timeout counts as device offline.
  */
 export const DEVICE_STATE_SECONDS = 5
@@ -67,7 +67,7 @@ const ATTEMPT_WORST_SECONDS =
   JOIN_GRACE_SECONDS
 
 /**
- * The longest a `runOnDevice` call takes: two failed attempts, each with the read of the page after its
+ * The longest a `jar(context).run()` call takes: two failed attempts, each with the read of the page after its
  * failed step, the restart that proves Chrome fresh, the one `adb get-state` a call reads and the cleanup.
  */
 export const RUN_ON_DEVICE_WORST_SECONDS =
@@ -80,7 +80,7 @@ export const RUN_ON_DEVICE_WORST_SECONDS =
   JOIN_GRACE_SECONDS
 
 /**
- * The device test timeout: the worst case of one `runOnDevice` call plus one cleanup carried over
+ * The device test timeout: the worst case of one `jar(context).run()` call plus one cleanup carried over
  * from a test that timed out, which the next test waits for before typing.
  */
 export const DEVICE_TEST_TIMEOUT_SECONDS =

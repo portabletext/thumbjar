@@ -1,10 +1,10 @@
 import {expect, test, vi} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
 
 test.fails('Scenario: Typing kyou into an empty block times out while Chrome stops', async (context) => {
-  const typed = await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  })
+  const typed = await runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ])
 
   expect(typed.text).toEqual('今日')
 }, 500)

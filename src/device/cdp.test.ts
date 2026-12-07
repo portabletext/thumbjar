@@ -76,7 +76,7 @@ describe(cdpEval.name, () => {
     await expect(cdpEval('document.readyState')).resolves.toEqual('complete')
   })
 
-  test("under `runOnDevice`, adb's error for a lost device when it forwards DevTools again ends the evaluation with it, evaluating no more", async () => {
+  test("under `jar(context).run()`, adb's error for a lost device when it forwards DevTools again ends the evaluation with it, evaluating no more", async () => {
     vi.useFakeTimers()
     const targetLists = stubDroppedTargets()
     const fault = new CommandError(
@@ -108,7 +108,7 @@ describe(cdpEval.name, () => {
     })
   })
 
-  test('outside `runOnDevice`, the same error is ignored and the evaluation is retried on a fresh connection', async () => {
+  test('outside `jar(context).run()`, the same error is ignored and the evaluation is retried on a fresh connection', async () => {
     vi.useFakeTimers()
     const targetLists = stubDroppedTargets()
     forward.error = new CommandError(

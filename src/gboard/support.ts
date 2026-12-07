@@ -1,7 +1,8 @@
-// Which steps Gboard in Android Chrome can drive. `runOnDevice` checks every step before it touches the
-// device, and skips the test of a case it cannot drive, so the case never runs halfway.
+// Which steps Gboard in Android Chrome can drive. `jar(context).run()` checks every step before it touches
+// the device, and skips the test of a case it cannot drive, so the case never runs halfway.
 
 import {pyRepr} from '../device/util.ts'
+import {stepShapeReason, stepType} from '../step-shape.ts'
 import type {ResolvedRunOptions, Step} from '../steps.ts'
 
 /**
@@ -18,29 +19,18 @@ export function unsupportedReason(
   keyboard: ResolvedRunOptions['keyboard'],
   mapped = false,
 ): string | undefined {
-  if (typeof step !== 'object' || step === null) {
-    return `${pyRepr(step)} is not a step`
+  const shape = stepShapeReason(step)
+  if (shape !== undefined) {
+    return shape
   }
-  const type: unknown = step.type
   switch (step.type) {
     case 'compose':
-      return unsupportedCompose(step, keyboard, mapped)
-    case 'page':
-      return typeof step.action === 'string' && step.action.length > 0
-        ? undefined
-        : 'a `page` step needs a nonempty action name'
-    case 'enter':
-      return undefined
-    case 'backspace':
-      if (
-        step.times !== undefined &&
-        !(Number.isInteger(step.times) && step.times > 0)
-      ) {
-        return `\`times\` is ${pyRepr(step.times)}, not a positive integer`
-      }
+      return unsupportedCompose(step, keyboard)
+    case 'type':
+      return unsupportedText(step, keyboard, mapped)
+    default:
       return undefined
   }
-  return `unknown step type ${pyRepr(type)}`
 }
 
 /**
@@ -68,79 +58,49 @@ export function unsupportedNote(
   return `Gboard cannot drive ${unsupported.join('; ')}`
 }
 
-function stepType(step: Step): Step['type'] | undefined {
-  if (typeof step !== 'object' || step === null) {
-    return undefined
-  }
-  const type: unknown = step.type
-  return type === 'compose' ||
-    type === 'enter' ||
-    type === 'backspace' ||
-    type === 'page'
-    ? type
-    : undefined
-}
-
+/** Why Gboard cannot drive a well-formed `compose` step on `keyboard`. */
 function unsupportedCompose(
   step: Extract<Step, {type: 'compose'}>,
   keyboard: ResolvedRunOptions['keyboard'],
-  mapped = false,
 ): string | undefined {
-  const {letters, text, commit} = step
-  if ((letters === undefined) === (text === undefined)) {
-    return 'a `compose` step takes `letters` or `text`, not both or neither'
+  const {letters, commit} = step
+  const keyless = [...letters].find((character) => !LETTERS.includes(character))
+  if (keyless !== undefined && LETTERS.includes(keyless.toLowerCase())) {
+    // `tapKey` finds a capital only while Gboard shows capitals, which follows its Shift state, and the
+    // lowercase letter finds the same key in either state.
+    return `\`letters\` names keys by their lowercase letter, and ${pyRepr(keyless)} depends on Gboard's Shift state, so use ${pyRepr(keyless.toLowerCase())}`
   }
-  if (letters !== undefined && typeof letters !== 'string') {
-    return `\`letters\` is ${pyRepr(letters)}, not a string`
+  if (keyless !== undefined) {
+    return `${pyRepr(keyless)} has no key on Gboard's letter page, which only maps a to z`
   }
-  if (text !== undefined && typeof text !== 'string') {
-    return `\`text\` is ${pyRepr(text)}, not a string`
+  if (typeof commit === 'object' && keyboard !== 'ja') {
+    return "committing with a candidate needs keyboard 'ja', Gboard's English layout shows no conversion candidates"
   }
+  return undefined
+}
+
+function unsupportedText(
+  step: Extract<Step, {type: 'type'}>,
+  keyboard: ResolvedRunOptions['keyboard'],
+  mapped: boolean,
+): string | undefined {
+  const {text} = step
   if (
-    text !== undefined &&
     keyboard === 'ja' &&
     [...text].some((character) => /\p{L}/u.test(character))
   ) {
     return 'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`'
   }
-  const control = [...(text ?? '')].find((character) =>
-    /\p{Cc}/u.test(character),
-  )
+  const control = [...text].find((character) => /\p{Cc}/u.test(character))
   if (control !== undefined) {
     return `${pyRepr(control)} is a control character, which no Gboard key types`
   }
-  const keyless = [...(letters ?? text)!].find((character) =>
-    letters === undefined
-      ? !mapped && /\p{L}/u.test(character) && !/^[a-zA-Z]$/.test(character)
-      : !LETTERS.includes(character),
+  const keyless = [...text].find(
+    (character) =>
+      !mapped && /\p{L}/u.test(character) && !/^[a-zA-Z]$/.test(character),
   )
-  if (
-    keyless !== undefined &&
-    letters !== undefined &&
-    LETTERS.includes(keyless.toLowerCase())
-  ) {
-    // `tapKey` finds a capital only while Gboard shows capitals, which follows its Shift state, and the
-    // lowercase letter finds the same key in either state.
-    return `\`letters\` names keys by their lowercase letter, and ${pyRepr(keyless)} depends on Gboard's Shift state, so use ${pyRepr(keyless.toLowerCase())}`
-  }
-  if (keyless !== undefined && letters === undefined) {
-    return `${pyRepr(keyless)} has no key on Gboard's English letter page, which only maps a to z`
-  }
   if (keyless !== undefined) {
-    return `${pyRepr(keyless)} has no key on Gboard's letter page, which only maps a to z`
-  }
-  if (commit === undefined || commit === 'space' || commit === 'none') {
-    return undefined
-  }
-  if (
-    typeof commit !== 'object' ||
-    commit === null ||
-    typeof commit.candidate !== 'string'
-  ) {
-    return `unknown commit ${pyRepr(commit)}`
-  }
-  if (keyboard !== 'ja') {
-    return "committing with a candidate needs keyboard 'ja', Gboard's English layout shows no conversion candidates"
+    return `${pyRepr(keyless)} has no key on Gboard's English letter page, which only maps a to z`
   }
   return undefined
 }

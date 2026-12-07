@@ -3,14 +3,45 @@ import type {Step} from '../steps.ts'
 import {unsupportedNote, unsupportedReason} from './support.ts'
 
 describe(unsupportedReason.name, () => {
-  test('Gboard drives compose, enter and backspace on both keyboards', () => {
+  test('a compose step needs a commit, and a type step needs its text', () => {
+    expect([
+      // @ts-expect-error `commit` is required
+      unsupportedReason({type: 'compose', letters: 'kyou'}, 'ja'),
+      unsupportedReason({type: 'type', text: 'Hello'}, 'en'),
+      unsupportedReason({type: 'type', text: null} as never, 'en'),
+      unsupportedReason({type: 'type', text: '今日'}, 'ja'),
+      // @ts-expect-error `text` belongs to the `type` step
+      unsupportedReason({type: 'compose', text: 'foo', commit: 'none'}, 'en'),
+    ]).toEqual([
+      "a `compose` step needs a `commit`: {candidate}, 'space' or 'none'",
+      undefined,
+      '`text` is None, not a string',
+      'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
+      'a `compose` step taps `letters`, and a `type` step types `text`',
+    ])
+  })
+
+  test('a page step names its action in `name`', () => {
+    expect([
+      unsupportedReason({type: 'page', name: 'load', args: 'x'}, 'en'),
+      unsupportedReason({type: 'page', name: ''}, 'en'),
+      // @ts-expect-error the action is named in `name`
+      unsupportedReason({type: 'page', action: 'load'}, 'en'),
+    ]).toEqual([
+      undefined,
+      'a `page` step needs a nonempty action `name`',
+      'a `page` step needs a nonempty action `name`',
+    ])
+  })
+
+  test('Gboard drives compose, enter, backspace and page on both keyboards', () => {
     const steps: Step[] = [
-      {type: 'compose', letters: 'kyou'},
       {type: 'compose', letters: 'kyou', commit: 'space'},
       {type: 'compose', letters: 'kyou', commit: 'none'},
       {type: 'enter'},
       {type: 'backspace'},
       {type: 'backspace', times: 3},
+      {type: 'page', name: 'load'},
     ]
 
     expect({
@@ -40,13 +71,13 @@ describe(unsupportedReason.name, () => {
 
   test('`text` is composed from its letters in either case on English and drives no letter on Japanese QWERTY', () => {
     expect({
-      en: unsupportedReason({type: 'compose', text: 'foo'}, 'en'),
+      en: unsupportedReason({type: 'type', text: 'foo'}, 'en'),
       enCapitals: ['Foo', 'Hello World', 'iPhone', 'ABC'].map((text) =>
-        unsupportedReason({type: 'compose', text}, 'en'),
+        unsupportedReason({type: 'type', text}, 'en'),
       ),
-      enAccented: unsupportedReason({type: 'compose', text: 'Émile'}, 'en'),
-      jaCapital: unsupportedReason({type: 'compose', text: 'A'}, 'ja'),
-      ja: unsupportedReason({type: 'compose', text: '今日'}, 'ja'),
+      enAccented: unsupportedReason({type: 'type', text: 'Émile'}, 'en'),
+      jaCapital: unsupportedReason({type: 'type', text: 'A'}, 'ja'),
+      ja: unsupportedReason({type: 'type', text: '今日'}, 'ja'),
     }).toEqual({
       en: undefined,
       enCapitals: [undefined, undefined, undefined, undefined],
@@ -61,10 +92,10 @@ describe(unsupportedReason.name, () => {
   test('`letters` names a key by its lowercase letter on both layouts', () => {
     expect({
       en: ['k', 'K'].map((letters) =>
-        unsupportedReason({type: 'compose', letters}, 'en'),
+        unsupportedReason({type: 'compose', letters, commit: 'space'}, 'en'),
       ),
       ja: ['k', 'K'].map((letters) =>
-        unsupportedReason({type: 'compose', letters}, 'ja'),
+        unsupportedReason({type: 'compose', letters, commit: 'space'}, 'ja'),
       ),
     }).toEqual({
       en: [
@@ -81,19 +112,22 @@ describe(unsupportedReason.name, () => {
   test("`text` leaves which non-letter has a key to Gboard's live pages, drives English letters on English only, and `letters` stays a to z", () => {
     expect({
       en: unsupportedReason(
-        {type: 'compose', text: 'foo- bar # **bold** (x)! 1@$&_+/\'":;?,.'},
+        {type: 'type', text: 'foo- bar # **bold** (x)! 1@$&_+/\'":;?,.'},
         'en',
       ),
       ja: unsupportedReason(
-        {type: 'compose', text: '- #*@ (1.) !?~|\\[]{}<>“”‘’・¡¿€£¢©®™℃'},
+        {type: 'type', text: '- #*@ (1.) !?~|\\[]{}<>“”‘’・¡¿€£¢©®™℃'},
         'ja',
       ),
-      jaBottomRow: unsupportedReason({type: 'compose', text: '°§†‡‥…‰'}, 'ja'),
-      enNoRecordedKey: unsupportedReason({type: 'compose', text: 'foo€'}, 'en'),
-      enLetter: unsupportedReason({type: 'compose', text: 'café'}, 'en'),
-      control: unsupportedReason({type: 'compose', text: 'a\nb'}, 'en'),
-      jaLetters: unsupportedReason({type: 'compose', text: '-a'}, 'ja'),
-      letters: unsupportedReason({type: 'compose', letters: '- '}, 'en'),
+      jaBottomRow: unsupportedReason({type: 'type', text: '°§†‡‥…‰'}, 'ja'),
+      enNoRecordedKey: unsupportedReason({type: 'type', text: 'foo€'}, 'en'),
+      enLetter: unsupportedReason({type: 'type', text: 'café'}, 'en'),
+      control: unsupportedReason({type: 'type', text: 'a\nb'}, 'en'),
+      jaLetters: unsupportedReason({type: 'type', text: '-a'}, 'ja'),
+      letters: unsupportedReason(
+        {type: 'compose', letters: '- ', commit: 'space'},
+        'en',
+      ),
     }).toEqual({
       en: undefined,
       ja: undefined,
@@ -111,10 +145,10 @@ describe(unsupportedReason.name, () => {
   test('`letters` without a key on the layout are rejected', () => {
     expect({
       en: ['💥', 'kyou1', 'kyou desu'].map((letters) =>
-        unsupportedReason({type: 'compose', letters}, 'en'),
+        unsupportedReason({type: 'compose', letters, commit: 'space'}, 'en'),
       ),
       ja: ['💥', 'kyou1', 'きょう'].map((letters) =>
-        unsupportedReason({type: 'compose', letters}, 'ja'),
+        unsupportedReason({type: 'compose', letters, commit: 'space'}, 'ja'),
       ),
     }).toEqual({
       en: [
@@ -132,10 +166,16 @@ describe(unsupportedReason.name, () => {
 
   test('`text` or `letters` that is not a string is rejected', () => {
     expect([
-      unsupportedReason({type: 'compose', text: null} as never, 'en'),
-      unsupportedReason({type: 'compose', text: ['foo']} as never, 'en'),
-      unsupportedReason({type: 'compose', letters: null} as never, 'en'),
-      unsupportedReason({type: 'compose', letters: ['foo']} as never, 'ja'),
+      unsupportedReason({type: 'type', text: null} as never, 'en'),
+      unsupportedReason({type: 'type', text: ['foo']} as never, 'en'),
+      unsupportedReason(
+        {type: 'compose', letters: null, commit: 'space'} as never,
+        'en',
+      ),
+      unsupportedReason(
+        {type: 'compose', letters: ['foo'], commit: 'space'} as never,
+        'ja',
+      ),
     ]).toEqual([
       '`text` is None, not a string',
       "`text` is ['foo'], not a string",
@@ -158,21 +198,6 @@ describe(unsupportedReason.name, () => {
       'unknown commit 1',
       'unknown commit True',
       "unknown commit {'candidate': 1}",
-    ])
-  })
-
-  test('a compose step with both `letters` and `text`, or neither, is rejected', () => {
-    expect([
-      unsupportedReason(
-        // @ts-expect-error `letters` and `text` exclude each other
-        {type: 'compose', letters: 'foo', text: 'foo'},
-        'en',
-      ),
-      // @ts-expect-error a compose step needs `letters` or `text`
-      unsupportedReason({type: 'compose'}, 'en'),
-    ]).toEqual([
-      'a `compose` step takes `letters` or `text`, not both or neither',
-      'a `compose` step takes `letters` or `text`, not both or neither',
     ])
   })
 
@@ -216,9 +241,9 @@ describe(unsupportedReason.name, () => {
 
 describe(unsupportedNote.name, () => {
   test('Japanese text with a key map still requires romaji for letters', () => {
-    expect(
-      unsupportedNote([{type: 'compose', text: 'か'}], 'ja', true),
-    ).toContain('pass the romaji as `letters`')
+    expect(unsupportedNote([{type: 'type', text: 'か'}], 'ja', true)).toContain(
+      'pass the romaji as `letters`',
+    )
   })
 
   test('a case Gboard drives in full has no note', () => {
@@ -261,9 +286,24 @@ describe(unsupportedNote.name, () => {
     )
   })
 
+  test('a malformed step after a valid one is named before any step is driven', () => {
+    expect(
+      unsupportedNote(
+        [
+          {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+          {type: 'compose', letters: 'kyou'},
+          {type: 'page', action: 'load'},
+        ] as never,
+        'ja',
+      ),
+    ).toEqual(
+      "Gboard cannot drive step 2 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'; step 3 (page): a `page` step needs a nonempty action `name`",
+    )
+  })
+
   test('an empty slot in the steps is named like an undefined step', () => {
     const steps = new Array<Step>(2)
-    steps[1] = {type: 'compose', letters: 'K'}
+    steps[1] = {type: 'compose', letters: 'K', commit: 'space'}
     expect(unsupportedNote(steps, 'en')).toEqual(
       "Gboard cannot drive step 1: None is not a step; step 2 (compose): `letters` names keys by their lowercase letter, and 'K' depends on Gboard's Shift state, so use 'k'",
     )

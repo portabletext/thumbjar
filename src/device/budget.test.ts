@@ -43,9 +43,9 @@ describe(deviceTestFileSeconds.name, () => {
 })
 
 describe('the worst case of a call', () => {
-  test('gives a `runOnDevice` call 636 for its reads after a fault, its fresh Chrome and its device state, and the test timeout covers it', () => {
+  test('gives a `jar(context).run()` call 636 for its reads after a fault, its fresh Chrome and its device state, and the test timeout covers it', () => {
     expect({
-      runOnDevice: RUN_ON_DEVICE_WORST_SECONDS,
+      run: RUN_ON_DEVICE_WORST_SECONDS,
       parts: {
         faultReads: 2 * (FAULT_READ_SECONDS + JOIN_GRACE_SECONDS),
         restart: FRESH_RESTART_SECONDS,
@@ -53,7 +53,7 @@ describe('the worst case of a call', () => {
       },
       testTimeout: DEVICE_TEST_TIMEOUT_SECONDS,
     }).toEqual({
-      runOnDevice: 636,
+      run: 636,
       parts: {faultReads: 70, restart: 52, deviceState: 14},
       testTimeout: 661,
     })

@@ -385,16 +385,16 @@ export function shellQuote(args: string[]): string {
     .join(' ')
 }
 
-// Whether the current code belongs to a `runOnDevice` call, set by `runStrict`.
+// Whether the current code belongs to a `jar(context).run()` call, set by `runStrict`.
 const strictCall = new AsyncLocalStorage<true>()
 
-/** Run `run` as part of a `runOnDevice` call, whose device helpers never swallow adb's own lost-device error. */
+/** Run `run` as part of a `jar(context).run()` call, whose device helpers never swallow adb's own lost-device error. */
 export function runStrict<T>(run: () => T): T {
   return strictCall.run(true, run)
 }
 
 /**
- * Run `run` outside any `runOnDevice` call's strict scope, as a driver call does when it starts: strict
+ * Run `run` outside any `jar(context).run()` call's strict scope, as a driver call does when it starts: strict
  * scope belongs to the call that enters it, not to whatever code queued the next call.
  */
 export function runNotStrict<T>(run: () => T): T {
@@ -402,9 +402,9 @@ export function runNotStrict<T>(run: () => T): T {
 }
 
 /**
- * adb's own error for a lost device, as a `runOnDevice` call recognised it: `adbError` quotes it, read once
+ * adb's own error for a lost device, as a `jar(context).run()` call recognised it: `adbError` quotes it, read once
  * when it was recognised, and `cause` is the value that was thrown. Every decision after that reads
- * `adbError` and never the thrown value again. `runOnDevice` rejects with `cause`, never with this.
+ * `adbError` and never the thrown value again. `jar(context).run()` rejects with `cause`, never with this.
  */
 export class DeviceLost extends Error {
   override name = 'DeviceLost'
@@ -416,9 +416,9 @@ export class DeviceLost extends Error {
 }
 
 /**
- * In a `runOnDevice` call, throw `DeviceLost` when `error` is adb's own error for a lost device, and pass
+ * In a `jar(context).run()` call, throw `DeviceLost` when `error` is adb's own error for a lost device, and pass
  * on a `DeviceLost` as it is, never classified again. A helper that logs a failure and goes on calls it
- * first, so a `runOnDevice` call ends `device-offline` on that error instead of on whatever the helper
+ * first, so a `jar(context).run()` call ends `device-offline` on that error instead of on whatever the helper
  * tries next. Calls outside a strict scope keep polling.
  */
 export function throwIfStrictLoss(error: unknown): void {
@@ -435,7 +435,7 @@ export function throwIfStrictLoss(error: unknown): void {
 }
 
 /**
- * The value a `runOnDevice` call threw before it recognised `error` as `DeviceLost`, or `error` itself. It
+ * The value a `jar(context).run()` call threw before it recognised `error` as `DeviceLost`, or `error` itself. It
  * never throws, since it also runs once the call's own inspection ended, on any value a step threw.
  */
 export function thrownValue(error: unknown): unknown {

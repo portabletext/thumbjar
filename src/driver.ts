@@ -1,6 +1,6 @@
 // Type through Gboard's own keys into a page in Android Chrome and read the result back over CDP.
 //
-// A device test calls `runOnDevice` and asserts on what it returns. It goes through
+// A device test runs a `jar(context)` chain and asserts on what `.run()` returns. It goes through
 // `drive`, which retries only driver faults, the way `strictRetry` allows. A
 // classified mistap is a digit absent from the inputs in the typed text.
 
@@ -26,7 +26,7 @@ import {
   SERVER_CLOSE_SECONDS,
 } from './device/budget.ts'
 import {PageExceptionError} from './device/cdp.ts'
-import {checkPage, pagePort, pageUrl} from './device/page-url.ts'
+import {pagePort, pageUrl} from './device/page-url.ts'
 import {Device} from './device/u2.ts'
 import {
   collectArtifacts,
@@ -59,74 +59,32 @@ import {
   type AttemptHooks,
 } from './gboard/typing.ts'
 import {KeyUnavailableError, StaleKeyMapError} from './key-map.ts'
-import type {
-  ResolvedRunOptions,
-  Run,
-  RunOnDeviceOptions,
-  StepRecord,
-} from './steps.ts'
-
-export type {
-  BackspaceStep,
-  Commit,
-  ComposeStep,
-  EnterStep,
-  GraphemeSelection,
-  Json,
-  PageStep,
-  PageEvent,
-  Run,
-  RunOnDeviceOptions,
-  Step,
-  StepRecord,
-  StepStatus,
-} from './steps.ts'
+import type {ResolvedRunOptions, Run, Step, StepRecord} from './steps.ts'
 
 const WATCHDOG_SECONDS = ATTEMPT_SECONDS - 15
 
-function resolveRunOptions(options: RunOnDeviceOptions): ResolvedRunOptions {
+function resolveRunOptions(steps: Step[]): ResolvedRunOptions {
   const thumbjar = inject('thumbjar')
   if (thumbjar === undefined) {
     throw new Error(
-      '`runOnDevice` needs `thumbjar` in the provided context; define the project with `jarProject`.',
+      '`jar(context).run()` needs `thumbjar` in the provided context; define the project with `jarProject`.',
     )
   }
-  const projectPage = pageUrl(thumbjar.page, pagePort())
-  let url: string
-  if (options.page !== undefined) {
-    // Resolved against a probe directory as well as the project page: an absolute URL cannot keep both
-    // origins, and anything else outside the page's directory (`..` literal or percent-encoded,
-    // backslashes) leaves the probe directory.
-    const probe = new URL(options.page, 'http://probe.invalid/dir/')
-    const resolved = new URL(options.page, projectPage)
-    if (
-      probe.origin !== 'http://probe.invalid' ||
-      resolved.origin !== new URL(projectPage).origin ||
-      !probe.pathname.startsWith('/dir/') ||
-      decodedSegments(probe.pathname).includes('..')
-    ) {
-      throw new Error(
-        `page ${JSON.stringify(options.page)} must be a relative URL inside the project page's directory`,
-      )
-    }
-    url = resolved.href
-  } else {
-    url = projectPage
+  const out = inject('thumbjarOutDir')
+  if (out === undefined) {
+    throw new Error(
+      "`jar(context).run()` needs the out directory thumbjar's global setup provides; define the project with `jarProject`.",
+    )
   }
-  const out = inject('thumbjarOutDir') ?? process.env.THUMBJAR_OUT_DIR ?? 'out'
-  return {url, keyboard: thumbjar.keyboard, steps: options.steps, out}
-}
-
-/** The path's segments after one percent-decoding, as the page server reads them; undecodable counts as `..`. */
-function decodedSegments(pathname: string): string[] {
-  try {
-    return decodeURIComponent(pathname).split(/[/\\]/)
-  } catch {
-    return ['..']
+  return {
+    url: pageUrl(thumbjar.page, pagePort()),
+    keyboard: thumbjar.keyboard,
+    steps,
+    out,
   }
 }
 
-/** One `runOnDevice` call and how it ended. */
+/** One `jar(context).run()` call and how it ended. */
 export type DriverRun = {
   test: string
   fails: boolean
@@ -185,7 +143,7 @@ export type DriverRun = {
 }
 
 /**
- * Every `runOnDevice` call in the current test file. `test.fails` counts any error, a timeout included, as
+ * Every `jar(context).run()` call in the current test file. `test.fails` counts any error, a timeout included, as
  * its expected failure, so the setup file `jarProject` adds fails the file for a `test.fails` run that never completed,
  * and counts each test by its last call in the job summary.
  */
@@ -202,6 +160,24 @@ type RunDetails = {
   fault?: string
 }
 const runTasks = new WeakMap<DriverRun, RunDetails>()
+
+// For each test, a sentence per `jar(context)` chain it left open when it ended: never run, or run and
+// not finished.
+const openChains = new WeakMap<object, string[]>()
+
+/**
+ * Record that `task` ended with a chain left open, as `sentence`. `test.fails` takes the error an open
+ * chain throws as its expected failure, so the setup file `jarProject` adds reads these to fail the
+ * file instead.
+ */
+export function recordOpenChain(task: object, sentence: string): void {
+  openChains.set(task, [...(openChains.get(task) ?? []), sentence])
+}
+
+/** The sentences `recordOpenChain` recorded for `task`. */
+export function openChainSentences(task: object): string[] {
+  return openChains.get(task) ?? []
+}
 
 /** The last `driverRuns` record of `task`, the Vitest test that made the call, which ended it. */
 export function lastDriverRun(task: object): DriverRun | undefined {
@@ -287,7 +263,7 @@ let previousRun: Promise<void> = Promise.resolve()
  * `jarProject({device: 'ios'})`, drive compose steps with lowercase letters and a Space commit or a
  * required Japanese candidate in Mobile Safari through Appium, in one attempt.
  *
- * `context` is the context Vitest passes to the test that calls it. The skip, the timeout, the artifact
+ * `context` is the context Vitest passes to the test whose `jar(context)` chain calls it. The skip, the timeout, the artifact
  * names and the `driverRuns` record all belong to that test, also in a concurrent test. Only the context's
  * shape is checked, so the context of another test makes that test the owner of the call. `test.each`
  * passes no context, `test.for` does. Calls still drive the device one at a time, in the order they were
@@ -310,34 +286,12 @@ let previousRun: Promise<void> = Promise.resolve()
  * line per step of that attempt: its position, type, status, reason and `textAfter`. Its `cause` is the
  * value the step threw. Any other failure rejects with its error unchanged. Each call writes its artifacts
  * to a directory of its own, `<outDir>/<project>/<test name>/<n>/`, numbered from 1.
- *
- * @example
- * ```ts
- * import {runOnDevice} from 'thumbjar'
- * import {test} from 'vitest'
- *
- * test('Scenario: Pressing Enter while kyou is composing', async (context) => {
- *   const run = await runOnDevice(context, {
- *     steps: [
- *       {type: 'compose', letters: 'kyou', commit: 'none'},
- *       {type: 'enter'},
- *     ],
- *   })
- * })
- * ```
- *
- * @public
  */
-export async function runOnDevice(
+export async function runSteps(
   context: TestContext,
-  options: RunOnDeviceOptions,
+  steps: Step[],
 ): Promise<Run> {
-  if (!isTestContext(context)) {
-    throw new Error(
-      '`runOnDevice` takes the context Vitest passes to the test first: `runOnDevice(context, options)`',
-    )
-  }
-  const resolved = resolveRunOptions(options)
+  const resolved = resolveRunOptions(steps)
   if (inject('thumbjar')?.device === 'ios') {
     const {simulatorUnsupportedNote, runOnSimulator} =
       await import('./ios/typing.ts')
@@ -345,9 +299,6 @@ export async function runOnDevice(
     const note = simulatorUnsupportedNote(resolved)
     if (note) {
       context.skip(note)
-    }
-    if (options.page !== undefined) {
-      await checkPage(resolved.url, undefined, context.signal)
     }
     const run: DriverRun = {
       test: context.task.name,
@@ -422,10 +373,7 @@ export async function runOnDevice(
     providedMap?.keyboard === keyboard && providedMap?.layout === layout
       ? {...providedMap}
       : resolved.steps.some(
-            (step) =>
-              step.type === 'compose' &&
-              step.text !== undefined &&
-              /[^a-zA-Z ]/u.test(step.text),
+            (step) => step.type === 'type' && /[^a-zA-Z ]/u.test(step.text),
           )
         ? {keyboard, layout, pages: []}
         : undefined
@@ -436,9 +384,6 @@ export async function runOnDevice(
   )
   if (note !== undefined) {
     context.skip(note)
-  }
-  if (options.page !== undefined) {
-    await checkPage(resolved.url, undefined, context.signal)
   }
   // Each attempt keeps its own failure, so a step failure of an earlier attempt never describes a later
   // one. A retry that refuses its restarted Chrome ends the call on the first attempt's fault, so the
@@ -528,7 +473,7 @@ async function drive<T>(
   const details = track(run, test.task)
   const name = claimArtifactName(out, test.task, keyboard)
   // Chained before the first await, so a call made while another is waiting still waits for it. The
-  // callback runs in the context that queued the call, a step's getter of a `runOnDevice` call for
+  // callback runs in the context that queued the call, a step's getter of a `jar(context).run()` call for
   // instance, so it sets the call's own inspection and leaves any strict scope before it starts.
   const running = previousRun
     .then(() =>
@@ -729,7 +674,7 @@ async function driveAfterPrevious<T>(
 }
 
 /**
- * How a `runOnDevice` call ended when an attempt failed and the call will not retry it, and what the
+ * How a `jar(context).run()` call ended when an attempt failed and the call will not retry it, and what the
  * diagnostics after it found.
  */
 type TerminalOutcome = {
@@ -741,7 +686,7 @@ type TerminalOutcome = {
 }
 
 /**
- * `runOnDevice`'s retry. A classified mistap is retried once even after input, and a second ends
+ * the retry of `jar(context).run()`. A classified mistap is retried once even after input, and a second ends
  * `inconclusive` with its message. Any other fault after the attempt sent input is `inconclusive`, and a
  * failed adb call that means adb lost the device is `device-offline`, and neither is retried. Any other
  * fault is retried once, only after the old Chrome stopped and only into a Chrome whose pid is new, and
@@ -1172,9 +1117,11 @@ function cleanUpChrome(): Promise<void> {
   )
 }
 
-// Checks the public parts of `TestContext` that `runOnDevice` uses, so a call that passes its options
-// first fails before it can skip or record anything.
-function isTestContext(value: unknown): value is TestContext {
+/**
+ * Checks the public parts of `TestContext` that `jar` and `runSteps` use, so a chain started with anything
+ * else fails before it can skip or record anything.
+ */
+export function isTestContext(value: unknown): value is TestContext {
   if (
     (typeof value !== 'object' && typeof value !== 'function') ||
     value === null
@@ -1186,6 +1133,7 @@ function isTestContext(value: unknown): value is TestContext {
     () =>
       context.signal instanceof AbortSignal &&
       typeof context.skip === 'function' &&
+      typeof context.onTestFinished === 'function' &&
       typeof context.task === 'object' &&
       context.task !== null &&
       typeof (context.task as {name?: unknown}).name === 'string',

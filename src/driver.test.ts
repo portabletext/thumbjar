@@ -13,13 +13,13 @@ import {fileURLToPath} from 'node:url'
 import {describe, expect, type TestContext, test, vi} from 'vitest'
 import {startVitest} from 'vitest/node'
 import packageJson from '../package.json' with {type: 'json'}
-import {claimArtifactName, runOnDevice, slug} from './driver.ts'
+import {claimArtifactName, runSteps, slug} from './driver.ts'
 import {
   fixtureJapaneseKeyMap,
   fixtureKeyMap,
 } from './fixtures/suites/key-map-fixture.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
-import {runSuite} from './suite.test-support.ts'
+import {runSuite as runSuiteIn} from './suite.test-support.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const EVERY_OUTCOME = 'src/fixtures/suites/every-outcome.ts'
@@ -41,6 +41,22 @@ const JA_CONTEXT = {
   },
 } as const
 
+/**
+ * Run a fixture suite with a new out directory, as global setup provides one to a device project, unless
+ * the test names its own to read the artifacts.
+ */
+function runSuite(
+  options: Parameters<typeof runSuiteIn>[0],
+): ReturnType<typeof runSuiteIn> {
+  return runSuiteIn({
+    ...options,
+    provide: {
+      thumbjarOutDir: mkdtempSync(join(tmpdir(), 'thumbjar-device-')),
+      ...options.provide,
+    },
+  })
+}
+
 /** Vitest's error for a test that ran past its timeout of `ms`. */
 function testTimedOut(ms: number): string {
   return `Test timed out in ${ms}ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".`
@@ -55,7 +71,7 @@ function verdictOutcomes(out: string): unknown {
   ).tests.map(({name, outcome, reason}) => ({name, outcome, reason}))
 }
 
-describe(runOnDevice.name, () => {
+describe(runSteps.name, () => {
   test('stops a hung failure dump before the retry starts', async () => {
     expect(
       await runSuite({
@@ -70,7 +86,7 @@ describe(runOnDevice.name, () => {
       errors: [],
       tests: [
         {
-          name: 'Scenario: A call with its options first throws before the device',
+          name: 'Scenario: A call with its steps in place of the context throws before the device',
           state: 'passed',
         },
         {name: 'Scenario: Typing kyou after a driver fault', state: 'passed'},
@@ -216,7 +232,6 @@ describe('an adb process that outlives SIGKILL', () => {
 describe('a test.fails device test with the device setup file', () => {
   test('fails its file when the test times out while the driver still types', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
-    vi.stubEnv('THUMBJAR_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -227,7 +242,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 1_000,
-        provide: JA_CONTEXT,
+        provide: {...JA_CONTEXT, thumbjarOutDir: out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -256,7 +271,6 @@ describe('a test.fails device test with the device setup file', () => {
 
   test('fails its file when stopping Chrome after typing hangs until the test times out', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
-    vi.stubEnv('THUMBJAR_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -267,7 +281,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 1_000,
-        provide: JA_CONTEXT,
+        provide: {...JA_CONTEXT, thumbjarOutDir: out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -296,7 +310,6 @@ describe('a test.fails device test with the device setup file', () => {
 
   test('fails its file when the test times out and Chrome finishes stopping during the next test', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
-    vi.stubEnv('THUMBJAR_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -306,7 +319,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/chrome-stop-finishes-late.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        provide: {...JA_CONTEXT, thumbjarOutDir: out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -408,7 +421,7 @@ describe('a test.fails device test with the device setup file', () => {
   }, 30_000)
 })
 
-describe(runOnDevice.name, () => {
+describe(runSteps.name, () => {
   test('retries a driver fault before input, and skips a case with a step Gboard cannot drive before the device', async () => {
     expect(
       await runSuite({
@@ -426,7 +439,7 @@ describe(runOnDevice.name, () => {
           state: 'passed',
         },
         {
-          name: 'Scenario: A call with its options first throws before its steps are checked',
+          name: 'Scenario: A call with its steps in place of the context throws before its steps are checked',
           state: 'passed',
         },
         {
@@ -710,7 +723,7 @@ describe(runOnDevice.name, () => {
   }, 30_000)
 })
 
-describe('the retry of a `runOnDevice` call', () => {
+describe('the retry of a `jar(context).run()` call', () => {
   test('runs only in a Chrome proven new, never after input, and never once adb lost the device', async () => {
     expect(
       await runSuite({
@@ -825,7 +838,7 @@ describe('the retry of a `runOnDevice` call', () => {
           state: 'passed',
         },
         {
-          name: "Scenario: A `runOnDevice` call a compose step queues is strict for its own attempt, so adb's lost-device error while uiautomator2 starts ends it device offline",
+          name: "Scenario: A run a compose step queues is strict for its own attempt, so adb's lost-device error while uiautomator2 starts ends it device offline",
           state: 'passed',
         },
 
@@ -874,7 +887,7 @@ describe('the retry of a `runOnDevice` call', () => {
   }, 60_000)
 })
 
-describe('the step records of a `runOnDevice` call', () => {
+describe('the step records of a `jar(context).run()` call', () => {
   test("hold the field's focus, read the page back into a failed step and record unavailable candidates", async () => {
     expect(
       await runSuite({
@@ -1192,7 +1205,7 @@ describe('the step records of a `runOnDevice` call', () => {
         {
           name: 'Scenario: No diagnostic read sits between two inputs',
           state: 'skipped',
-          note: 'Gboard cannot drive step 3 (compose): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
+          note: 'Gboard cannot drive step 3 (type): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`',
         },
         {
           name: 'Scenario: A candidate Gboard offers is tapped',
@@ -1289,7 +1302,6 @@ describe('a page exception in the read of a failed step', () => {
         ],
       }),
     )
-    vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -1300,7 +1312,11 @@ describe('a page exception in the read of a failed step', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: {...EN_CONTEXT, thumbjarKeys: fixtureKeyMap},
+        provide: {
+          ...EN_CONTEXT,
+          thumbjarKeys: fixtureKeyMap,
+          thumbjarOutDir: out,
+        },
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1339,7 +1355,7 @@ describe('a page exception in the read of a failed step', () => {
             'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
           firstDivergingStep: {
             index: 1,
-            type: 'compose',
+            type: 'type',
             status: 'failed',
             reason: 'Error: injected tap 2 was rejected',
             keys: ['Symbol keyboard'],
@@ -1416,7 +1432,7 @@ describe('a page exception in the read of a failed step', () => {
   }, 60_000)
 })
 
-describe('a test.fails `runOnDevice` test with the device setup file', () => {
+describe('a test.fails device test with the device setup file, run through `jar(context).run()`', () => {
   test('fails its file when its call ended inconclusive or with the device offline', async () => {
     expect(
       await runSuite({
@@ -1449,7 +1465,6 @@ describe('the job summary', () => {
       'summary.md',
     )
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
-    vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
     vi.stubEnv('GITHUB_STEP_SUMMARY', summaryFile)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
@@ -1462,7 +1477,7 @@ describe('the job summary', () => {
           'src/fixtures/suites/summary-durations.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        provide: {...EN_CONTEXT, thumbjarOutDir: out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -2029,134 +2044,6 @@ test('test.fails cannot hide repeated mistaps', async () => {
   ])
 }, 30_000)
 
-describe('the page override of a `runOnDevice` call', () => {
-  test('resolves a sibling, a subdirectory and the default, keeps a query, rejects any page outside the page directory, and fails a missing page before device activity', async () => {
-    expect(
-      await runSuite({
-        root,
-        file: 'src/fixtures/suites/page-override.ts',
-        setupFiles: ['src/fixtures/suites/gboard-device.ts'],
-        testTimeout: 15_000,
-        provide: EN_CONTEXT,
-      }),
-    ).toEqual({
-      file: 'passed',
-      errors: [],
-      tests: [
-        {
-          name: 'Scenario: Default page uses the project page',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Sibling page resolves to the same directory',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Subdirectory page resolves under the served directory',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "../outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "%2e%2e/outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page ".%2e/outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "%2E./outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "..\\\\outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "%2e%2e%2foutside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "sub/../../outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "..?x" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "..#x" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "/abs.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page " /abs.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "\\\\abs.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "//evil.com/page.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "http://evil.com/page.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "http://probe.invalid/dir/outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "//probe.invalid/dir/outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "http://localhost:8765/outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page " http://localhost:8765/outside.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "C:\\\\page.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Page "%E0%A4%A.html" outside the page directory is rejected before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: A query or fragment is kept and not read as a path',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: A page whose file name has a # or % is given encoded, as the project page is',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: Missing page fails before device activity',
-          state: 'passed',
-        },
-        {
-          name: 'Scenario: An unsupported step with a missing page is skipped without fetching',
-          state: 'skipped',
-          note: "Gboard cannot drive step 1 (compose): '💥' has no key on Gboard's letter page, which only maps a to z",
-        },
-      ],
-    })
-  }, 60_000)
-})
-
 test('page actions share whole-case retry and input boundaries', async () => {
   expect(
     await runSuite({
@@ -2292,7 +2179,6 @@ test('artifact names are the test name in lowercase with dashes', () => {
 describe('verdict.json', () => {
   test('keeps the files of each project and each call of a test apart', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
-    vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
     const exitCode = process.exitCode
     // Two projects run the same test file, so their tests have the same names.
     const project = (name: string) => ({
@@ -2305,7 +2191,7 @@ describe('verdict.json', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        provide: {...EN_CONTEXT, thumbjarOutDir: out},
       },
     })
     const vitest = await startVitest('test', [], {
@@ -2354,7 +2240,6 @@ describe('verdict.json', () => {
     // An earlier run's call of the first test, whose directory no call of this run writes into.
     mkdirSync(join(out, 'en/two-calls/1'), {recursive: true})
     writeFileSync(join(out, 'en/two-calls/1/two-calls-fail.xml'), '')
-    vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -2365,7 +2250,7 @@ describe('verdict.json', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        provide: {...EN_CONTEXT, thumbjarOutDir: out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -2439,7 +2324,6 @@ describe('verdict.json', () => {
 
   test('lists the files every call of a test wrote under the ja keyboard', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
-    vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -2450,7 +2334,7 @@ describe('verdict.json', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: JA_CONTEXT,
+        provide: {...JA_CONTEXT, thumbjarOutDir: out},
       })
     } finally {
       vi.unstubAllEnvs()

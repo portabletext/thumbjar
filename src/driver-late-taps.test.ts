@@ -1,6 +1,6 @@
 import {expect, test, vi} from 'vitest'
 import {ATTEMPT_SECONDS, JOIN_GRACE_SECONDS} from './device/budget.ts'
-import {lastDriverRun, runOnDevice} from './driver.ts'
+import {lastDriverRun, runSteps} from './driver.ts'
 import type {StepTaps} from './gboard/typing.ts'
 
 const control = vi.hoisted(() => ({
@@ -45,12 +45,10 @@ vi.mock('./gboard/typing.ts', async (importOriginal) => {
   }
 })
 
-test(`runOnDevice keeps the taps of the retry when the first attempt reports after it was given up on`, async (context) => {
+test(`a run keeps the taps of the retry when the first attempt reports after it was given up on`, async (context) => {
   vi.useFakeTimers()
   control.attempts = 0
-  const running = runOnDevice(context, {
-    steps: [],
-  })
+  const running = runSteps(context, [])
   await vi.advanceTimersByTimeAsync(
     (ATTEMPT_SECONDS + 2 * JOIN_GRACE_SECONDS) * 1000,
   )

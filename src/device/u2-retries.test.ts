@@ -113,7 +113,7 @@ beforeEach(() => {
 })
 
 describe(Device.prototype.rpc.name, () => {
-  test("under `runOnDevice`, the adb server's `FAIL` for a lost device ends the call with it, restarting no server", async () => {
+  test("under `jar(context).run()`, the adb server's `FAIL` for a lost device ends the call with it, restarting no server", async () => {
     const fault = lostDevice()
     const device = await Device.connect()
     server.requests = []
@@ -157,7 +157,7 @@ describe(Device.prototype.rpc.name, () => {
 })
 
 describe(Device.prototype.appCurrent.name, () => {
-  test("under `runOnDevice`, the adb server's `FAIL` for a lost device ends the read with it, reading no more", async () => {
+  test("under `jar(context).run()`, the adb server's `FAIL` for a lost device ends the read with it, reading no more", async () => {
     const fault = new AdbError('device offline')
     fault.serverFailed = true
     const device = await Device.connect()
@@ -198,7 +198,7 @@ describe(Device.prototype.appCurrent.name, () => {
 })
 
 describe(UiObject.prototype.wait.name, () => {
-  test("under `runOnDevice`, the adb server's `FAIL` for a lost device ends the wait with it, checking no existence", async () => {
+  test("under `jar(context).run()`, the adb server's `FAIL` for a lost device ends the wait with it, checking no existence", async () => {
     const fault = lostDevice()
     const device = await Device.connect()
     server.requests = []
@@ -217,7 +217,7 @@ describe(UiObject.prototype.wait.name, () => {
     })
   })
 
-  test("under `runOnDevice`, the adb server's `FAIL` for a lost device on the repeated call ends the wait with it, checking no existence", async () => {
+  test("under `jar(context).run()`, the adb server's `FAIL` for a lost device on the repeated call ends the wait with it, checking no existence", async () => {
     const fault = lostDevice()
     const device = await Device.connect()
     server.requests = []
@@ -281,7 +281,7 @@ describe(UiObject.prototype.wait.name, () => {
 })
 
 describe(Device.prototype.stopServer.name, () => {
-  test("under `runOnDevice`, the adb server's `FAIL` for a lost device on the ping ends the stop with it, pinging no more", async () => {
+  test("under `jar(context).run()`, the adb server's `FAIL` for a lost device on the ping ends the stop with it, pinging no more", async () => {
     const fault = lostDevice()
     server.alive = false
     const device = await Device.connect()
@@ -329,7 +329,7 @@ function lostDevice(): HTTPError {
   )
 }
 
-/** Run `run` as `runOnDevice` does, resolving to what it returns or rejects with. */
+/** Run `run` as `jar(context).run()` does, resolving to what it returns or rejects with. */
 function strict<T>(run: () => Promise<T>): Promise<unknown> {
   return runStrict(() => runInspecting(GUARDED_INSPECTION, run)).catch(
     (error: unknown) => error,

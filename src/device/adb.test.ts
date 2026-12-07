@@ -78,7 +78,7 @@ describe(run.name, () => {
 })
 
 describe(AdbConnection.open.name, () => {
-  test('an abort outside `runOnDevice` reads its reason twice and rejects a pending read with it', async () => {
+  test('an abort outside `jar(context).run()` reads its reason twice and rejects a pending read with it', async () => {
     const controller = new AbortController()
     const reason = new Error('attempt timed out')
     let reads = 0
@@ -104,7 +104,7 @@ describe(AdbConnection.open.name, () => {
     })
   })
 
-  test('an abort under `runOnDevice` whose reason cannot be read rejects a pending read with a fallback', async () => {
+  test('an abort under `jar(context).run()` whose reason cannot be read rejects a pending read with a fallback', async () => {
     const controller = new AbortController()
     Object.defineProperty(controller.signal, 'reason', {
       get: () => {

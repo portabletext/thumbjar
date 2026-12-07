@@ -709,7 +709,7 @@ describe(runInChrome.name, () => {
     }))
     const typed = await runInChrome(
       'state',
-      {...options, steps: [{type: 'compose', letters: 'bar'}]},
+      {...options, steps: [{type: 'compose', letters: 'bar', commit: 'space'}]},
       connectGboard,
     )
     expect(typed).toEqual({
@@ -848,7 +848,7 @@ describe(runInChrome.name, () => {
 
     await runInChrome(
       'lost-letter',
-      {...options, steps: [{type: 'compose', letters: 'foo'}]},
+      {...options, steps: [{type: 'compose', letters: 'foo', commit: 'space'}]},
       connectGboard,
       undefined,
       undefined,
@@ -907,7 +907,7 @@ describe(runInChrome.name, () => {
 
     await runInChrome(
       'tap-count',
-      {...options, steps: [{type: 'compose', letters: 'foo'}]},
+      {...options, steps: [{type: 'compose', letters: 'foo', commit: 'space'}]},
       connectGboard,
     )
 
@@ -1056,7 +1056,6 @@ describe(runInChrome.name, () => {
 
   beforeEach(() => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
-    vi.stubEnv('THUMBJAR_OUT_DIR', out)
     runOptions.out = out
     // Gboard shows once the field is tapped.
     vi.mocked(adb).mockImplementation((args) =>
@@ -1432,7 +1431,7 @@ describe(runInChrome.name, () => {
         steps: [
           {type: 'enter'},
           {type: 'backspace'},
-          {type: 'compose', letters: 'k'},
+          {type: 'compose', letters: 'k', commit: 'space'},
         ],
       },
       connectGboard,
@@ -1473,7 +1472,7 @@ describe(runInChrome.name, () => {
       'russian-shift',
       {
         ...runOptions,
-        steps: [{type: 'compose', text: 'k', commit: 'none'}],
+        steps: [{type: 'type', text: 'k'}],
       },
       connectGboard,
     )
@@ -1794,7 +1793,7 @@ describe(runInChrome.name, () => {
         ...runOptions,
         steps: [
           {type: 'enter'},
-          {type: 'page', action: 'remount'},
+          {type: 'page', name: 'remount'},
           {type: 'backspace'},
         ],
       },
@@ -1840,7 +1839,7 @@ describe(runInChrome.name, () => {
 
     const run = await runInChrome(
       'remount-before-action',
-      {...runOptions, steps: [{type: 'page', action: 'load', args: 'bar'}]},
+      {...runOptions, steps: [{type: 'page', name: 'load', args: 'bar'}]},
       connectGboard,
     )
 
@@ -1888,7 +1887,7 @@ describe(runInChrome.name, () => {
         'unmounted',
         {
           ...runOptions,
-          steps: [{type: 'page', action: 'unmount'}, {type: 'enter'}],
+          steps: [{type: 'page', name: 'unmount'}, {type: 'enter'}],
         },
         connectGboard,
       ),
@@ -1918,7 +1917,7 @@ describe(runInChrome.name, () => {
         'unmounted-hooked',
         {
           ...runOptions,
-          steps: [{type: 'page', action: 'unmount'}, {type: 'enter'}],
+          steps: [{type: 'page', name: 'unmount'}, {type: 'enter'}],
         },
         connectGboard,
         undefined,
@@ -1966,7 +1965,7 @@ describe(runInChrome.name, () => {
     await expect(
       runInChrome(
         'read-after-fault-throws',
-        {...runOptions, steps: [{type: 'page', action: 'fail'}]},
+        {...runOptions, steps: [{type: 'page', name: 'fail'}]},
         connectGboard,
         undefined,
         hooks,
@@ -2020,12 +2019,8 @@ describe(runInChrome.name, () => {
     ).rejects.toThrow('no Gboard enter key')
 
     expect(
-      JSON.parse(
-        readFileSync(
-          join(process.env.THUMBJAR_OUT_DIR!, 'no-enter.json'),
-          'utf8',
-        ),
-      ).records,
+      JSON.parse(readFileSync(join(runOptions.out, 'no-enter.json'), 'utf8'))
+        .records,
     ).toEqual([
       {
         type: 'backspace',
@@ -2258,7 +2253,6 @@ function remountGboardField(): void {
 /** A page and Gboard where each letter key adds its letter to the field, except the second `o` of a word. */
 function useGboardTextarea(getState?: () => unknown): void {
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
-  vi.stubEnv('THUMBJAR_OUT_DIR', out)
   options.out = out
   runOptions.out = out
   const adbImplementation = vi.mocked(adb).getMockImplementation()!

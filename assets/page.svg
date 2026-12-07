@@ -43,7 +43,7 @@
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1460" y="300" font-size="30">Your machine</text>
   <rect fill="#ffffff" stroke="#171717" stroke-width="2" x="1460" y="680" width="320" height="250" rx="12"/>
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#171717" x="1620" y="790" font-size="38" font-weight="700" text-anchor="middle">the driver</text>
-  <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#6b6b6b" x="1620" y="840" font-size="28" text-anchor="middle">runOnDevice()</text>
+  <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#6b6b6b" x="1620" y="840" font-size="28" text-anchor="middle">jar(context)</text>
 
   <!-- CDP -->
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="716" font-size="27" text-anchor="middle">calls them over</text>

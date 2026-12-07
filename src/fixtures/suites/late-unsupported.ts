@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
+import {runSteps} from '../../driver.ts'
 
 let startNextTest: () => void
 const nextTestStarted = new Promise<void>((resolve) => {
@@ -13,9 +13,7 @@ const callFinished = new Promise<void>((resolve) => {
 test.fails('Scenario: An unsupported case reached after the test timed out', async (context) => {
   await nextTestStarted
   try {
-    await runOnDevice(context, {
-      steps: [{type: 'compose', letters: '💥'}],
-    })
+    await runSteps(context, [{type: 'compose', letters: '💥', commit: 'space'}])
   } finally {
     finishCall()
   }

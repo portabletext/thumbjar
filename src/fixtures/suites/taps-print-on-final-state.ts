@@ -1,10 +1,11 @@
 import {beforeEach, expect, test, vi} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
-import type {RunOnDeviceOptions} from '../../steps.ts'
+import {runSteps} from '../../driver.ts'
+import type {Step} from '../../steps.ts'
 
-const enterAfterFoo: RunOnDeviceOptions = {
-  steps: [{type: 'page', action: 'load', args: 'foo'}, {type: 'enter'}],
-}
+const enterAfterFoo: Step[] = [
+  {type: 'page', name: 'load', args: 'foo'},
+  {type: 'enter'},
+]
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -12,7 +13,7 @@ beforeEach(() => {
 })
 
 test('Scenario: Ordinary failure', async (context) => {
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -20,7 +21,7 @@ test('Scenario: Ordinary failure', async (context) => {
 })
 
 test.fails('Scenario: Expected failure', async (context) => {
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -28,7 +29,7 @@ test.fails('Scenario: Expected failure', async (context) => {
 })
 
 test.fails('Scenario: Unexpected pass', async (context) => {
-  const running = runOnDevice(context, enterAfterFoo)
+  const running = runSteps(context, enterAfterFoo)
   await vi.runAllTimersAsync()
   const run = await running
 

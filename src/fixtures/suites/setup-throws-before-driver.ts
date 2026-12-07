@@ -1,5 +1,5 @@
 import {beforeEach, describe, test} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
+import {runSteps} from '../../driver.ts'
 
 describe('Setup that throws', () => {
   beforeEach(() => {
@@ -7,16 +7,12 @@ describe('Setup that throws', () => {
   })
 
   test.fails('Scenario: Typing after a setup that throws', async (context) => {
-    await runOnDevice(context, {
-      steps: [{type: 'enter'}],
-    })
+    await runSteps(context, [{type: 'enter'}])
   })
 })
 
 test.fails('Scenario: Same name', async (context) => {
-  await runOnDevice(context, {
-    steps: [{type: 'enter'}],
-  })
+  await runSteps(context, [{type: 'enter'}])
   throw new Error('the editor failed')
 })
 
@@ -26,8 +22,6 @@ describe('Same name group', () => {
   })
 
   test.fails('Scenario: Same name', async (context) => {
-    await runOnDevice(context, {
-      steps: [{type: 'enter'}],
-    })
+    await runSteps(context, [{type: 'enter'}])
   })
 })

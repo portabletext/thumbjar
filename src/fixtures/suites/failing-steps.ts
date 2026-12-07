@@ -1,13 +1,15 @@
 import {expect, test, vi} from 'vitest'
 import {PageExceptionError} from '../../device/cdp.ts'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
 
 test('Scenario: Backspace, Enter and Backspace fail before any input, then on Enter in the retry', async (context) => {
   vi.useFakeTimers()
   globalThis.attemptFaults = [{failingBoundary: 1}, {rejectedTap: 3}]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}, {type: 'enter'}, {type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'backspace'},
+    {type: 'enter'},
+    {type: 'backspace'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -33,9 +35,9 @@ test('Scenario: Backspace, Enter and Backspace fail before any input, then on En
 test('Scenario: Enter fails before the first step on both attempts', async (context) => {
   vi.useFakeTimers()
   globalThis.attemptFaults = [{failingBoundary: 1}, {failingBoundary: 1}]
-  const running = runOnDevice(context, {
-    steps: [{type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'enter'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -53,9 +55,10 @@ test('Scenario: Enter fails before the first step on both attempts', async (cont
 test('Scenario: The page throws after Backspace, ending the call without a retry', async (context) => {
   vi.useFakeTimers()
   globalThis.attemptFaults = [{failingBoundary: 2, boundaryError: 'page'}]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}, {type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'backspace'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -89,9 +92,10 @@ test('Scenario: A step error thrown again before the first step of the retry is 
     {failingLookup: true, error: tapFailed},
     {failingBoundary: 1, error: tapFailed},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}, {type: 'enter'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [
+    {type: 'backspace'},
+    {type: 'enter'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -113,9 +117,10 @@ test('Scenario: An error thrown by a step in two calls carries only the records 
       {failingBoundary: 1, error: tapFailed},
       {rejectedTap: 3, error: tapFailed},
     ]
-    const running = runOnDevice(context, {
-      steps: [{type: 'backspace'}, {type: 'enter'}],
-    }).catch((error: unknown) => error)
+    const running = runSteps(context, [
+      {type: 'backspace'},
+      {type: 'enter'},
+    ]).catch((error: unknown) => error)
     await vi.runAllTimersAsync()
     const error = await running
     expect((error as Error).cause).toBe(tapFailed)
@@ -141,9 +146,9 @@ test('Scenario: A frozen step error is the cause of the error with the records',
     {rejectedTap: 2, error: tapFailed},
     {rejectedTap: 2, error: tapFailed},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -168,9 +173,9 @@ test('Scenario: A step that throws a string fails with the string and the record
     {rejectedTap: 2, error: 'tap failed'},
     {rejectedTap: 2, error: 'tap failed'},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -200,9 +205,9 @@ test('Scenario: A step that throws a value whose `toString` throws fails with th
     {rejectedTap: 2, error: unprintable},
     {rejectedTap: 2, error: unprintable},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -236,9 +241,9 @@ test('Scenario: A step error whose `message` getter throws is the cause of the e
     {rejectedTap: 2, error: unprintable},
     {rejectedTap: 2, error: unprintable},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -274,9 +279,9 @@ test('Scenario: A step error whose `message` is an object whose `toString` throw
     {rejectedTap: 2, error: unprintable},
     {rejectedTap: 2, error: unprintable},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -304,9 +309,9 @@ test('Scenario: A step error whose `message` is a Symbol fails with its descript
     {rejectedTap: 2, error: symbolic},
     {rejectedTap: 2, error: symbolic},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -331,9 +336,9 @@ test('Scenario: A step that throws NaN fails with NaN and the records', async (c
     {rejectedTap: 2, error: Number.NaN},
     {rejectedTap: 2, error: Number.NaN},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -357,9 +362,7 @@ test('Scenario: A step that throws a revoked Proxy is retried as a driver fault'
   const {proxy, revoke} = Proxy.revocable({}, {})
   revoke()
   globalThis.attemptFaults = [{failingBoundary: 1, error: proxy}, {}]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  })
+  const running = runSteps(context, [{type: 'backspace'}])
   await vi.runAllTimersAsync()
   const run = await running
 
@@ -382,9 +385,9 @@ test('Scenario: A step that throws a revoked Proxy after input fails with the Pr
     {rejectedTap: 2, error: proxy},
     {rejectedTap: 2, error: proxy},
   ]
-  const running = runOnDevice(context, {
-    steps: [{type: 'backspace'}],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [{type: 'backspace'}]).catch(
+    (error: unknown) => error,
+  )
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -417,12 +420,9 @@ test('Scenario: An abort reason whose `toString` throws is the error of a call a
     {failingBoundary: 1},
     {failingBoundary: 1, abort: controller, error: reason},
   ]
-  const running = runOnDevice(
-    {...context, signal: controller.signal},
-    {
-      steps: [{type: 'backspace'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: controller.signal}, [
+    {type: 'backspace'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -445,12 +445,9 @@ test('Scenario: An abort reason whose `message` is a Symbol is the error of a ca
     {failingBoundary: 1},
     {failingBoundary: 1, abort: controller, error: reason},
   ]
-  const running = runOnDevice(
-    {...context, signal: controller.signal},
-    {
-      steps: [{type: 'backspace'}],
-    },
-  ).catch((error: unknown) => error)
+  const running = runSteps({...context, signal: controller.signal}, [
+    {type: 'backspace'},
+  ]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -476,9 +473,7 @@ test('Scenario: A step whose `toJSON` throws fails with the step error and the r
     {rejectedTap: 2, error: tapFailed},
     {rejectedTap: 2, error: tapFailed},
   ]
-  const running = runOnDevice(context, {
-    steps: [step],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [step]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -509,9 +504,7 @@ test('Scenario: The page throws after a step whose `toJSON` throws, ending the c
     {failingBoundary: 2, boundaryError: 'page'},
     {failingBoundary: 2, boundaryError: 'page'},
   ]
-  const running = runOnDevice(context, {
-    steps: [step],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [step]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 
@@ -544,9 +537,7 @@ test('Scenario: The page throws after a step whose `toJSON` throws only once, an
     },
   }
   globalThis.attemptFaults = [{failingBoundary: 2, boundaryError: 'page'}]
-  const running = runOnDevice(context, {
-    steps: [step],
-  }).catch((error: unknown) => error)
+  const running = runSteps(context, [step]).catch((error: unknown) => error)
   await vi.runAllTimersAsync()
   const error = await running
 

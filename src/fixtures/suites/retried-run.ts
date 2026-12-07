@@ -1,35 +1,28 @@
 import {expect, test} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runSteps} from '../../driver.ts'
+import {jar} from '../../jar.ts'
 import type {Step} from '../../steps.ts'
 
-test('Scenario: A call without the test context throws before its steps are checked', async () => {
-  await expect(
-    runOnDevice(undefined as never, {
-      steps: [{type: 'compose', letters: '💥'}],
-    }),
-  ).rejects.toThrow(
-    '`runOnDevice` takes the context Vitest passes to the test first: `runOnDevice(context, options)`',
+test('Scenario: A call without the test context throws before its steps are checked', () => {
+  expect(() =>
+    jar(undefined as never)
+      .thumb.keys('💥')
+      .run(),
+  ).toThrow(
+    '`jar` takes the context Vitest passes to the test: `test(name, async (context) => { await jar(context)…run() })`',
   )
 })
 
-test('Scenario: A call with its options first throws before its steps are checked', async () => {
-  const options = {
-    steps: [{type: 'compose', letters: '💥'}],
-  }
-  // The call before `runOnDevice` took the test context.
-  const call = runOnDevice as unknown as (
-    options: unknown,
-  ) => ReturnType<typeof runOnDevice>
+test('Scenario: A call with its steps in place of the context throws before its steps are checked', () => {
+  const steps = [{type: 'compose', letters: '💥', commit: 'space'}]
 
-  await expect(call(options)).rejects.toThrow(
-    '`runOnDevice` takes the context Vitest passes to the test first: `runOnDevice(context, options)`',
+  expect(() => jar(steps as never)).toThrow(
+    '`jar` takes the context Vitest passes to the test: `test(name, async (context) => { await jar(context)…run() })`',
   )
 })
 
 test('Scenario: Pressing Enter after a driver fault', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'enter'}],
-  })
+  const run = await runSteps(context, [{type: 'enter'}])
 
   expect({text: run.text, calls: globalThis.deviceCalls}).toEqual({
     text: 'foo\n',
@@ -38,24 +31,23 @@ test('Scenario: Pressing Enter after a driver fault', async (context) => {
 })
 
 test('Scenario: A candidate on the English keyboard is unsupported and never reaches the device', async (context) => {
-  await runOnDevice(context, {
-    steps: [
-      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
-      {type: 'enter'},
-    ],
-  })
+  await runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+    {type: 'enter'},
+  ])
 })
 
 test('Scenario: Letters without a key, after a step Gboard drives, are unsupported and never reach the device', async (context) => {
-  await runOnDevice(context, {
-    steps: [{type: 'enter'}, {type: 'compose', letters: '💥'}],
-  })
+  await runSteps(context, [
+    {type: 'enter'},
+    {type: 'compose', letters: '💥', commit: 'space'},
+  ])
 })
 
 test.fails('Scenario: An empty slot before a step Gboard drives is unsupported and never reaches the device', async (context) => {
   const steps = new Array<Step>(2)
   steps[1] = {type: 'enter'}
-  await runOnDevice(context, {steps})
+  await runSteps(context, steps)
 })
 
 test('Scenario: The device saw only the case Gboard can drive', () => {

@@ -79,7 +79,7 @@ Serves a directory over HTTP and logs one line per request. `--port` defaults to
 
 ## Artifacts
 
-Each `runOnDevice` call writes to a directory of its own under `{project root}/out`: `<project>/<test name>/<n>/`, where `<project>` is the Vitest project's name, `<test name>` is the test name in lowercase with dashes, and `<n>` counts the calls from 1. A leading `Scenario: ` is dropped. The files in it start with the test name, such as `ja/kyou-converts-to/1/kyou-converts-to.json`, so two projects, two tests of the same name, or two calls in one test never write to the same file. Retry artifacts add `-retry`.
+Each `jar(context).run()` writes to a directory of its own under `{project root}/out`: `<project>/<test name>/<n>/`, where `<project>` is the Vitest project's name, `<test name>` is the test name in lowercase with dashes, and `<n>` counts the runs from 1. A leading `Scenario: ` is dropped. The files in it start with the test name, such as `ja/kyou-converts-to/1/kyou-converts-to.json`, so two projects, two tests of the same name, or two runs in one test never write to the same file. Retry artifacts add `-retry`.
 
 Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run`, as the iOS tests use, keeps the directories an earlier run left and numbers its own calls after them. `verdict.json` lists the files of this run.
 
@@ -107,7 +107,7 @@ Start here after downloading the artifact. thumbjar's setup file writes `verdict
 
 Each test has the outcome the job summary counts it by and, for a test that did not pass, the `reason`. For `inconclusive`, `device offline` and `driver fault` it is the driver's own reason, or else the message of the error the test's last driver call threw. For a test that timed out before that call settled, that message is the test's timeout. It is never the test's own error, which can be an unrelated assertion after the test caught the call's error. For `failed` it is the page's exception or else the assertion's message. The entry also holds the first step of the last attempt that did not end `done`, the keys and events counted per step, and the files every driver call of the test wrote in this run.
 
-`artifacts` is read once the test file's tests have ended. A test cut off by its timeout lists only the files written before then. Files the driver's cleanup writes after that are missing, such as the iOS page source, screenshot and step JSON, though they are still in the call's directory. A test that did not run has no `outcome`. The `Verdict` type from `thumbjar` describes the shape.
+`artifacts` is read once the test file's tests have ended. A test cut off by its timeout lists only the files written before then. Files the driver's cleanup writes after that are missing, such as the iOS page source, screenshot and step JSON, though they are still in the run's directory. A test that did not run has no `outcome`.
 
 ```json
 {

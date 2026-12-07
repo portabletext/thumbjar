@@ -1,11 +1,11 @@
 import {expect, test, vi} from 'vitest'
-import {runOnDevice} from '../../driver.ts'
+import {runSteps} from '../../driver.ts'
 
 test.fails('Scenario: The editor throws while kyou is typed into an empty block', async (context) => {
   vi.useFakeTimers()
-  const typing = runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou'}],
-  })
+  const typing = runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: 'space'},
+  ])
   await Promise.allSettled([typing, vi.runAllTimersAsync()])
 
   expect((await typing).text).toEqual('kyou ')

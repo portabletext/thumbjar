@@ -1,7 +1,5 @@
 import {EventEmitter} from 'node:events'
-import {mkdtempSync, readFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {readFileSync} from 'node:fs'
 import {PassThrough} from 'node:stream'
 import {vi} from 'vitest'
 import {PageExceptionError} from '../../device/cdp.ts'
@@ -848,7 +846,3 @@ declare global {
   var gboardDevice: typeof device
 }
 globalThis.gboardDevice = device
-// A test that reads the artifacts names the directory in `THUMBJAR_FIXTURE_OUT_DIR`.
-process.env.THUMBJAR_OUT_DIR =
-  process.env.THUMBJAR_FIXTURE_OUT_DIR ??
-  mkdtempSync(join(tmpdir(), 'thumbjar-device-'))

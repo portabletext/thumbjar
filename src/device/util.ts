@@ -19,7 +19,7 @@ export function runAbortable<T>(
   return attemptSignal.run(signal, run)
 }
 
-// Where the `runOnDevice` call the current work belongs to records each artifact it wrote.
+// Where the `jar(context).run()` call the current work belongs to records each artifact it wrote.
 const artifactSink = new AsyncLocalStorage<(path: string) => void>()
 
 /** Run `run` so every artifact written in it, through `writeArtifact` or `recordArtifact`, is passed to `record`. */
@@ -311,7 +311,7 @@ export const PLAIN_INSPECTION: Inspection = {
   guard: (inspect) => inspect(),
 }
 
-/** Never throws in place of the value it reads, so `runOnDevice` keeps the thrown value and the abort reason. */
+/** Never throws in place of the value it reads, so `jar(context).run()` keeps the thrown value and the abort reason. */
 export const GUARDED_INSPECTION: Inspection = {
   describe: guardedErrorRepr,
   message: guardedErrorMessage,

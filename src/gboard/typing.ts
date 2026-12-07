@@ -91,7 +91,7 @@ export class MistapError extends Error {}
 export type StepTaps = {keys: string[]; events: PageEvent[]}
 
 /**
- * What one `runOnDevice` attempt shares with the call around it.
+ * What one `jar(context).run()` attempt shares with the call around it.
  */
 export type AttemptHooks = {
   /**
@@ -142,9 +142,7 @@ export async function runInChrome(
   let initialText: string | null = null
   try {
     const texts = keyMap
-      ? steps.flatMap((step) =>
-          step.type === 'compose' && step.text !== undefined ? [step.text] : [],
-        )
+      ? steps.flatMap((step) => (step.type === 'type' ? [step.text] : []))
       : []
     if (keyMap && texts.length) {
       refreshKeyMap(keyMap, out)
@@ -222,9 +220,7 @@ export async function runInChrome(
   )
   if (
     !steps.some(
-      (step) =>
-        step.type === 'page' ||
-        (keyMap && step.type === 'compose' && step.text !== undefined),
+      (step) => step.type === 'page' || (keyMap && step.type === 'type'),
     )
   ) {
     throwOnUnexpectedDigit(
@@ -232,7 +228,11 @@ export async function runInChrome(
       (initialText ?? '') +
         steps
           .map((step) =>
-            step.type === 'compose' ? (step.letters ?? step.text) : '',
+            step.type === 'compose'
+              ? step.letters
+              : step.type === 'type'
+                ? step.text
+                : '',
           )
           .join(''),
     )
@@ -485,7 +485,7 @@ async function runSteps(
       )
       last = await readBoundary()
       after = last.state
-      if (keyMap && step.type === 'compose' && step.letters !== undefined) {
+      if (keyMap && step.type === 'compose') {
         throwOnUnexpectedDigit(after.text, (beforeText ?? '') + step.letters)
       }
       result[`after${position}`] = after
@@ -605,12 +605,13 @@ async function runStep(
   }
   switch (step.type) {
     case 'page':
-      await evalOnField(pageAction(step.action, step.args ?? null), false)
+      await evalOnField(pageAction(step.name, step.args ?? null), false)
       return
     case 'compose':
+    case 'type':
       return compose(device, name, result, {
-        letters: step.letters ?? step.text,
-        literal: step.text !== undefined,
+        letters: step.type === 'compose' ? step.letters : step.text,
+        literal: step.type === 'type',
         keyMap,
         mappedTap: (key, typed) => {
           if (typed === undefined) {
@@ -619,7 +620,7 @@ async function runStep(
           }
           return tap(key.id === 'key_pos_space' ? 'Space' : typed, key.center)
         },
-        commit: step.commit ?? 'space',
+        commit: step.type === 'compose' ? step.commit : 'none',
         position,
         out,
         tap,
@@ -681,7 +682,7 @@ export async function dumpFailure(
 
 /**
  * Force-stop Chrome. It throws when the attempt is cancelled or an adb process outlived SIGKILL, and in a
- * `runOnDevice` call on adb's own error for a lost device, and logs any other failure.
+ * `jar(context).run()` call on adb's own error for a lost device, and logs any other failure.
  */
 export async function closeChrome(): Promise<void> {
   await adb(['shell', 'am', 'force-stop', CHROME], CHROME_ADB_SECONDS).catch(
@@ -697,12 +698,12 @@ export async function closeChrome(): Promise<void> {
 }
 
 /**
- * Stop Chrome for the retry of a `runOnDevice` call and wait for its old process to go: read its pid,
+ * Stop Chrome for the retry of a `jar(context).run()` call and wait for its old process to go: read its pid,
  * force-stop it and read the pid again until the old one is gone, reading no later than
  * `CHROME_ADB_SECONDS` after the force-stop. Returns the old pids, `[]` when no Chrome ran, for the retry's
  * `checkFreshChrome`. A force-stop that fails is only logged, since the reads after it decide whether
  * Chrome stopped, unless it failed on adb's own error for a lost device, which `closeChrome` throws in a
- * `runOnDevice` call before any later pid read, so the call never retries on a device adb lost. Throws `ChromeNotRestarted` when the old
+ * `jar(context).run()` call before any later pid read, so the call never retries on a device adb lost. Throws `ChromeNotRestarted` when the old
  * process outlives the reads or a pid cannot be read.
  */
 export async function stopChromeForRetry(): Promise<string[]> {

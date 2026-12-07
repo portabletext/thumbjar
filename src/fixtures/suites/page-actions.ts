@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {beforeEach, expect, test, vi} from 'vitest'
-import {driverRuns, runOnDevice, slug} from '../../driver.ts'
+import {beforeEach, expect, inject, test, vi} from 'vitest'
+import {driverRuns, runSteps, slug} from '../../driver.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -11,12 +11,10 @@ beforeEach(() => {
 test('Scenario: A page transport fault before input replays the whole case', async (context) => {
   globalThis.gboardDevice.pageState = 'B: foo|'
   globalThis.gboardDevice.pageActionErrors = [new Error('page socket lost')]
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'select', args: {offset: 0}},
-      {type: 'enter'},
-    ],
-  })
+  const running = runSteps(context, [
+    {type: 'page', name: 'select', args: {offset: 0}},
+    {type: 'enter'},
+  ])
   await vi.runAllTimersAsync()
   const run = await running
   expect(globalThis.gboardDevice.attempt).toEqual(2)
@@ -57,15 +55,13 @@ test('Scenario: A page transport fault in step five after input in step two is i
     undefined,
     new Error('page socket lost'),
   ]
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'select'},
-      {type: 'enter'},
-      {type: 'page', action: 'select'},
-      {type: 'page', action: 'select'},
-      {type: 'page', action: 'select'},
-    ],
-  }).catch(String)
+  const running = runSteps(context, [
+    {type: 'page', name: 'select'},
+    {type: 'enter'},
+    {type: 'page', name: 'select'},
+    {type: 'page', name: 'select'},
+    {type: 'page', name: 'select'},
+  ]).catch(String)
   await vi.runAllTimersAsync()
   expect(await running).toEqual(
     [
@@ -83,7 +79,7 @@ test('Scenario: A page transport fault in step five after input in step two is i
   const records = JSON.parse(
     readFileSync(
       join(
-        process.env.THUMBJAR_OUT_DIR!,
+        inject('thumbjarOutDir')!,
         'en',
         slug(context.task.name),
         '1',
@@ -106,12 +102,10 @@ test('Scenario: A page transport fault in step five after input in step two is i
 })
 
 test('Scenario: A page-owned load runs after the field has focus and the typing starts at the next step', async (context) => {
-  const running = runOnDevice(context, {
-    steps: [
-      {type: 'page', action: 'load', args: 'foo'},
-      {type: 'compose', letters: 'a', commit: 'none'},
-    ],
-  })
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+    {type: 'compose', letters: 'a', commit: 'none'},
+  ])
   await vi.runAllTimersAsync()
   const run = await running
   expect({
@@ -156,9 +150,7 @@ test('Scenario: A page-owned load runs after the field has focus and the typing 
 
 test('Scenario: A page case may contain digits absent from keyboard inputs', async (context) => {
   globalThis.gboardDevice.rewrittenText = '7'
-  const running = runOnDevice(context, {
-    steps: [{type: 'page', action: 'state', args: '7'}],
-  })
+  const running = runSteps(context, [{type: 'page', name: 'state', args: '7'}])
   await vi.runAllTimersAsync()
   const run = await running
   expect(run.text).toEqual('7')

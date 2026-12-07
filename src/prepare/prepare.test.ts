@@ -127,7 +127,6 @@ if(args==='shell pm list packages -d com.android.vending')console.log('package:c
   const pause = join(directory, 'pause.mjs')
   writeFileSync(pause, 'export const setTimeout=async()=>{}\n')
   const keys = [
-    'THUMBJAR_OUT_DIR',
     'THUMBJAR_KEYBOARD',
     'THUMBJAR_PAGE_URL',
     'THUMBJAR_PAGE_PORT',
@@ -159,7 +158,6 @@ registerHooks({resolve(specifier,context,next){if(specifier==='node:timers/promi
     ANDROID_SERIAL: 'foo',
     ANDROID_ADB_SERVER_HOST: '127.0.0.1',
     ANDROID_ADB_SERVER_PORT: '5037',
-    THUMBJAR_OUT_DIR: 'inherited-wrong',
     NODE_OPTIONS: `--import=${loader}`,
   }
   try {
@@ -184,7 +182,6 @@ registerHooks({resolve(specifier,context,next){if(specifier==='node:timers/promi
       args: ['check', out, 'http://localhost:1/editor.html'],
       cwd: directory,
       env: {
-        THUMBJAR_OUT_DIR: out,
         THUMBJAR_KEYBOARD: 'ja',
         THUMBJAR_PAGE_URL: 'http://localhost:1/editor.html',
         THUMBJAR_PAGE_PORT: '1',
@@ -1140,7 +1137,7 @@ registerHooks({load(url, context, nextLoad) {
             }
           : {}),
         THUMBJAR_KEYBOARD: options.keyboard,
-        THUMBJAR_OUT_DIR: 'out',
+        PREPARE_TEST_OUT: 'out',
         THUMBJAR_PAGE_URL: 'http://localhost:8765/editor.html',
         THUMBJAR_PAGE_PORT: '8765',
         THUMBJAR_BOOTED: '1793515010',
@@ -1234,7 +1231,7 @@ exit 0
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
         THUMBJAR_KEYBOARD: 'ja',
-        THUMBJAR_OUT_DIR: 'out',
+        PREPARE_TEST_OUT: 'out',
         THUMBJAR_PAGE_URL: 'http://localhost:8765/editor.html',
         THUMBJAR_PAGE_PORT: '8765',
         THUMBJAR_BOOTED: '1793515010',
@@ -1305,7 +1302,7 @@ function scriptFor(path: string, directory: string): string {
 import {prepare} from ${JSON.stringify(prepareScript)}
 process.exitCode = await prepare({
   keyboard: process.env.THUMBJAR_KEYBOARD,
-  out: process.env.THUMBJAR_OUT_DIR,
+  out: process.env.PREPARE_TEST_OUT,
   pageUrl: process.env.THUMBJAR_PAGE_URL,
   port: process.env.THUMBJAR_PAGE_PORT,
   booted: Number(process.env.THUMBJAR_BOOTED),
