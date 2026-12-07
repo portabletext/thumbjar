@@ -4,16 +4,16 @@ A thumbjar test has three parts: a page that calls `recordInput`, a device proje
 
 ## The device project
 
-`deviceProject` from `thumbjar/vitest` returns a Vitest project. Add it to `test.projects`.
+`jarProject` from `thumbjar/vitest` returns a Vitest project. Add it to `test.projects`.
 
 ```ts
-import {deviceProject} from 'thumbjar/vitest'
+import {jarProject} from 'thumbjar/vitest'
 import {defineConfig} from 'vitest/config'
 
 export default defineConfig({
   test: {
     projects: [
-      deviceProject({
+      jarProject({
         keyboard: 'ja',
         page: 'dist/editor.html',
         include: ['tests/ja.test.ts'],
@@ -27,9 +27,11 @@ export default defineConfig({
 - `page`: the built page file, relative to the config's root. Build it before you run.
 - `include`: the device test files. `thumbjar run` needs exactly one device project to include the file it runs.
 - `device`: `'android'` (default) or `'ios'`. `thumbjar run` only runs Android projects.
-- `setupFiles`: your own setup files, run after thumbjar's.
+- `name`: the project name. It defaults to the keyboard, prefixed `ios-` on iOS. Give two projects on the same keyboard their own names.
 
-The project sets `retry: 0`, runs one file at a time, and gives tests a 661-second timeout on Android. Don't add `retry`: a failed assertion is a result about the page. Artifacts go to `out/` under the project root.
+Add your own setup files with Vitest's `mergeConfig(jarProject({…}), {test: {setupFiles: ['tests/setup.ts']}})`. They run after thumbjar's.
+
+The project sets `retry: 0`, runs one file at a time, and gives tests a 661-second timeout on Android. Don't add `retry`: a failed assertion is a result about the page. Each driver call writes its artifacts to `out/<project name>/<test name>/<n>/` under the project root.
 
 ## The page
 

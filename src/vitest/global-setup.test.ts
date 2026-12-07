@@ -244,7 +244,7 @@ describe('the global setup', () => {
 
   test('throws when thumbjar metadata is missing', async () => {
     await expect(globalSetup({getProvidedContext: () => ({})})).rejects.toThrow(
-      'The global setup needs `thumbjar` in the provided context; define the project with `deviceProject`.',
+      'The global setup needs `thumbjar` in the provided context; define the project with `jarProject`.',
     )
   })
 

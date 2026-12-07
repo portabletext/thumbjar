@@ -1,9 +1,11 @@
+import {fileURLToPath} from 'node:url'
 import {describe, expect, test} from 'vitest'
-import {deviceProject} from './index.ts'
+import {mergeConfig} from 'vitest/config'
+import {jarProject} from './index.ts'
 
-describe(deviceProject.name, () => {
+describe(jarProject.name, () => {
   test('allows device hooks the same worst-case timeout as device tests', () => {
-    const project = deviceProject({
+    const project = jarProject({
       keyboard: 'en',
       page: 'editor.html',
       include: ['tests/*.test.ts'],
@@ -16,18 +18,27 @@ describe(deviceProject.name, () => {
 
   test('names the project after its keyboard', () => {
     expect(
-      deviceProject({keyboard: 'en', page: 'editor.html', include: []}).test
-        ?.name,
+      jarProject({keyboard: 'en', page: 'editor.html', include: []}).test?.name,
     ).toEqual('en')
     expect(
-      deviceProject({keyboard: 'ja', page: 'editor.html', include: []}).test
-        ?.name,
+      jarProject({keyboard: 'ja', page: 'editor.html', include: []}).test?.name,
     ).toEqual('ja')
+  })
+
+  test('adds the layout to the default name', () => {
+    expect(
+      jarProject({
+        keyboard: 'en',
+        layout: 'dvorak',
+        page: 'editor.html',
+        include: [],
+      }).test?.name,
+    ).toEqual('en-dvorak')
   })
 
   test('prefixes ios projects with ios-', () => {
     expect(
-      deviceProject({
+      jarProject({
         device: 'ios',
         keyboard: 'en',
         page: 'editor.html',
@@ -36,8 +47,64 @@ describe(deviceProject.name, () => {
     ).toEqual('ios-en')
   })
 
+  test('takes the project name from `name`', () => {
+    expect(
+      [
+        jarProject({
+          name: 'en-plain',
+          keyboard: 'en',
+          page: 'plain.html',
+          include: [],
+        }),
+        jarProject({
+          device: 'ios',
+          name: 'safari-en',
+          keyboard: 'en',
+          page: 'editor.html',
+          include: [],
+        }),
+      ].map((project) => project.test?.name),
+    ).toEqual(['en-plain', 'safari-en'])
+  })
+
+  test('takes layout on Android only', () => {
+    jarProject({
+      device: 'ios',
+      keyboard: 'en',
+      // @ts-expect-error `layout` is an Android option
+      layout: 'dvorak',
+      page: 'editor.html',
+      include: [],
+    })
+    jarProject({
+      device: 'android',
+      keyboard: 'en',
+      layout: 'dvorak',
+      page: 'editor.html',
+      include: [],
+    })
+  })
+
+  test('takes more setup files through mergeConfig, after its own', () => {
+    jarProject({
+      keyboard: 'en',
+      page: 'editor.html',
+      include: [],
+      // @ts-expect-error setup files are added with `mergeConfig`
+      setupFiles: ['tests/setup.ts'],
+    })
+    const project = mergeConfig(
+      jarProject({keyboard: 'en', page: 'editor.html', include: []}),
+      {test: {setupFiles: ['tests/setup.ts']}},
+    )
+    expect(project.test?.setupFiles).toEqual([
+      fileURLToPath(import.meta.resolve('thumbjar/vitest/setup')),
+      'tests/setup.ts',
+    ])
+  })
+
   test('provides thumbjar metadata', () => {
-    const project = deviceProject({
+    const project = jarProject({
       keyboard: 'ja',
       page: 'dist/index.html',
       include: [],

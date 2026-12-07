@@ -89,7 +89,7 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
     message: error.message,
     cause: String(error.cause),
     records: artifactRecords(
-      'en-after-a-step-fails-the-page-s-text-selection-and-focus-are-read-into-its-record-and-the-error-is-the-step-s',
+      'en/after-a-step-fails-the-page-s-text-selection-and-focus-are-read-into-its-record-and-the-error-is-the-step-s/1/after-a-step-fails-the-page-s-text-selection-and-focus-are-read-into-its-record-and-the-error-is-the-step-s',
     ),
   }).toEqual({
     message: [
@@ -158,14 +158,14 @@ test("Scenario: The page is read into the failed step's record after the attempt
   expect({
     message: error.message,
     records: artifactRecords(
-      'en-the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own',
+      'en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own',
     ),
   }).toEqual({
     message: [
-      'attempt en-the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
+      'attempt en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
       'Steps:',
       "  1. page: done, textAfter 'foo', keys none",
-      "  2. enter: failed (DeadlineError: attempt en-the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s), textAfter 'foo\\n', keys Enter",
+      "  2. enter: failed (DeadlineError: attempt en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s), textAfter 'foo\\n', keys Enter",
     ].join('\n'),
     records: [
       {
@@ -181,7 +181,7 @@ test("Scenario: The page is read into the failed step's record after the attempt
         type: 'enter',
         status: 'failed',
         reason:
-          'DeadlineError: attempt en-the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
+          'DeadlineError: attempt en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
         textAfter: 'foo\n',
         selectionAfter: {anchor: 4, focus: 4},
         focusedAfter: true,
@@ -209,7 +209,7 @@ test("Scenario: A read after the failed step that does not answer leaves its tex
     cause: String(error.cause),
     run: driverRuns.at(-1),
     records: artifactRecords(
-      'en-a-read-after-the-failed-step-that-does-not-answer-leaves-its-text-selection-and-focus-unread-and-the-error-is-the-step-s',
+      'en/a-read-after-the-failed-step-that-does-not-answer-leaves-its-text-selection-and-focus-unread-and-the-error-is-the-step-s/1/a-read-after-the-failed-step-that-does-not-answer-leaves-its-text-selection-and-focus-unread-and-the-error-is-the-step-s',
     ),
   }).toEqual({
     message: [
@@ -273,7 +273,7 @@ test("Scenario: A failed step read back before the test's deadline ends the call
     cause: String(error.cause),
     run: driverRuns.at(-1),
     records: artifactRecords(
-      'en-a-failed-step-read-back-before-the-test-s-deadline-ends-the-call-inconclusive',
+      'en/a-failed-step-read-back-before-the-test-s-deadline-ends-the-call-inconclusive/1/a-failed-step-read-back-before-the-test-s-deadline-ends-the-call-inconclusive',
     ),
   }).toEqual({
     cause: 'Error: injected tap 2 was rejected',
@@ -332,7 +332,7 @@ test("Scenario: A failed step whose read back is still running at the test's dea
     cause: String(error.cause),
     run: driverRuns.at(-1),
     records: artifactRecords(
-      'en-a-failed-step-whose-read-back-is-still-running-at-the-test-s-deadline-ends-the-call-inconclusive-and-the-read-is-stopped',
+      'en/a-failed-step-whose-read-back-is-still-running-at-the-test-s-deadline-ends-the-call-inconclusive-and-the-read-is-stopped/1/a-failed-step-whose-read-back-is-still-running-at-the-test-s-deadline-ends-the-call-inconclusive-and-the-read-is-stopped',
     ),
   }).toEqual({
     cause: 'Error: injected tap 2 was rejected',

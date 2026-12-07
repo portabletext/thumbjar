@@ -51,13 +51,13 @@ recordInput({field, getText: () => field.textContent})
 Add a device project to your Vitest config. This one types on Gboard in the Android emulator.
 
 ```ts
-import {deviceProject} from 'thumbjar/vitest'
+import {jarProject} from 'thumbjar/vitest'
 import {defineConfig} from 'vitest/config'
 
 export default defineConfig({
   test: {
     projects: [
-      deviceProject({
+      jarProject({
         keyboard: 'ja',
         page: 'dist/editor.html',
         include: ['tests/*.test.ts'],
@@ -70,7 +70,7 @@ export default defineConfig({
 To type on the iOS keyboard in the iOS Simulator, add a second project with `device: 'ios'` next to the Android one. It is named `ios-ja`. Each test file belongs to one device project, so iOS tests live in their own folder.
 
 ```ts
-deviceProject({
+jarProject({
   device: 'ios',
   keyboard: 'ja',
   page: 'dist/editor.html',
@@ -135,7 +135,7 @@ npx skills add portabletext/thumbjar
 ## Docs
 
 - [Setting up the page](docs/page.md): `recordInput`, the field and what gets recorded.
-- [Configuring Vitest](docs/vitest.md): `deviceProject`, global setup, the setup file and testing that a test fails.
+- [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file and testing that a test fails.
 - [Writing cases](docs/cases.md): `runOnDevice`, steps, `Run` and `StepRecord`, retries.
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
 - [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps, KVM, the pinned emulator, the retry, time budgets and flakes.

@@ -28,10 +28,10 @@ test.concurrent('Scenario: Pressing Backspace in a concurrent test', async (cont
 test('Scenario: Each call drove the device on its own, under its own test', () => {
   expect({calls: globalThis.deviceCalls, runs: driverRuns}).toEqual({
     calls: [
-      'start en-pressing-enter-in-a-concurrent-test',
-      'end en-pressing-enter-in-a-concurrent-test',
-      'start en-pressing-backspace-in-a-concurrent-test',
-      'end en-pressing-backspace-in-a-concurrent-test',
+      'start en/pressing-enter-in-a-concurrent-test/1/pressing-enter-in-a-concurrent-test',
+      'end en/pressing-enter-in-a-concurrent-test/1/pressing-enter-in-a-concurrent-test',
+      'start en/pressing-backspace-in-a-concurrent-test/1/pressing-backspace-in-a-concurrent-test',
+      'end en/pressing-backspace-in-a-concurrent-test/1/pressing-backspace-in-a-concurrent-test',
     ],
     runs: [
       {

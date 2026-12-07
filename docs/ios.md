@@ -1,15 +1,15 @@
 # iOS Simulator
 
-`deviceProject({device: 'ios'})` runs the same `runOnDevice` calls in Mobile Safari on the iOS Simulator. The page and `recordInput` need no changes.
+`jarProject({device: 'ios'})` runs the same `runOnDevice` calls in Mobile Safari on the iOS Simulator. The page and `recordInput` need no changes.
 
 ```ts
-import {deviceProject} from 'thumbjar/vitest'
+import {jarProject} from 'thumbjar/vitest'
 import {defineConfig} from 'vitest/config'
 
 export default defineConfig({
   test: {
     projects: [
-      deviceProject({
+      jarProject({
         device: 'ios',
         keyboard: 'ja',
         page: 'dist/editor.html',
@@ -62,4 +62,4 @@ Each call makes one attempt. There are no driver retries on iOS. The test timeou
 
 ## Artifacts
 
-Each call writes `<name>.json` with the options, step records and result, `<name>.xml` with the native view hierarchy and `<name>.png` with a screenshot, under the project's `outDir`.
+Each call writes `<test name>.json` with the options, step records and result, `<test name>.xml` with the native view hierarchy and `<test name>.png` with a screenshot, in its own directory under `out/<project name>/`, as on Android. See [running.md](running.md#artifacts).

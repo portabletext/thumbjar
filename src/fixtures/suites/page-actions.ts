@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {beforeEach, expect, test, vi} from 'vitest'
-import {driverRuns, runOnDevice} from '../../driver.ts'
+import {driverRuns, runOnDevice, slug} from '../../driver.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -84,10 +84,10 @@ test('Scenario: A page transport fault in step five after input in step two is i
     readFileSync(
       join(
         process.env.THUMBJAR_OUT_DIR!,
-        `en-${context.task.name
-          .replace(/^Scenario: /, '')
-          .replace(/[^a-zA-Z0-9._-]+/g, '-')
-          .toLowerCase()}.json`,
+        'en',
+        slug(context.task.name),
+        '1',
+        `${slug(context.task.name)}.json`,
       ),
       'utf8',
     ),

@@ -118,7 +118,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
       chmodSync(join(bin, 'adb'), 0o755)
       writeFileSync(
         join(directory, 'vitest.config.mjs'),
-        `export default {test:{projects:[${deviceProject('en', 'foo.test.ts', {page: 'index.html'})}]}}\n`,
+        `export default {test:{projects:[${jarProject('en', 'foo.test.ts', {page: 'index.html'})}]}}\n`,
       )
       writeFileSync(join(directory, 'foo.test.ts'), '')
       writeFileSync(join(directory, 'index.html'), '')
@@ -287,8 +287,8 @@ describe('thumbjar run', () => {
         config: vitestConfig([
           // Not a device project, though it includes every file.
           `{test:{name:'unit',include:['**/*.test.ts']}}`,
-          deviceProject('ja', 'tests/ja.test.ts'),
-          deviceProject('en', 'tests/en*.test.ts', {
+          jarProject('ja', 'tests/ja.test.ts'),
+          jarProject('en', 'tests/en*.test.ts', {
             page: 'dist/app/my page#1.html',
           }),
         ]),
@@ -324,7 +324,7 @@ describe('thumbjar run', () => {
       tests: 0,
       getState: 'device',
       config: vitestConfig([
-        deviceProject('en', '*.test.ts').replace(
+        jarProject('en', '*.test.ts').replace(
           '{test:{',
           `{root:fileURLToPath(new URL('android/tests/nested', import.meta.url)),test:{`,
         ),
@@ -356,7 +356,7 @@ test('${name}', () => appendFileSync(new URL('../../ran', import.meta.url), '${n
       tests: 0,
       getState: 'device',
       realVitest: true,
-      config: vitestConfig([deviceProject('en', 'tests/en*.ts')]),
+      config: vitestConfig([jarProject('en', 'tests/en*.ts')]),
       files: {
         'android/tests/en.test.ts': ran('en.test.ts'),
         'android/tests/en.test.ts.extra.test.ts': ran(
@@ -410,7 +410,7 @@ test('passes', () => {})
       tests: 0,
       getState: 'device',
       realVitest: true,
-      config: vitestConfig([deviceProject('en', 'tests/en.test.ts')]),
+      config: vitestConfig([jarProject('en', 'tests/en.test.ts')]),
       files: {
         'android/tests/en.test.ts': `import {expect, test} from 'vitest'
 test('fails', () => expect(1).toEqual(2))
@@ -443,18 +443,16 @@ test('fails', () => expect(1).toEqual(2))
       await failure(vitestConfig(), 'android/tests/missing.test.ts'),
       await failure(
         vitestConfig([
-          deviceProject('en', 'tests/*.test.ts'),
-          deviceProject('ja', 'tests/en.test.ts'),
+          jarProject('en', 'tests/*.test.ts'),
+          jarProject('ja', 'tests/en.test.ts'),
         ]),
       ),
       await failure(
-        vitestConfig([
-          deviceProject('en', 'tests/en.test.ts', {device: 'ios'}),
-        ]),
+        vitestConfig([jarProject('en', 'tests/en.test.ts', {device: 'ios'})]),
       ),
       await failure(
         vitestConfig([
-          deviceProject('en', 'tests/en.test.ts', {page: 'build/index.html'}),
+          jarProject('en', 'tests/en.test.ts', {page: 'build/index.html'}),
         ]),
       ),
     ]).toEqual(
@@ -506,7 +504,7 @@ test('fails', () => expect(1).toEqual(2))
       tests: 0,
       getState: 'device',
       config: `const cli = process.env.VITEST === 'true' && process.env.TEST === 'true' && process.env.NODE_ENV === 'test'
-${vitestConfig([deviceProject('en', 'tests/en.test.ts', {page: 'dist/development.html'}).replace('"dist/development.html"', "cli ? 'dist/index.html' : 'dist/development.html'")])}`,
+${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.html'}).replace('"dist/development.html"', "cli ? 'dist/index.html' : 'dist/development.html'")])}`,
     })
     expect({
       status: result.status,
@@ -2604,7 +2602,7 @@ describe('the test stage worker', () => {
 
   test('exits non-zero for a project the config does not have', () => {
     expect(
-      testStage(vitestConfig([deviceProject('en', 'tests/en.test.ts')]), 'ja'),
+      testStage(vitestConfig([jarProject('en', 'tests/en.test.ts')]), 'ja'),
     ).not.toEqual(0)
   })
 
@@ -2612,7 +2610,7 @@ describe('the test stage worker', () => {
     expect(
       testStage(
         vitestConfig([
-          deviceProject('en', 'tests/en.test.ts').replace(
+          jarProject('en', 'tests/en.test.ts').replace(
             "globalSetup:['../global-setup.mjs']",
             "globalSetup:['../missing-setup.mjs']",
           ),
@@ -2976,11 +2974,11 @@ const CLI_ENVIRONMENT = ['NODE_ENV', 'VITEST', 'TEST']
 
 /** A config whose plugin's `config` hook leaves `hanging`, then never settles and keeps its process alive. */
 const HANGING_CONFIG = `import {writeFileSync} from 'node:fs'
-export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[${deviceProject('en', 'tests/en.test.ts')}]}}
+export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[${jarProject('en', 'tests/en.test.ts')}]}}
 `
 
-/** A project as `deviceProject` returns it, here for files under `android/tests`, the Vitest root. */
-function deviceProject(
+/** A project as `jarProject` returns it, here for files under `android/tests`, the Vitest root. */
+function jarProject(
   keyboard: string,
   include: string,
   {device = 'android', page = 'dist/index.html'} = {},
@@ -2989,8 +2987,8 @@ function deviceProject(
 }
 
 const DEVICE_PROJECTS = [
-  deviceProject('en', 'tests/{en,empty}*.test.ts'),
-  deviceProject('ja', 'tests/ja.test.ts'),
+  jarProject('en', 'tests/{en,empty}*.test.ts'),
+  jarProject('ja', 'tests/ja.test.ts'),
 ]
 
 /**

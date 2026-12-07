@@ -5,7 +5,7 @@
 // classified mistap is a digit absent from the inputs in the typed text.
 
 import {mkdirSync} from 'node:fs'
-import {relative} from 'node:path'
+import {join, relative} from 'node:path'
 import {inject, type TestContext} from 'vitest'
 import {
   assertNoUnstoppedProcess,
@@ -88,7 +88,7 @@ function resolveRunOptions(options: RunOnDeviceOptions): ResolvedRunOptions {
   const thumbjar = inject('thumbjar')
   if (thumbjar === undefined) {
     throw new Error(
-      '`runOnDevice` needs `thumbjar` in the provided context; define the project with `deviceProject`.',
+      '`runOnDevice` needs `thumbjar` in the provided context; define the project with `jarProject`.',
     )
   }
   const projectPage = pageUrl(thumbjar.page, pagePort())
@@ -186,7 +186,7 @@ export type DriverRun = {
 
 /**
  * Every `runOnDevice` call in the current test file. `test.fails` counts any error, a timeout included, as
- * its expected failure, so the setup file `deviceProject` adds fails the file for a `test.fails` run that never completed,
+ * its expected failure, so the setup file `jarProject` adds fails the file for a `test.fails` run that never completed,
  * and counts each test by its last call in the job summary.
  */
 export const driverRuns: DriverRun[] = []
@@ -284,7 +284,7 @@ let previousRun: Promise<void> = Promise.resolve()
 /**
  * Open `url` in Chrome, which is stopped and started again for each test, picking the page by its exact
  * URL. Drive `steps` on Gboard and return a record of each and what the page holds after the last. With
- * `deviceProject({device: 'ios'})`, drive compose steps with lowercase letters and a Space commit or a
+ * `jarProject({device: 'ios'})`, drive compose steps with lowercase letters and a Space commit or a
  * required Japanese candidate in Mobile Safari through Appium, in one attempt.
  *
  * `context` is the context Vitest passes to the test that calls it. The skip, the timeout, the artifact
@@ -308,8 +308,8 @@ let previousRun: Promise<void> = Promise.resolve()
  * `driverRuns` record says `inconclusive` or `device-offline` and why. When a step of the last attempt
  * threw, the call rejects with a new `Error` whose message is the step's error message followed by a
  * line per step of that attempt: its position, type, status, reason and `textAfter`. Its `cause` is the
- * value the step threw. Any other failure rejects with its error unchanged. Artifacts go to
- * `<outDir>/<keyboard>-<test name>*`.
+ * value the step threw. Any other failure rejects with its error unchanged. Each call writes its artifacts
+ * to a directory of its own, `<outDir>/<project>/<test name>/<n>/`, numbered from 1.
  *
  * @example
  * ```ts
@@ -512,7 +512,12 @@ export async function runOnDevice(
 async function drive<T>(
   keyboard: ResolvedRunOptions['keyboard'],
   out: string,
-  test: {name: string; fails: boolean; signal: AbortSignal; task: object},
+  test: {
+    name: string
+    fails: boolean
+    signal: AbortSignal
+    task: TestContext['task']
+  },
   attempt: (run: DriverRun) => Attempt<T>,
 ): Promise<T> {
   const run: DriverRun = {
@@ -520,9 +525,8 @@ async function drive<T>(
     fails: test.fails,
     state: 'driving',
   }
-  const name = `${keyboard}-${slug(test.name)}`
   const details = track(run, test.task)
-  mkdirSync(out, {recursive: true})
+  const name = claimArtifactName(out, test.task, keyboard)
   // Chained before the first await, so a call made while another is waiting still waits for it. The
   // callback runs in the context that queued the call, a step's getter of a `runOnDevice` call for
   // instance, so it sets the call's own inspection and leaves any strict scope before it starts.
@@ -1187,6 +1191,39 @@ function isTestContext(value: unknown): value is TestContext {
       typeof (context.task as {name?: unknown}).name === 'string',
     false,
   )
+}
+
+/**
+ * Claim the directory of one call of `task`, `<project>/<test name>/<n>` under `out`, with `n` the first number
+ * from 1 that no call took yet, and answer the stem of the call's files in it, relative to `out`. The directory is
+ * made without `recursive`, so two calls never get the same one, also across test files and projects that write to
+ * the same `out` at once. A project without a name is named after `keyboard`. A slash or backslash in
+ * the name, or a name of dots only, becomes `-`.
+ */
+export function claimArtifactName(
+  out: string,
+  task: TestContext['task'],
+  keyboard: string,
+): string {
+  const test = slug(task.name) || 'test'
+  // One path segment, so a project name never reaches outside `out`.
+  const project = (task.file?.projectName || keyboard)
+    .replace(/[/\\]/g, '-')
+    .replace(/^\.+$/, '-')
+  const parent = join(project, test)
+  mkdirSync(join(out, parent), {recursive: true})
+  for (let number = 1; ; number++) {
+    const directory = join(parent, String(number))
+    try {
+      mkdirSync(join(out, directory))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
+        continue
+      }
+      throw error
+    }
+    return join(directory, test)
+  }
 }
 
 export function slug(testName: string): string {

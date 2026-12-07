@@ -1,10 +1,19 @@
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {spawn} from 'node:child_process'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import {tmpdir} from 'node:os'
-import {join} from 'node:path'
+import {isAbsolute, join, relative, sep} from 'node:path'
 import {fileURLToPath} from 'node:url'
-import {describe, expect, test, vi} from 'vitest'
+import {describe, expect, type TestContext, test, vi} from 'vitest'
+import {startVitest} from 'vitest/node'
 import packageJson from '../package.json' with {type: 'json'}
-import {runOnDevice, slug} from './driver.ts'
+import {claimArtifactName, runOnDevice, slug} from './driver.ts'
 import {
   fixtureJapaneseKeyMap,
   fixtureKeyMap,
@@ -1553,7 +1562,10 @@ describe('the job summary', () => {
               {keys: 0, events: 0},
               {keys: 1, events: 0},
             ],
-            artifacts: ['en-passed-keyboard.xml', 'en-passed.json'],
+            artifacts: [
+              'en/passed/1/passed-keyboard.xml',
+              'en/passed/1/passed.json',
+            ],
           },
           {
             project: '',
@@ -1566,7 +1578,10 @@ describe('the job summary', () => {
               {keys: 0, events: 0},
               {keys: 1, events: 0},
             ],
-            artifacts: ['en-failed-keyboard.xml', 'en-failed.json'],
+            artifacts: [
+              'en/failed/1/failed-keyboard.xml',
+              'en/failed/1/failed.json',
+            ],
           },
           {
             project: '',
@@ -1579,8 +1594,8 @@ describe('the job summary', () => {
               {keys: 1, events: 0},
             ],
             artifacts: [
-              'en-expected-failure-keyboard.xml',
-              'en-expected-failure.json',
+              'en/expected-failure/1/expected-failure-keyboard.xml',
+              'en/expected-failure/1/expected-failure.json',
             ],
           },
           {
@@ -1605,9 +1620,9 @@ describe('the job summary', () => {
               {keys: 1, events: 0},
             ],
             artifacts: [
-              'en-inconclusive-after-input-fail.xml',
-              'en-inconclusive-after-input-keyboard.xml',
-              'en-inconclusive-after-input.json',
+              'en/inconclusive-after-input/1/inconclusive-after-input-fail.xml',
+              'en/inconclusive-after-input/1/inconclusive-after-input-keyboard.xml',
+              'en/inconclusive-after-input/1/inconclusive-after-input.json',
             ],
           },
           {
@@ -1618,7 +1633,7 @@ describe('the job summary', () => {
             outcome: 'device offline',
             reason:
               'adb lost the device, so it was not retried: adb shell dumpsys input_method exited with 1: error: device offline',
-            artifacts: ['en-device-offline-fail.xml'],
+            artifacts: ['en/device-offline/1/device-offline-fail.xml'],
           },
           {
             project: '',
@@ -1628,10 +1643,10 @@ describe('the job summary', () => {
             outcome: 'driver fault',
             reason: 'read 1 of the page failed',
             artifacts: [
-              'en-driver-fault-fail.xml',
-              'en-driver-fault-keyboard.xml',
-              'en-driver-fault-retry-fail.xml',
-              'en-driver-fault-retry-keyboard.xml',
+              'en/driver-fault/1/driver-fault-fail.xml',
+              'en/driver-fault/1/driver-fault-keyboard.xml',
+              'en/driver-fault/1/driver-fault-retry-fail.xml',
+              'en/driver-fault/1/driver-fault-retry-keyboard.xml',
             ],
           },
           {
@@ -1644,8 +1659,8 @@ describe('the job summary', () => {
             reason:
               'the restart before the retry did not show a fresh Chrome: adb timed out during the Chrome restart: adb shell pidof com.android.chrome ran past 5s before the restart, old pid unread, new pid unread',
             artifacts: [
-              'en-inconclusive-while-the-device-answered-fail.xml',
-              'en-inconclusive-while-the-device-answered-keyboard.xml',
+              'en/inconclusive-while-the-device-answered/1/inconclusive-while-the-device-answered-fail.xml',
+              'en/inconclusive-while-the-device-answered/1/inconclusive-while-the-device-answered-keyboard.xml',
             ],
           },
           {
@@ -1658,8 +1673,8 @@ describe('the job summary', () => {
             reason:
               'the restart before the retry did not show a fresh Chrome: adb timed out during the Chrome restart: adb shell pidof com.android.chrome ran past 5s before the restart, old pid unread, new pid unread',
             artifacts: [
-              'en-inconclusive-while-the-device-was-not-checked-fail.xml',
-              'en-inconclusive-while-the-device-was-not-checked-keyboard.xml',
+              'en/inconclusive-while-the-device-was-not-checked/1/inconclusive-while-the-device-was-not-checked-fail.xml',
+              'en/inconclusive-while-the-device-was-not-checked/1/inconclusive-while-the-device-was-not-checked-keyboard.xml',
             ],
           },
           {
@@ -1681,11 +1696,12 @@ describe('the job summary', () => {
               {keys: 1, events: 0},
             ],
             artifacts: [
-              'en-passed-on-its-last-call-after-a-driver-fault-fail.xml',
-              'en-passed-on-its-last-call-after-a-driver-fault-keyboard.xml',
-              'en-passed-on-its-last-call-after-a-driver-fault-retry-fail.xml',
-              'en-passed-on-its-last-call-after-a-driver-fault-retry-keyboard.xml',
-              'en-passed-on-its-last-call-after-a-driver-fault.json',
+              'en/passed-on-its-last-call-after-a-driver-fault/1/passed-on-its-last-call-after-a-driver-fault-fail.xml',
+              'en/passed-on-its-last-call-after-a-driver-fault/1/passed-on-its-last-call-after-a-driver-fault-keyboard.xml',
+              'en/passed-on-its-last-call-after-a-driver-fault/1/passed-on-its-last-call-after-a-driver-fault-retry-fail.xml',
+              'en/passed-on-its-last-call-after-a-driver-fault/1/passed-on-its-last-call-after-a-driver-fault-retry-keyboard.xml',
+              'en/passed-on-its-last-call-after-a-driver-fault/2/passed-on-its-last-call-after-a-driver-fault-keyboard.xml',
+              'en/passed-on-its-last-call-after-a-driver-fault/2/passed-on-its-last-call-after-a-driver-fault.json',
             ],
           },
           // The two tests named "Scenario: Passed in a group" share their artifacts' names, and each lists
@@ -1701,8 +1717,8 @@ describe('the job summary', () => {
               {keys: 1, events: 0},
             ],
             artifacts: [
-              'en-passed-in-a-group-keyboard.xml',
-              'en-passed-in-a-group.json',
+              'en/passed-in-a-group/1/passed-in-a-group-keyboard.xml',
+              'en/passed-in-a-group/1/passed-in-a-group.json',
             ],
           },
           {
@@ -1716,8 +1732,8 @@ describe('the job summary', () => {
               {keys: 1, events: 0},
             ],
             artifacts: [
-              'en-expected-failure-in-a-group-keyboard.xml',
-              'en-expected-failure-in-a-group.json',
+              'en/expected-failure-in-a-group/1/expected-failure-in-a-group-keyboard.xml',
+              'en/expected-failure-in-a-group/1/expected-failure-in-a-group.json',
             ],
           },
           {
@@ -1742,9 +1758,9 @@ describe('the job summary', () => {
               {keys: 1, events: 0},
             ],
             artifacts: [
-              'en-passed-in-a-group-fail.xml',
-              'en-passed-in-a-group-keyboard.xml',
-              'en-passed-in-a-group.json',
+              'en/passed-in-a-group/2/passed-in-a-group-fail.xml',
+              'en/passed-in-a-group/2/passed-in-a-group-keyboard.xml',
+              'en/passed-in-a-group/2/passed-in-a-group.json',
             ],
           },
           {
@@ -2172,7 +2188,99 @@ test('page actions share whole-case retry and input boundaries', async () => {
   })
 })
 
-test('artifact names are prefixed with the keyboard and slugified test name', () => {
+test('keeps the directory of a call inside out, whatever the project or test is named', () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-claim-'))
+  const claim = (projectName: string, testName = 'Scenario: Typing') =>
+    claimArtifactName(
+      out,
+      {name: testName, file: {projectName}} as TestContext['task'],
+      'en',
+    )
+  const claims = [
+    [claim('ja'), 'ja/typing/1/typing'],
+    [claim('../escape'), '..-escape/typing/1/typing'],
+    [claim('a/b'), 'a-b/typing/1/typing'],
+    [claim('a\\b'), 'a-b/typing/2/typing'],
+    [claim('/abs/project'), '-abs-project/typing/1/typing'],
+    [claim('..'), '-/typing/1/typing'],
+    [claim('.'), '-/typing/2/typing'],
+    [claim('...'), '-/typing/3/typing'],
+    [claim('ja', 'Scenario: ?!.../\\'), 'ja/test/1/test'],
+  ] as const
+  expect(claims.map(([claimed]) => claimed)).toEqual(
+    claims.map(([, expected]) => expected),
+  )
+  for (const [claimed] of claims) {
+    const directory = relative(out, join(out, claimed, '..'))
+    expect(isAbsolute(directory)).toBe(false)
+    expect(directory.split(sep)).not.toContain('..')
+    expect(existsSync(join(out, directory))).toBe(true)
+  }
+})
+
+test('gives each of several processes that claim at once a directory of its own', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-claim-'))
+  const go = join(out, 'go')
+  const processes = 8
+  const callsEach = 25
+  // Each process waits for `go`, so all of them claim in the same parent at the same time.
+  const script = `
+    import {existsSync} from 'node:fs'
+    const {claimArtifactName} = await import(${JSON.stringify(join(root, 'src/driver.ts'))})
+    const [out, go, calls] = process.argv.slice(1)
+    process.stdout.write('ready\\n')
+    while (!existsSync(go)) {}
+    const task = {name: 'Scenario: Typing', file: {projectName: 'en'}}
+    const names = []
+    for (let call = 0; call < Number(calls); call++) {
+      names.push(claimArtifactName(out, task, 'en'))
+    }
+    process.stdout.write(JSON.stringify(names))
+  `
+  const children = Array.from({length: processes}, () =>
+    spawn(
+      process.execPath,
+      ['--input-type=module', '-e', script, out, go, String(callsEach)],
+      {stdio: ['ignore', 'pipe', 'inherit']},
+    ),
+  )
+  const outputs = children.map(
+    (child) =>
+      new Promise<string>((resolve, reject) => {
+        let output = ''
+        child.stdout.setEncoding('utf8')
+        child.stdout.on('data', (chunk: string) => {
+          output += chunk
+        })
+        child.on('error', reject)
+        child.on('exit', (code) =>
+          code === 0
+            ? resolve(output)
+            : reject(new Error(`claiming process exited with ${code}`)),
+        )
+      }),
+  )
+  await Promise.all(
+    children.map(
+      (child) =>
+        new Promise<void>((resolve) => {
+          child.stdout.once('data', () => resolve())
+        }),
+    ),
+  )
+  writeFileSync(go, '')
+  const names = (await Promise.all(outputs)).flatMap(
+    (output) => JSON.parse(output.replace(/^ready\n/, '')) as string[],
+  )
+  expect(names.toSorted()).toEqual(
+    Array.from(
+      {length: processes * callsEach},
+      (_, index) => `en/typing/${index + 1}/typing`,
+    ).toSorted(),
+  )
+}, 30_000)
+
+test('artifact names are the test name in lowercase with dashes', () => {
   expect(slug('Scenario: Two calls')).toEqual('two-calls')
   expect(slug('Scenario: Pressing Enter while kyou is composing')).toEqual(
     'pressing-enter-while-kyou-is-composing',
@@ -2180,11 +2288,70 @@ test('artifact names are prefixed with the keyboard and slugified test name', ()
 })
 
 describe('verdict.json', () => {
+  test('keeps the files of each project and each call of a test apart', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
+    const exitCode = process.exitCode
+    // Two projects run the same test file, so their tests have the same names.
+    const project = (name: string) => ({
+      test: {
+        name,
+        root,
+        include: ['src/fixtures/suites/verdict-calls.ts'],
+        setupFiles: [
+          'src/fixtures/suites/gboard-device.ts',
+          'src/vitest/setup.ts',
+        ],
+        testTimeout: 15_000,
+        provide: EN_CONTEXT,
+      },
+    })
+    const vitest = await startVitest('test', [], {
+      root,
+      config: false,
+      watch: false,
+      reporters: [],
+      maxWorkers: 1,
+      projects: [project('en-editor'), project('en-plain')],
+    })
+    try {
+      await vitest.close()
+    } finally {
+      vi.unstubAllEnvs()
+      process.exitCode = exitCode
+    }
+
+    const tests = (
+      JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')) as {
+        tests: Array<{project: string; name: string; artifacts: string[]}>
+      }
+    ).tests
+      .filter(({name}) => name === 'Scenario: Two calls')
+      .map(({project, artifacts}) => ({
+        project,
+        artifacts,
+        written: artifacts.every((artifact) => existsSync(join(out, artifact))),
+      }))
+      .sort((a, b) => a.project.localeCompare(b.project))
+    expect(tests).toEqual(
+      ['en-editor', 'en-plain'].map((project) => ({
+        project,
+        artifacts: [
+          `${project}/two-calls/1/two-calls-keyboard.xml`,
+          `${project}/two-calls/1/two-calls.json`,
+          `${project}/two-calls/2/two-calls-keyboard.xml`,
+          `${project}/two-calls/2/two-calls.json`,
+        ],
+        written: true,
+      })),
+    )
+  }, 60_000)
+
   test("lists the files every call of a test wrote in this run, and quotes the driver's reason for an outcome the driver decided", async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
-    // An earlier run's files, which no call of this run writes. The second test's files also start with
-    // the first test's artifact name, and are not the first test's either.
-    writeFileSync(join(out, 'en-two-calls-fail.xml'), '')
+    // An earlier run's call of the first test, whose directory no call of this run writes into.
+    mkdirSync(join(out, 'en/two-calls/1'), {recursive: true})
+    writeFileSync(join(out, 'en/two-calls/1/two-calls-fail.xml'), '')
     vi.stubEnv('THUMBJAR_FIXTURE_OUT_DIR', out)
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
@@ -2226,7 +2393,12 @@ describe('verdict.json', () => {
             {keys: 0, events: 0},
             {keys: 1, events: 0},
           ],
-          artifacts: ['en-two-calls-keyboard.xml', 'en-two-calls.json'],
+          artifacts: [
+            'en/two-calls/2/two-calls-keyboard.xml',
+            'en/two-calls/2/two-calls.json',
+            'en/two-calls/3/two-calls-keyboard.xml',
+            'en/two-calls/3/two-calls.json',
+          ],
         },
         {
           project: '',
@@ -2239,9 +2411,9 @@ describe('verdict.json', () => {
             'adb lost the device, so it was not retried: adb shell am force-stop com.android.chrome exited with 1: error: device offline',
           taps: [{keys: 1, events: 1}],
           artifacts: [
-            'en-two-calls-retry-fail.xml',
-            'en-two-calls-retry-keyboard.xml',
-            'en-two-calls-retry.json',
+            'en/two-calls-retry/1/two-calls-retry-fail.xml',
+            'en/two-calls-retry/1/two-calls-retry-keyboard.xml',
+            'en/two-calls-retry/1/two-calls-retry.json',
           ],
         },
         {
@@ -2253,10 +2425,10 @@ describe('verdict.json', () => {
           // The fault the call threw, not the assertion the test failed on after it caught it.
           reason: 'read 1 of the page failed',
           artifacts: [
-            'en-caught-driver-fault-fail.xml',
-            'en-caught-driver-fault-keyboard.xml',
-            'en-caught-driver-fault-retry-fail.xml',
-            'en-caught-driver-fault-retry-keyboard.xml',
+            'en/caught-driver-fault/1/caught-driver-fault-fail.xml',
+            'en/caught-driver-fault/1/caught-driver-fault-keyboard.xml',
+            'en/caught-driver-fault/1/caught-driver-fault-retry-fail.xml',
+            'en/caught-driver-fault/1/caught-driver-fault-retry-keyboard.xml',
           ],
         },
       ],
@@ -2306,7 +2478,12 @@ describe('verdict.json', () => {
             {keys: 0, events: 0},
             {keys: 1, events: 0},
           ],
-          artifacts: ['ja-two-calls-keyboard.xml', 'ja-two-calls.json'],
+          artifacts: [
+            'ja/two-calls/1/two-calls-keyboard.xml',
+            'ja/two-calls/1/two-calls.json',
+            'ja/two-calls/2/two-calls-keyboard.xml',
+            'ja/two-calls/2/two-calls.json',
+          ],
         },
         {
           project: '',
@@ -2318,9 +2495,9 @@ describe('verdict.json', () => {
             'adb lost the device, so it was not retried: adb shell am force-stop com.android.chrome exited with 1: error: device offline',
           taps: [{keys: 1, events: 1}],
           artifacts: [
-            'ja-two-calls-retry-fail.xml',
-            'ja-two-calls-retry-keyboard.xml',
-            'ja-two-calls-retry.json',
+            'ja/two-calls-retry/1/two-calls-retry-fail.xml',
+            'ja/two-calls-retry/1/two-calls-retry-keyboard.xml',
+            'ja/two-calls-retry/1/two-calls-retry.json',
           ],
         },
         {
@@ -2331,10 +2508,10 @@ describe('verdict.json', () => {
           outcome: 'driver fault',
           reason: 'read 1 of the page failed',
           artifacts: [
-            'ja-caught-driver-fault-fail.xml',
-            'ja-caught-driver-fault-keyboard.xml',
-            'ja-caught-driver-fault-retry-fail.xml',
-            'ja-caught-driver-fault-retry-keyboard.xml',
+            'ja/caught-driver-fault/1/caught-driver-fault-fail.xml',
+            'ja/caught-driver-fault/1/caught-driver-fault-keyboard.xml',
+            'ja/caught-driver-fault/1/caught-driver-fault-retry-fail.xml',
+            'ja/caught-driver-fault/1/caught-driver-fault-retry-keyboard.xml',
           ],
         },
       ],

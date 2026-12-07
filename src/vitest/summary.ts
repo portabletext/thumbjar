@@ -1,4 +1,4 @@
-// A device test file's lines in the job summary, which the setup file `deviceProject` adds writes to
+// A device test file's lines in the job summary, which the setup file `jarProject` adds writes to
 // its `summaryFile`, or `GITHUB_STEP_SUMMARY`, after the file's tests.
 
 import {stripVTControlCharacters} from 'node:util'
