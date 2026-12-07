@@ -5,10 +5,11 @@ import {Device} from '../../device/u2.ts'
 import {driverRuns, runSteps} from '../../driver.ts'
 import {androidKeyboardWalk} from '../../gboard/key-map.ts'
 import {readKeyMap, writeKeyMap} from '../../key-map.ts'
+import {composes} from '../../keyboard.ts'
 
 beforeEach(() => {
   gboardDevice.reset()
-  gboardDevice.keyboard = inject('thumbjar')?.keyboard ?? 'en'
+  gboardDevice.keyboard = inject('thumbjar')?.keyboard ?? 'en-US'
   gboardDevice.recordEvents = true
   const map = inject('thumbjarKeys')
   if (map?.cacheFile && map.keyboard === gboardDevice.keyboard) {
@@ -31,9 +32,9 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
     const artifact = readKeyMap(
       join(inject('thumbjarOutDir')!, 'thumbjar-keys.json'),
     )
-    expect([artifact?.keyboard, artifact?.layout]).toEqual(['en', 'qwerty'])
+    expect([artifact?.keyboard, artifact?.layout]).toEqual(['en-US', 'default'])
   })
-} else if (inject('thumbjar')?.keyboard === 'ja') {
+} else if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
   test('discovery reset uses Gboard switches instead of Android Back', async () => {
     gboardDevice.layout = 'richSymbols'
     const device = await Device.connect()

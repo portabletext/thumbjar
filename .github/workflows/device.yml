@@ -4,7 +4,7 @@ name: Device tests
 # shows it both passes a correct page and catches a page with a planted input bug. Each job runs thumbjar from this
 # checkout as plain steps, as docs/ci.md shows: `thumbjar setup --with-kvm`, then `thumbjar run` for that row's test file
 # in the device project of `e2e/vitest.config.ts` that includes it, then the upload of `e2e/out/`. `thumbjar run` boots
-# a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard's Japanese setup or dictionary
+# a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard setup or dictionary
 # load. Not a required check.
 
 on:
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   android:
-    name: Android (${{ matrix.lang }})
+    name: Android (${{ matrix.keyboard }})
     runs-on: ubuntu-latest
     # The step caps, 128 + 200 + 5, plus 21 for checkout, Node, the install and the build.
     timeout-minutes: 354
@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lang: [ja, en]
+        keyboard: [ja-JP, en-US, ru-RU]
 
     steps:
       - uses: actions/checkout@v7
@@ -62,7 +62,7 @@ jobs:
       - name: Run on emulator
         timeout-minutes: 200
         working-directory: e2e
-        run: npx --no thumbjar run tests/${{ matrix.lang }}.test.ts
+        run: npx --no thumbjar run tests/${{ matrix.keyboard }}.test.ts
 
       # Whatever the run ended with, so a failure's diagnostics are there to read.
       - name: Upload the diagnostics
@@ -70,5 +70,5 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-android-${{ matrix.lang }}-${{ github.run_attempt }}
+          name: thumbjar-android-${{ matrix.keyboard }}-${{ github.run_attempt }}
           path: e2e/out/

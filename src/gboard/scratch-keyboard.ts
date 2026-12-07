@@ -21,7 +21,7 @@ import {
   dismissAnr,
   ensureLanguage,
   gboardKeys,
-  gboardNodes,
+  gboardNodesAfterLanguageBanner,
   isJapanese,
   languageKey,
   openKeyboard,
@@ -59,21 +59,27 @@ export function openScratchKeyboard(
  * Open `pageUrl` in Chrome, raise Gboard on its field and switch it to Japanese, for the dictionary reload
  * after Gboard was force-stopped. The URL carries its own `thumbjar` search parameter, as the check's does.
  */
-export function raiseJapaneseKeyboard(
+export async function raiseJapaneseKeyboard(
   pageUrl: string,
   connect: () => Promise<Device>,
   out: string,
 ): Promise<Device> {
-  return openKeyboard(
+  const device = await openKeyboard(
     'dictionary-reload',
     {
       url: purposePageUrl(pageUrl, 'dictionary-reload'),
-      keyboard: 'ja',
       out,
     },
     connect,
     {},
   )
+  try {
+    await scratchKeyboard(device, out).switchToJapanese()
+    return device
+  } catch (error) {
+    await device.close()
+    throw error
+  }
 }
 
 const GBOARD_IME = `${GBOARD}/com.android.inputmethod.latin.LatinIME`
@@ -100,11 +106,13 @@ export async function selectGboard(): Promise<void> {
 
 /** The `ScratchKeyboard` over `device`, the capture in `out` and the page's `window.__thumbjar`. */
 export function scratchKeyboard(device: Device, out: string): ScratchKeyboard {
+  const keyboardNodes = () => gboardNodesAfterLanguageBanner(device, NAME, out)
   return {
-    isJapanese: async () => isJapanese((await gboardKeys(device)).keys()),
+    isJapanese: async () =>
+      isJapanese((await keyboardNodes()).map(({label}) => label)),
     leaveJapanese: async () => {
       await dismissAnr(device)
-      const nodes = await gboardNodes(device)
+      const nodes = await keyboardNodes()
       const key = languageKey(nodes)
       if (key === undefined) {
         throw new Error(
@@ -124,7 +132,40 @@ export function scratchKeyboard(device: Device, out: string): ScratchKeyboard {
     },
     switchToJapanese: async () => {
       await dismissAnr(device)
-      await ensureLanguage(device, 'ja', NAME, out)
+      const nodes = await keyboardNodes()
+      if (!isJapanese(nodes.map(({label}) => label))) {
+        const key = languageKey(nodes)
+        if (key !== undefined) {
+          await device.click(...key.center)
+        } else {
+          const space = roleKey(nodes, 'space')?.center
+          if (space === undefined) {
+            throw new Error(
+              'No Gboard language key or Space on the dictionary scratch keyboard.',
+            )
+          }
+          await device.swipe(
+            space[0] - 150,
+            space[1],
+            space[0] + 150,
+            space[1],
+            0.3,
+          )
+        }
+        let japanese = false
+        for (let check = 0; check < 10 && !japanese; check++) {
+          japanese = isJapanese((await gboardKeys(device)).keys())
+          if (!japanese) {
+            await sleep(0.5)
+          }
+        }
+        if (!japanese) {
+          throw new Error(
+            'Gboard did not switch to Japanese after a tap on its language key or a swipe on Space',
+          )
+        }
+      }
+      await ensureLanguage(device, {keyboard: 'ja-JP', name: NAME, out})
     },
     markCapture: async () => {
       const marker = `thumbjar-prep-switch-${randomUUID()}`

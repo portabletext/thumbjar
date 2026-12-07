@@ -310,7 +310,7 @@ test('Scenario: A key tap the device never answers counts as sent input, so the 
     ),
   }).toEqual({
     cause:
-      'DeadlineError: attempt en/a-key-tap-the-device-never-answers-counts-as-sent-input-so-the-attempt-timing-out-is-never-retried/1/a-key-tap-the-device-never-answers-counts-as-sent-input-so-the-attempt-timing-out-is-never-retried timed out after 180s',
+      'DeadlineError: attempt en-US/a-key-tap-the-device-never-answers-counts-as-sent-input-so-the-attempt-timing-out-is-never-retried/1/a-key-tap-the-device-never-answers-counts-as-sent-input-so-the-attempt-timing-out-is-never-retried timed out after 180s',
     run: {
       test: 'Scenario: A key tap the device never answers counts as sent input, so the attempt timing out is never retried',
       fails: false,
@@ -828,7 +828,7 @@ test("Scenario: A step whose adb call adb's CLI lost the device on fails with th
       readFileSync(
         join(
           inject('thumbjarOutDir')!,
-          'en/a-step-whose-adb-call-adb-s-cli-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it/1/a-step-whose-adb-call-adb-s-cli-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it.json',
+          'en-US/a-step-whose-adb-call-adb-s-cli-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it/1/a-step-whose-adb-call-adb-s-cli-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it.json',
         ),
         'utf8',
       ),
@@ -871,7 +871,7 @@ test("Scenario: A step whose adb call the adb server's `FAIL` lost the device on
       readFileSync(
         join(
           inject('thumbjarOutDir')!,
-          'en/a-step-whose-adb-call-the-adb-server-s-fail-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it/1/a-step-whose-adb-call-the-adb-server-s-fail-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it.json',
+          'en-US/a-step-whose-adb-call-the-adb-server-s-fail-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it/1/a-step-whose-adb-call-the-adb-server-s-fail-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it.json',
         ),
         'utf8',
       ),

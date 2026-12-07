@@ -23,7 +23,7 @@
   <rect x="50" y="40" width="1820" height="1010" fill="#fafafa"/>
 
   <text x="100" y="132" font-size="62" font-weight="700" letter-spacing="-1.5">What one command does.</text>
-  <text class="mono muted" x="100" y="196" font-size="36">npx thumbjar run tests/ja.test.ts</text>
+  <text class="mono muted" x="100" y="196" font-size="36">npx thumbjar run tests/ja-JP.test.ts</text>
 
   <rect class="panel" x="100" y="246" width="1720" height="620" rx="16"/>
 

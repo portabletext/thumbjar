@@ -14,20 +14,20 @@ export default defineConfig({
   test: {
     projects: [
       jarProject({
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         page: 'dist/editor.html',
-        include: ['tests/ja.test.ts'],
+        include: ['tests/ja-JP.test.ts'],
       }),
     ],
   },
 })
 ```
 
-- `keyboard`: `'ja'` (Gboard's Japanese QWERTY layout) or `'en'`.
+- `keyboard`: a regional BCP-47 tag such as `ja-JP`, `en-US` or `ru-RU`. Set `layout` to a layout name shown in Gboard settings if needed. Japanese uses the romaji QWERTY layout, and other Japanese layouts are not supported.
 - `page`: the built page file, relative to the config's root. Build it before you run.
 - `include`: the device test files. `thumbjar run` needs exactly one device project to include the file it runs.
 - `device`: `'android'` (default) or `'ios'`. `thumbjar run` only runs Android projects.
-- `name`: the project name. It defaults to the keyboard, prefixed `ios-` on iOS. Give two projects on the same keyboard their own names.
+- `name`: the project name. The default is the keyboard tag, such as `en-US`. On Android, a layout name adds a suffix, as in `en-US-Dvorak`. Japanese Android projects use the keyboard tag alone. On iOS, the default has an `ios-` prefix, as in `ios-ja-JP`.
 
 Add your own setup files with Vitest's `mergeConfig(jarProject({…}), {test: {setupFiles: ['tests/setup.ts']}})`. They run after thumbjar's.
 

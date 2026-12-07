@@ -73,4 +73,4 @@ Gboard's language download may need a proxy for QUIC on macOS.
 
 ## Keyboards
 
-The `keyboard` in `jarProject` is `'ja'` for Gboard's Japanese QWERTY layout or `'en'` for English. `thumbjar run` adds the Japanese layout for you.
+Set `keyboard` in `jarProject` to a regional tag such as `ja-JP` or `en-US`. `thumbjar run` enables the Gboard language for you.

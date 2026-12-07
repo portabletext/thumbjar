@@ -32,7 +32,7 @@ const EN_CONTEXT = {
   thumbjar: {
     version: 2,
     device: 'android',
-    keyboard: 'en',
+    keyboard: 'en-US',
     page: 'editor.html',
   },
   thumbjarOutDir: mkdtempSync(join(tmpdir(), 'thumbjar-jar-')),
@@ -167,7 +167,7 @@ describe(jar.name, () => {
         {
           name: 'Scenario: A chain built after a skipped step check',
           state: 'skipped',
-          note: "Gboard cannot drive step 1 (compose): committing with a candidate needs keyboard 'ja', Gboard's English layout shows no conversion candidates",
+          note: "Gboard cannot drive step 1 (compose): committing with a candidate needs a Japanese keyboard such as 'ja-JP'",
         },
         {name: 'Scenario: The errors of the chains', state: 'passed'},
       ],

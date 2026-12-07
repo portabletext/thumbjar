@@ -63,7 +63,7 @@ describe('the worst case of a call', () => {
 describe(prepWorstSeconds.name, () => {
   test('gives English the 600 seconds of its stages, Play Store block and warm-up, 1252 seconds with the kill-after', () => {
     expect({
-      prep: prepWorstSeconds('en'),
+      prep: prepWorstSeconds('en-US'),
       parts: {
         stages: PREP_STAGES_SECONDS,
         warmup: ENGLISH_WARMUP_SECONDS + ENGLISH_WARMUP_KILL_SECONDS,
@@ -78,7 +78,7 @@ describe(prepWorstSeconds.name, () => {
 
   test('adds the boot capture and the Japanese dictionary wait and check for Japanese, whose 600 seconds of stages also cover the load window from boot, 1919 seconds with the kill-after', () => {
     expect({
-      prep: prepWorstSeconds('ja'),
+      prep: prepWorstSeconds('ja-JP'),
       parts: {
         stages: PREP_STAGES_SECONDS,
         bootCapture: CAPTURE_SEED_SECONDS + KILL_GRACE_SECONDS,
@@ -106,7 +106,10 @@ describe(prepWorstSeconds.name, () => {
 
   test('runs Japanese prep for 1892 seconds after its 17-second boot capture and English prep for 1242, each with its kill-after, and each new stage under the caps the prep sums', () => {
     expect({
-      deadlines: [prepDeadlines.prep.ja, prepDeadlines.prep.en],
+      deadlines: [
+        prepDeadlines.prep.composing,
+        prepDeadlines.prep.nonComposing,
+      ],
       prep: [prepDeadlines.prep.killAfter],
       bootCapture: [
         prepDeadlines.bootCapture.killAfter,
@@ -146,9 +149,9 @@ describe(prepWorstSeconds.name, () => {
 describe(runAttemptWorstSeconds.name, () => {
   test('adds the boot, the config read with the collection of the tests, the prep, the test file, the device check, the diagnostics and the close, each with its time to stop', () => {
     expect({
-      en1: runAttemptWorstSeconds('en', 1),
-      ja5: runAttemptWorstSeconds('ja', 5),
-      en7: runAttemptWorstSeconds('en', 7),
+      en1: runAttemptWorstSeconds('en-US', 1),
+      ja5: runAttemptWorstSeconds('ja-JP', 5),
+      en7: runAttemptWorstSeconds('en-US', 7),
     }).toEqual({en1: 2622, ja5: 5933, en7: 6588})
   })
 })
@@ -170,7 +173,7 @@ test("counts thumbjar run's own boot and close of the emulator, where the emulat
 
 test('adds one test timeout per test, and nothing else that depends on the count', () => {
   expect(
-    runAttemptWorstSeconds('en', 9) - runAttemptWorstSeconds('en', 8),
+    runAttemptWorstSeconds('en-US', 9) - runAttemptWorstSeconds('en-US', 8),
   ).toEqual(DEVICE_TEST_TIMEOUT_SECONDS)
 })
 
@@ -188,7 +191,7 @@ describe('the run step timeout', () => {
     // Each file's tests as `thumbjar run` counts them, by collecting them with Vitest, so a test added to either
     // file counts here too.
     const e2e = fileURLToPath(new URL('../../e2e', import.meta.url))
-    const collected = (keyboard: 'ja' | 'en') => {
+    const collected = (keyboard: string) => {
       const stdout = execFileSync(
         process.execPath,
         [
@@ -211,11 +214,11 @@ describe('the run step timeout', () => {
       expect(found.keyboard).toEqual(keyboard)
       return found.tests
     }
-    const tests = {ja: collected('ja'), en: collected('en')}
-    expect({
-      ja: runAttemptWorstSeconds('ja', tests.ja) <= RUN_DEADLINE_SECONDS,
-      en: runAttemptWorstSeconds('en', tests.en) <= RUN_DEADLINE_SECONDS,
-    }).toEqual({ja: true, en: true})
+    for (const keyboard of ['ja-JP', 'en-US', 'ru-RU']) {
+      expect(
+        runAttemptWorstSeconds(keyboard, collected(keyboard)),
+      ).toBeLessThanOrEqual(RUN_DEADLINE_SECONDS)
+    }
   }, 30_000)
 
   test('is the one fixed value in the workflow and the CI guide, and fits the job under GitHub’s 360-minute limit', () => {
@@ -243,4 +246,9 @@ describe('the run step timeout', () => {
       guideJob: true,
     })
   })
+})
+
+test('uses the Japanese budget by language and the non-composing budget for Russian', () => {
+  expect(prepWorstSeconds('ja-Jpan-JP')).toBe(prepWorstSeconds('ja-JP'))
+  expect(prepWorstSeconds('ru-RU')).toBe(prepWorstSeconds('en-US'))
 })

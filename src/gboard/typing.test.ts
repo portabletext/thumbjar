@@ -1,5 +1,5 @@
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, readFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {JSDOM} from 'jsdom'
@@ -21,11 +21,13 @@ import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {packageKeys, packageNodes} from './hierarchy.ts'
 import {
   FIELD_BOUNDARY,
+  ensureLanguage,
   graphemeOffset,
   isJapanese,
   keyboardState,
   languageKey,
   openInChrome,
+  openKeyboard,
   roleKey,
   runInChrome,
   type AttemptHooks,
@@ -54,6 +56,9 @@ const fake = vi.hoisted(() => ({
 vi.mock(import('../device/adb.ts'), async (importOriginal) => ({
   ...(await importOriginal()),
   adb: vi.fn((args: string[]) => {
+    if (args.includes('input_method')) {
+      return Promise.resolve(inputMethodDump())
+    }
     if (args[1]?.startsWith('am start')) {
       fake.opens += 1
       fake.timeline.push('open')
@@ -94,6 +99,10 @@ beforeEach(() => {
   fake.pageModule = undefined
   fake.evaluating = () => {}
   vi.unstubAllGlobals()
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-typing-'))
+  onTestFinished(() => rmSync(out, {recursive: true, force: true}))
+  options.out = out
+  writePreparedLayout(out, 'en-US')
 })
 
 describe(unexpectedDigit.name, () => {
@@ -131,6 +140,123 @@ describe(isJapanese.name, () => {
   })
 })
 
+describe('regional keyboard validation', () => {
+  test.each([
+    ['en', 'Keyboard "en" needs a region. Use en-US.'],
+    ['en_US', 'Keyboard "en_US" must be a valid BCP-47 tag with a region.'],
+  ])(
+    'openKeyboard rejects %s before contacting the device',
+    async (keyboard, message) => {
+      const connect = vi.fn(() => Promise.reject(new Error('device contacted')))
+      await expect(
+        openKeyboard(
+          'validation',
+          {url: 'http://localhost:3000', keyboard, out: 'out'},
+          connect,
+          {},
+        ),
+      ).rejects.toThrow(message)
+      expect(adb).not.toHaveBeenCalled()
+      expect(connect).not.toHaveBeenCalled()
+    },
+  )
+
+  test.each([
+    ['en', 'Keyboard "en" needs a region. Use en-US.'],
+    ['en_US', 'Keyboard "en_US" must be a valid BCP-47 tag with a region.'],
+  ])(
+    'ensureLanguage rejects %s before inspecting Gboard',
+    async (keyboard, message) => {
+      const dumpHierarchy = vi.fn(() =>
+        Promise.reject(new Error('device inspected')),
+      )
+      await expect(
+        ensureLanguage({dumpHierarchy} as unknown as Device, {
+          keyboard,
+          name: 'validation',
+          out: 'out',
+        }),
+      ).rejects.toThrow(message)
+      expect(dumpHierarchy).not.toHaveBeenCalled()
+      expect(adb).not.toHaveBeenCalled()
+    },
+  )
+})
+
+test.each([
+  {selected: '1', tag: 'ru-RU'},
+  {selected: '2', tag: 'en-US'},
+])(
+  'checks a single enabled subtype with selected hash $selected without tapping',
+  async ({selected, tag}) => {
+    writePreparedLayout(options.out, 'ru-RU')
+    const dump = readFileSync(
+      new URL('../fixtures/probe-ru-letters.xml', import.meta.url),
+      'utf8',
+    ).replaceAll('android:id/input_method_nav_ime_switcher', 'hidden')
+    const dumpHierarchy = vi.fn(() => {
+      if (selected === '1') {
+        expect(adb).toHaveBeenCalledWith(['shell', 'dumpsys', 'input_method'])
+      }
+      return Promise.resolve(dump)
+    })
+    const click = vi.fn()
+    const swipe = vi.fn()
+    const inputMethod = ['shell', 'dumpsys', 'input_method']
+    await vi.mocked(adb).withImplementation(
+      (args) =>
+        Promise.resolve(
+          args.includes('enabled_input_methods')
+            ? 'com.google.android.inputmethod.latin/.LatinIME;1'
+            : `mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@${selected}\nmSubtypeLanguageTag=${tag} mSubtypeHashCode=${selected}`,
+        ),
+      async () => {
+        const result = ensureLanguage(
+          {dumpHierarchy, click, swipe} as unknown as Device,
+          {keyboard: 'ru-RU', name: 'check', out: options.out},
+        )
+        if (selected === '1') {
+          expect((await result).has('Й')).toBe(true)
+        } else {
+          await expect(result).rejects.toThrow(
+            "Setup did not leave the emulator on the project's language: wanted ru-RU (1), selected en-US (2).",
+          )
+          expect(dumpHierarchy).not.toHaveBeenCalled()
+        }
+        expect(adb).toHaveBeenCalledExactlyOnceWith(inputMethod)
+      },
+    )
+    expect(click).not.toHaveBeenCalled()
+    expect(swipe).not.toHaveBeenCalled()
+  },
+)
+
+test('closes the new language banner on the selected subtype', async () => {
+  writePreparedLayout(options.out, 'ja-JP')
+  gboard.dump = readFileSync(
+    new URL('../fixtures/ja-banner.xml', import.meta.url),
+    'utf8',
+  )
+  gboard.tap = () => {
+    gboard.dump = readFileSync(
+      new URL('../fixtures/ja-keyboard.xml', import.meta.url),
+      'utf8',
+    )
+  }
+  vi.mocked(adb).mockResolvedValueOnce(
+    'mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@1\nmSubtypeLanguageTag=ja-JP mSubtypeHashCode=1',
+  )
+  const keys = await ensureLanguage(await connectGboard(), {
+    keyboard: 'ja-JP',
+    name: 'banner',
+    out: options.out,
+  })
+  expect(keys.has('k')).toBe(true)
+  expect(fake.timeline.filter((line) => line.startsWith('tap '))).toHaveLength(
+    1,
+  )
+})
+
 describe(keyboardState.name, () => {
   test('the recorded dumps read as the English layout, the banner, the English layout and Japanese QWERTY', () => {
     expect(
@@ -142,6 +268,20 @@ describe(keyboardState.name, () => {
         'no-gboard.xml',
       ].map((fixture) => keyboardState(fixtureNodes(fixture))),
     ).toEqual(['other', 'banner', 'other', 'japanese-qwerty', 'partial'])
+  })
+
+  test('a recorded symbol page with a Greek grid letter is partial', () => {
+    expect(keyboardState(fixtureNodes('probe-en-more-symbols.xml'))).toBe(
+      'partial',
+    )
+  })
+
+  test('a Russian letter page is whole and a redraw missing a grid letter is partial', () => {
+    const nodes = fixtureNodes('probe-ru-letters.xml')
+    expect(keyboardState(nodes)).toBe('other')
+    expect(keyboardState(nodes.filter(({id}) => id !== 'key_pos_0_2'))).toBe(
+      'partial',
+    )
   })
 
   test('a Japanese dump taken mid-redraw, with its space key and hints but without every letter, is partial', () => {
@@ -1057,10 +1197,11 @@ describe(runInChrome.name, () => {
   beforeEach(() => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
     runOptions.out = out
+    writePreparedLayout(out, 'en-US')
     // Gboard shows once the field is tapped.
     vi.mocked(adb).mockImplementation((args) =>
       args.includes('input_method')
-        ? Promise.resolve('mInputShown=true')
+        ? Promise.resolve(inputMethodDump())
         : adbImplementation(args),
     )
     fake.foreground = 'com.android.chrome'
@@ -1220,13 +1361,14 @@ describe(runInChrome.name, () => {
   })
 
   test('Backspace taps the Japanese delete key once per time and records the selection in grapheme clusters', async () => {
+    writePreparedLayout(runOptions.out, 'ja-JP')
     fake.opened = () => loadGboardTextareaPage('👍🏽foo', 'ja-keyboard.xml')
 
     const run = await runInChrome(
       'backspace',
       {
         ...runOptions,
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         steps: [{type: 'backspace'}, {type: 'backspace', times: 2}],
       },
       connectGboard,
@@ -1379,10 +1521,10 @@ describe(runInChrome.name, () => {
   test("`letters: 'k'` taps the K key whether Gboard labels it with a capital or not", async () => {
     const taps: Record<string, string[]> = {}
     for (const [layout, keyboard, fixture, editDump] of [
-      ['en capitals', 'en', 'en-keyboard.xml', undefined],
+      ['en capitals', 'en-US', 'en-keyboard.xml', undefined],
       [
         'en lowercase',
-        'en',
+        'en-US',
         'en-keyboard.xml',
         (xml: string) =>
           xml.replace(
@@ -1391,10 +1533,11 @@ describe(runInChrome.name, () => {
               `content-desc="${letter.toLowerCase()}"`,
           ),
       ],
-      ['ja lowercase', 'ja', 'ja-keyboard.xml', undefined],
+      ['ja lowercase', 'ja-JP', 'ja-keyboard.xml', undefined],
     ] as const) {
       fake.timeline = []
       fake.opened = () => loadGboardTextareaPage('foo', fixture, editDump)
+      writePreparedLayout(runOptions.out, keyboard)
       await runInChrome(
         layout,
         {
@@ -2076,7 +2219,7 @@ describe(runInChrome.name, () => {
 
 const options: ResolvedRunOptions = {
   url: 'https://example.test/textarea.html',
-  keyboard: 'en',
+  keyboard: 'en-US',
   steps: [],
   out: 'out',
 }
@@ -2159,7 +2302,7 @@ function loadNamedTextareaPage(): void {
 
 const runOptions: Omit<ResolvedRunOptions, 'steps'> = {
   url: 'https://example.test/textarea.html',
-  keyboard: 'en',
+  keyboard: 'en-US',
   out: 'out',
 }
 
@@ -2255,10 +2398,11 @@ function useGboardTextarea(getState?: () => unknown): void {
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
   options.out = out
   runOptions.out = out
+  writePreparedLayout(out, 'en-US')
   const adbImplementation = vi.mocked(adb).getMockImplementation()!
   vi.mocked(adb).mockImplementation((args) =>
     args.includes('input_method')
-      ? Promise.resolve('mInputShown=true')
+      ? Promise.resolve(inputMethodDump())
       : adbImplementation(args),
   )
   onTestFinished(() => {
@@ -2303,6 +2447,23 @@ const gboard = {
   inputFromPage: (_data: string) => {},
   /** Connect the `loadGboardTextareaPage` page to the jar. */
   connect: () => {},
+}
+
+function writePreparedLayout(out: string, keyboard: string) {
+  writeFileSync(
+    join(out, 'gboard-layout.json'),
+    JSON.stringify({keyboard, hash: '1'}),
+  )
+}
+
+function inputMethodDump(): string {
+  const japanese = isJapanese(
+    packageKeys(gboard.dump, 'com.google.android.inputmethod.latin').keys(),
+  )
+  const tag = japanese ? 'ja-JP' : 'en-US'
+  return `mInputShown=true
+mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@1
+mSubtypeLanguageTag=${tag} mSubtypeHashCode=1`
 }
 
 function connectGboard() {

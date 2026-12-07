@@ -17,6 +17,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test, vi} from 'vitest'
 import * as processes from '../process.ts'
+import {retryAfter} from '../run/retry.ts'
 import * as prepareModule from './prepare.ts'
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -95,7 +96,7 @@ test('prepares with no timeout, setsid or pnpm on PATH', async () => {
     )
     expect(
       prepareWithProcesses({
-        keyboard: 'en',
+        keyboard: 'en-US',
         playStore: 'disabled',
         portable: true,
       }).status,
@@ -167,7 +168,7 @@ registerHooks({resolve(specifier,context,next){if(specifier==='node:timers/promi
         fileURLToPath(new URL('../bin.ts', import.meta.url)),
         'prepare',
         '--keyboard',
-        'ja',
+        'ja-JP',
         '--page-url',
         'http://localhost:1/editor.html',
         '--out-dir',
@@ -182,7 +183,7 @@ registerHooks({resolve(specifier,context,next){if(specifier==='node:timers/promi
       args: ['check', out, 'http://localhost:1/editor.html'],
       cwd: directory,
       env: {
-        THUMBJAR_KEYBOARD: 'ja',
+        THUMBJAR_KEYBOARD: 'ja-JP',
         THUMBJAR_PAGE_URL: 'http://localhost:1/editor.html',
         THUMBJAR_PAGE_PORT: '1',
         THUMBJAR_BOOTED: '1793515010',
@@ -229,9 +230,32 @@ test('keeps the prep deadline status when its stage needs SIGKILL', () => {
 }, 15_000)
 
 describe('prepare.sh', () => {
+  test('retries an English Gboard setup failure on a reachable device', async () => {
+    const result = await prepare({
+      keyboard: 'en-US',
+      playStore: 'disabled',
+      setup: 'exits 3',
+    })
+    const failure = result.phases.at(-1)
+    expect({
+      status: result.status,
+      failure,
+      retry: retryAfter(
+        `BOOTED at 1793515010\n${failure}\nCHECKED device at 1793515011\n`,
+      ),
+    }).toEqual({
+      status: 1,
+      failure: 'PREP FAILED: Gboard setup, see gboard-setup.log',
+      retry: {
+        retry: true,
+        line: 'GBOARD_SETUP_RETRY: Gboard keyboard setup failed, retrying once on a fresh emulator',
+      },
+    })
+  })
+
   test('fails English prep when the warm-up fails instead of starting tests', async () => {
     const result = await prepare({
-      keyboard: 'en',
+      keyboard: 'en-US',
       playStore: 'disabled',
       warmup: 'fails',
     })
@@ -243,6 +267,8 @@ describe('prepare.sh', () => {
       'diagnose start',
       'chrome flags',
       'soft keyboard',
+      'Gboard setup',
+      'Gboard setup rc=0',
       'logcat',
       'http ok',
       'english warm-up',
@@ -261,6 +287,7 @@ describe('prepare.sh', () => {
         'adb shell pm list packages -d com.android.vending',
         ...SETTLE_AND_DIAGNOSE,
         ...DEVICE_SETTINGS,
+        'node setup-ja.js out',
         ...SERVE,
         'node warmup.js out http://localhost:8765/editor.html',
       ],
@@ -271,6 +298,8 @@ describe('prepare.sh', () => {
         'diagnose start',
         'chrome flags',
         'soft keyboard',
+        'Gboard setup',
+        'Gboard setup rc=0',
         'logcat',
         'http ok',
         'english warm-up',
@@ -281,7 +310,7 @@ describe('prepare.sh', () => {
 
   test('waits for the device to finish booting before it changes any setting, saying so while it waits', async () => {
     const result = await prepare({
-      keyboard: 'en',
+      keyboard: 'en-US',
       playStore: 'disabled',
       boot: 'after 3 reads',
     })
@@ -310,7 +339,7 @@ describe('prepare.sh', () => {
     prepareModule.prepDeadlines.boot.seconds = 0
     try {
       const result = await prepare({
-        keyboard: 'en',
+        keyboard: 'en-US',
         playStore: 'disabled',
         boot: 'never',
       })
@@ -334,7 +363,7 @@ describe('prepare.sh', () => {
     prepareModule.prepDeadlines.boot.seconds = 0
     try {
       const result = await prepare({
-        keyboard: 'en',
+        keyboard: 'en-US',
         playStore: 'disabled',
         boot: 'hangs',
       })
@@ -355,7 +384,7 @@ describe('prepare.sh', () => {
 
   test('waits for a Japanese device to finish booting before the boot capture reads or changes anything on it', async () => {
     const result = await prepare({
-      keyboard: 'ja',
+      keyboard: 'ja-JP',
       playStore: 'disabled',
       boot: 'after 3 reads',
     })
@@ -391,6 +420,7 @@ describe('prepare.sh', () => {
         'adb shell pm list packages -d com.android.vending',
         ...SETTLE_AND_DIAGNOSE,
         ...DEVICE_SETTINGS,
+        'node setup-ja.js out',
         ...SERVE,
         'node warmup.js out http://localhost:8765/editor.html',
       ],
@@ -401,6 +431,8 @@ describe('prepare.sh', () => {
         'diagnose start',
         'chrome flags',
         'soft keyboard',
+        'Gboard setup',
+        'Gboard setup rc=0',
         'logcat',
         'http ok',
         'english warm-up',
@@ -410,7 +442,9 @@ describe('prepare.sh', () => {
   })
 
   test('goes on with the prep when the disable never answers, with one line saying so', () => {
-    expect(prepareWithProcesses({keyboard: 'en', playStore: 'hung'})).toEqual({
+    expect(
+      prepareWithProcesses({keyboard: 'en-US', playStore: 'hung'}),
+    ).toEqual({
       status: 0,
       calls: [
         'adb shell getprop sys.boot_completed',
@@ -419,6 +453,7 @@ describe('prepare.sh', () => {
         'adb shell pm list packages -d com.android.vending',
         ...SETTLE_AND_DIAGNOSE,
         ...DEVICE_SETTINGS,
+        'node setup-ja.js out',
         ...SERVE,
         'node warmup.js out http://localhost:8765/editor.html',
       ],
@@ -429,6 +464,8 @@ describe('prepare.sh', () => {
         'diagnose start',
         'chrome flags',
         'soft keyboard',
+        'Gboard setup',
+        'Gboard setup rc=0',
         'logcat',
         'http ok',
         'english warm-up',
@@ -440,7 +477,7 @@ describe('prepare.sh', () => {
   test('reads no deadline from the environment, so an inherited THUMBJAR_PREP_DEADLINE leaves the prep as it is', async () => {
     expect(
       await prepare({
-        keyboard: 'en',
+        keyboard: 'en-US',
         playStore: 'disabled',
         env: {THUMBJAR_PREP_DEADLINE: 'not-a-duration'},
       }),
@@ -453,6 +490,7 @@ describe('prepare.sh', () => {
         'adb shell pm list packages -d com.android.vending',
         ...SETTLE_AND_DIAGNOSE,
         ...DEVICE_SETTINGS,
+        'node setup-ja.js out',
         ...SERVE,
         'node warmup.js out http://localhost:8765/editor.html',
       ],
@@ -463,6 +501,8 @@ describe('prepare.sh', () => {
         'diagnose start',
         'chrome flags',
         'soft keyboard',
+        'Gboard setup',
+        'Gboard setup rc=0',
         'logcat',
         'http ok',
         'english warm-up',
@@ -472,7 +512,7 @@ describe('prepare.sh', () => {
   })
 
   test('captures the boot before anything else, then waits for the Japanese dictionary from when the emulator came online and checks it on the page after the Japanese setup, before the prep ends', async () => {
-    expect(await prepare({keyboard: 'ja', playStore: 'disabled'})).toEqual({
+    expect(await prepare({keyboard: 'ja-JP', playStore: 'disabled'})).toEqual({
       status: 0,
       calls: [
         'adb shell getprop sys.boot_completed',
@@ -515,7 +555,7 @@ describe('prepare.sh', () => {
 
   test('on an emulator it did not boot whose Japanese this setup just added, waits for the dictionary the new layout downloads, as on a fresh boot, without restarting Gboard', async () => {
     expect(
-      await prepare({keyboard: 'ja', playStore: 'disabled', reused: true}),
+      await prepare({keyboard: 'ja-JP', playStore: 'disabled', reused: true}),
     ).toEqual({
       status: 0,
       calls: [
@@ -560,7 +600,7 @@ describe('prepare.sh', () => {
   test('on an emulator it did not boot whose Japanese an earlier run set up, reloads Gboard’s dictionary in place of the boot wait, then checks it, and logs that it restarted Gboard', async () => {
     expect(
       await prepare({
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         playStore: 'disabled',
         reused: true,
         setup: 'already set up',
@@ -609,7 +649,7 @@ describe('prepare.sh', () => {
   test('fails the prep with the wait’s own reason, leading with the dictionary that never loaded, exits 3 for it, and neither checks it nor serves the page', async () => {
     expect(
       await prepare({
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         playStore: 'disabled',
         dictionary: 'never',
       }),
@@ -652,7 +692,7 @@ describe('prepare.sh', () => {
   test('fails the prep with exit status 1 when the wait finds a capture that cannot show the load', async () => {
     expect(
       await prepare({
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         playStore: 'disabled',
         dictionary: 'capture fault',
       }),
@@ -695,7 +735,7 @@ describe('prepare.sh', () => {
   test('fails the prep with exit status 1 when Gboard did not convert after the load', async () => {
     expect(
       await prepare({
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         playStore: 'disabled',
         dictionary: 'check fails',
       }),
@@ -740,7 +780,11 @@ describe('prepare.sh', () => {
 
   test('fails the prep with exit status 1 when the Japanese setup failed, even when the setup exited 3', async () => {
     expect(
-      await prepare({keyboard: 'ja', playStore: 'disabled', setup: 'exits 3'}),
+      await prepare({
+        keyboard: 'ja-JP',
+        playStore: 'disabled',
+        setup: 'exits 3',
+      }),
     ).toEqual({
       status: 1,
       calls: [
@@ -779,12 +823,12 @@ describe('prepare.sh exit status', () => {
   test('logs the status of `adb reverse --list`, its last command, and never takes it as the prep’s, so its exit 3 neither fails the prep nor reads as a dictionary that never loaded', async () => {
     expect([
       await prepare({
-        keyboard: 'en',
+        keyboard: 'en-US',
         playStore: 'disabled',
         reverseList: 'exits 3',
       }),
       await prepare({
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         playStore: 'disabled',
         reverseList: 'exits 3',
       }),
@@ -798,6 +842,7 @@ describe('prepare.sh exit status', () => {
           'adb shell pm list packages -d com.android.vending',
           ...SETTLE_AND_DIAGNOSE,
           ...DEVICE_SETTINGS,
+          'node setup-ja.js out',
           ...SERVE,
           'node warmup.js out http://localhost:8765/editor.html',
         ],
@@ -808,6 +853,8 @@ describe('prepare.sh exit status', () => {
           'diagnose start',
           'chrome flags',
           'soft keyboard',
+          'Gboard setup',
+          'Gboard setup rc=0',
           'logcat',
           'http ok',
           'adb reverse --list rc=3',
@@ -864,8 +911,12 @@ describe('prepare.sh on the retry, in the out dir of a prep whose dictionary nev
     expect(
       (
         await prepareTwice(
-          {keyboard: 'ja', playStore: 'disabled', dictionary: 'never'},
-          {keyboard: 'ja', playStore: 'disabled', dictionary: 'capture fault'},
+          {keyboard: 'ja-JP', playStore: 'disabled', dictionary: 'never'},
+          {
+            keyboard: 'ja-JP',
+            playStore: 'disabled',
+            dictionary: 'capture fault',
+          },
         )
       ).map(({status, phases}) => ({status, failure: phases.at(-1)})),
     ).toEqual([
@@ -884,9 +935,9 @@ describe('prepare.sh on the retry, in the out dir of a prep whose dictionary nev
     expect(
       (
         await prepareTwice(
-          {keyboard: 'ja', playStore: 'disabled', dictionary: 'never'},
+          {keyboard: 'ja-JP', playStore: 'disabled', dictionary: 'never'},
           {
-            keyboard: 'ja',
+            keyboard: 'ja-JP',
             playStore: 'disabled',
             dictionary: 'exits 3 without reason',
           },
@@ -911,7 +962,7 @@ describe('prepare.sh on the retry, in an out dir whose `ja-dictionary.log` ends 
 
   test('quotes only the reason its own wait printed, and exits 1 for a capture fault', async () => {
     const result = await prepare({
-      keyboard: 'ja',
+      keyboard: 'ja-JP',
       playStore: 'disabled',
       dictionary: 'capture fault',
       earlierDictionaryLog: cutOff,
@@ -925,7 +976,7 @@ describe('prepare.sh on the retry, in an out dir whose `ja-dictionary.log` ends 
 
   test('exits 1 for a wait that exited 3 without a reason of its own', async () => {
     const result = await prepare({
-      keyboard: 'ja',
+      keyboard: 'ja-JP',
       playStore: 'disabled',
       dictionary: 'exits 3 without reason',
       earlierDictionaryLog: cutOff,
@@ -1004,7 +1055,7 @@ async function prepareTwice(first: PrepareOptions, second: PrepareOptions) {
 }
 
 type PrepareOptions = {
-  keyboard: 'en' | 'ja'
+  keyboard: 'en-US' | 'ja-JP'
   portable?: boolean
   playStore: 'disabled' | 'refused' | 'hung'
   warmup?: 'fails'
@@ -1102,7 +1153,7 @@ exit 0
       warmupStub,
       `import {registerHooks} from 'node:module'
 registerHooks({load(url, context, nextLoad) {
-  return ${JSON.stringify(['warmup.ts', 'keys.ts'].map((file) => new URL(file, import.meta.url).href))}.includes(url)
+  return ${JSON.stringify(['setup-ja.ts', 'warmup.ts', 'keys.ts'].map((file) => new URL(file, import.meta.url).href))}.includes(url)
     ? {format: 'module', source: '', shortCircuit: true}
     : nextLoad(url, context)
 }})
@@ -1161,7 +1212,7 @@ registerHooks({load(url, context, nextLoad) {
           .replace(/^PHASE \d\d:\d\d:\d\d /, '')
           .replace(/^settle done after \d+s/, 'settle done after 0s'),
       ),
-    ...(options.keyboard === 'ja'
+    ...(options.keyboard === 'ja-JP'
       ? {
           captureHeader: existsSync(capture)
             ? readFileSync(capture, 'utf8').split('\n')[0]
@@ -1230,7 +1281,7 @@ exit 0
       env: {
         ...process.env,
         PATH: `${bin}:${process.env.PATH}`,
-        THUMBJAR_KEYBOARD: 'ja',
+        THUMBJAR_KEYBOARD: 'ja-JP',
         PREPARE_TEST_OUT: 'out',
         THUMBJAR_PAGE_URL: 'http://localhost:8765/editor.html',
         THUMBJAR_PAGE_PORT: '8765',
@@ -1386,7 +1437,7 @@ if (process.argv.slice(2).join(' ') === 'shell getprop sys.boot_completed') {
       bootstrap,
       `import {prepare,prepDeadlines} from ${JSON.stringify(prepareScript)}
 ${stubborn ? 'prepDeadlines.adb.killAfter=20' : ''}
-process.exitCode = await prepare({keyboard:'en', out:${JSON.stringify(join(directory, 'out'))}, pageUrl:'http://localhost:1/', port:'', booted:0}, {deadline:2})
+process.exitCode = await prepare({keyboard:'en-US', out:${JSON.stringify(join(directory, 'out'))}, pageUrl:'http://localhost:1/', port:'', booted:0}, {deadline:2})
 `,
     )
     const result = spawnSync(process.execPath, [bootstrap], {
@@ -1500,6 +1551,14 @@ async function controlledPrepare(
           status = 3
         }
         if (command === 'node') {
+          if (
+            args[0] === 'warmup.js' &&
+            settings.keyboard === 'en-US' &&
+            settings.setup === 'exits 3'
+          ) {
+            status = 1
+            stderr = 'WARM-UP FAILED: fake Gboard setup failure\n'
+          }
           if (args[0] === 'warmup.js' && settings.warmup === 'fails') {
             status = 1
             stderr = 'WARM-UP FAILED: page never loaded over CDP\n'
@@ -1602,7 +1661,7 @@ async function controlledPrepare(
       calls,
       phases,
       reachedHTTP,
-      ...(settings.keyboard === 'ja'
+      ...(settings.keyboard === 'ja-JP'
         ? {
             captureHeader: readFileSync(
               join(out, 'boot-logcat.txt'),
@@ -1622,12 +1681,12 @@ async function controlledPrepare(
 }
 
 function prepareWithoutProcesses(playStore: 'disabled' | 'refused') {
-  return prepare({keyboard: 'en', playStore})
+  return prepare({keyboard: 'en-US', playStore})
 }
 
 async function deadlineAtHttpPause() {
   const {status, phases, reachedHTTP} = await controlledPrepare(
-    {keyboard: 'en', playStore: 'disabled'},
+    {keyboard: 'en-US', playStore: 'disabled'},
     true,
   )
   return {status, failure: phases.at(-1), reachedHTTP}
@@ -1643,6 +1702,6 @@ async function prepare(options: PrepareOptions, directory?: string) {
     status,
     calls,
     phases,
-    ...(options.keyboard === 'ja' ? {captureHeader} : {}),
+    ...(options.keyboard === 'ja-JP' ? {captureHeader} : {}),
   }
 }

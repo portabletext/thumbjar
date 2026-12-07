@@ -13,6 +13,7 @@ import {
   walkKeyboard,
   writeKeyMap,
 } from '../key-map.ts'
+import {composes} from '../keyboard.ts'
 import {avdHome} from '../setup/setup.ts'
 import {readPageModule} from './page-module.ts'
 
@@ -27,27 +28,27 @@ const field = document.getElementById('field')
 connectJar({field, getText: () => field.value})
 </script>`
 
-async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
+async function prepareKeys(
+  keyboard: string,
+  out: string,
+  requestedLayout?: string,
+): Promise<void> {
   const details = await adb(['shell', 'dumpsys', 'package', PACKAGE])
   const version = /versionName=(\S+)/.exec(details)?.[1]
   const avd = await adb(['emu', 'avd', 'name']).then(
     (output) => output.trim().split(/\r?\n/)[0],
     () => undefined,
   )
-  const layout = keyboard === 'ja' ? 'romaji-qwerty' : 'qwerty'
+  const layout =
+    requestedLayout ?? (composes(keyboard) ? 'romaji-qwerty' : 'default')
   const cacheFile =
     version && avd && /^[\w.-]+$/.test(avd)
       ? join(
           avdHome(),
-          `${avd}.thumbjar-keys-v1-${encodeURIComponent(version)}-${keyboard}-${layout}.json`,
+          `${avd}.thumbjar-keys-v1-${encodeURIComponent(version)}-${keyboard}-${encodeURIComponent(layout)}.json`,
         )
       : undefined
   const cached = cacheFile && readKeyMap(cacheFile)
-  if (cached && cached.keyboard === keyboard && cached.layout === layout) {
-    writeKeyMap(join(out, 'thumbjar-keys.json'), {...cached, cacheFile})
-    phase('Gboard key map loaded from cache')
-    return
-  }
 
   const pageModule = readPageModule()
   const server = createServer((request, response) => {
@@ -75,7 +76,12 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
   try {
     const device = await openKeyboard(
       'key-discovery',
-      {url, keyboard, out},
+      {
+        url,
+        keyboard,
+        out,
+        ...(requestedLayout === undefined ? {} : {layout: requestedLayout}),
+      },
       async () => {
         const device = await Device.connect()
         devices.push(device)
@@ -85,6 +91,11 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
       undefined,
       false,
     )
+    if (cached && cached.keyboard === keyboard && cached.layout === layout) {
+      writeKeyMap(join(out, 'thumbjar-keys.json'), {...cached, cacheFile})
+      phase('Gboard key map loaded from cache')
+      return
+    }
     let walked
     try {
       walked = await walkKeyboard(androidKeyboardWalk(device), {
@@ -122,13 +133,13 @@ async function prepareKeys(keyboard: 'en' | 'ja', out: string): Promise<void> {
   }
 }
 
-const [keyboard, out] = process.argv.slice(2)
-if ((keyboard !== 'en' && keyboard !== 'ja') || !out) {
+const [keyboard, out, requestedLayout] = process.argv.slice(2)
+if (!keyboard || !out) {
   throw new Error(
     'Pass a keyboard tag and an output directory to Gboard key discovery.',
   )
 }
-prepareKeys(keyboard, out).then(
+prepareKeys(keyboard, out, requestedLayout).then(
   () => process.exit(0),
   (error: unknown) => {
     console.error(error)

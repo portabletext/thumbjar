@@ -7,6 +7,8 @@ import {currentSignal} from '../../device/util.ts'
 import {FIELD_FOCUSED, FIELD_RECT, PAGE_STATE} from '../../gboard/field.ts'
 import {packageNodes, parseXml} from '../../gboard/hierarchy.ts'
 import {FIELD_BOUNDARY} from '../../gboard/typing.ts'
+import {composes} from '../../keyboard.ts'
+import {writePreparedGboard} from './prepared-gboard.ts'
 
 // A fake device the real driver runs on: Gboard shows the recorded dumps of its layouts, a tap on a key
 // edits the page's field the way Chrome does, Chrome runs in a process whose pid the device shell reports,
@@ -58,7 +60,7 @@ type FakeInputEvent = {
 
 const device = vi.hoisted(() => {
   const initial = () => ({
-    keyboard: 'en' as 'en' | 'ja',
+    keyboard: 'en-US' as string,
     layout: 'letters' as Layout,
     text: '',
     recordEvents: false,
@@ -167,11 +169,11 @@ const device = vi.hoisted(() => {
 const fixture = (name: string) =>
   readFileSync(new URL(`../${name}`, import.meta.url), 'utf8')
 const dumps = {
-  en: {
+  'en-US': {
     letters: fixture('en-keyboard.xml'),
     symbols: fixture('en-symbols.xml'),
   },
-  ja: {
+  'ja-JP': {
     letters: fixture('ja-keyboard.xml'),
     alphabet: fixture('ja-alphabet.xml'),
     numbers: fixture('ja-numbers.xml'),
@@ -186,14 +188,14 @@ const GBOARD = 'com.google.android.inputmethod.latin'
 
 /** The layout a tap on each layout key opens, by the key's resource id and the layout it is on. */
 const LAYOUT_KEYS: Record<
-  'en' | 'ja',
+  'en-US' | 'ja-JP',
   Partial<Record<Layout, Record<string, Layout>>>
 > = {
-  en: {
+  'en-US': {
     letters: {key_pos_switch_to_symbol: 'symbols'},
     symbols: {key_pos_back_to_prime: 'letters'},
   },
-  ja: {
+  'ja-JP': {
     letters: {key_pos_switch_to_symbol: 'alphabet'},
     alphabet: {key_pos_switch_hiragana_alphabet: 'numbers'},
     numbers: {
@@ -205,8 +207,8 @@ const LAYOUT_KEYS: Record<
 }
 
 /** The language a tap on each language key opens, on its letters, by the key's resource id. */
-const LANGUAGE_KEYS: Record<string, 'en' | 'ja'> = {
-  key_pos_qwerty_globe: 'en',
+const LANGUAGE_KEYS: Record<string, 'en-US' | 'ja-JP'> = {
+  key_pos_qwerty_globe: 'en-US',
 }
 
 /** What a tap on a key types, for a key not labelled with what it types. */
@@ -374,7 +376,11 @@ function deviceAnswer(args: string[]): ProcessAnswer {
   const call = callName(args)
   const output = (stdout: string) => ({stdout, stderr: '', code: 0})
   if (args.includes('input_method')) {
-    return output('mInputShown=true')
+    const japanese = composes(device.keyboard)
+    const hash = japanese ? 2 : 1
+    return output(`mInputShown=true
+mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@${hash}
+mSubtypeLanguageTag=${device.keyboard} mSubtypeHashCode=${hash}`)
   }
   if (call === 'pidof chrome') {
     const pids = device.chromePid === 0 ? '' : `${device.chromePid}\n`
@@ -421,20 +427,20 @@ function currentDump(
   layout: Layout = device.layout,
   shift: boolean = shifted(),
 ): string {
-  if (device.keyboard === 'en') {
-    return layout === 'symbols' ? dumps.en.symbols : englishLetters(shift)
+  if (!composes(device.keyboard)) {
+    return layout === 'symbols' ? dumps['en-US'].symbols : englishLetters(shift)
   }
   if (layout === 'letters' || layout === 'symbols') {
     if (device.composing === '') {
-      return dumps.ja.letters
+      return dumps['ja-JP'].letters
     }
     return device.candidate === undefined ? kanaStrip : kanjiStrip
   }
   if (layout !== 'richSymbols') {
-    return dumps.ja[layout]
+    return dumps['ja-JP'][layout]
   }
   if (device.panelTab === '履歴') {
-    return dumps.ja.richSymbolsHistory
+    return dumps['ja-JP'].richSymbolsHistory
   }
   return device.panelTab === '一般'
     ? scrolledPanel()
@@ -456,9 +462,9 @@ function shifted(): boolean {
 /** The English letters with capitals and `Shift enabled` while `shift` is on, lowercase and `Shift` while off. */
 function englishLetters(shift: boolean): string {
   if (shift) {
-    return dumps.en.letters
+    return dumps['en-US'].letters
   }
-  return dumps.en.letters
+  return dumps['en-US'].letters
     .replace(
       /content-desc="([A-Z])"/g,
       (_tag, letter: string) => `content-desc="${letter.toLowerCase()}"`,
@@ -471,7 +477,7 @@ const PANEL_TABS = ['履歴', '一般', '括弧', '矢印', '数学', '数字', 
 
 /** The panel on a tab no dump was recorded of: `tab` selected and no key in its grid. */
 function emptyTab(tab: string): string {
-  return dumps.ja.richSymbols.replace(/<node [^>]*>/g, (tag) => {
+  return dumps['ja-JP'].richSymbols.replace(/<node [^>]*>/g, (tag) => {
     const label = /content-desc="([^"]*)"/.exec(tag)?.[1] ?? ''
     if (PANEL_TABS.includes(label)) {
       return tag.replace(
@@ -501,7 +507,7 @@ const PANEL = {top: 1308, bottom: 2136, row: 118, rows: 8}
  * so it leaves Gboard's package, as uiautomator leaves it out of a dump.
  */
 function scrolledPanel(): string {
-  return dumps.ja.richSymbols.replace(
+  return dumps['ja-JP'].richSymbols.replace(
     /<node [^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"[^>]*>/g,
     (tag, ...coordinates: string[]) => {
       const [left, top, right, bottom] = coordinates
@@ -534,7 +540,7 @@ function scrolledPanel(): string {
 function swipe(fromX: number, fromY: number, toX: number, toY: number): void {
   device.calls.push(`swipe ${toY < fromY ? 'up' : 'down'}`)
   if (
-    device.keyboard !== 'ja' ||
+    !composes(device.keyboard) ||
     device.layout !== 'richSymbols' ||
     fromY < PANEL.top ||
     fromY >= PANEL.bottom ||
@@ -597,14 +603,17 @@ function press(xCoordinate: number, yCoordinate: number): void {
     return
   }
   if (key.id === 'key_pos_shift') {
-    if (device.keyboard === 'en') {
+    if (!composes(device.keyboard)) {
       device.shiftTapped = !shifted()
     }
     return
   }
   // The language key holds `疑問符` while the strip shows candidates, and types it.
   const language = device.composing === '' ? LANGUAGE_KEYS[key.id] : undefined
-  const opened = LAYOUT_KEYS[device.keyboard][device.layout]?.[key.id]
+  const opened =
+    LAYOUT_KEYS[composes(device.keyboard) ? 'ja-JP' : 'en-US'][device.layout]?.[
+      key.id
+    ]
   if (language === undefined && opened === undefined) {
     // Any key that types ends a tapped Shift, and Gboard decides again.
     device.shiftTapped = undefined
@@ -647,7 +656,7 @@ function press(xCoordinate: number, yCoordinate: number): void {
     device.composing = ''
     if (
       key.id === 'key_pos_space' &&
-      device.keyboard === 'en' &&
+      !composes(device.keyboard) &&
       device.layout === 'symbols' &&
       device.symbolTyped
     ) {
@@ -683,7 +692,7 @@ function press(xCoordinate: number, yCoordinate: number): void {
     data: typed,
     isComposing: false,
   })
-  if (device.keyboard === 'ja' && device.layout === 'letters') {
+  if (composes(device.keyboard) && device.layout === 'letters') {
     device.composing += typed.toLowerCase()
     return
   }
@@ -846,3 +855,4 @@ declare global {
   var gboardDevice: typeof device
 }
 globalThis.gboardDevice = device
+writePreparedGboard()

@@ -93,8 +93,8 @@ setInterval(()=>{},1000)
       writeFileSync(stageFile, stage)
       // The config reader's answer, with the test stage's cap at `cap` seconds.
       const answer = JSON.stringify({
-        project: 'en',
-        keyboard: 'en',
+        project: 'en-US',
+        keyboard: 'en-US',
         page: join(directory, 'index.html'),
         file: join(directory, 'foo.test.ts'),
         root: directory,
@@ -132,7 +132,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
       chmodSync(join(bin, 'adb'), 0o755)
       writeFileSync(
         join(directory, 'vitest.config.mjs'),
-        `export default {test:{projects:[${jarProject('en', 'foo.test.ts', {page: 'index.html'})}]}}\n`,
+        `export default {test:{projects:[${jarProject('en-US', 'foo.test.ts', {page: 'index.html'})}]}}\n`,
       )
       writeFileSync(join(directory, 'foo.test.ts'), '')
       writeFileSync(join(directory, 'index.html'), '')
@@ -245,8 +245,8 @@ describe('thumbjar run', () => {
       {
         status: 0,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-          'run/tests vitest.android.config.ts ja android/tests/ja.test.ts',
+          'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.android.config.ts ja-JP android/tests/ja.test.ts',
           'adb logcat -d -b crash',
           'adb shell dumpsys activity exit-info com.android.chrome',
           'adb exec-out screencap -p',
@@ -261,8 +261,8 @@ describe('thumbjar run', () => {
       {
         status: 0,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-          'run/tests vitest.android.config.ts en android/tests/en-textarea.test.ts',
+          'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.android.config.ts en-US android/tests/en-textarea.test.ts',
           'adb logcat -d -b crash',
           'adb shell dumpsys activity exit-info com.android.chrome',
           'adb exec-out screencap -p',
@@ -286,7 +286,7 @@ describe('thumbjar run', () => {
       port: '9000',
     })
     expect(result.calls[0]).toEqual(
-      'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:9000/index.html --out-dir android/out --booted BOOTED',
+      'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:9000/index.html --out-dir android/out --booted BOOTED',
     )
   })
 
@@ -300,8 +300,8 @@ describe('thumbjar run', () => {
         config: vitestConfig([
           // Not a device project, though it includes every file.
           `{test:{name:'unit',include:['**/*.test.ts']}}`,
-          jarProject('ja', 'tests/ja.test.ts'),
-          jarProject('en', 'tests/en*.test.ts', {
+          jarProject('ja-JP', 'tests/ja.test.ts'),
+          jarProject('en-US', 'tests/en*.test.ts', {
             page: 'dist/app/my page#1.html',
           }),
         ]),
@@ -315,8 +315,8 @@ describe('thumbjar run', () => {
       served: 'android/dist/app',
       serverStopped: true,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/my%20page%231.html --out-dir android/out --booted BOOTED',
-        'run/tests vitest.android.config.ts en android/tests/en kyou.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/my%20page%231.html --out-dir android/out --booted BOOTED',
+        'run/tests vitest.android.config.ts en-US android/tests/en kyou.test.ts',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
         'adb exec-out screencap -p',
@@ -337,7 +337,7 @@ describe('thumbjar run', () => {
       tests: 0,
       getState: 'device',
       config: vitestConfig([
-        jarProject('en', '*.test.ts').replace(
+        jarProject('en-US', '*.test.ts').replace(
           '{test:{',
           `{root:fileURLToPath(new URL('android/tests/nested', import.meta.url)),test:{`,
         ),
@@ -351,8 +351,8 @@ describe('thumbjar run', () => {
       status: 0,
       served: 'android/dist',
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-        'run/tests vitest.android.config.ts en android/tests/nested/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'run/tests vitest.android.config.ts en-US android/tests/nested/en.test.ts',
       ],
     })
   })
@@ -369,7 +369,7 @@ test('${name}', () => appendFileSync(new URL('../../ran', import.meta.url), '${n
       tests: 0,
       getState: 'device',
       realVitest: true,
-      config: vitestConfig([jarProject('en', 'tests/en*.ts')]),
+      config: vitestConfig([jarProject('en-US', 'tests/en*.ts')]),
       files: {
         'android/tests/en.test.ts': ran('en.test.ts'),
         'android/tests/en.test.ts.extra.test.ts': ran(
@@ -398,7 +398,7 @@ test('${name}', () => appendFileSync(new URL('../../ran', import.meta.url), '${n
       prep: 0,
       tests: 0,
       getState: 'device',
-      config: vitestConfig([jarProject('en', 'tests/en.test.ts')]),
+      config: vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
       files: {
         'android/tests/en.test.ts': `import {describe, test} from 'vitest'
 test.for(['a', 'b', 'c'])('case %s', () => {})
@@ -410,7 +410,7 @@ test.for(['a', 'b', 'c'])('case %s', () => {})
       prep: 0,
       tests: 0,
       getState: 'device',
-      config: vitestConfig([jarProject('en', 'tests/en.test.ts')]),
+      config: vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
       files: {
         'android/tests/en.test.ts': `import {describe, test} from 'vitest'
 for (const name of ['a', 'b']) test(name, () => {})
@@ -463,7 +463,7 @@ test('passes', () => {})
       tests: 0,
       getState: 'device',
       realVitest: true,
-      config: vitestConfig([jarProject('en', 'tests/en.test.ts')]),
+      config: vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
       files: {
         'android/tests/en.test.ts': `import {expect, test} from 'vitest'
 test('fails', () => expect(1).toEqual(2))
@@ -496,25 +496,27 @@ test('fails', () => expect(1).toEqual(2))
       await failure(vitestConfig(), 'android/tests/missing.test.ts'),
       await failure(
         vitestConfig([
-          jarProject('en', 'tests/*.test.ts'),
-          jarProject('ja', 'tests/en.test.ts'),
+          jarProject('en-US', 'tests/*.test.ts'),
+          jarProject('ja-JP', 'tests/en.test.ts'),
         ]),
       ),
       await failure(
-        vitestConfig([jarProject('en', 'tests/en.test.ts', {device: 'ios'})]),
+        vitestConfig([
+          jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
+        ]),
       ),
       await failure(
         vitestConfig([
-          jarProject('en', 'tests/en.test.ts', {page: 'build/index.html'}),
+          jarProject('en-US', 'tests/en.test.ts', {page: 'build/index.html'}),
         ]),
       ),
     ]).toEqual(
       [
         'no device project in vitest.android.config.ts includes android/tests/en.test.ts',
         `no test file at ${'<dir>'}/android/tests/missing.test.ts`,
-        'android/tests/en.test.ts is in more than one device project: en, ja',
-        'android/tests/en.test.ts is in the iOS project ios-en; thumbjar run drives Android only, see docs/ios.md',
-        "project en's page build/index.html is not at <dir>/android/build/index.html; build it first",
+        'android/tests/en.test.ts is in more than one device project: en-US, ja-JP',
+        'android/tests/en.test.ts is in the iOS project ios-en-US; thumbjar run drives Android only, see docs/ios.md',
+        "project en-US's page build/index.html is not at <dir>/android/build/index.html; build it first",
       ].map((reason) => ({
         status: 1,
         setupRan: false,
@@ -557,7 +559,7 @@ test('fails', () => expect(1).toEqual(2))
       tests: 0,
       getState: 'device',
       config: `const cli = process.env.VITEST === 'true' && process.env.TEST === 'true' && process.env.NODE_ENV === 'test'
-${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.html'}).replace('"dist/development.html"', "cli ? 'dist/index.html' : 'dist/development.html'")])}`,
+${vitestConfig([jarProject('en-US', 'tests/en.test.ts', {page: 'dist/development.html'}).replace('"dist/development.html"', "cli ? 'dist/index.html' : 'dist/development.html'")])}`,
     })
     expect({
       status: result.status,
@@ -566,7 +568,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
     }).toEqual({
       status: 0,
       leakedAtPrep: [],
-      prep: 'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+      prep: 'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
     })
   })
 
@@ -627,8 +629,8 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
     ).toEqual({
       status: 0,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
-        'run/tests vitest.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
+        'run/tests vitest.config.ts en-US android/tests/en.test.ts',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
         'adb exec-out screencap -p',
@@ -654,8 +656,8 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
@@ -682,8 +684,8 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
@@ -717,8 +719,8 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
       status: 0,
       earlier: [],
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
         'adb exec-out screencap -p',
@@ -848,7 +850,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
       {
         status: 1,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'adb get-state',
         ],
         phases: ['http server', 'device check: device'],
@@ -857,7 +859,7 @@ ${vitestConfig([jarProject('en', 'tests/en.test.ts', {page: 'dist/development.ht
       {
         status: 1,
         calls: [
-          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
           'adb get-state',
         ],
         phases: ['http server', 'device check: lost'],
@@ -890,8 +892,8 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
         status: 0,
         calls: [
           'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
-          'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-          'run/tests vitest.android.config.ts ja android/tests/ja.test.ts',
+          'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.android.config.ts ja-JP android/tests/ja.test.ts',
           'adb logcat -d -b crash',
           'adb shell dumpsys activity exit-info com.android.chrome',
           'adb exec-out screencap -p',
@@ -911,8 +913,8 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
         status: 1,
         calls: [
           'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
-          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-          'run/tests vitest.config.ts en android/tests/en.test.ts',
+          'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.config.ts en-US android/tests/en.test.ts',
           'adb get-state',
           'adb logcat -d -b crash',
           'adb shell dumpsys activity exit-info com.android.chrome',
@@ -960,10 +962,10 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
       status: 1,
       calls: [
         'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
         'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
@@ -1091,9 +1093,9 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
       const config = ['--config', 'vitest.android.config.ts']
       expect({
         results: [
-          thumbjar('run', file, ...config, '--keyboard', 'en'),
+          thumbjar('run', file, ...config, '--keyboard', 'en-US'),
           thumbjar('run', file, ...config, '--page-dir', 'dist'),
-          thumbjar('run', file, ...config, '--project', 'en'),
+          thumbjar('run', file, ...config, '--project', 'en-US'),
           thumbjar('run', file, ...config, '--out-dir', 'out'),
           thumbjar('ci', 'android', 'run', file, ...config),
           thumbjar('ci', 'android', 'retry', ...config),
@@ -1207,7 +1209,7 @@ describe('thumbjar run after a prep that named its failure', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
@@ -1235,7 +1237,7 @@ describe('thumbjar run after a prep that named its failure', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
@@ -1270,7 +1272,7 @@ describe('thumbjar run on the retry after adb lost the device', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
         'adb get-state',
       ],
       phases: [
@@ -1295,8 +1297,8 @@ describe('thumbjar run cut off by its run step', () => {
       }),
     ).toEqual({
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
       ],
       timing: ['BOOTED'],
     })
@@ -1311,8 +1313,8 @@ describe('thumbjar run cut off by its run step', () => {
       }),
     ).toEqual({
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
       ],
       timing: ['BOOTED'],
     })
@@ -1333,16 +1335,16 @@ describe('thumbjar run cut off by its run step', () => {
     ]).toEqual([
       {
         calls: [
-          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-          'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+          'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
           'adb get-state',
         ],
         timing: ['BOOTED', 'CHECKED device'],
       },
       {
         calls: [
-          'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
-          'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+          'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED',
+          'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
           'adb get-state',
         ],
         timing: ['BOOTED', 'CHECKED lost'],
@@ -1363,8 +1365,8 @@ describe('thumbjar run with a device check that never completes', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
@@ -1392,8 +1394,8 @@ describe('thumbjar run with a device check that never completes', () => {
     ).toEqual({
       status: 1,
       calls: [
-        'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
         'adb get-state',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
@@ -1441,7 +1443,7 @@ test('logs a missing consumer Vitest and completes the failed-stage diagnostics'
 
 describe('thumbjar run on the device it chooses', () => {
   const PREPARE_BOOTED =
-    'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
+    'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
 
   test('boots the emulator after reading the config, writes BOOTED and passes --booted at its boot, runs every stage on its serial, and closes it after a pass', async () => {
     const device = fakeDevice()
@@ -1457,7 +1459,7 @@ describe('thumbjar run on the device it chooses', () => {
       status: 0,
       calls: [
         PREPARE_BOOTED,
-        'run/tests vitest.android.config.ts en android/tests/en.test.ts',
+        'run/tests vitest.android.config.ts en-US android/tests/en.test.ts',
         'adb logcat -d -b crash',
         'adb shell dumpsys activity exit-info com.android.chrome',
         'adb exec-out screencap -p',
@@ -1929,7 +1931,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time'){require('node:fs').append
       timing: result.timing,
     }).toEqual({
       status: 0,
-      prep: 'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
+      prep: 'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted BOOTED --reused',
       events: [
         'start',
         'prepare ANDROID_SERIAL=emulator-5554',
@@ -1991,11 +1993,11 @@ if(process.argv.slice(2).join(' ')==='logcat -v time'){require('node:fs').append
 
 describe('thumbjar run on a fresh emulator after the one it booted failed as infrastructure', () => {
   const PREPARE_JA =
-    'pnpm exec thumbjar prepare --keyboard ja --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
+    'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
   const PREPARE_EN =
-    'pnpm exec thumbjar prepare --keyboard en --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
+    'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
   const TESTS_EN =
-    'run/tests vitest.android.config.ts en android/tests/en.test.ts'
+    'run/tests vitest.android.config.ts en-US android/tests/en.test.ts'
   const DIAGNOSTICS = [
     'adb logcat -d -b crash',
     'adb shell dumpsys activity exit-info com.android.chrome',
@@ -2018,7 +2020,7 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
         PREPARE_JA,
         'adb get-state',
         PREPARE_JA,
-        'run/tests vitest.android.config.ts ja android/tests/ja.test.ts',
+        'run/tests vitest.android.config.ts ja-JP android/tests/ja.test.ts',
         ...DIAGNOSTICS,
       ],
       events: [
@@ -2326,11 +2328,11 @@ describe('thumbjar run in a terminal', () => {
       status: 0,
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
         '  \u2713 emulator-5556 booted     20s',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
-        '  \u2713 device prepared for en   0s',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         '  \u2713 closed the thumbjar emulator emulator-5556 (pid 42)',
@@ -2380,17 +2382,17 @@ describe('thumbjar run in a terminal', () => {
       ],
       green: [
         `  ${ESCAPE}[32m\u2713${ESCAPE}[39m emulator-5556 booted     ${ESCAPE}[2m20s${ESCAPE}[22m`,
-        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m device prepared for en   ${ESCAPE}[2m0s${ESCAPE}[22m`,
+        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m device prepared for en-US  ${ESCAPE}[2m0s${ESCAPE}[22m`,
         `  ${ESCAPE}[32m\u2713${ESCAPE}[39m closed the thumbjar emulator emulator-5556 (pid 42)`,
       ],
       dim: [
-        `${ESCAPE}[1mthumbjar${ESCAPE}[22m  android/tests/en.test.ts ${ESCAPE}[2m\u00b7${ESCAPE}[22m en keyboard`,
+        `${ESCAPE}[1mthumbjar${ESCAPE}[22m  android/tests/en.test.ts ${ESCAPE}[2m\u00b7${ESCAPE}[22m en-US keyboard`,
         `  ${ESCAPE}[32m\u2713${ESCAPE}[39m emulator-5556 booted     ${ESCAPE}[2m20s${ESCAPE}[22m`,
-        `  ${ESCAPE}[36m\u25b8${ESCAPE}[39m preparing device for en  ${ESCAPE}[2mandroid/out/prepare.log${ESCAPE}[22m`,
-        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m device prepared for en   ${ESCAPE}[2m0s${ESCAPE}[22m`,
+        `  ${ESCAPE}[36m\u25b8${ESCAPE}[39m preparing device for en-US  ${ESCAPE}[2mandroid/out/prepare.log${ESCAPE}[22m`,
+        `  ${ESCAPE}[32m\u2713${ESCAPE}[39m device prepared for en-US  ${ESCAPE}[2m0s${ESCAPE}[22m`,
         `  ${ESCAPE}[36m\u25b8${ESCAPE}[39m running tests            ${ESCAPE}[2mandroid/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s${ESCAPE}[22m`,
         // The retry's own head.
-        `${ESCAPE}[1mthumbjar${ESCAPE}[22m  android/tests/en.test.ts ${ESCAPE}[2m\u00b7${ESCAPE}[22m en keyboard`,
+        `${ESCAPE}[1mthumbjar${ESCAPE}[22m  android/tests/en.test.ts ${ESCAPE}[2m\u00b7${ESCAPE}[22m en-US keyboard`,
         `  ${ESCAPE}[2mlogs in android/out/${ESCAPE}[22m`,
       ],
     })
@@ -2416,13 +2418,13 @@ describe('thumbjar run in a terminal', () => {
     }).toEqual({
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
         '  \u2713 emulator-5556 booted     20s',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
         // The warning the run neither sent nor knows about, kept where the reader saw it.
         warning,
-        '  \u2713 device prepared for en   0s',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         '  \u2713 closed the thumbjar emulator emulator-5556 (pid 42)',
@@ -2463,12 +2465,12 @@ describe('thumbjar run in a terminal', () => {
     expect({printed: result.printed, phases: result.phases}).toEqual({
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
         '  \u25b8 booting the thumbjar emulator  android/out/emulator.log',
         '  \u2713 emulator-5556 booted     20s',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
-        '  \u2713 device prepared for en   0s',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         '  \u2713 closed the thumbjar emulator emulator-5556 (pid 42)',
@@ -2590,9 +2592,9 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 1,
       printed: [
         '',
-        'thumbjar  android/tests/ja.test.ts \u00b7 ja keyboard',
+        'thumbjar  android/tests/ja.test.ts \u00b7 ja-JP keyboard',
         '',
-        '  \u25b8 preparing device for ja  android/out/prepare.log',
+        '  \u25b8 preparing device for ja-JP  android/out/prepare.log',
         `  \u2717 PREP FAILED: ${NEVER_LOADED}`,
         // Everything the prep had written while the terminal was not watching.
         'PHASE settle start',
@@ -2625,9 +2627,9 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 1,
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
         '  \u2717 the preparation failed with status 1',
         "adb: device 'emulator-5556' not found",
         'node:internal/process/promises: Unhandled rejection',
@@ -2656,9 +2658,9 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 1,
       printed: [
         '',
-        'thumbjar  android/tests/ja.test.ts \u00b7 ja keyboard',
+        'thumbjar  android/tests/ja.test.ts \u00b7 ja-JP keyboard',
         '',
-        '  \u25b8 preparing device for ja  android/out/prepare.log',
+        '  \u25b8 preparing device for ja-JP  android/out/prepare.log',
         '  \u2717 PREP FAILED: the page never answered',
         'PHASE page check start',
         'Error: the page at http://localhost:8765/index.html never answered',
@@ -2682,10 +2684,10 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 1,
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
-        '  \u2713 device prepared for en   0s',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         // The status a killed test process leaves behind when its reporter printed nothing.
@@ -2707,10 +2709,10 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 1,
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
-        '  \u2713 device prepared for en   0s',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         '  \u2717 tests rc=1',
@@ -2734,10 +2736,10 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 0,
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
-        '  \u2713 device prepared for en   0s',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         '  \u2717 diagnostics after the tests rc=1',
@@ -2759,10 +2761,10 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       thrown: 'Error: adb was removed from PATH mid-run',
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
-        '  \u2713 device prepared for en   0s',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         '  logs in android/out/',
@@ -2784,11 +2786,11 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 1,
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
         '  \u2713 emulator-5556 booted     20s',
-        '  \u25b8 preparing device for en  android/out/prepare.log',
-        '  \u2713 device prepared for en   0s',
+        '  \u25b8 preparing device for en-US  android/out/prepare.log',
+        '  \u2713 device prepared for en-US  0s',
         `  \u25b8 running tests            android/tests/en.test.ts, up to ${deviceTestFileSeconds(3)}s`,
         '',
         '  \u2717 DEVICE NOT CLOSED: the thumbjar emulator emulator-5556 (pid 42) is still running',
@@ -2810,7 +2812,7 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
       status: 1,
       printed: [
         '',
-        'thumbjar  android/tests/en.test.ts \u00b7 en keyboard',
+        'thumbjar  android/tests/en.test.ts \u00b7 en-US keyboard',
         '',
         '  \u2717 PREP FAILED: there is no thumbjar AVD to boot',
         '  logs in android/out/',
@@ -2923,7 +2925,10 @@ describe('the test stage worker', () => {
 
   test('exits non-zero for a project the config does not have', () => {
     expect(
-      testStage(vitestConfig([jarProject('en', 'tests/en.test.ts')]), 'ja'),
+      testStage(
+        vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
+        'ja-JP',
+      ),
     ).not.toEqual(0)
   })
 
@@ -2931,12 +2936,12 @@ describe('the test stage worker', () => {
     expect(
       testStage(
         vitestConfig([
-          jarProject('en', 'tests/en.test.ts').replace(
+          jarProject('en-US', 'tests/en.test.ts').replace(
             "globalSetup:['../global-setup.mjs']",
             "globalSetup:['../missing-setup.mjs']",
           ),
         ]),
-        'en',
+        'en-US',
       ),
     ).not.toEqual(0)
   })
@@ -3294,7 +3299,7 @@ const CLI_ENVIRONMENT = ['NODE_ENV', 'VITEST', 'TEST']
 
 /** A config whose plugin's `config` hook leaves `hanging`, then never settles and keeps its process alive. */
 const HANGING_CONFIG = `import {writeFileSync} from 'node:fs'
-export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[${jarProject('en', 'tests/en.test.ts')}]}}
+export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[${jarProject('en-US', 'tests/en.test.ts')}]}}
 `
 
 /** A project as `jarProject` returns it, here for files under `android/tests`, the Vitest root. */
@@ -3307,8 +3312,8 @@ function jarProject(
 }
 
 const DEVICE_PROJECTS = [
-  jarProject('en', 'tests/{en,empty}*.test.ts'),
-  jarProject('ja', 'tests/ja.test.ts'),
+  jarProject('en-US', 'tests/{en,empty}*.test.ts'),
+  jarProject('ja-JP', 'tests/ja.test.ts'),
 ]
 
 /**

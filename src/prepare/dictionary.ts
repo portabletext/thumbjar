@@ -4,7 +4,7 @@
 // seconds after boot. A Mozc session created before that line never converts, `kyou` only ever offers
 // きょう, and the switch to Japanese after it rebuilds the session, logging `RELOADED`.
 //
-// Usage, run by `thumbjar prepare --keyboard ja`:
+// Usage, run by `thumbjar prepare --keyboard ja-JP`:
 //   node dist/prepare/dictionary.js wait <outdir> <booted>                wait for the load line until `DICTIONARY_LOAD_SECONDS` after `booted`, host epoch seconds
 //   node dist/prepare/dictionary.js reload <outdir> <booted> <page url>  on an emulator thumbjar found running, restart Gboard on the page's field and wait as `wait` does for a load line after the restart
 //   node dist/prepare/dictionary.js check <outdir> <page url> [marker]    switch to Japanese, type `kyou` in the page's field and delete it, never committing; after `reload`, with the marker it logged

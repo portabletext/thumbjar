@@ -44,7 +44,7 @@ import {retryAfter} from './retry.ts'
  * on adb's default device and leaves the out directory as it found it.
  *
  * When the run spawned the emulator itself and closed it, and the run failed as infrastructure by `retryAfter`, its
- * emulator never booted, adb lost it, or Gboard's Japanese setup failed or its dictionary never loaded, it writes
+ * emulator never booted, adb lost it, or Gboard setup failed or its Japanese dictionary never loaded, it writes
  * `RETRY` to `timing.txt`, moves the first run's files but `timing.txt`, `phases.log` and `emulator.log` to
  * `attempt-1` in the out directory, and runs once more on a freshly booted emulator, which adds to those three. Never
  * after a test failure on a reachable device, a device it did not boot, or a stop, and never twice.
@@ -679,6 +679,7 @@ async function stages(
         'prepare',
         '--keyboard',
         found.keyboard,
+        ...(found.layout === undefined ? [] : ['--layout', found.layout]),
         '--page-url',
         pageUrl,
         '--out-dir',
@@ -1002,6 +1003,7 @@ type Answer =
   | {
       project: string
       keyboard: string
+      layout?: string
       page: string
       file: string
       root: string
@@ -1029,6 +1031,7 @@ function projectAnswer(stdout: string): Answer {
         return {
           project: fields.project,
           keyboard: fields.keyboard,
+          ...(typeof fields.layout === 'string' ? {layout: fields.layout} : {}),
           page: fields.page,
           file: fields.file,
           root,

@@ -1,18 +1,16 @@
-// Add the Japanese QWERTY (romaji) layout to Gboard through its settings UI.
+// Enable a Gboard subtype through its settings UI. The default Japanese subtype is romaji QWERTY.
 //
-// Play images have no root, so the locale route is closed. Every step dumps the screen to <outdir>/ja-setup-*.
+// Play images have no root, so the locale route is closed. Setup writes its screenshots and hierarchy dumps to the output directory.
 //
-// Usage: node dist/prepare/setup-ja.js <outdir>, run by `thumbjar prepare --keyboard ja`
+// Usage: node dist/prepare/setup-ja.js <outdir> [layout], run by `thumbjar prepare`
 
 import {writeFileSync} from 'node:fs'
 import {adbOutput, adbPassthrough} from '../device/adb.ts'
 import {Device, type UiObject} from '../device/u2.ts'
 import {pySorted, sleep} from '../device/util.ts'
-import {
-  japaneseQwertyOnly,
-  openJapaneseLayouts,
-  TWELVE,
-} from './open-japanese-layouts.ts'
+import {composes} from '../keyboard.ts'
+import {openJapaneseLayouts, TWELVE} from './open-japanese-layouts.ts'
+import {setupLayout} from './setup-layout.ts'
 
 const GBOARD = 'com.google.android.inputmethod.latin'
 const out = process.argv[2]!
@@ -24,15 +22,26 @@ const QWERTY = '^QWERTY$'
 const HANDWRITING = '^(Handwriting|手書き)$'
 
 async function main(): Promise<void> {
-  // An emulator an earlier run set up keeps its layouts. Gboard's Add keyboard screen then leaves the
-  // already added QWERTY tile out, so the layouts step would fail. Leave such an emulator alone.
-  if (
-    japaneseQwertyOnly(await adbOutput(['shell', 'dumpsys', 'input_method']))
-  ) {
+  const keyboard = process.env.THUMBJAR_KEYBOARD ?? 'ja-JP'
+  const layout = process.argv[3]
+  let addedJapanese = false
+  await setupLayout(keyboard, layout, out, async () => {
+    const device = await Device.connect()
+    try {
+      await addJapanese(device)
+      addedJapanese = true
+    } finally {
+      await device.close()
+    }
+  })
+  if (composes(keyboard) && !addedJapanese) {
     log('JA_SETUP already set up')
-    return
+  } else if (addedJapanese) {
+    log('JA_SETUP done')
   }
-  const device = await Device.connect()
+}
+
+async function addJapanese(device: Device): Promise<void> {
   await adbPassthrough([
     'shell',
     'am',
@@ -119,10 +128,6 @@ async function main(): Promise<void> {
       await waitForSelection(device, pattern, want)
     }
   }
-  if (!(await tile(device, TWELVE).exists())) {
-    await snap(device, 'layouts-unknown')
-    throw new Error('no 12 keys tile, the layout labels changed')
-  }
   if (
     !(await layoutSelected(device, QWERTY)) ||
     (await layoutSelected(device, TWELVE))
@@ -142,7 +147,6 @@ async function main(): Promise<void> {
   ).join(' | ')
   log(`JA_SETUP subtypes: ${subtypeNames}`)
   await adbPassthrough(['shell', 'input', 'keyevent', 'KEYCODE_HOME'])
-  log('JA_SETUP done')
 }
 
 main().then(

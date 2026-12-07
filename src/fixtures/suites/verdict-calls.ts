@@ -1,7 +1,7 @@
 import {expect, inject, test, vi} from 'vitest'
 import {runSteps} from '../../driver.ts'
 
-const keyboard = () => inject('thumbjar')?.keyboard ?? 'en'
+const keyboard = () => inject('thumbjar')?.keyboard ?? 'en-US'
 
 test('Scenario: Two calls', async (context) => {
   vi.useFakeTimers()

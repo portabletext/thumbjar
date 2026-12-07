@@ -80,7 +80,7 @@ test('Scenario: A page transport fault in step five after input in step two is i
     readFileSync(
       join(
         inject('thumbjarOutDir')!,
-        'en',
+        'en-US',
         slug(context.task.name),
         '1',
         `${slug(context.task.name)}.json`,

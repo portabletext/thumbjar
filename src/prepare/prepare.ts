@@ -41,6 +41,7 @@ import {
   KEY_WALK_SECONDS,
   KEY_WALK_KILL_SECONDS,
 } from '../device/budget.ts'
+import {composes} from '../keyboard.ts'
 import {
   Deadline,
   entry,
@@ -55,8 +56,8 @@ import {httpReady} from './http.ts'
 
 export const prepDeadlines = {
   prep: {
-    ja: prepDeadlineSeconds('ja'),
-    en: prepDeadlineSeconds('en'),
+    composing: prepDeadlineSeconds('ja-JP'),
+    nonComposing: prepDeadlineSeconds('en-US'),
     killAfter: PREP_KILL_SECONDS,
   },
   bootCapture: {seconds: CAPTURE_SEED_SECONDS, killAfter: KILL_GRACE_SECONDS},
@@ -100,6 +101,7 @@ export const prepDeadlines = {
 export async function prepare(
   options: {
     keyboard: string
+    layout?: string
     out: string
     pageUrl: string
     port: string
@@ -118,7 +120,9 @@ export async function prepare(
     deadline?: number
   } = {},
 ): Promise<number> {
-  const {keyboard, out, pageUrl, port, booted, reused = false} = options
+  const {keyboard, layout, out, pageUrl, port, booted, reused = false} = options
+  const composing = composes(keyboard)
+  const budget = composing ? 'composing' : 'nonComposing'
   const env = deviceEnvironment({keyboard, out, pageUrl, port, booted})
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {...options, env})
@@ -193,8 +197,7 @@ export async function prepare(
     void stopCapture()
   }
   stop.signal.addEventListener('abort', captureAbort, {once: true})
-  const deadline =
-    dependencies.deadline ?? prepDeadlines.prep[keyboard === 'ja' ? 'ja' : 'en']
+  const deadline = dependencies.deadline ?? prepDeadlines.prep[budget]
   try {
     // adb lists an emulator as `device` well before Android finished booting, and the capture, settings and
     // package manager calls below fail in confusing ways on a device that has not. The wait comes out of the
@@ -239,7 +242,7 @@ export async function prepare(
       throw error
     }
     const booting = Math.ceil((Date.now() - bootStart) / 1000)
-    if (keyboard === 'ja') {
+    if (composing) {
       log('boot capture')
       try {
         await within(
@@ -493,21 +496,32 @@ export async function prepare(
           ['shell', 'settings', 'get', 'secure', 'show_ime_with_hard_keyboard'],
           signal,
         )
-        if (keyboard === 'ja') {
-          log('japanese setup')
-          const setupStart = read(join(out, 'ja-setup.log')).length
-          const setup = await node(
-            dependencies.setup ?? entry('prepare/setup-ja'),
-            [out],
-            prepDeadlines.setup.seconds,
-            prepDeadlines.setup.killAfter,
-            'ja-setup.log',
-            signal,
+        const englishWarmup = keyboard === 'en-US' && layout === undefined
+        const setupName = composing ? 'japanese setup' : 'Gboard setup'
+        const setupLog = composing ? 'ja-setup.log' : 'gboard-setup.log'
+        log(setupName)
+        const setupStart = read(join(out, setupLog)).length
+        const setup = await node(
+          dependencies.setup ?? entry('prepare/setup-ja'),
+          [out, ...(layout === undefined ? [] : [layout])],
+          prepDeadlines.setup.seconds,
+          prepDeadlines.setup.killAfter,
+          setupLog,
+          signal,
+        )
+        log(`${setupName} rc=${setup.status}`)
+        if (setup.status !== 0) {
+          const layoutError = read(join(out, setupLog))
+            .subarray(setupStart)
+            .toString()
+            .split('\n')
+            .find((line) => line.startsWith('Error: Unknown Gboard layout '))
+          fail(
+            layoutError?.slice('Error: '.length) ??
+              `${setupName}, see ${setupLog}`,
           )
-          log(`japanese setup rc=${setup.status}`)
-          if (setup.status !== 0) {
-            fail('japanese setup, see ja-setup.log')
-          }
+        }
+        if (composing) {
           const waitSeconds = Math.max(
             0,
             booted +
@@ -601,7 +615,7 @@ export async function prepare(
             log(`adb reverse --list rc=${listed.status}`)
           }
         }
-        if (keyboard === 'en') {
+        if (englishWarmup) {
           log('english warm-up')
           const earlier = read(join(out, 'en-warmup.log')).length
           const warmup = await node(
@@ -629,15 +643,12 @@ export async function prepare(
             )
           }
         }
-        if (
-          dependencies.keys !== false &&
-          (keyboard === 'en' || keyboard === 'ja')
-        ) {
+        if (dependencies.keys !== false) {
           log('Gboard key discovery')
           const result = await node(
             dependencies.keys ?? entry('prepare/keys'),
-            [keyboard, out],
-            KEY_WALK_SECONDS[keyboard],
+            [keyboard, out, ...(layout === undefined ? [] : [layout])],
+            KEY_WALK_SECONDS[budget],
             KEY_WALK_KILL_SECONDS,
             'key-discovery.log',
             signal,

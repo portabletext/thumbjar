@@ -25,8 +25,8 @@ If setup fails on the KVM check and `/dev/kvm` does not exist (containers, agent
 ## thumbjar run
 
 ```sh
-npx thumbjar run tests/ja.test.ts
-npx thumbjar run tests/ja.test.ts --config vitest.android.config.ts --port 9000
+npx thumbjar run tests/ja-JP.test.ts
+npx thumbjar run tests/ja-JP.test.ts --config vitest.android.config.ts --port 9000
 ```
 
 - `<file>`: one test file, relative to the working directory. One run runs one file.
@@ -49,7 +49,7 @@ Runs take minutes: booting, preparation (up to about 15 minutes) and up to 661 s
 
 ### The retry
 
-Only when `run` booted the emulator itself, and the run failed because the emulator never finished booting, adb lost the device after boot, or Gboard's Japanese setup or dictionary load failed on a reachable device, `run` runs once more on a fresh emulator. It logs `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `JA_SETUP_RETRY` or `DICTIONARY_RETRY`, appends `RETRY` to `timing.txt`, and moves the first run's files to `out/attempt-1/` (except `timing.txt`, `phases.log` and `emulator.log`, which hold both runs).
+Only when `run` booted the emulator itself, and the run failed because the emulator never finished booting, adb lost the device after boot, or Gboard setup or its Japanese dictionary load failed on a reachable device, `run` runs once more on a fresh emulator. It logs `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `GBOARD_SETUP_RETRY` or `DICTIONARY_RETRY`, appends `RETRY` to `timing.txt`, and moves the first run's files to `out/attempt-1/` (except `timing.txt`, `phases.log` and `emulator.log`, which hold both runs).
 
 A test failure on a reachable device is never retried, nor a run on a device `run` didn't boot, nor a retry. Don't rerun a failed test yourself to get a pass; report the failure.
 

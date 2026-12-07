@@ -22,8 +22,8 @@ const symbols = grid('en-symbols.xml')
 const ids = [letters, capitals, symbols].map(pageIdentity)
 
 export const fixtureKeyMap: KeyMap = {
-  keyboard: 'en',
-  layout: 'qwerty',
+  keyboard: 'en-US',
+  layout: 'default',
   panelComplete: true,
   pages: [letters, capitals, symbols].map((keys, index) => ({
     id: ids[index]!,
@@ -61,7 +61,7 @@ const japanese = [
 const japaneseIds = japanese.map(pageIdentity)
 
 export const fixtureJapaneseKeyMap: KeyMap = {
-  keyboard: 'ja',
+  keyboard: 'ja-JP',
   layout: 'romaji-qwerty',
   panelComplete: true,
   pages: japanese.map((keys, index) => ({

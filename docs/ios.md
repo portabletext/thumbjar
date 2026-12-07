@@ -11,7 +11,7 @@ export default defineConfig({
     projects: [
       jarProject({
         device: 'ios',
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         page: 'dist/editor.html',
         include: ['tests/ios/*.test.ts'],
       }),
@@ -25,7 +25,9 @@ export default defineConfig({
 - macOS with Xcode and a booted iOS Simulator.
 - The optional `webdriverio` peer dependency: `npm install --save-dev webdriverio`.
 - An Appium server with the XCUITest driver, listening on `127.0.0.1:4723`.
-- For `keyboard: 'ja'`, the Japanese Romaji (QWERTY) keyboard enabled in the simulator.
+- For `keyboard: 'ja-JP'`, the Japanese Romaji (QWERTY) keyboard enabled in the simulator.
+
+Set `keyboard` to `en-US` for English or `ja-JP` for Japanese.
 
 To enable the Japanese keyboard, set `THUMBJAR_IOS_UDID` to the simulator's UDID from `xcrun simctl list devices booted` and run this, then shut the simulator down and boot it again. Or add it in the simulator's Settings > General > Keyboard > Keyboards > Add New Keyboard > Japanese > Romaji.
 
@@ -37,7 +39,7 @@ xcrun simctl boot "$THUMBJAR_IOS_UDID"
 
 The `THUMBJAR_IOS_UDID` and `THUMBJAR_IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
 
-The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja`. `thumbjar run` is Android only: it fails before any device work when the file is in an iOS project.
+The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja-JP`. `thumbjar run` is Android only: it fails before any device work when the file is in an iOS project.
 
 Install Xcode, the simulator and Appium yourself; `thumbjar setup` and the workflow in [ci.md](ci.md) are for Android.
 

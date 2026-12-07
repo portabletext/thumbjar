@@ -10,7 +10,7 @@ test('exports only `jarProject`, no time budget helpers', async () => {
 describe(jarProject.name, () => {
   test('allows device hooks the same worst-case timeout as device tests', () => {
     const project = jarProject({
-      keyboard: 'en',
+      keyboard: 'en-US',
       page: 'editor.html',
       include: ['tests/*.test.ts'],
     })
@@ -22,33 +22,35 @@ describe(jarProject.name, () => {
 
   test('names the project after its keyboard', () => {
     expect(
-      jarProject({keyboard: 'en', page: 'editor.html', include: []}).test?.name,
-    ).toEqual('en')
+      jarProject({keyboard: 'en-US', page: 'editor.html', include: []}).test
+        ?.name,
+    ).toEqual('en-US')
     expect(
-      jarProject({keyboard: 'ja', page: 'editor.html', include: []}).test?.name,
-    ).toEqual('ja')
+      jarProject({keyboard: 'ja-JP', page: 'editor.html', include: []}).test
+        ?.name,
+    ).toEqual('ja-JP')
   })
 
   test('adds the layout to the default name', () => {
     expect(
       jarProject({
-        keyboard: 'en',
+        keyboard: 'en-US',
         layout: 'dvorak',
         page: 'editor.html',
         include: [],
       }).test?.name,
-    ).toEqual('en-dvorak')
+    ).toEqual('en-US-dvorak')
   })
 
   test('prefixes ios projects with ios-', () => {
     expect(
       jarProject({
         device: 'ios',
-        keyboard: 'en',
+        keyboard: 'en-US',
         page: 'editor.html',
         include: [],
       }).test?.name,
-    ).toEqual('ios-en')
+    ).toEqual('ios-en-US')
   })
 
   test('takes the project name from `name`', () => {
@@ -56,14 +58,14 @@ describe(jarProject.name, () => {
       [
         jarProject({
           name: 'en-plain',
-          keyboard: 'en',
+          keyboard: 'en-US',
           page: 'plain.html',
           include: [],
         }),
         jarProject({
           device: 'ios',
           name: 'safari-en',
-          keyboard: 'en',
+          keyboard: 'en-US',
           page: 'editor.html',
           include: [],
         }),
@@ -74,7 +76,7 @@ describe(jarProject.name, () => {
   test('takes layout on Android only', () => {
     jarProject({
       device: 'ios',
-      keyboard: 'en',
+      keyboard: 'en-US',
       // @ts-expect-error `layout` is an Android option
       layout: 'dvorak',
       page: 'editor.html',
@@ -82,7 +84,7 @@ describe(jarProject.name, () => {
     })
     jarProject({
       device: 'android',
-      keyboard: 'en',
+      keyboard: 'en-US',
       layout: 'dvorak',
       page: 'editor.html',
       include: [],
@@ -91,14 +93,14 @@ describe(jarProject.name, () => {
 
   test('takes more setup files through mergeConfig, after its own', () => {
     jarProject({
-      keyboard: 'en',
+      keyboard: 'en-US',
       page: 'editor.html',
       include: [],
       // @ts-expect-error setup files are added with `mergeConfig`
       setupFiles: ['tests/setup.ts'],
     })
     const project = mergeConfig(
-      jarProject({keyboard: 'en', page: 'editor.html', include: []}),
+      jarProject({keyboard: 'en-US', page: 'editor.html', include: []}),
       {test: {setupFiles: ['tests/setup.ts']}},
     )
     expect(project.test?.setupFiles).toEqual([
@@ -109,7 +111,7 @@ describe(jarProject.name, () => {
 
   test('provides thumbjar metadata', () => {
     const project = jarProject({
-      keyboard: 'ja',
+      keyboard: 'ja-JP',
       page: 'dist/index.html',
       include: [],
     })
@@ -117,9 +119,77 @@ describe(jarProject.name, () => {
       thumbjar: {
         version: 2,
         device: 'android',
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         page: 'dist/index.html',
       },
     })
   })
 })
+
+test('canonicalizes a regional keyboard tag and carries its layout', () => {
+  const project = jarProject({
+    keyboard: 'RU-ru',
+    layout: 'Русский',
+    page: 'editor.html',
+    include: [],
+  })
+  expect(project.test?.provide?.thumbjar).toEqual({
+    version: 2,
+    device: 'android',
+    keyboard: 'ru-RU',
+    layout: 'Русский',
+    page: 'editor.html',
+  })
+})
+
+test('rejects an invalid keyboard tag', () => {
+  expect(() =>
+    jarProject({keyboard: 'en_US', page: 'editor.html', include: []}),
+  ).toThrow(/BCP-47/)
+})
+
+test('suggests a regional form for a regionless keyboard tag', () => {
+  expect(() =>
+    jarProject({keyboard: 'ru', page: 'editor.html', include: []}),
+  ).toThrow(/ru-RU/)
+})
+
+test('rejects unsupported iOS keyboard tags', () => {
+  expect(() =>
+    jarProject({
+      device: 'ios',
+      keyboard: 'ru-RU',
+      page: 'editor.html',
+      include: [],
+    }),
+  ).toThrow(/not supported on iOS yet/)
+})
+
+test.each(['QWERTY', 'qwerty'])(
+  'uses the default Japanese path for %s',
+  (layout) => {
+    const project = jarProject({
+      keyboard: 'ja-JP',
+      layout,
+      page: 'editor.html',
+      include: [],
+    })
+    expect(project.test?.provide?.thumbjar).not.toHaveProperty('layout')
+  },
+)
+
+test.each(['12 keys', 'Godan'])(
+  'rejects Japanese %s during device project configuration',
+  (layout) => {
+    expect(() =>
+      jarProject({
+        keyboard: 'ja-JP',
+        layout,
+        page: 'editor.html',
+        include: [],
+      }),
+    ).toThrow(
+      'thumbjar types Japanese with the romaji QWERTY layout. Drop the layout name.',
+    )
+  },
+)

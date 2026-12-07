@@ -634,12 +634,11 @@ const RELOADED_READS = 30
 const STRIP_READS = 20
 
 /**
- * Switch Gboard to Japanese so it creates a Mozc session on the loaded dictionary, read `RELOADED` after
- * that switch, then type `kyou` in the scratch field, read the strip and delete the composition. A Japanese
- * keyboard that is already showing may hold a session created before the load, so it is switched away and
- * back. After the reload, `restart` is the marker logged before Gboard was restarted, and the `RELOADED`
- * line read is the first after the restarted Gboard's load: that Gboard may have rebuilt its session on
- * the load before the check began, and then logs no `RELOADED` for the switch.
+ * Switch Gboard to Japanese and look for a Mozc session rebuilt on the dictionary, then type `kyou`
+ * in the scratch field, read the strip and delete the composition. If Japanese is showing, switch away
+ * and back so a session created before the load can be rebuilt. Setup can leave Japanese current, so
+ * Gboard can also rebuild its session on this boot's dictionary load before the check switches.
+ * After a restart, `restart` marks where to look for the restarted Gboard's load and subsequent reload.
  */
 export async function confirmDictionary(
   keyboard: ScratchKeyboard,
@@ -655,10 +654,29 @@ export async function confirmDictionary(
   // switch's own.
   const marker = await keyboard.markCapture()
   await keyboard.switchToJapanese()
-  const reloaded = (capture: Capture) =>
-    restart === undefined
-      ? reloadedAfter(capture, bootId, marker, isJapaneseEntryLine)
-      : reloadedAfter(capture, bootId, restart, isDictionaryLoadLine)
+  const reloaded = (capture: Capture) => {
+    if (restart !== undefined) {
+      return reloadedAfter(capture, bootId, restart, isDictionaryLoadLine)
+    }
+    const switched = reloadedAfter(capture, bootId, marker, isJapaneseEntryLine)
+    if (switched.reloaded !== undefined) {
+      return switched
+    }
+    const lines = bootLines(capture, bootId)
+    // The latest load is the dictionary the session must be rebuilt on.
+    const loadTime = lines.findLast((line) =>
+      isDictionaryLoadLine(line.text),
+    )?.time
+    return {
+      marked: switched.marked,
+      reloaded:
+        loadTime === undefined
+          ? undefined
+          : lines.find(
+              (line) => line.time > loadTime && isReloadedLine(line.text),
+            ),
+    }
+  }
   let found = reloaded(await keyboard.capture())
   for (
     let read = 1;
@@ -726,9 +744,8 @@ export function composing(events: Array<{type: string}>): boolean {
 }
 
 /**
- * Why the check after the dictionary load failed, or `undefined` when Gboard rebuilt its Mozc session on
- * the switch, or after the reload on the restarted Gboard's load, offered a kanji conversion and left the
- * field empty with no composition open.
+ * Why the check failed, or `undefined` when Gboard rebuilt its Mozc session on the loaded dictionary,
+ * offered a kanji conversion and left the field empty with no composition open.
  */
 function confirmationFailure({
   marked,
@@ -746,7 +763,7 @@ function confirmationFailure({
   open: boolean
 }): string | undefined {
   const problems: string[] = []
-  if (!marked) {
+  if (reloaded === undefined && !marked) {
     problems.push(
       restarted
         ? 'the line thumbjar logged before it restarted Gboard never reached the capture, so it cannot show what Gboard logged after the restart'

@@ -6,22 +6,19 @@ beforeEach(() => {
   vi.useFakeTimers()
 })
 
-test('Scenario: An English run types on the English layout when Gboard opens on Japanese from an earlier run', async (context) => {
-  gboardDevice.keyboard = 'ja'
+test('Scenario: An English run reports when Gboard is still on Japanese', async (context) => {
+  gboardDevice.keyboard = 'ja-JP'
   const running = runSteps(context, [
     {type: 'compose', letters: 'hello', commit: 'space'},
   ])
+  const result = expect(running).rejects.toThrow(
+    "Setup did not leave the emulator on the project's language: wanted en-US (1), selected ja-JP (2).",
+  )
   await vi.runAllTimersAsync()
-  const run = await running
-  expect(gboardDevice.calls.filter((call) => call.startsWith('tap '))).toEqual([
-    'tap field',
-    'tap 次の言語',
-    'tap h',
-    'tap e',
-    'tap l',
-    'tap l',
-    'tap o',
-    'tap Space',
-  ])
-  expect(run.text).toEqual('hello ')
+  await result
+  expect(
+    gboardDevice.calls.filter(
+      (call) => call.startsWith('tap ') && call !== 'tap field',
+    ),
+  ).toEqual([])
 })

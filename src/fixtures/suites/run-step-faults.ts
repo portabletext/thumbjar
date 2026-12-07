@@ -4,6 +4,7 @@ import {PageExceptionError} from '../../device/cdp.ts'
 import {sleep} from '../../device/util.ts'
 import {FIELD_FOCUSED, FIELD_RECT} from '../../gboard/field.ts'
 import {FIELD_BOUNDARY} from '../../gboard/typing.ts'
+import {writePreparedGboard} from './prepared-gboard.ts'
 
 /**
  * How one attempt fails: the device rejects its `rejectedTap`th tap, the field's being the first, or
@@ -46,7 +47,11 @@ vi.mock(import('../../device/adb.ts'), async (importOriginal) => ({
       page.chromePid = page.attempt + 2
     }
     return Promise.resolve(
-      args.includes('input_method') ? 'mInputShown=true' : '',
+      args.includes('input_method')
+        ? `mInputShown=true
+mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@1
+mSubtypeLanguageTag=en-US mSubtypeHashCode=1`
+        : '',
     )
   },
 }))
@@ -166,3 +171,5 @@ function pageReply(expression: string): unknown {
   }
   return undefined
 }
+
+writePreparedGboard()

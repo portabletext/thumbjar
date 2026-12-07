@@ -36,7 +36,7 @@ When they disagree with this skill, the installed version wins.
 ```sh
 npx thumbjar setup                 # check the host, install the emulator, image and AVD
 npx thumbjar setup --with-kvm      # Linux CI only: lets every user open /dev/kvm with sudo -n
-npx thumbjar run tests/ja.test.ts  # run one device test file; writes out/ under the Vitest root
+npx thumbjar run tests/ja-JP.test.ts  # run one device test file; writes out/ under the Vitest root
 npx thumbjar run <file> --config vitest.android.config.ts --port 9000
 npx thumbjar serve dist --port 8765  # serve a page directory when you run Vitest yourself
 ```

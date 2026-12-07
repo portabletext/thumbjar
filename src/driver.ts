@@ -59,6 +59,7 @@ import {
   type AttemptHooks,
 } from './gboard/typing.ts'
 import {KeyUnavailableError, StaleKeyMapError} from './key-map.ts'
+import {composes, resolveKeyboard} from './keyboard.ts'
 import type {ResolvedRunOptions, Run, Step, StepRecord} from './steps.ts'
 
 const WATCHDOG_SECONDS = ATTEMPT_SECONDS - 15
@@ -78,7 +79,9 @@ function resolveRunOptions(steps: Step[]): ResolvedRunOptions {
   }
   return {
     url: pageUrl(thumbjar.page, pagePort()),
-    keyboard: thumbjar.keyboard,
+    ...(thumbjar.device === 'ios'
+      ? {keyboard: thumbjar.keyboard}
+      : resolveKeyboard(thumbjar.keyboard, thumbjar.layout)),
     steps,
     out,
   }
@@ -368,7 +371,8 @@ export async function runSteps(
   }
   const providedMap = inject('thumbjarKeys')
   const keyboard = resolved.keyboard
-  const layout = keyboard === 'ja' ? 'romaji-qwerty' : 'qwerty'
+  const layout =
+    resolved.layout ?? (composes(keyboard) ? 'romaji-qwerty' : 'default')
   const keyMap =
     providedMap?.keyboard === keyboard && providedMap?.layout === layout
       ? {...providedMap}
