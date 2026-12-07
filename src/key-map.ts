@@ -449,6 +449,62 @@ export async function walkKeyboard(
   }
 }
 
+export function graphemes(text: string): string[] {
+  return Array.from(new Intl.Segmenter().segment(text), ({segment}) => segment)
+}
+
+/**
+ * Reads the field's text and its `beforeinput` events, so a tap's input can be told from what the editor did with
+ * it. `null` while the page is not connected.
+ */
+export const READ_TAP_INPUT = `(() => {
+  if (window.__thumbjar === undefined) return null
+  const {text, events} = window.__thumbjar.state()
+  return {text, events: events.filter(event => event.type === 'beforeinput').map(({inputType, data}) => ({inputType, data}))}
+})()`
+
+export type TapInput = {
+  text: string | null
+  events: {inputType: string; data: string | null}[]
+}
+
+/** What one tap typed, from the `beforeinput` data it raised, else from how the field's text changed. */
+export function typedSince(before: TapInput, after: TapInput): string {
+  // Read what the keyboard sent before the editor could replace or cancel it.
+  const event = after.events
+    .slice(before.events.length)
+    .findLast(({data}) => data)
+  const previous = before.events.at(-1)
+  if (event?.data) {
+    if (
+      event.inputType === 'insertCompositionText' &&
+      previous?.inputType === 'insertCompositionText' &&
+      event.data.startsWith(previous.data ?? '')
+    ) {
+      return event.data.slice(previous.data?.length ?? 0)
+    }
+    return event.data
+  }
+
+  const oldText = before.text ?? ''
+  const newText = after.text ?? ''
+  let start = 0
+  while (start < oldText.length && oldText[start] === newText[start]) {
+    start++
+  }
+  let oldEnd = oldText.length
+  let newEnd = newText.length
+  while (
+    oldEnd > start &&
+    newEnd > start &&
+    oldText[oldEnd - 1] === newText[newEnd - 1]
+  ) {
+    oldEnd--
+    newEnd--
+  }
+  return newText.slice(start, newEnd)
+}
+
 export function readKeyMap(file: string): KeyMap | undefined {
   try {
     const map = JSON.parse(readFileSync(file, 'utf8')) as KeyMap | null
