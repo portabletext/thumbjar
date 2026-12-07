@@ -46,3 +46,11 @@ test('Scenario: The simulator still holds the keyboards the run set up', () => {
 
   expect(sim).toContain('settled yes')
 })
+
+// A type step taps each character's key from the map setup walked, so "1" and "?" come from the number and
+// symbol pages. It types the case given, so the keyboard's starting Shift does not capitalise "the".
+test('Scenario: Typing text with a digit and a symbol', async (context) => {
+  const run = await jar(context).page('load', 'x').thumb.type('the 1?').run()
+
+  expect(run.text?.replaceAll(' ', ' ')).toEqual('xthe 1?')
+})

@@ -130,7 +130,7 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
         (error: Error) => error.message,
       )
       await vi.runAllTimersAsync()
-      expect(await run).toContain('Gboard key map out of date')
+      expect(await run).toContain('Key map out of date')
       expect(gboardDevice.layout).toBe('letters')
     })
     test('scrolls a clipped symbol row and reopens the general grid from history', async (context) => {
@@ -214,7 +214,7 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
       (error: Error) => error.message,
     )
     await vi.runAllTimersAsync()
-    expect(await run).toContain('Gboard key map out of date')
+    expect(await run).toContain('Key map out of date')
     expect(existsSync(map.cacheFile!)).toBe(false)
     expect(gboardDevice.attempt).toBe(1)
     expect(driverRuns.at(-1)?.state).toBe('inconclusive')

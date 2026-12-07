@@ -11,6 +11,7 @@ import {
   writeArtifact,
 } from '../device/util.ts'
 import {claimArtifactName, type DeviceTest} from '../driver.ts'
+import {unsupportedReason} from '../gboard/support.ts'
 import {
   FIELD_BOUNDARY,
   NOT_CONNECTED,
@@ -19,6 +20,15 @@ import {
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
+import {
+  graphemes,
+  hasCharacter,
+  invalidateKeyMap,
+  KeyUnavailableError,
+  READ_TAP_INPUT,
+  type KeyMap,
+  type TapInput,
+} from '../key-map.ts'
 import {composes} from '../keyboard.ts'
 import {cannotDriveNote} from '../step-shape.ts'
 import type {
@@ -31,6 +41,8 @@ import type {
 import {SESSION_START_MS} from './budget.ts'
 import {keyboardSettings, safariCapabilities} from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
+import {iosSpaceTypes, typeIosText} from './key-map.ts'
+import {iosKeyMapDirectory, nativeKeyboard} from './keys.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
@@ -111,13 +123,14 @@ const SETTLE_MS = 1500
 /**
  * Drive `options` in Mobile Safari through Appium. `onPageException` hears a step's page exception as
  * soon as the step fails, before the failure's diagnostics and the session's cleanup, which a later abort
- * can interrupt.
+ * can interrupt. A `type` step's `text` is typed through `keyMap`, the map the global setup provides.
  */
 export async function runOnSimulator(
   context: Pick<DeviceTest, 'signal' | 'task'>,
   options: ResolvedRunOptions,
   onTaps?: (taps: StepTaps[], records: StepRecord[]) => void,
   onPageException?: (error: PageExceptionError) => void,
+  keyMap?: KeyMap,
 ): Promise<Run> {
   context.signal.throwIfAborted()
   const records: StepRecord[] = []
@@ -396,6 +409,22 @@ export async function runOnSimulator(
     )
   }
   try {
+    const missing =
+      keyMap &&
+      options.steps
+        .flatMap((step) => (step.type === 'type' ? graphemes(step.text) : []))
+        .find(
+          (character) =>
+            !iosSpaceTypes(character, options.keyboard) &&
+            !hasCharacter(keyMap.pages, character),
+        )
+    if (missing !== undefined) {
+      const error = new KeyUnavailableError(
+        `The iOS keyboard has no key for ${JSON.stringify(missing)} on any page thumbjar can see.`,
+      )
+      records.push(...failedStepRecords(options.steps, 0, String(error), []))
+      throw withStepRecords(error, records)
+    }
     browser = await remote({
       hostname: '127.0.0.1',
       port: 4723,
@@ -487,6 +516,7 @@ export async function runOnSimulator(
       },
       {timeout: 5000},
     )
+    const nativeKeys = nativeKeyboard(browser, native)
     let last = await boundary()
     const firstEvent = last.state.events.length
     for (const [index, step] of options.steps.entries()) {
@@ -516,6 +546,34 @@ export async function runOnSimulator(
           if (deleting && (await sawNoInput(last.state.text, previousEvents))) {
             throw noInput(keys, index + 1)
           }
+        } else if (step.type === 'type') {
+          if (!keyMap) {
+            throw new Error('Unsupported iOS step')
+          }
+          const map = keyMap
+          await typeIosText(
+            {
+              ...nativeKeys,
+              async input() {
+                // `null` while the page is between `disconnect` and `connectJar`, which this waits out.
+                const serialized = await whenConnected(
+                  `const input = ${READ_TAP_INPUT}; return input === null ? null : JSON.stringify(input)`,
+                )
+                if (typeof serialized !== 'string') {
+                  throw new Error('Safari returned no serialized page input')
+                }
+                return JSON.parse(serialized) as TapInput
+              },
+              composing: async () => composing((await connectedState()).events),
+            },
+            map,
+            step.text,
+            (key) => activeKeys?.push(key.label),
+            () => {
+              invalidateKeyMap(map.cacheFile, iosKeyMapDirectory())
+            },
+          )
+          await pause(SETTLE_MS)
         } else {
           if (step.type !== 'compose') {
             throw new Error('Unsupported iOS step')
@@ -673,8 +731,13 @@ export async function runOnSimulator(
   }
 }
 
+/**
+ * Why the simulator cannot drive the case, naming each step it cannot drive, or `undefined` when it can drive
+ * every step. A `type` step needs the key map the global setup provides, `mapped`.
+ */
 export function simulatorUnsupportedNote(
   options: ResolvedRunOptions,
+  mapped: boolean,
 ): string | undefined {
   return cannotDriveNote('The iOS keyboard', options.steps, (step) => {
     if (
@@ -685,7 +748,10 @@ export function simulatorUnsupportedNote(
       return undefined
     }
     return step.type === 'type'
-      ? 'iOS simulator does not support type steps'
+      ? !mapped
+        ? 'iOS simulator types `text` through the key map the global setup provides, and it provided none'
+        : // The same rules as Android for which text a keyboard can type, with every character mapped.
+          unsupportedReason(step, options.keyboard, true)
       : !/^[a-z]*$/.test(step.letters)
         ? 'iOS simulator supports lowercase a-z letter keys only'
         : step.commit === 'none'
