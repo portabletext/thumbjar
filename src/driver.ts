@@ -339,10 +339,16 @@ export async function runOnDevice(
   }
   const resolved = resolveRunOptions(options)
   if (inject('thumbjar')?.device === 'ios') {
-    const {simulatorUnsupportedNote, runOnSimulator} =
-      await import('./ios/typing.ts')
+    const [{simulatorUnsupportedNote, runOnSimulator}, {iosKeyboard}] =
+      await Promise.all([import('./ios/typing.ts'), import('./ios/key-map.ts')])
     context.signal.throwIfAborted()
-    const note = simulatorUnsupportedNote(resolved)
+    const provided = inject('thumbjarKeys')
+    const {tag, layout} = iosKeyboard(resolved.keyboard)
+    const keyMap =
+      provided?.keyboard === tag && provided.layout === layout
+        ? provided
+        : undefined
+    const note = simulatorUnsupportedNote(resolved, keyMap !== undefined)
     if (note) {
       context.skip(note)
     }
@@ -376,6 +382,7 @@ export async function runOnDevice(
                 run.pageException = GUARDED_INSPECTION.message(thrownInPage)
               }
             },
+            keyMap,
           ),
         )
         run.state = 'complete'

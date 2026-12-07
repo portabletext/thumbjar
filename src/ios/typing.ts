@@ -15,6 +15,15 @@ import {
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
+import {
+  graphemes,
+  hasCharacter,
+  invalidateKeyMap,
+  KeyUnavailableError,
+  READ_TAP_INPUT,
+  type KeyMap,
+  type TapInput,
+} from '../key-map.ts'
 import type {
   Json,
   PageEvent,
@@ -24,6 +33,8 @@ import type {
 } from '../steps.ts'
 import {keyboardSettings, safariCapabilities} from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
+import {iosKeyboard, selectIosLayout, typeIosText} from './key-map.ts'
+import {enabledKeyboards, iosKeyMapDirectory, nativeKeyboard} from './keys.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
 
@@ -83,13 +94,14 @@ const SETTLE_MS = 1500
 /**
  * Drive `options` in Mobile Safari through Appium. `onPageException` hears a step's page exception as
  * soon as the step fails, before the failure's diagnostics and the session's cleanup, which a later abort
- * can interrupt.
+ * can interrupt. A compose step's `text` is typed through `keyMap`, the map the global setup provides.
  */
 export async function runOnSimulator(
   context: TestContext,
   options: ResolvedRunOptions,
   onTaps?: (taps: StepTaps[], records: StepRecord[]) => void,
   onPageException?: (error: PageExceptionError) => void,
+  keyMap?: KeyMap,
 ): Promise<Run> {
   context.signal.throwIfAborted()
   const records: StepRecord[] = []
@@ -224,6 +236,22 @@ export async function runOnSimulator(
     await key.click()
   }
   try {
+    const missing =
+      keyMap &&
+      options.steps
+        .flatMap((step) =>
+          step.type === 'compose' && step.text !== undefined
+            ? graphemes(step.text)
+            : [],
+        )
+        .find((character) => !hasCharacter(keyMap.pages, character))
+    if (missing !== undefined) {
+      const error = new KeyUnavailableError(
+        `The iOS keyboard has no key for ${JSON.stringify(missing)} on any page thumbjar can see.`,
+      )
+      records.push(...failedStepRecords(options.steps, 0, String(error), []))
+      throw withStepRecords(error, records)
+    }
     browser = await remote({
       hostname: '127.0.0.1',
       port: 4723,
@@ -271,29 +299,11 @@ export async function runOnSimulator(
     if ((await browser.execute(focusField)) === false) {
       throw new Error(FIELD_MISSING)
     }
-    await native()
-    for (let attempt = 0; attempt < 5; attempt++) {
-      const japanese =
-        (await browser
-          .$(
-            '-ios predicate string:type == "XCUIElementTypeKey" AND name == "delete"',
-          )
-          .getAttribute('label')) === '削除'
-      if (japanese === (options.keyboard === 'ja')) {
-        break
-      }
-      await tap('Next keyboard')
-    }
-    await browser.waitUntil(
-      async () => {
-        const label = await browser
-          .$(
-            '-ios predicate string:type == "XCUIElementTypeKey" AND name == "delete"',
-          )
-          .getAttribute('label')
-        return options.keyboard === 'ja' ? label === '削除' : label !== '削除'
-      },
-      {timeout: 5000},
+    const nativeKeys = nativeKeyboard(browser, native)
+    await selectIosLayout(
+      nativeKeys,
+      iosKeyboard(options.keyboard).layout,
+      enabledKeyboards(),
     )
     let last = await boundary()
     const firstEvent = last.state.events.length
@@ -312,6 +322,40 @@ export async function runOnSimulator(
         } else if (step.type === 'backspace') {
           for (let press = 0; press < (step.times ?? 1); press++) {
             await tap('delete')
+          }
+          await pause(SETTLE_MS)
+        } else if (step.type === 'compose' && step.text !== undefined) {
+          if (!keyMap) {
+            throw new Error('Unsupported iOS step')
+          }
+          const map = keyMap
+          await typeIosText(
+            {
+              ...nativeKeys,
+              async input() {
+                await web()
+                const serialized = await browser.execute(
+                  `return JSON.stringify(${READ_TAP_INPUT})`,
+                )
+                if (typeof serialized !== 'string') {
+                  throw new Error('Safari returned no serialized page input')
+                }
+                return JSON.parse(serialized) as TapInput
+              },
+            },
+            map,
+            step.text,
+            (key) => activeKeys?.push(key.label),
+            () => {
+              invalidateKeyMap(map.cacheFile, iosKeyMapDirectory())
+            },
+          )
+          if (step.commit !== 'none') {
+            await tap(options.keyboard === 'ja' ? '空白' : 'space')
+            if (options.keyboard === 'ja') {
+              // Japanese Space selects a conversion; Return commits it on the simulator.
+              await tap('Return')
+            }
           }
           await pause(SETTLE_MS)
         } else {
@@ -451,8 +495,13 @@ export async function runOnSimulator(
   }
 }
 
+/**
+ * Why the simulator cannot drive the case, naming each step it cannot drive, or `undefined` when it can drive
+ * every step. A compose step's `text` needs the key map the global setup provides, `mapped`.
+ */
 export function simulatorUnsupportedNote(
   options: ResolvedRunOptions,
+  mapped: boolean,
 ): string | undefined {
   const unsupported = options.steps.flatMap((step, index) => {
     if (step.type === 'page' || step.type === 'enter') {
@@ -466,17 +515,24 @@ export function simulatorUnsupportedNote(
         : [`step ${index + 1} (backspace): ${reason}`]
     }
     const reason =
-      step.letters === undefined
-        ? 'iOS simulator does not support compose with text'
-        : !/^[a-z]*$/.test(step.letters)
-          ? 'iOS simulator supports lowercase a-z letter keys only'
-          : step.commit === 'none'
-            ? 'iOS simulator does not support uncommitted composition'
-            : options.keyboard === 'ja' && step.letters === ''
-              ? 'iOS simulator: Japanese words need letters'
-              : options.keyboard === 'en' && typeof step.commit === 'object'
-                ? 'iOS backend does not pick English candidates'
-                : undefined
+      step.text !== undefined
+        ? !mapped
+          ? 'iOS simulator types `text` through the key map the global setup provides, and it provided none'
+          : typeof step.commit === 'object'
+            ? 'iOS simulator does not pick candidates for `text`'
+            : // The same rules as Android for which text a keyboard can type, with every character mapped.
+              unsupportedReason(step, options.keyboard, true)
+        : step.letters === undefined
+          ? 'a `compose` step takes `letters` or `text`'
+          : !/^[a-z]*$/.test(step.letters)
+            ? 'iOS simulator supports lowercase a-z letter keys only'
+            : step.commit === 'none'
+              ? 'iOS simulator does not support uncommitted composition'
+              : options.keyboard === 'ja' && step.letters === ''
+                ? 'iOS simulator: Japanese words need letters'
+                : options.keyboard === 'en' && typeof step.commit === 'object'
+                  ? 'iOS backend does not pick English candidates'
+                  : undefined
     return reason === undefined
       ? []
       : [`step ${index + 1} (${step.type}): ${reason}`]

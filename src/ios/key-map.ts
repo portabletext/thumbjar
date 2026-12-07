@@ -1,19 +1,47 @@
 import {parseXml, type XmlNode} from '../gboard/hierarchy.ts'
-import {pageIdentity, type Key, type KeyboardWalkBackend} from '../key-map.ts'
+import {
+  followKeyRoute,
+  graphemes,
+  pageIdentity,
+  routeToCharacter,
+  routeToPage,
+  typedSince,
+  verifyTyped,
+  type ClassifiedKey,
+  type Key,
+  type KeyboardWalkBackend,
+  type KeyMap,
+  type KeyPage,
+  type TapInput,
+} from '../key-map.ts'
 
 /**
  * What the iOS key walk needs from an Appium XCUITest session in the native context. `source` is
  * `mobile: source` with `{format: 'xml', excludedAttributes: 'visible,accessible,index,traits,enabled'}`, about
  * 56 ms on an iPhone 16 Pro simulator against about 390 ms for `GET /source`. `tapAt` taps screen points.
  */
-export type IosKeyboardSession = {
-  source(): Promise<string>
-  tapAt(x: number, y: number): Promise<void>
+export type IosKeyboardSession = IosKeys & {
   fieldValue(): Promise<string>
   clearField(): Promise<void>
 }
 
+/** The keyboard alone: its native source and taps at screen points. */
+export type IosKeys = {
+  source(): Promise<string>
+  tapAt(x: number, y: number): Promise<void>
+}
+
 export type IosLayout = 'romaji' | 'english' | 'kana'
+
+/** The keyboard a project's `keyboard` types on: its BCP-47 tag, which keys the cached map, and its layout. */
+export function iosKeyboard(keyboard: 'en' | 'ja'): {
+  tag: string
+  layout: IosLayout
+} {
+  return keyboard === 'ja'
+    ? {tag: 'ja-JP', layout: 'romaji'}
+    : {tag: 'en-US', layout: 'english'}
+}
 
 type IosKey = Key & {center: [number, number]}
 
@@ -138,10 +166,7 @@ function findButton(xml: string, names: Set<string>): XmlNode | undefined {
  * Tap the quick-switch tip's button if `xml` shows it, and read until it has gone. Returns the source without the
  * tip. A second tap while it is going would land on the key behind it.
  */
-async function dismissTip(
-  session: IosKeyboardSession,
-  xml: string,
-): Promise<string> {
+async function dismissTip(session: IosKeys, xml: string): Promise<string> {
   const tip = findButton(xml, TIP)
   if (!tip) {
     return xml
@@ -271,7 +296,7 @@ function signature(xml: string): string {
  * yet would move on from it or toggle it back, so this fails rather than letting the caller tap again.
  */
 async function changedSource(
-  session: IosKeyboardSession,
+  session: IosKeys,
   before: string,
   tapped: string,
 ): Promise<string> {
@@ -295,7 +320,9 @@ async function changedSource(
 }
 
 /** Read until two consecutive reads show the same keys and tip, and fail after five reads. */
-async function settledSource(session: IosKeyboardSession): Promise<string> {
+async function settledSource(
+  session: Pick<IosKeys, 'source'>,
+): Promise<string> {
   const reads = [await session.source()]
   for (let read = 1; read < 5; read++) {
     const next = await session.source()
@@ -315,7 +342,7 @@ async function settledSource(session: IosKeyboardSession): Promise<string> {
  * shows iOS's quick-switch tip instead. The tip is dismissed once; it showing again fails.
  */
 export async function selectIosLayout(
-  session: IosKeyboardSession,
+  session: IosKeys,
   wanted: IosLayout,
   enabled: number,
 ): Promise<void> {
@@ -362,4 +389,73 @@ export async function selectIosLayout(
       `the globe on ${layout ?? 'unknown'} ${iosPage(grid)}`,
     )
   }
+}
+
+/** What typing through the key map needs: the walk's reads and taps, and the page's text and `beforeinput` events. */
+export type IosTypingSession = IosKeys & {
+  input(): Promise<TapInput>
+}
+
+/**
+ * Type `text` by following the key map from the page on screen to each character's key, checking each tap typed
+ * what the map says, then go back to the letters. `onTap` hears each key before its tap. A tap that types
+ * something else calls `invalidate` and fails with a `StaleKeyMapError`.
+ */
+export async function typeIosText(
+  session: IosTypingSession,
+  map: KeyMap,
+  text: string,
+  onTap: (key: Key) => void,
+  invalidate: () => void,
+): Promise<void> {
+  let grid = iosWalkableKeys(iosKeyboardGrid(await settledSource(session)))
+  let page = pageIdentity(grid)
+  async function tap(next: ClassifiedKey): Promise<string> {
+    const live = grid.find(
+      ({id, label, slot}) =>
+        id === next.id && label === next.label && slot === next.slot,
+    )
+    if (!live) {
+      throw new Error(
+        `iOS key ${JSON.stringify(next.label)} is not on the keyboard page on screen.`,
+      )
+    }
+    const expected =
+      next.effect === 'types' ? next.typed.replaceAll('\u00a0', ' ') : ''
+    const before = await session.input()
+    onTap(next)
+    await session.tapAt(...live.center)
+    for (let read = 0; read < 10; read++) {
+      const shown = pageIdentity(
+        iosWalkableKeys(iosKeyboardGrid(await session.source())),
+      )
+      const typed = typedSince(before, await session.input())
+      if (typed || (next.effect !== 'types' && shown !== page)) {
+        verifyTyped(expected, typed.replaceAll('\u00a0', ' '), invalidate)
+        // Typing can move the keyboard on, a capital back to the letters, so the next route starts from a settled read.
+        grid = iosWalkableKeys(iosKeyboardGrid(await settledSource(session)))
+        page = pageIdentity(grid)
+        return page
+      }
+    }
+    throw new Error(
+      next.effect === 'types'
+        ? `iOS typed nothing for the ${JSON.stringify(next.label)} tap.`
+        : `iOS did not change its keyboard page after the ${JSON.stringify(next.label)} tap.`,
+    )
+  }
+  for (const character of graphemes(text)) {
+    await followKeyRoute(
+      page,
+      (from, tried) => routeToCharacter(map.pages, from, character, tried),
+      tap,
+    )
+  }
+  // Letters and compose steps after this one tap keys by name on the letters.
+  const letters = ({name}: KeyPage) => name.endsWith(' letters')
+  await followKeyRoute(
+    page,
+    (from, tried) => routeToPage(map.pages, from, letters, tried),
+    tap,
+  )
 }

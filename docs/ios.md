@@ -35,7 +35,7 @@ xcrun simctl shutdown "$UDID"
 xcrun simctl boot "$UDID"
 ```
 
-The `UDID` and `IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
+The `UDID` and `IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`. thumbjar reads the simulator's runtime and enabled keyboards from its files under `~/Library/Developer/CoreSimulator/Devices/$UDID` with `plutil`.
 
 The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja`. `thumbjar run` is Android only: it fails before any device work when the file is in an iOS project.
 
@@ -43,7 +43,13 @@ Install Xcode, the simulator and Appium yourself; `thumbjar setup` and the workf
 
 ## What it supports
 
-The iOS backend drives compose steps with lowercase `a` to `z` in `letters`, committed with Space or a required Japanese candidate. On Japanese, a Space commit taps Space and then Return. A missing candidate fails the step.
+Before the first test, the global setup maps the simulator's keyboard. It opens Safari on a page of its own, switches to the project's keyboard (Romaji for `ja`, English for `en`), taps every key on each of its pages and records what each key types. The map is cached in `~/.thumbjar`, one file per simulator runtime, keyboard and layout, so later runs on the same runtime skip the walk. Each run also writes it to `out/thumbjar-keys.json`.
+
+Each test switches to the same keyboard by tapping the globe key until the keys on screen show it, at most once per keyboard enabled in the simulator. The test fails if the keyboard never shows.
+
+Compose steps with `letters` tap lowercase `a` to `z`, committed with Space or a required Japanese candidate. On Japanese, a Space commit taps Space and then Return. A missing candidate fails the step.
+
+Compose steps with `text` type any character the map has a key for, in the case it is given, switching to the number and symbol pages as needed. For example, `text: 'Hello, World!'` on English. The step then commits with Space, or leaves the text as it is with `commit: 'none'`. If the map has no key for a character, the call fails before Safari opens with `The iOS keyboard has no key for "😀" on any page thumbjar can see.` If a key types something other than what the map says, the step fails with “key map out of date” and the cached map is deleted, so the next run walks the keyboard again.
 
 Page steps run as on Android (see [cases.md](cases.md#page-steps)). The driver starts the action in Safari's page over WebDriver and waits up to 10 seconds for it to settle. An unknown action or a handler that throws is a page exception.
 
@@ -51,10 +57,10 @@ Enter steps tap the keyboard's Return key, wait 1.5 seconds as on Android, and r
 
 These skip the whole test before a session opens.
 
-- Compose steps with `text`.
-- `commit: 'none'`.
-- Candidates on English.
+- `commit: 'none'` with `letters`.
+- Candidates on English, and candidates after `text`.
 - Letters other than lowercase `a` to `z`.
+- Letters in `text` on Japanese, as on Android: pass the romaji as `letters`.
 
 Autocorrect and predictive text are on, as on a person's phone, so Space can replace a misspelled word, for example `teh` with `The` at the start of a field. A test fails before it types if the simulator doesn't turn them on.
 

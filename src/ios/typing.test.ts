@@ -12,9 +12,12 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
+import {walkKeyboard, type KeyMap} from '../key-map.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
 import {summaryLines, testOutcome} from '../vitest/summary.ts'
 import {verdictTest} from '../vitest/verdict.ts'
+import {iosKeyboardWalk} from './key-map.ts'
+import {simulator, type Page} from './simulator.test-support.ts'
 import {runOnSimulator, simulatorUnsupportedNote} from './typing.ts'
 
 const device = vi.hoisted(() => ({
@@ -48,6 +51,14 @@ const device = vi.hoisted(() => ({
   outcomePolls: [] as number[],
   onOutcomePoll: undefined as (() => void) | undefined,
   deleteSession: vi.fn(),
+  /** The keyboard's page when the session opens, the letters of `keyboard` when unset. */
+  start: undefined as Page | undefined,
+  /** The keyboards the globe moves through. */
+  cycle: [] as Page[],
+  /** The simulated keyboard behind `mobile: source` and `mobile: tap`, made when the session first reads it. */
+  keys: undefined as ReturnType<typeof simulator> | undefined,
+  /** The map the global setup provides. */
+  keyMap: undefined as KeyMap | undefined,
 }))
 
 vi.mock('vitest', async (importOriginal) => ({
@@ -60,7 +71,14 @@ vi.mock('vitest', async (importOriginal) => ({
           keyboard: device.keyboard,
           page: 'editor.html',
         }
-      : undefined,
+      : key === 'thumbjarKeys'
+        ? device.keyMap
+        : undefined,
+}))
+
+vi.mock('./keys.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./keys.ts')>()),
+  enabledKeyboards: () => Math.max(device.cycle.length, 1),
 }))
 
 vi.mock('../device/util.ts', async (importOriginal) => ({
@@ -98,10 +116,13 @@ beforeEach(() => {
   device.outcomePolls = []
   device.onOutcomePoll = undefined
   device.deleteSession.mockReset()
+  device.start = undefined
+  device.cycle = []
+  device.keys = undefined
+  device.keyMap = undefined
   vi.stubGlobal('window', device.window)
   const element = (selector: unknown) => ({
     waitForExist: () => {},
-    getAttribute: () => (device.keyboard === 'ja' ? '削除' : 'Delete'),
     isExisting: device.candidate,
     click: () => {
       device.calls.push('click')
@@ -156,7 +177,12 @@ beforeEach(() => {
   device.settings = {keyboardAutocorrection: false, keyboardPrediction: false}
   device.appliesSettings = true
   device.calls = []
-  device.remote.mockResolvedValue({
+  // Each session opens on a keyboard of its own.
+  device.remote.mockImplementation(() => {
+    device.keys = undefined
+    return Promise.resolve(session)
+  })
+  const session = {
     updateSettings: (settings: Record<string, unknown>) => {
       device.calls.push('updateSettings')
       if (device.appliesSettings) {
@@ -175,29 +201,33 @@ beforeEach(() => {
     // A function and a page action's script run against the stubbed page `window`, as Safari runs them
     // against the page's. Other scripts read the page's state.
     execute: (script: unknown, ...args: unknown[]) =>
-      typeof script === 'function'
-        ? (script as (...args: unknown[]) => unknown)(...args)
-        : typeof script === 'string' && script.includes('__thumbjarAction')
-          ? pageScript(script, args)
-          : typeof script === 'string'
-            ? JSON.stringify(
-                script.includes('focused:')
-                  ? {
-                      state: {
-                        text: device.text,
-                        events: device.events,
-                        state: {foo: 'bar'},
-                      },
-                      selection: {
-                        text: device.text,
-                        anchor: device.text.length,
-                        focus: device.text.length,
-                      },
-                      focused: true,
-                    }
-                  : {text: device.text, events: device.events},
-              )
-            : true,
+      script === 'mobile: source'
+        ? keys().session.source()
+        : script === 'mobile: tap'
+          ? tapKeyboard(args[0] as {x: number; y: number})
+          : typeof script === 'function'
+            ? (script as (...args: unknown[]) => unknown)(...args)
+            : typeof script === 'string' && script.includes('__thumbjarAction')
+              ? pageScript(script, args)
+              : typeof script === 'string'
+                ? JSON.stringify(
+                    script.includes('focused:')
+                      ? {
+                          state: {
+                            text: device.text,
+                            events: device.events,
+                            state: {foo: 'bar'},
+                          },
+                          selection: {
+                            text: device.text,
+                            anchor: device.text.length,
+                            focus: device.text.length,
+                          },
+                          focused: true,
+                        }
+                      : {text: device.text, events: device.events},
+                  )
+                : true,
     $: element,
     $$: () => ({map: () => ['きょう']}),
     // With an interval, polls as WebdriverIO 9 does: every `interval` until `timeout`, keeping a failed
@@ -242,8 +272,39 @@ beforeEach(() => {
     getPageSource: () => '<page/>',
     saveScreenshot: device.saveScreenshot,
     deleteSession: device.deleteSession,
-  })
+  }
 })
+
+/** The simulated keyboard, on the letters of the session's keyboard unless `device.start` says otherwise. */
+function keys() {
+  device.keys ??= simulator(
+    device.start ??
+      (device.keyboard === 'ja' ? 'romaji-letters' : 'english-letters'),
+    {cycle: device.cycle},
+  )
+  return device.keys
+}
+
+/** Tap the simulated keyboard, and put what the tap typed into the page with its events. */
+async function tapKeyboard({x, y}: {x: number; y: number}) {
+  const {session, state} = keys()
+  await session.tapAt(x, y)
+  const typed = state.text
+  state.text = ''
+  if (typed) {
+    device.text += typed
+    device.events.push(
+      {type: 'beforeinput', inputType: 'insertText', data: typed},
+      {type: 'input', inputType: 'insertText', data: typed},
+    )
+  }
+}
+
+/** The map the walk makes of the simulated keyboard from `start`. */
+async function walkedMap(start: Page, keyboard: string, layout: string) {
+  const walked = await walkKeyboard(iosKeyboardWalk(simulator(start).session))
+  return {...walked, keyboard, layout}
+}
 
 /** Run a page action's script against the stubbed page `window`, noting each poll of its outcome. */
 function pageScript(script: string, args: unknown[]): unknown {
@@ -1054,15 +1115,18 @@ test('an abort before the page step fails still ends the call aborted', async (c
 
 test('runs cases with page steps on the simulator', () => {
   expect(
-    simulatorUnsupportedNote({
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
-      steps: [
-        {type: 'page', action: 'load', args: 'foo'},
-        {type: 'compose', letters: 'foo', commit: 'space'},
-      ],
-      out: process.env.THUMBJAR_OUT_DIR!,
-    }),
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'en',
+        steps: [
+          {type: 'page', action: 'load', args: 'foo'},
+          {type: 'compose', letters: 'foo', commit: 'space'},
+        ],
+        out: process.env.THUMBJAR_OUT_DIR!,
+      },
+      false,
+    ),
   ).toEqual(undefined)
 })
 
@@ -1285,12 +1349,15 @@ test('aborting while the Return tap is in flight ends the enter step without wai
 
 test('runs cases with enter and backspace steps on the simulator', () => {
   const note = (steps: Step[]) =>
-    simulatorUnsupportedNote({
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'ja',
-      steps,
-      out: process.env.THUMBJAR_OUT_DIR!,
-    })
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'ja',
+        steps,
+        out: process.env.THUMBJAR_OUT_DIR!,
+      },
+      false,
+    )
   expect({
     enter: note([
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
@@ -1302,12 +1369,15 @@ test('runs cases with enter and backspace steps on the simulator', () => {
 
 test('skips a backspace step whose times is not a positive integer, as on Android', () => {
   const note = (times: number) =>
-    simulatorUnsupportedNote({
-      url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
-      steps: [{type: 'backspace', times}],
-      out: process.env.THUMBJAR_OUT_DIR!,
-    })
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'en',
+        steps: [{type: 'backspace', times}],
+        out: process.env.THUMBJAR_OUT_DIR!,
+      },
+      false,
+    )
   expect([0, -1, 1.5, Infinity].map(note)).toEqual([
     'step 1 (backspace): `times` is 0, not a positive integer',
     'step 1 (backspace): `times` is -1, not a positive integer',
@@ -1485,4 +1555,94 @@ test('aborting while a Delete tap is in flight ends the backspace step without t
     taps: device.taps,
     endedAfter: at - tappedAt,
   }).toEqual({cause: reason, taps: ['delete'], endedAfter: 0})
+})
+
+test('selects the keyboard by the layout its keys show, tapping the globe until it does', async (context) => {
+  device.start = 'english-letters'
+  device.cycle = ['english-letters', 'kana-letters', 'romaji-letters']
+  device.candidate.mockReturnValue(true)
+  await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja',
+    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  })
+  expect(device.keys!.state.taps).toEqual(['globe', 'globe'])
+  expect(device.keys!.state.page).toEqual('romaji-letters')
+  expect(device.taps).toEqual(['k', 'y', 'o', 'u', '今日'])
+})
+
+test('fails before typing when the globe never shows the keyboard the project types on', async (context) => {
+  device.keyboard = 'en'
+  device.start = 'romaji-letters'
+  device.cycle = ['romaji-letters', 'kana-letters']
+  await expect(
+    runOnSimulator(context, {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [{type: 'compose', letters: 'foo'}],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    }),
+  ).rejects.toThrow('iOS did not show the english keyboard after 2 globe taps')
+  expect(device.taps).toEqual([])
+})
+
+test('a compose step with text taps the keys the map routes to each character, then returns to the letters', async (context) => {
+  device.keyboard = 'en'
+  const keyMap = await walkedMap('english-letters', 'en-US', 'english')
+  const run = await runOnSimulator(
+    context,
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en',
+      steps: [{type: 'compose', text: 'A&€'}],
+      out: process.env.THUMBJAR_OUT_DIR!,
+    },
+    undefined,
+    undefined,
+    keyMap,
+  )
+  expect(run.text).toEqual('A&€space')
+  // Each key by its label, as on Android: `more` reads `numbers` and then `letters`, Shift `symbols`.
+  expect(run.steps[0]!.keys).toEqual([
+    'shift',
+    'A',
+    'numbers',
+    'ampersand',
+    'symbols',
+    '€',
+    'letters',
+    'space',
+  ])
+  expect(device.keys!.state.page).toEqual('english-letters')
+})
+
+test('runs compose steps with text when the key map is provided, and skips them without one', () => {
+  const options = {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en' as const,
+    steps: [{type: 'compose', text: 'Hello, World!'}] satisfies Step[],
+    out: process.env.THUMBJAR_OUT_DIR!,
+  }
+  expect(simulatorUnsupportedNote(options, true)).toEqual(undefined)
+  expect(simulatorUnsupportedNote(options, false)).toEqual(
+    'step 1 (compose): iOS simulator types `text` through the key map the global setup provides, and it provided none',
+  )
+})
+
+test('a character the key map has no key for fails the call before a session opens', async (context) => {
+  device.keyboard = 'en'
+  device.keyMap = await walkedMap('english-letters', 'en-US', 'english')
+  await expect(
+    runOnDevice(context, {
+      steps: [
+        {type: 'compose', letters: 'foo'},
+        {type: 'compose', text: 'a😀'},
+      ],
+    }),
+  ).rejects.toThrow(
+    'The iOS keyboard has no key for "😀" on any page thumbjar can see.',
+  )
+  expect(driverRuns.at(-1)?.state).toEqual('faulted')
+  expect(device.remote.mock.calls).toEqual([])
 })

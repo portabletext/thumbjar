@@ -122,7 +122,7 @@ npx thumbjar serve dist
 npx vitest run --project ios-ja
 ```
 
-On iOS, a test can type lowercase letters, pick a Japanese candidate, press Return or Delete and run page actions. A test that does anything else is skipped, and a call that fails is not retried. See [What it supports](docs/ios.md#what-it-supports).
+On iOS, a test can tap lowercase letters, type any character the simulator's keyboard has a key for, pick a Japanese candidate, press Return or Delete and run page actions. A test that does anything else is skipped, and a call that fails is not retried. See [What it supports](docs/ios.md#what-it-supports).
 
 ## Agent skill
 

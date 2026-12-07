@@ -11,7 +11,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import {GLOBAL_SETUP_ADB_SECONDS, JOIN_GRACE_SECONDS} from '../device/budget.ts'
-import {writeKeyMap} from '../key-map.ts'
+import {sleep} from '../device/util.ts'
+import {simulator, type Page} from '../ios/simulator.test-support.ts'
+import {readKeyMap, writeKeyMap} from '../key-map.ts'
 import globalSetup from './global-setup.ts'
 
 // Half a second instead of 30. The typed `vi.mock(import(...))` form rejects it, as the export's type
@@ -21,7 +23,16 @@ vi.mock('../device/budget.ts', async (importOriginal) => ({
   GLOBAL_SETUP_ADB_SECONDS: 0.5,
 }))
 
-const {resolvePeer} = vi.hoisted(() => ({resolvePeer: vi.fn()}))
+vi.mock('../device/util.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../device/util.ts')>()),
+  sleep: vi.fn(),
+}))
+
+const {resolvePeer, remote} = vi.hoisted(() => ({
+  resolvePeer: vi.fn(),
+  remote: vi.fn(),
+}))
+vi.mock('webdriverio', () => ({remote}))
 vi.mock('node:module', () => ({
   createRequire: () => ({resolve: resolvePeer}),
 }))
@@ -38,6 +49,8 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
   resolvePeer.mockReset()
+  remote.mockReset()
+  vi.mocked(sleep).mockClear()
   for (const pid of leftRunning.splice(0)) {
     try {
       process.kill(pid, 'SIGKILL')
@@ -259,6 +272,182 @@ describe('the global setup', () => {
     )
   })
 })
+
+describe('the iOS key map', () => {
+  const cacheFile = (runtime: string) =>
+    join(
+      directory,
+      'home',
+      '.thumbjar',
+      `${runtime}.thumbjar-keys-v1-ja-JP-romaji.json`,
+    )
+  const preferences = () =>
+    join(
+      directory,
+      'home',
+      'Library',
+      'Developer',
+      'CoreSimulator',
+      'Devices',
+      'SIM-1',
+      'data',
+      'Library',
+      'Preferences',
+      '.GlobalPreferences.plist',
+    )
+
+  beforeEach(() => {
+    vi.stubEnv('HOME', join(directory, 'home'))
+    vi.stubEnv('UDID', 'SIM-1')
+    resolvePeer.mockReturnValue('/webdriverio/index.js')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ok: true, status: 200}))
+    // The simulator's runtime from its device.plist and its two keyboards from its global preferences.
+    fakePlutil(
+      `case "$2" in\n  runtime) echo com.apple.CoreSimulator.SimRuntime.iOS-18-3 ;;\n  AppleKeyboards) echo '["ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic","en_US@sw=QWERTY;hw=Automatic"]' ;;\n  *) exit 1 ;;\nesac`,
+    )
+  })
+
+  function iosSetup() {
+    const provide = vi.fn()
+    return {
+      provide,
+      settled: globalSetup({
+        globalConfig: {root: directory},
+        getProvidedContext: () => ({
+          thumbjar: {...thumbjar, device: 'ios', keyboard: 'ja'},
+        }),
+        provide,
+      }),
+    }
+  }
+
+  test('walks the keyboard in Safari on a cache miss, caches the map and provides it', async () => {
+    const safari = fakeSafari('english-letters', [
+      'english-letters',
+      'romaji-letters',
+    ])
+    const {provide, settled} = iosSetup()
+    await settled
+
+    const provided = provide.mock.calls.find(
+      ([key]) => key === 'thumbjarKeys',
+    )?.[1]
+    expect({
+      keyboard: provided.keyboard,
+      layout: provided.layout,
+      cacheFile: provided.cacheFile,
+      pages: provided.pages.map(({name}: {name: string}) => name).sort(),
+    }).toEqual({
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      cacheFile: cacheFile('iOS-18-3'),
+      pages: [
+        'romaji letters',
+        'romaji numbers',
+        'romaji symbols',
+        'romaji uppercase',
+      ],
+    })
+    expect(readKeyMap(join(directory, 'out', 'thumbjar-keys.json'))).toEqual(
+      provided,
+    )
+    const {cacheFile: _cacheFile, ...cached} = provided
+    expect(readKeyMap(cacheFile('iOS-18-3'))).toEqual(cached)
+    // The globe went from English to Romaji before the walk, which ends on the letters with the field empty.
+    expect(safari.state.taps[0]).toEqual('globe')
+    expect([safari.state.page, safari.state.text]).toEqual([
+      'romaji-letters',
+      '',
+    ])
+    expect(safari.url.mock.calls[0]?.[0]).toMatch(
+      /^http:\/\/127\.0\.0\.1:\d+\/$/,
+    )
+    expect(safari.deleteSession.mock.calls.length).toEqual(1)
+  })
+
+  test('provides the cached map without opening a session', async () => {
+    const map = {
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      pages: [{id: 'letters', name: 'romaji letters', keys: []}],
+    }
+    writeKeyMap(cacheFile('iOS-18-3'), map)
+    const {provide, settled} = iosSetup()
+    await settled
+
+    const provided = {...map, cacheFile: cacheFile('iOS-18-3')}
+    expect(provide.mock.calls).toEqual([
+      ['thumbjarOutDir', join(directory, 'out')],
+      ['thumbjarKeys', provided],
+    ])
+    expect(readKeyMap(join(directory, 'out', 'thumbjar-keys.json'))).toEqual(
+      provided,
+    )
+    expect(remote.mock.calls).toEqual([])
+  })
+
+  test('walks again when the cached map is for another simulator runtime', async () => {
+    writeKeyMap(cacheFile('iOS-17-5'), {
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      pages: [{id: 'letters', name: 'romaji letters', keys: []}],
+    })
+    fakeSafari('romaji-letters', ['romaji-letters'])
+    const {provide, settled} = iosSetup()
+    await settled
+
+    const provided = provide.mock.calls.find(
+      ([key]) => key === 'thumbjarKeys',
+    )?.[1]
+    expect(provided.cacheFile).toEqual(cacheFile('iOS-18-3'))
+    expect(provided.pages.length).toEqual(4)
+    expect(remote.mock.calls.length).toEqual(1)
+  })
+
+  test("names the simulator's preferences file when it cannot count the enabled keyboards", async () => {
+    fakePlutil(
+      'case "$2" in\n  runtime) echo com.apple.CoreSimulator.SimRuntime.iOS-18-3 ;;\n  *) echo "file does not exist" >&2; exit 1 ;;\nesac',
+    )
+    await expect(iosSetup().settled).rejects.toThrow(
+      `Could not read AppleKeyboards from ${preferences()}`,
+    )
+    expect(remote.mock.calls).toEqual([])
+  })
+})
+
+/**
+ * An Appium session in Mobile Safari whose keyboard is the simulated iPhone, starting on `start`, with the globe
+ * moving through `cycle`.
+ */
+function fakeSafari(start: Page, cycle: Page[]) {
+  const {session, state} = simulator(start, {cycle})
+  const url = vi.fn()
+  const deleteSession = vi.fn(() => Promise.resolve())
+  remote.mockResolvedValue({
+    getContexts: () => Promise.resolve(['NATIVE_APP', 'WEBVIEW_1']),
+    switchContext: () => Promise.resolve(),
+    url,
+    $: () => ({
+      waitForExist: () => Promise.resolve(true),
+      click: () => Promise.resolve(),
+    }),
+    execute: (script: string, args?: {x: number; y: number}) =>
+      script === 'mobile: source'
+        ? session.source()
+        : script === 'mobile: tap'
+          ? session.tapAt(args!.x, args!.y)
+          : script.includes('execCommand')
+            ? session.clearField()
+            : session.fieldValue(),
+    deleteSession,
+  })
+  return {state, url, deleteSession}
+}
+
+function fakePlutil(body: string): void {
+  writeFileSync(join(directory, 'plutil'), `#!/bin/sh\n${body}\n`)
+  chmodSync(join(directory, 'plutil'), 0o755)
+}
 
 function setup(): Promise<void> {
   return globalSetup({
