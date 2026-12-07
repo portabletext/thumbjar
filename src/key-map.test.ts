@@ -331,6 +331,80 @@ test('reports the stranded page and its pending keys when discovery cannot retur
   )
 })
 
+test('discards a transient hybrid page seen briefly after a Shift tap', async () => {
+  const shift = {id: 'shift', label: 'Shift', slot: 0}
+  const shiftOn = {id: 'shift', label: 'Shift enabled', slot: 0}
+  const lowerA = {id: 'a', label: 'a', slot: 1}
+  const lowerB = {id: 'b', label: 'b', slot: 2}
+  const upperA = {id: 'a', label: 'A', slot: 1}
+  const upperB = {id: 'b', label: 'B', slot: 2}
+  const grids = {
+    letters: [shift, lowerA, lowerB],
+    uppers: [shiftOn, upperA, upperB],
+    // Lowercase letters labelled with the Shift-enabled indicator: a tree read
+    // in the middle of a Shift transition. The real device returned it once
+    // before settling (see /workspace/reviews/thumbjar/classify-keys/ci-483b780/key-discovery-failure.json).
+    hybrid: [shiftOn, lowerA, lowerB],
+  }
+  let device: keyof typeof grids = 'letters'
+  let text = ''
+  let hybridUsed = false
+  let hybridDue = false
+  const backend = {
+    read() {
+      if (hybridDue && !hybridUsed) {
+        hybridDue = false
+        hybridUsed = true
+        return Promise.resolve({keys: grids.hybrid, name: 'hybrid', text})
+      }
+      hybridDue = false
+      return Promise.resolve({keys: grids[device], name: device, text})
+    },
+    tap(key: Key) {
+      if (key.id === 'shift') {
+        device = device === 'letters' ? 'uppers' : 'letters'
+        hybridDue = true
+      } else {
+        const visible = grids[device].find(({id}) => id === key.id)
+        text = visible?.label ?? ''
+      }
+      return Promise.resolve()
+    },
+    clear() {
+      text = ''
+      return Promise.resolve()
+    },
+    reset() {
+      device = 'letters'
+      text = ''
+      return Promise.resolve()
+    },
+  }
+  const map = await walkKeyboard(backend)
+  expect(map.pages.map(({name}) => name).sort()).toEqual(['letters', 'uppers'])
+})
+
+test('throws a clear error when consecutive reads never agree on a page', async () => {
+  const flipping = [
+    [{id: 'a', label: 'a', slot: 0}],
+    [{id: 'b', label: 'b', slot: 0}],
+  ]
+  let i = 0
+  const backend = {
+    read() {
+      return Promise.resolve({
+        keys: flipping[i++ % flipping.length]!,
+        name: 'flipping',
+        text: '',
+      })
+    },
+    tap: () => Promise.resolve(),
+    clear: () => Promise.resolve(),
+    reset: () => Promise.resolve(),
+  }
+  await expect(walkKeyboard(backend)).rejects.toThrow(/could not settle/)
+})
+
 test('resumes deferred discovery and scans beyond the first grid view before declaring a miss', async () => {
   const open = {id: 'open', label: 'Symbols', slot: 0}
   const back = {id: 'back', label: 'Letters', slot: 0}

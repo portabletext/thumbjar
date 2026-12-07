@@ -218,25 +218,47 @@ export async function walkKeyboard(
   const identity = (key: Key) => JSON.stringify([key.id, key.label, key.slot])
   let taps = 0
   let views = 0
+  // A tree read in the middle of a Shift transition can show the new keys with
+  // the old modifier indicator, inventing a hybrid page thumbjar cannot reach.
+  // Require two consecutive reads to agree on page identity before registering
+  // it or returning it as an edge destination.
+  const SETTLE_READS = 5
   async function read() {
-    const {keys, text, name, scrollable} = await backend.read()
-    const id = pageIdentity(keys)
-    visited.add(name)
-    if (!text) {
-      const page = pages.get(id) ?? {id, name, keys: [], pending: []}
-      unvisited.delete(id)
-      if (scrollable) {
-        page.scrollable = true
+    const trail: {name: string; id: string}[] = []
+    for (let attempt = 0; attempt < SETTLE_READS; attempt++) {
+      if (attempt) {
+        await options.pause?.()
       }
-      const seen = new Set([...page.keys, ...page.pending].map(identity))
-      page.pending.push(
-        ...keys.filter(
-          (key) => !seen.has(identity(key)) && !options.defer?.(key),
-        ),
-      )
-      pages.set(id, page)
+      const {keys, text, name, scrollable} = await backend.read()
+      const id = pageIdentity(keys)
+      visited.add(name)
+      if (text) {
+        return {page: id, text}
+      }
+      if (trail.at(-1)?.id === id) {
+        const page = pages.get(id) ?? {id, name, keys: [], pending: []}
+        unvisited.delete(id)
+        if (scrollable) {
+          page.scrollable = true
+        }
+        const seen = new Set([...page.keys, ...page.pending].map(identity))
+        page.pending.push(
+          ...keys.filter(
+            (key) => !seen.has(identity(key)) && !options.defer?.(key),
+          ),
+        )
+        pages.set(id, page)
+        return {page: id, text: ''}
+      }
+      trail.push({name, id})
     }
-    return {page: id, text}
+    const last = trail
+      .slice(-2)
+      .map(({name, id}) => `${JSON.stringify(name)} ${id}`)
+      .join(' then ')
+    throw new Error(
+      `Gboard key discovery could not settle on a page identity after ${SETTLE_READS} reads; last two: ${last}.`,
+    )
   }
   let live = await read()
   const start = live.page
