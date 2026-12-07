@@ -12,13 +12,11 @@ Run thumbjar as plain workflow steps: `thumbjar setup --with-kvm` prepares the r
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 375
+    timeout-minutes: 354
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - {lang: ja, runMinutes: 199}
-          - {lang: en, runMinutes: 221}
+        lang: [ja, en]
     steps:
       - uses: actions/checkout@v7
 
@@ -33,7 +31,7 @@ jobs:
         timeout-minutes: 128
 
       - run: npx thumbjar run tests/${{ matrix.lang }}.test.ts
-        timeout-minutes: ${{ matrix.runMinutes }}
+        timeout-minutes: 200
 
       - if: always()
         uses: actions/upload-artifact@v7
@@ -89,36 +87,25 @@ A test failure on a reachable device is never retried, and a retry is never retr
 
 ### Workflow timeouts
 
-thumbjar bounds every stage itself, and when one runs out of time it fails naming the stage that hung, see [time budgets](#time-budgets). `timeout-minutes` on the steps is an optional backstop. If you set it, set it at or above thumbjar's own bounds, so it never cuts a step off before thumbjar can say which stage hung.
+thumbjar bounds every stage itself, and when one runs out of time it fails naming the stage that hung, see [time budgets](#time-budgets). `timeout-minutes` on the steps is an optional backstop. If you set it, use these values, so it never cuts a step off before thumbjar can say which stage hung.
 
-- Allow 128 minutes for setup, including time for work outside its timed stages.
-- The run step: two runs, the first and the retry. `runStepWorstSeconds(keyboard, testCount)` from `thumbjar/vitest` gives one run's figure: 5,950 seconds for `ja` with 5 tests and 6,605 seconds for `en` with 7 tests. Thumbjar's own workflow allows 199 minutes for the two `ja` runs and 221 for the two `en` runs.
-- The job: the steps' caps plus room for checkout, Node, the install and the build.
+- Setup: 128 minutes, including time for work outside its timed stages.
+- The run step: 200 minutes for any test file, the retry included. `thumbjar run` stops itself after 195 minutes and closes the emulator it booted, so it always says why it ended before the step's timeout. Both runs share that time, so a retry late in a long run can be cut short, and `RUN TIMED OUT` then says why the first run failed.
+- The job: 354 minutes, the steps' timeouts plus 21 minutes for checkout, Node, the install and the build. GitHub stops any job on a hosted runner at 360 minutes.
 
 ## Time budgets
 
-Every stage of thumbjar has a deadline. When it passes, thumbjar stops that stage and every process the stage started. Set your step timeouts at or above these bounds, so the CI system never cuts a step off before thumbjar can report why it ended. They are caps, not expected durations.
+Every stage of thumbjar has a deadline. When it passes, thumbjar stops that stage and every process the stage started. They are caps, not expected durations.
 
 - One `runOnDevice` call takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier calls counts against it.
 - Preparing the device takes at most 1,919 seconds for `ja` and 1,252 seconds for `en`. That includes the text-layout walk on a fresh emulator, capped at 1,020 seconds for `ja` and 420 seconds for `en`, plus 10 seconds to stop. Rich-symbol discovery on demand counts toward the test's deadline.
-- `thumbjar run` finds the file's device project in the Vitest config in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
+- `thumbjar run` finds the file's device project in the Vitest config and collects the file's tests in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
 - The timed stages of `thumbjar setup --with-kvm` total 7404 seconds (123 minutes and 24 seconds). Allow 37 seconds for `java -version`, 86 for the KVM rule, 1807 each for the two `sdkmanager` calls (installing platform-tools and accepting the system image licence), 510 for the pinned emulator, 3030 for the pinned system image (three 900-second downloads, two 15-second waits and a 300-second unzip) and 127 for `avdmanager create avd`. The Java and SDK tools' bounds include 5 seconds to stop and 2 seconds of kill grace. When `sdkmanager` or `avdmanager` runs out of time, setup stops it and reports the call and its bound. Filesystem work such as swapping in the verified image and writing the AVD config runs outside these timers.
 - `thumbjar run` waits up to 360 seconds for the emulator it booted to come online, finish booting and take the settings it gives it after boot.
 
 These bounds assume adb processes exit after SIGKILL. When one does not, no later typing starts.
 
-`thumbjar/vitest` exports the bounds for your own budgeting.
-
-- `runStepWorstSeconds(keyboard, testCount)` is the longest one run of `thumbjar run` takes when it boots the emulator, the boot wait and the close of the emulator included. A retry is a second run.
-- `countDeviceTests(source)` counts the tests in a test file's source.
-
-`thumbjar run` counts the file's tests with `countDeviceTests` to cap the test stage. `countDeviceTests` counts `test(` and `test.fails(` calls at the start of a line. When that does not match what Vitest collects, for example with `test.for` or tests generated in a loop, declare the total, skipped tests included, and keep a collection test that checks the declaration against the count Vitest collects.
-
-```ts
-// thumbjar-test-count: 13
-```
-
-One run must cover the boot of the emulator, the read of the project's page URL, preparation, the test file, the final diagnostics and the close of the emulator. For a run step with one retry, double `runStepWorstSeconds(keyboard, testCount)` before converting to minutes and rounding up. Each added test adds up to 661 seconds to each run. Thumbjar's workflow allows 375 minutes for the `en` job, including 221 for the run step.
+`thumbjar run` asks Vitest which tests the file has, the way `vitest run` collects them, so `test.for` tables, tests made in a loop and tests inside `describe` all count. The test stage gets 661 seconds per test, plus 100 seconds for Vitest to start and check the device and page. The whole command, the retry included, stops after 195 minutes.
 
 ## Failures and flakes
 

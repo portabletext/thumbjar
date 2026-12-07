@@ -14,7 +14,7 @@ In GitHub Actions, thumbjar runs as plain steps on `ubuntu-latest`. There is no 
 
 Before them: checkout, Node 24, the install that brings in `thumbjar`, and the build that writes the device project's page. One run step runs one file; run several files as a matrix with one artifact name each. When the package is in a subdirectory, give the setup and run steps its `working-directory` and upload `<directory>/out/`. `out/` is under the Vitest root, so a config that sets `root` moves it; upload that directory instead.
 
-For the full workflow, the KVM rule, the pinned emulator and the `timeout-minutes` arithmetic (`runStepWorstSeconds` from `thumbjar/vitest`), follow `docs/ci.md` in the thumbjar repo at the installed version's tag. Don't copy the caps from memory; compute them as that doc says.
+If you set `timeout-minutes`, give the run step 200 for any test file, the retry included; `thumbjar run` stops itself after 195 minutes, so it says why it ended before the step's timeout. Both runs share that time, so a retry late in a long run can be cut short, and `RUN TIMED OUT` then says why the first run failed. For the full workflow, the KVM rule, the pinned emulator and the setup and job timeouts, follow `docs/ci.md` in the thumbjar repo at the installed version's tag.
 
 When a job fails, download the artifact and read it as in [results.md](results.md).
 

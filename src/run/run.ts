@@ -1,6 +1,7 @@
-import {spawn} from 'node:child_process'
+import {spawn, type ChildProcess} from 'node:child_process'
 import {
   appendFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
@@ -11,7 +12,7 @@ import {
 } from 'node:fs'
 import {createRequire} from 'node:module'
 import {dirname, isAbsolute, join, relative, resolve} from 'node:path'
-import {styleText} from 'node:util'
+import {stripVTControlCharacters, styleText} from 'node:util'
 import {
   COMMAND_READ_SECONDS,
   COMMAND_KILL_SECONDS,
@@ -20,12 +21,15 @@ import {
   PREP_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
   RUN_SERVER_KILL_SECONDS,
+  RUN_DEADLINE_SECONDS,
+  KILL_GRACE_SECONDS,
 } from '../device/budget.ts'
 import {pageUrl as projectPageUrl} from '../device/page-url.ts'
 import {
   Deadline,
   entry,
   execute as executeChild,
+  killGroup,
   termination,
   within,
 } from '../process.ts'
@@ -45,8 +49,14 @@ import {retryAfter} from './retry.ts'
  * `attempt-1` in the out directory, and runs once more on a freshly booted emulator, which adds to those three. Never
  * after a test failure on a reachable device, a device it did not boot, or a stop, and never twice.
  *
- * Returns the last run's test stage status, or 1 when a stage before it failed, the run was stopped, even while it
- * closed the emulator, or the emulator it booted could not be closed.
+ * The whole command, the retry included, ends within `runSeconds`, `RUN_DEADLINE_SECONDS` unless given: once it passes,
+ * the run stops the stage it is in as a signal would, logs `RUN TIMED OUT`, starts no retry and closes the emulator it
+ * booted. A deadline that passes once the stages ended, while the run closes the emulator, is logged after the close,
+ * once all the same. When it passes during the retry, or after a first run that failed as infrastructure but before
+ * its retry, the line says the retry was cut short and why the first run failed.
+ *
+ * Returns the last run's test stage status, or 1 when a stage before it failed, the run was stopped or ran out of
+ * time, even while it closed the emulator, or the emulator it booted could not be closed.
  */
 export async function run(
   options: {
@@ -56,11 +66,17 @@ export async function run(
   },
   dependencies: {
     pageUrlSeconds?: number
+    runSeconds?: number
     boot?: boolean
     chooseDevice?: typeof chooseDevice
   } = {},
 ): Promise<number> {
   const stop = termination()
+  const runSeconds = dependencies.runSeconds ?? RUN_DEADLINE_SECONDS
+  const deadline = setTimeout(
+    () => stop.abort(new RunTimedOut(runSeconds)),
+    runSeconds * 1000,
+  )
   const opened: {out?: string} = {}
   try {
     // A terminal saw only the short account, so a run that failed says where the rest of it is.
@@ -73,19 +89,55 @@ export async function run(
     }
     let attempt: Attempt
     let retried = false
+    // Why the first run failed, once it is retried, for the line that says the deadline cut the retry short.
+    let firstFailure: string | undefined
     for (;;) {
-      attempt = await once(options, dependencies, stop, opened, !retried)
+      attempt = await once(
+        options,
+        dependencies,
+        stop,
+        opened,
+        !retried,
+        firstFailure,
+      )
       const retry =
         !retried && 'status' in attempt.result && attempt.status !== 0
           ? retryOf(attempt)
           : undefined
       if (retry === undefined) {
+        const late = attempt.lateTimeout
+        if (late !== undefined) {
+          // The stages ended on their own, and the deadline passed as the attempt cleaned up after them, which no
+          // stage logged: the run says so here, once, whatever the stages returned.
+          const during =
+            attempt.closed === undefined
+              ? 'as it cleaned up'
+              : 'while it closed the emulator'
+          attempt.note(
+            retried
+              ? late.cutShort(during, firstFailure)
+              : 'status' in attempt.result &&
+                  attempt.status !== 0 &&
+                  retryOf(attempt, true) !== undefined
+                ? late.cutShort(
+                    'before the retry could start',
+                    withTestLog(attempt.failure, 'vitest.log'),
+                  )
+                : `${late.message}, ${during}`,
+          )
+        }
         break
       }
       retried = true
       attempt.note(retry.line)
       appendFileSync(join(retry.out, 'timing.txt'), 'RETRY\n')
       attempt.note(keepFirstAttempt(retry.out))
+      // The first run's output stays only where the move took it; one left in place the retry overwrites.
+      const log = join(FIRST_ATTEMPT, 'vitest.log')
+      firstFailure = withTestLog(
+        attempt.failure,
+        existsSync(join(retry.out, log)) ? log : undefined,
+      )
     }
     if ('error' in attempt.result) {
       // An exception ends the run too, and the error the CLI prints is not the detail the out directory holds.
@@ -95,17 +147,22 @@ export async function run(
     locate()
     return attempt.status
   } finally {
+    clearTimeout(deadline)
     stop.dispose()
   }
 
   /**
    * The line that starts the retry after `attempt`, or `undefined` when it gets none: only an emulator this run spawned
-   * and then closed, in a run nobody stopped, that failed as infrastructure by its `timing.txt`.
+   * and then closed, in a run nobody stopped, that failed as infrastructure by its `timing.txt`. With `stopped`, it
+   * answers the retry a run that was stopped would have had.
    */
-  function retryOf(attempt: Attempt): {line: string; out: string} | undefined {
+  function retryOf(
+    attempt: Attempt,
+    stopped = false,
+  ): {line: string; out: string} | undefined {
     const {out} = attempt
     if (
-      stop.signal.aborted ||
+      (stop.signal.aborted && !stopped) ||
       attempt.closed?.closed !== true ||
       out === undefined
     ) {
@@ -114,6 +171,70 @@ export async function run(
     const decision = retryAfter(read(join(out, 'timing.txt')).toString())
     return decision.retry ? {line: decision.line, out} : undefined
   }
+}
+
+/** The reason `thumbjar run`'s own deadline stops it with, which its PHASE line names. */
+class RunTimedOut extends Error {
+  constructor(seconds: number) {
+    super(
+      `RUN TIMED OUT: thumbjar run stopped itself after ${seconds} seconds, its own limit, retry included`,
+    )
+  }
+
+  /**
+   * The PHASE line for a deadline that passed `when` the retry would have run, with `failure`, why the first run
+   * failed, so a reader of that line alone knows it was not the time that failed the first run.
+   */
+  cutShort(when: string, failure: string | undefined): string {
+    return `${this.message}, ${when}. The first run failed: ${failure ?? 'see phases.log'}`
+  }
+}
+
+/**
+ * Vitest's heading for a failure: `FAIL`, the project's name when it has one, `|en|` off a terminal, then the test
+ * file's path, followed by ` > ` and the test's name, or by ` [ ` and the path again for a file that did not load.
+ */
+const FAIL_HEADING =
+  /^FAIL\s+(?:\|[^|]+\|\s+|\S+\s+)?\S+\.[cm]?[jt]sx?(?:\s+[>[]\s|$)/
+
+/** How many of Vitest's `FAIL` headings the account of a failed test stage names, and how long each may be. */
+const FAILURES_NAMED = 3
+const FAILURE_CHARACTERS = 200
+
+/**
+ * Why a test stage that exited with `status` failed, in the words the run printed: its `tests rc` line, then the
+ * first of Vitest's `FAIL` headings in `output`, which name the failing tests, or the file when it did not load,
+ * each cut short if long. The rest is in the stage's `vitest.log`, which `withTestLog` points to.
+ */
+function testFailure(status: number, output: string): string {
+  const failing = [
+    ...new Set(
+      stripVTControlCharacters(output)
+        .split('\n')
+        .map((line) => line.trim().replace(/\s+/g, ' '))
+        .filter((line) => FAIL_HEADING.test(line)),
+    ),
+  ]
+    .slice(0, FAILURES_NAMED)
+    .map((line) =>
+      line.length > FAILURE_CHARACTERS
+        ? `${line.slice(0, FAILURE_CHARACTERS - 1)}…`
+        : line,
+    )
+  return [`tests rc=${status}`, ...failing].join('; ')
+}
+
+/**
+ * `failure`, why an attempt failed, with where its test stage's whole output is, `log` in out, when that is why:
+ * the account names only a few failures, and the log may say what the reporter did not.
+ */
+function withTestLog(
+  failure: string | undefined,
+  log: string | undefined,
+): string | undefined {
+  return failure?.startsWith('tests rc=') && log !== undefined
+    ? `${failure}; see ${log}`
+    : failure
 }
 
 /** The files of `out` both runs add to, the first's lines above the retry's, which stay where they are. */
@@ -161,6 +282,13 @@ type Attempt = {
   status: number
   closed: {closed: boolean; line: string} | undefined
   out: string | undefined
+  /** Why the stages failed, in the words of the line that said so, when they ran to a failure. */
+  failure: string | undefined
+  /**
+   * The deadline, when it passed after the stages ended, so no stage logged it: while they stopped what they had
+   * started, or while the attempt closed the emulator.
+   */
+  lateTimeout: RunTimedOut | undefined
   /** Logs a line as the attempt's PHASE lines are logged. */
   note: (line: string) => void
 }
@@ -179,12 +307,9 @@ async function once(
   stop: ReturnType<typeof termination>,
   opened: {out?: string},
   empties: boolean,
+  firstFailure: string | undefined,
 ): Promise<Attempt> {
-  const current: {
-    device?: Device
-    note?: (line: string) => void
-    out?: string
-  } = {}
+  const current: Opened = {firstFailure}
   let result: {status: number} | {error: unknown}
   try {
     result = {
@@ -217,7 +342,18 @@ async function once(
       : 'status' in result
         ? result.status
         : 1
-  return {result, status, closed, out: current.out, note}
+  return {
+    result,
+    status,
+    closed,
+    out: current.out,
+    note,
+    failure: current.failure,
+    lateTimeout:
+      stop.signal.reason instanceof RunTimedOut && current.timedOut !== true
+        ? stop.signal.reason
+        : undefined,
+  }
 }
 
 /**
@@ -284,7 +420,7 @@ function note(message: string): string {
  */
 function pretty(message: string): string {
   if (
-    /^(PREP FAILED|DEVICE NOT CLOSED)/.test(message) ||
+    /^(PREP FAILED|DEVICE NOT CLOSED|RUN TIMED OUT)/.test(message) ||
     /^tests rc=/.test(message) ||
     /^diagnostics after the tests rc=/.test(message) ||
     /^device check: /.test(message)
@@ -324,6 +460,19 @@ const WAITING = /^device: waiting for \S+ to finish booting$/
  */
 const QUIET = {quiet: true} as const
 
+/** What `stages` tells the attempt it runs in, as it runs, and what the attempt tells it. */
+type Opened = {
+  device?: Device
+  note?: (line: string) => void
+  out?: string
+  /** Why the stages failed, as the line that said so, once they have. */
+  failure?: string
+  /** Why the first run failed, in the retry. */
+  firstFailure?: string | undefined
+  /** Set once the stages have logged that the deadline stopped them. */
+  timedOut?: boolean
+}
+
 async function stages(
   options: {file: string; config: string; port: string},
   dependencies: {
@@ -334,7 +483,7 @@ async function stages(
     empties: boolean
   },
   stop: ReturnType<typeof termination>,
-  opened: {device?: Device; note?: (line: string) => void; out?: string},
+  opened: Opened,
 ): Promise<number> {
   const {file, config, port} = options
   const env = runEnvironment(port)
@@ -397,6 +546,11 @@ async function stages(
     phase(message, options)
   }
   const skipped = () => timing(`CHECKED skipped at ${epoch()}`)
+  /** Logs the line a stage failed with, which is then why the run failed. */
+  const failed = async (message: string) => {
+    opened.failure = message
+    await log(message)
+  }
   const deviceCheck = async () => {
     const checked = await execute(
       process.execPath,
@@ -413,6 +567,7 @@ async function stages(
     await log(message, ...(message === 'device check: device' ? [QUIET] : []))
   }
   let server: Promise<unknown> | undefined
+  let recorder: Recorder | undefined
   let removeAdb = () => {}
   try {
     opened.device = await (dependencies.chooseDevice ?? chooseDevice)({
@@ -435,33 +590,19 @@ async function stages(
     // `thumbjar run` starts from an empty out; its retry does not, so it keeps the first run's files.
     begin(outOf(found.root), dependencies.empties)
     if (!('page' in found)) {
-      await log(
+      await failed(
         `PREP FAILED: find the device project of ${file} in ${config}: ${
           found.error ??
           (discovery.status === 124 || discovery.status === 137
-            ? `Vitest did not resolve the config within ${pageUrlSeconds} seconds`
+            ? `Vitest did not resolve the config and collect the file's tests within ${pageUrlSeconds} seconds`
             : `the reader exited with status ${discovery.status} and no answer`)
         }`,
       )
       skipped()
       return 1
     }
-    const cap = await execute(
-      process.execPath,
-      [entry('run/cap'), found.file],
-      {
-        seconds: COMMAND_READ_SECONDS,
-        killAfter: COMMAND_KILL_SECONDS,
-        signal: stop.signal,
-        stderr: (chunk) => process.stderr.write(chunk),
-      },
-    )
-    const seconds = cap.stdout.trimEnd()
-    if (!/^\d+$/.test(seconds)) {
-      await log(`PREP FAILED: read the test stage timeout for ${file}`)
-      skipped()
-      return 1
-    }
+    // The test stage's cap, for the tests Vitest collected from the file.
+    const seconds = String(found.seconds)
     // The head of the terminal's account, printed once the run knows what it is about to run.
     say(
       `\n${paint(['bold'], 'thumbjar')}  ${file} ${paint(['dim'], '\u00b7')} ${found.keyboard} keyboard\n`,
@@ -471,7 +612,7 @@ async function stages(
       await log(note)
     }
     if (device.error !== undefined) {
-      await log(`PREP FAILED: ${device.error}`)
+      await failed(`PREP FAILED: ${device.error}`)
       skipped()
       return 1
     }
@@ -489,7 +630,7 @@ async function stages(
       if (!(error instanceof DeviceError) || stop.signal.aborted) {
         throw error
       }
-      await log(`PREP FAILED: ${error.message}`)
+      await failed(`PREP FAILED: ${error.message}`)
       skipped()
       return 1
     }
@@ -562,6 +703,8 @@ async function stages(
         .map((line) => /PREP FAILED: .*/.exec(line)?.[0])
         .filter((line) => line !== undefined)
         .at(-1)
+      opened.failure =
+        reason ?? `the preparation failed with status ${prepared.status}`
       if (reason) {
         timing(reason)
         // The prep logged it to `phases.log` and its own output, which a terminal no longer shows.
@@ -609,6 +752,14 @@ async function stages(
       {detached: true, stdio: 'ignore', env},
     )
     capture.unref()
+    const started: Recorder = {child: capture, exited: false}
+    // Its group is cleaned up the moment it exits, while its pid cannot yet be another's, and never after: a recorder
+    // that exits early, as one whose adb lost the device does, may have its pid taken by another process by the stop.
+    capture.once('exit', () => {
+      killGroup(capture.pid, 'SIGKILL')
+      started.exited = true
+    })
+    recorder = started
     // Appended under the line that announced the stage, never over it: the run owns no row it has written,
     // and anything else that printed while the prep ran stays where the reader saw it.
     say(
@@ -652,6 +803,12 @@ async function stages(
         Buffer.from(
           `Unable to start Vitest: ${error instanceof Error ? error.message : String(error)}\n`,
         ),
+      )
+    }
+    if (tests.status !== 0) {
+      opened.failure = testFailure(
+        tests.status,
+        read(join(out, 'vitest.log')).toString(),
       )
     }
     // A zero is the account the `running` line above already promised; any other status is the failure itself.
@@ -712,13 +869,70 @@ async function stages(
         // reached the root would have, so an interrupted run leaves no more of an earlier run's files than it does.
         begin(outOf(undefined), dependencies.empties)
       }
+      if (stop.signal.reason instanceof RunTimedOut) {
+        phase(
+          opened.firstFailure === undefined
+            ? stop.signal.reason.message
+            : stop.signal.reason.cutShort(
+                'and cut the retry short',
+                opened.firstFailure,
+              ),
+        )
+        opened.timedOut = true
+      }
       return 1
     }
     throw error
   } finally {
     serverStop.abort()
-    await server
+    await Promise.all([server, recorder && stopRecorder(recorder)])
     removeAdb()
+  }
+}
+
+/**
+ * The logcat recorder, and whether it has exited, which its exit handler records once it has killed what was left of
+ * its process group: from then on its pid is no longer its own, so nothing signals it.
+ */
+type Recorder = {child: ChildProcess; exited: boolean}
+
+/**
+ * Stops the logcat recorder and the `adb logcat` it runs, which share the recorder's process group, and waits for the
+ * recorder to exit, for at most twice `KILL_GRACE_SECONDS`: SIGTERM, then SIGKILL once the first grace has passed. The
+ * run stops it however its stages end, so neither outlives the run; its own bound is for a run that dies before this.
+ * A recorder that has exited it leaves alone, as its exit handler killed the rest of its group as it exited.
+ */
+async function stopRecorder(recorder: Recorder): Promise<void> {
+  const {child} = recorder
+  // A recorder that never started has no process to stop or wait for.
+  if (child.pid === undefined || recorder.exited) {
+    return
+  }
+  const exited = new Promise<void>((resolve) => {
+    child.once('exit', () => resolve())
+  })
+  const graced = async (seconds: number) => {
+    let timer: NodeJS.Timeout | undefined
+    try {
+      return await Promise.race([
+        exited.then(() => true),
+        new Promise<false>((resolve) => {
+          timer = setTimeout(resolve, seconds * 1000, false)
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  killGroup(child.pid, 'SIGTERM')
+  if (!(await graced(KILL_GRACE_SECONDS))) {
+    killGroup(child.pid, 'SIGKILL')
+    await graced(KILL_GRACE_SECONDS)
+  }
+  // `adb` may outlive the recorder that SIGTERM ended at once; it is in the same group, and gets the SIGKILL the
+  // recorder's exit handler sends. A recorder that outlived both graces has not exited, and its group gets it here.
+  if (!recorder.exited) {
+    killGroup(child.pid, 'SIGKILL')
   }
 }
 
@@ -726,7 +940,6 @@ async function stages(
 function runEnvironment(port: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
-    THUMBJAR_RUN_CAP: entry('run/cap'),
     THUMBJAR_RUN_CHECK: entry('run/check'),
     THUMBJAR_PAGE_PORT: port,
   }
@@ -792,6 +1005,8 @@ type Answer =
       page: string
       file: string
       root: string
+      /** The test stage's cap, in seconds, for the tests Vitest collected from the file. */
+      seconds: number
     }
   | {error?: string; root?: string}
 
@@ -807,6 +1022,8 @@ function projectAnswer(stdout: string): Answer {
         typeof fields.keyboard === 'string' &&
         typeof fields.page === 'string' &&
         typeof fields.file === 'string' &&
+        Number.isSafeInteger(fields.seconds) &&
+        (fields.seconds as number) > 0 &&
         root !== undefined
       ) {
         return {
@@ -815,6 +1032,7 @@ function projectAnswer(stdout: string): Answer {
           page: fields.page,
           file: fields.file,
           root,
+          seconds: fields.seconds as number,
         }
       }
       return {

@@ -4,7 +4,7 @@
 
 feat!: make the device project own keyboard and page configuration
 
-`deviceProject` now takes `keyboard` and `page` instead of `name`, `pageUrl`, `pageHint`, `outDir`, and `summaryFile`. `runOnDevice` takes only `steps` and an optional `page` override instead of `url` and `keyboard`. The project resolves both at test time from the provided context.
+The device project function, now `jarProject`, takes `keyboard` and `page` instead of `name`, `pageUrl`, `pageHint`, `outDir`, and `summaryFile`. `runOnDevice` takes only `steps` and an optional `page` override instead of `url` and `keyboard`. The project resolves both at test time from the provided context.
 
 To migrate:
 
@@ -25,10 +25,12 @@ export default defineConfig({
 })
 
 // After
+import {jarProject} from 'thumbjar/vitest'
+
 export default defineConfig({
   test: {
     projects: [
-      deviceProject({
+      jarProject({
         keyboard: 'en',
         page: 'page/editor.html',
         include: ['tests/en.test.ts'],

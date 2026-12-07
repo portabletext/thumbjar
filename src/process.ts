@@ -163,6 +163,8 @@ export function termination() {
   return {
     signal: controller.signal,
     status: () => status,
+    /** Stops as a signal would, with `reason`, as a deadline of the caller's own does. */
+    abort: (reason: Error) => controller.abort(reason),
     dispose: () => {
       for (const {signal, handler} of handlers) {
         process.off(signal, handler)

@@ -1,21 +1,27 @@
 import {existsSync, realpathSync, statSync} from 'node:fs'
 import {relative, resolve} from 'node:path'
-import {createVitest} from 'vitest/node'
+import {createVitest, type TestProject, type Vitest} from 'vitest/node'
+import {deviceTestFileSeconds} from '../device/budget.ts'
 
 // `thumbjar run` starts this as a child, `project.ts <cwd> <config> <file>`, in the environment Vitest's CLI
 // sets before it resolves the config, and caps it at `PAGE_URL_READ_SECONDS`. It works in `cwd`, the run's own,
 // as the later `vitest run` does, so `config` and `file` are relative to it. Its last stdout line is the JSON
 // {@link Found} of the one device project, as `jarProject` defines it, whose test files include `file`, or
-// `{error, root?}`, with the root once Vitest resolved it. Vitest resolves the config and its projects without running global setup or collecting tests, and is
-// closed before the line is written.
+// `{error, root?}`, with the root once Vitest resolved it. Vitest resolves the config and its projects, then collects
+// the file's tests in that project without running global setup or any test, and is closed before the line is written.
 
-/** The device project that includes the file. `page`, `file` and `root` are absolute. */
+/**
+ * The device project that includes the file. `page`, `file` and `root` are absolute. `tests` is how many tests Vitest
+ * collected from the file, skipped ones included, and `seconds` the test stage's cap for that many.
+ */
 type Found = {
   project: string
   keyboard: 'ja' | 'en'
   page: string
   file: string
   root: string
+  tests: number
+  seconds: number
 }
 
 const [cwd, config, file] = process.argv.slice(2) as [string, string, string]
@@ -39,7 +45,45 @@ function load(config: string) {
   if (!existsSync(config)) {
     throw new Error(`no Vitest config at ${config}; pass it with --config`)
   }
-  return createVitest({config, watch: false})
+  // Vitest's own output goes to stderr, so the answer stays the last line of stdout.
+  return createVitest(
+    'test',
+    {config, watch: false},
+    {},
+    {stdout: process.stderr, stderr: process.stderr},
+  )
+}
+
+/**
+ * How many tests Vitest collects from `file` in `project`, skipped ones included: it imports the file as `vitest run`
+ * does, so `test.for` and `test.each` tables, tests made in a loop and tests in `describe` all count. Global setup,
+ * which checks for a device, is left out, and no test or hook runs.
+ */
+async function countTests(
+  vitest: Vitest,
+  project: TestProject,
+  file: string,
+): Promise<number> {
+  for (const each of vitest.projects) {
+    each.config.globalSetup = []
+  }
+  const {testModules} = await vitest.collectTests([
+    project.createSpecification(file),
+  ])
+  const [module] = testModules
+  const [error] = module?.errors() ?? []
+  if (module === undefined || error !== undefined) {
+    throw new Error(
+      `Vitest could not collect the tests in ${relative(process.cwd(), file)}: ${error?.message ?? 'no test module'}`,
+    )
+  }
+  const tests = [...module.children.allTests()].length
+  if (tests === 0) {
+    throw new Error(
+      `Vitest collected no tests in ${relative(process.cwd(), file)}`,
+    )
+  }
+  return tests
 }
 
 async function find(config: string, file: string): Promise<Found> {
@@ -52,19 +96,25 @@ async function find(config: string, file: string): Promise<Found> {
     }
     // Vitest realpaths its root, so a file reached through a symlink is compared by its real path.
     const real = realpathSync(file)
-    const matches = []
+    const matches: {
+      name: string
+      project: TestProject
+      testFile: string
+      device: 'android' | 'ios'
+      keyboard: 'ja' | 'en'
+      page: string
+    }[] = []
     for (const project of vitest.projects) {
       const thumbjar = project.getProvidedContext().thumbjar
       if (thumbjar?.version !== 2) {
         continue
       }
       const {testFiles} = await project.globTestFiles()
-      if (
-        testFiles.some(
-          (testFile) => existsSync(testFile) && realpathSync(testFile) === real,
-        )
-      ) {
-        matches.push({name: project.name, ...thumbjar})
+      const testFile = testFiles.find(
+        (testFile) => existsSync(testFile) && realpathSync(testFile) === real,
+      )
+      if (testFile !== undefined) {
+        matches.push({name: project.name, project, testFile, ...thumbjar})
       }
     }
     const shown = relative(process.cwd(), file)
@@ -90,7 +140,16 @@ async function find(config: string, file: string): Promise<Found> {
         `project ${match.name}'s page ${match.page} is not at ${page}; build it first`,
       )
     }
-    return {project: match.name, keyboard: match.keyboard, page, file, root}
+    const tests = await countTests(vitest, match.project, match.testFile)
+    return {
+      project: match.name,
+      keyboard: match.keyboard,
+      page,
+      file,
+      root,
+      tests,
+      seconds: deviceTestFileSeconds(tests),
+    }
   } finally {
     await vitest.close()
   }
