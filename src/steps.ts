@@ -106,7 +106,8 @@ export type StepRecord = {
  */
 export type ResolvedRunOptions = {
   url: string
-  keyboard: 'ja' | 'en'
+  keyboard: string
+  layout?: string
   steps: Step[]
   out: string
 }

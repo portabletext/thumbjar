@@ -38,7 +38,7 @@ export async function prepareEnglishKeyboard(
           `en-warmup-${attempt}`,
           {
             url,
-            keyboard: 'en',
+            keyboard: 'en-US',
             steps: [{type: 'compose', letters: 'hello', commit: 'space'}],
             out,
           },

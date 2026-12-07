@@ -49,7 +49,7 @@ afterEach(() => {
 const thumbjar = {
   version: 2 as const,
   device: 'android' as const,
-  keyboard: 'en' as const,
+  keyboard: 'en-US' as const,
   page: 'editor.html',
 }
 
@@ -168,7 +168,7 @@ describe('the global setup', () => {
     const root = directory
     const out = join(root, 'out')
     const map = {
-      keyboard: 'en',
+      keyboard: 'en-US',
       layout: 'qwerty',
       pages: [{id: 'letters', name: 'letters', keys: []}],
     }

@@ -27,6 +27,7 @@ import {
   type KeyPage,
   type KeyboardWalkBackend,
 } from '../key-map.ts'
+import {composes} from '../keyboard.ts'
 import {avdHome} from '../setup/setup.ts'
 import {FIELD_RECT, evalOnField, fieldRect} from './field.ts'
 import {nodeBounds, parseXml} from './hierarchy.ts'
@@ -535,11 +536,10 @@ export async function typeMappedText(
   let state = await readGrid()
 
   const isLetters = (keys: Key[]) =>
-    keys.some(({id, label}) =>
-      map.keyboard === 'ja'
-        ? id === 'key_pos_switch_to_symbol' &&
-          label === 'アルファベット入力キーボード'
-        : id === 'key_pos_0_0' && /^[qQ]$/.test(label),
+    keys.some(
+      ({id, label}) =>
+        id === 'key_pos_switch_to_symbol' &&
+        (!composes(map.keyboard) || label === 'アルファベット入力キーボード'),
     )
 
   async function readGrid() {
@@ -573,9 +573,10 @@ export async function typeMappedText(
         if (typed !== expected) {
           state = await readGrid()
           // An automatic Shift can land between a stable dump and the tap.
+          const lowercase = expected.toLocaleLowerCase(map.keyboard)
           const switchedCase =
-            /^[a-z]$/i.test(expected) &&
-            typed.toLowerCase() === expected.toLowerCase() &&
+            lowercase !== expected.toLocaleUpperCase(map.keyboard) &&
+            typed.toLocaleLowerCase(map.keyboard) === lowercase &&
             map.pages.some(({keys}) =>
               keys.some(
                 (other) =>

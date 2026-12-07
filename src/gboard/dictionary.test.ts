@@ -891,14 +891,66 @@ describe('the check after the reload', () => {
 
     expect(confirmation.reloaded).toBeUndefined()
   })
+})
 
-  test('still fails the same capture by the boot rule, which wants `RELOADED` after the check’s own switch', async () => {
-    const confirmation = await confirmDictionary(
-      checkKeyboard(reloadCapture),
-      RELOAD_BOOT_ID,
+describe('the check when setup leaves Japanese current', () => {
+  // Load, reload, check marker and globe-key switch from device run 48014346539.
+  const [load, reload, marker, switched] = [
+    '         1796716601.775  1505  3387 I native  : I0000 00:00:1796716601.775601    3387 data_loader.cc:121] New data is loaded: id=6896890126657132140 priority=10 sequence_id=1 file_path=/data/user/0/com.google.android.inputmethod.latin/files/datadownload/shared/public/datadownloadfile_1796716453594/mozcdata-24.20241006.9.data',
+    '         1796716619.583  1505  2121 I SessionExecutor: SessionExecutor$ExecutorMainCallback.ensureSession():515 Mozc engine reload status: RELOADED',
+    '         1796716623.860  3948  3948 I thumbjar: thumbjar-prep-switch-aae02730-af76-4a18-9cf2-429ffb32a9b9',
+    '         1796716624.978  1505  1505 I SystemSubtypesReportModule: SystemSubtypesReportModule$3.onCurrentInputMethodEntryChanged():149 entry: ja-JP, source: GLOBE_KEY',
+  ] as const
+  const bootId = 'd9972a12-eeff-41e5-b32b-94ab8b412c69'
+  const check = (...lines: string[]) =>
+    confirmDictionary(
+      checkKeyboard(
+        [
+          `CAPTURE boot_id=${bootId} btime=1796716538`,
+          'CAPTURE_SEGMENT seed',
+          '--------- beginning of main',
+          ...lines,
+          marker.replace(/thumbjar-prep-switch-\S+/, CHECK_MARKER),
+          switched,
+        ].join('\n'),
+      ),
+      bootId,
     )
 
-    expect(confirmation.failure).toEqual(
+  test('accepts a reload after the boot dictionary load and before the check switch', async () => {
+    const confirmation = await check(load, reload)
+
+    expect(confirmation.failure).toBeUndefined()
+    expect(confirmation.reloaded).toEqual({time: 1796716619.583, text: reload})
+  })
+
+  test('rejects a reload that only follows an earlier load, when a later load rebuilt no session', async () => {
+    const confirmation = await check(
+      load.replace('1796716601.775', '1796716590.775'),
+      reload.replace('1796716619.583', '1796716595.583'),
+      load,
+    )
+
+    expect(confirmation.reloaded).toBeUndefined()
+    expect(confirmation.failure).toBe(
+      'no `Mozc engine reload status: RELOADED` line followed the switch to Japanese',
+    )
+  })
+
+  test('rejects a reload when this boot logged no dictionary load', async () => {
+    const confirmation = await check(reload)
+
+    expect(confirmation.reloaded).toBeUndefined()
+  })
+
+  test('rejects a reload before the boot dictionary load even with kanji candidates', async () => {
+    const confirmation = await check(
+      reload.replace('1796716619.583', '1796716600.583'),
+      load,
+    )
+
+    expect(confirmation.reloaded).toBeUndefined()
+    expect(confirmation.failure).toBe(
       'no `Mozc engine reload status: RELOADED` line followed the switch to Japanese',
     )
   })

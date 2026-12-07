@@ -1,12 +1,19 @@
 import {readFileSync} from 'node:fs'
 import {vi} from 'vitest'
+import {writePreparedGboard} from './prepared-gboard.ts'
 
 const page = vi.hoisted(() => ({attempt: 0}))
 
 vi.mock(import('../../device/adb.ts'), async (importOriginal) => ({
   ...(await importOriginal()),
   adb: (args: string[]) =>
-    Promise.resolve(args.includes('input_method') ? 'mInputShown=true' : ''),
+    Promise.resolve(
+      args.includes('input_method')
+        ? `mInputShown=true
+mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@1
+mSubtypeLanguageTag=en-US mSubtypeHashCode=1`
+        : '',
+    ),
 }))
 
 vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
@@ -135,3 +142,5 @@ function evaluate(expression: string): Record<string, unknown> {
 function value(result: unknown): Record<string, unknown> {
   return {result: {type: typeof result, value: result}}
 }
+
+writePreparedGboard()

@@ -2,7 +2,10 @@ import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect, test, vi} from 'vitest'
-import {gridForMap, keyboardGrid} from './gboard/key-map.ts'
+import type {Device} from './device/u2.ts'
+import {fixtureKeyMap} from './fixtures/suites/key-map-fixture.ts'
+import {evalOnField} from './gboard/field.ts'
+import {gridForMap, keyboardGrid, typeMappedText} from './gboard/key-map.ts'
 import {
   classifyKey,
   followKeyRoute,
@@ -228,10 +231,10 @@ test('invalidates the cache when a key types a different character', () => {
   const file = join(directory, 'test.thumbjar-keys-v1-test-en-qwerty.json')
   try {
     const unrelated = join(directory, 'keys.json')
-    writeKeyMap(unrelated, {keyboard: 'en', layout: 'qwerty', pages: []})
+    writeKeyMap(unrelated, {keyboard: 'en-US', layout: 'qwerty', pages: []})
     invalidateKeyMap(unrelated, directory)
     expect(existsSync(unrelated)).toBe(true)
-    writeKeyMap(file, {keyboard: 'en', layout: 'qwerty', pages: []})
+    writeKeyMap(file, {keyboard: 'en-US', layout: 'qwerty', pages: []})
     invalidateKeyMap(file, join(directory, 'different-avd-home'))
     const invalidate = () => invalidateKeyMap(file, directory)
     expect(existsSync(file)).toBe(true)
@@ -469,4 +472,49 @@ test('resumes deferred discovery and scans beyond the first grid view before dec
     routeToCharacter(complete.pages, pageIdentity([open]), '§').at(-1),
   ).toEqual({...second, effect: 'types', typed: '§'})
   expect(view).toBe(0)
+})
+
+vi.mock(import('./gboard/field.ts'), async (original) => ({
+  ...(await original()),
+  evalOnField: vi.fn(),
+}))
+
+test('a Cyrillic Shift race preserves the key map', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-shift-'))
+  const map = structuredClone(fixtureKeyMap)
+  map.keyboard = 'ru-RU'
+  for (const page of map.pages.slice(0, 2)) {
+    const key = page.keys.find(({label}) => label === 'q' || label === 'Q')!
+    if (key.effect !== 'types') {
+      throw new Error('expected a typing key')
+    }
+    key.label = key.typed = key.label === 'Q' ? 'Й' : 'й'
+    page.id = pageIdentity(page.keys)
+  }
+  const xml = fixture('en-keyboard').replace(
+    'content-desc="Q"',
+    'content-desc="Й"',
+  )
+  const device = {dumpHierarchy: () => Promise.resolve(xml)} as Device
+  let text = ''
+  vi.mocked(evalOnField).mockImplementation(() =>
+    Promise.resolve({text, events: []}),
+  )
+  try {
+    await expect(
+      typeMappedText(
+        device,
+        map,
+        'Й',
+        () => {
+          text = 'й'
+          return Promise.resolve()
+        },
+        out,
+      ),
+    ).rejects.toThrow('Gboard changed Shift while typing "Й".')
+    expect(map.pages).toHaveLength(3)
+  } finally {
+    rmSync(out, {recursive: true, force: true})
+  }
 })

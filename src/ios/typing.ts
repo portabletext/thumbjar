@@ -13,6 +13,7 @@ import {
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
+import {composes} from '../keyboard.ts'
 import {stepShapeReason, stepType} from '../step-shape.ts'
 import type {
   Json,
@@ -367,7 +368,7 @@ export async function runOnSimulator(
             '-ios predicate string:type == "XCUIElementTypeKey" AND name == "delete"',
           )
           .getAttribute('label')) === '削除'
-      if (japanese === (options.keyboard === 'ja')) {
+      if (japanese === composes(options.keyboard)) {
         break
       }
       await tap('Next keyboard')
@@ -379,7 +380,7 @@ export async function runOnSimulator(
             '-ios predicate string:type == "XCUIElementTypeKey" AND name == "delete"',
           )
           .getAttribute('label')
-        return options.keyboard === 'ja' ? label === '削除' : label !== '削除'
+        return composes(options.keyboard) ? label === '削除' : label !== '削除'
       },
       {timeout: 5000},
     )
@@ -443,14 +444,14 @@ export async function runOnSimulator(
             )
           } else {
             await tap('space')
-            if (options.keyboard === 'ja' && word.letters.length > 0) {
+            if (composes(options.keyboard) && word.letters.length > 0) {
               // Japanese Space selects a conversion; Return commits it on the simulator.
               await tap('Return')
             }
           }
           const committed = (state: PageState) => {
             const events = state.events.slice(previousEvents)
-            return options.keyboard === 'ja'
+            return options.keyboard === 'ja-JP'
               ? events.some((event) => event.type === 'compositionend')
               : events.filter(
                   (event) =>
@@ -564,9 +565,9 @@ export function simulatorUnsupportedNote(
           ? 'iOS simulator supports lowercase a-z letter keys only'
           : step.commit === 'none'
             ? 'iOS simulator does not support uncommitted composition'
-            : options.keyboard === 'ja' && step.letters === ''
+            : composes(options.keyboard) && step.letters === ''
               ? 'iOS simulator: Japanese words need letters'
-              : options.keyboard === 'en' && typeof step.commit === 'object'
+              : !composes(options.keyboard) && typeof step.commit === 'object'
                 ? 'iOS backend does not pick English candidates'
                 : undefined
     return reason === undefined

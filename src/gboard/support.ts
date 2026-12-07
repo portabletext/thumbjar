@@ -2,6 +2,7 @@
 // the device, and skips the test of a case it cannot drive, so the case never runs halfway.
 
 import {pyRepr} from '../device/util.ts'
+import {composes} from '../keyboard.ts'
 import {stepShapeReason, stepType} from '../step-shape.ts'
 import type {ResolvedRunOptions, Step} from '../steps.ts'
 
@@ -73,8 +74,8 @@ function unsupportedCompose(
   if (keyless !== undefined) {
     return `${pyRepr(keyless)} has no key on Gboard's letter page, which only maps a to z`
   }
-  if (typeof commit === 'object' && keyboard !== 'ja') {
-    return "committing with a candidate needs keyboard 'ja', Gboard's English layout shows no conversion candidates"
+  if (typeof commit === 'object' && !composes(keyboard)) {
+    return "committing with a candidate needs a Japanese keyboard such as 'ja-JP'"
   }
   return undefined
 }
@@ -86,7 +87,7 @@ function unsupportedText(
 ): string | undefined {
   const {text} = step
   if (
-    keyboard === 'ja' &&
+    composes(keyboard) &&
     [...text].some((character) => /\p{L}/u.test(character))
   ) {
     return 'Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`'

@@ -58,7 +58,7 @@ export default defineConfig({
   test: {
     projects: [
       jarProject({
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         page: 'dist/editor.html',
         include: ['tests/*.test.ts'],
       }),
@@ -67,18 +67,22 @@ export default defineConfig({
 })
 ```
 
-To type on the iOS keyboard in the iOS Simulator, add a second project with `device: 'ios'` next to the Android one. It is named `ios-ja`. Each test file belongs to one device project, so iOS tests live in their own folder.
+### Choose a Gboard language
+
+Use any language Gboard offers by its regional BCP-47 tag. For example, set `keyboard: 'ru-RU'` and use `jar(context).thumb.type('Привет, мир! 123').run()` to type in Russian. To pick a specific layout, set `layout` to its name in Gboard settings, for example `layout: 'Русский'`. Japanese uses the romaji QWERTY layout, and other Japanese layouts are not supported.
+
+To type on the iOS keyboard in the iOS Simulator, add a second project with `device: 'ios'` next to the Android one. It is named `ios-ja-JP`. Each test file belongs to one device project, so iOS tests live in their own folder.
 
 ```ts
 jarProject({
   device: 'ios',
-  keyboard: 'ja',
+  keyboard: 'ja-JP',
   page: 'dist/editor.html',
   include: ['tests/ios/*.test.ts'],
 })
 ```
 
-Write a test in `tests/ja.test.ts`, or `tests/ios/ja.test.ts` for iOS.
+Write a test in `tests/ja-JP.test.ts`, or `tests/ios/ja-JP.test.ts` for iOS.
 
 ```ts
 import {jar} from 'thumbjar'
@@ -98,14 +102,14 @@ Build the page into `dist`, then run the file.
 `thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file. When no device is running it boots the `thumbjar` AVD and closes it afterwards. `npx thumbjar setup` creates it, see [docs/host.md](docs/host.md).
 
 ```sh
-npx thumbjar run tests/ja.test.ts
+npx thumbjar run tests/ja-JP.test.ts
 ```
 
 In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
 
 ```yaml
 - run: npx thumbjar setup --with-kvm
-- run: npx thumbjar run tests/ja.test.ts
+- run: npx thumbjar run tests/ja-JP.test.ts
 - if: always()
   uses: actions/upload-artifact@v7
   with: {name: thumbjar, path: out/}
@@ -117,7 +121,7 @@ In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
 
 ```sh
 npx thumbjar serve dist
-npx vitest run --project ios-ja
+npx vitest run --project ios-ja-JP
 ```
 
 On iOS, a test can type lowercase letters, pick a Japanese candidate, press Return or Delete and run page actions. A test that does anything else is skipped, and a call that fails is not retried. See [What it supports](docs/ios.md#what-it-supports).

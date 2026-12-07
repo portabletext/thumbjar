@@ -1,4 +1,4 @@
-import {mkdtempSync, readFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {JSDOM} from 'jsdom'
@@ -21,6 +21,7 @@ const fake = vi.hoisted(() => ({
   opened: (_opens: number) => {},
   opens: 0,
   inputShown: true,
+  subtype: (): string => 'en-US',
   defaultIme: '',
   imeCalls: [] as string[],
 }))
@@ -35,7 +36,13 @@ vi.mock(import('../device/adb.ts'), async (importOriginal) => ({
       fake.opened(fake.opens)
     }
     if (args.includes('input_method')) {
-      return Promise.resolve(fake.inputShown ? 'mInputShown=true' : '')
+      return Promise.resolve(
+        fake.inputShown
+          ? `mInputShown=true
+mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@1
+mSubtypeLanguageTag=${fake.subtype()} mSubtypeHashCode=1`
+          : '',
+      )
     }
     if (args[1] === 'ime') {
       fake.imeCalls.push(args.slice(1).join(' '))
@@ -88,6 +95,10 @@ beforeEach(() => {
   fake.defaultIme = ''
   fake.imeCalls = []
   out = mkdtempSync(join(tmpdir(), 'thumbjar-scratch-'))
+  writeFileSync(
+    join(out, 'gboard-layout.json'),
+    JSON.stringify({keyboard: 'ja-JP', hash: '1'}),
+  )
 })
 
 afterEach(() => {
@@ -233,6 +244,19 @@ describe(scratchKeyboard.name, () => {
     ).toEqual(['tap Следующий язык'])
   })
 
+  test('fails when Gboard still shows the English layout after the language key tap', async () => {
+    const device = fakeDevice({
+      dumps: [GBOARD_KEYS.englishWithLanguageKey],
+      onTap: () => undefined,
+    })
+    // Android still reports the prepared subtype, as it does when the tap misses.
+    fake.subtype = () => 'ja-JP'
+
+    await expect(
+      scratchKeyboard(device.device, out).switchToJapanese(),
+    ).rejects.toThrow('Gboard did not switch to Japanese')
+  })
+
   test('refuses a Japanese layout that is not romaji QWERTY', async () => {
     const device = fakeDevice({
       dumps: [GBOARD_KEYS.englishWithLanguageKey],
@@ -351,6 +375,10 @@ function fakeDevice({
   let queue = [...dumps]
   let dialog = anr
   const current = () => queue[0]!
+  fake.subtype = () =>
+    /content-desc="[^"]*(空白|かな|変換|確定|ABC|記号)/.test(current())
+      ? 'ja-JP'
+      : 'en-US'
   const advance = () => {
     if (queue.length > 1) {
       queue = queue.slice(1)

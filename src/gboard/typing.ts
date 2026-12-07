@@ -1,6 +1,8 @@
 // One attempt on the device: open the page in Chrome, raise Gboard, drive each step on its keys, and read
 // the page's text, selection and events back over CDP.
 
+import {readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {
   adb,
   adbExit,
@@ -44,6 +46,7 @@ import {
   writeArtifact,
 } from '../device/util.ts'
 import type {KeyMap} from '../key-map.ts'
+import {composes, regionalKeyboard} from '../keyboard.ts'
 import type {
   Commit,
   GraphemeSelection,
@@ -69,11 +72,16 @@ import {
   restoreLetterPage,
   typeMappedText,
 } from './key-map.ts'
+import {
+  describeSubtype,
+  GBOARD,
+  matchesKeyboard,
+  selectedGboardSubtype,
+} from './subtype.ts'
 import {LETTERS} from './support.ts'
 
 export {adbLostDevice, type AdbLoss} from '../device/adb.ts'
 
-const GBOARD = 'com.google.android.inputmethod.latin'
 const CHROME = 'com.android.chrome'
 
 type Keys = Map<string, [number, number]>
@@ -119,7 +127,7 @@ export type AttemptHooks = {
  */
 export async function runInChrome(
   name: string,
-  {url: pageUrl, keyboard, steps, out}: ResolvedRunOptions,
+  {url: pageUrl, keyboard, layout, steps, out}: ResolvedRunOptions,
   connect: () => Promise<Device>,
   onStepFailure?: (error: unknown, records: StepRecord[]) => void,
   hooks?: AttemptHooks,
@@ -149,7 +157,7 @@ export async function runInChrome(
     }
     const device = await openKeyboard(
       name,
-      {url: pageUrl, keyboard, out},
+      {url: pageUrl, keyboard, out, ...(layout === undefined ? {} : {layout})},
       connect,
       result,
       hooks?.previousChrome,
@@ -275,14 +283,18 @@ export async function openKeyboard(
   {
     url: pageUrl,
     keyboard,
+    layout,
     out,
   }: Pick<ResolvedRunOptions, 'url' | 'out'> &
-    Partial<Pick<ResolvedRunOptions, 'keyboard'>>,
+    Partial<Pick<ResolvedRunOptions, 'keyboard' | 'layout'>>,
   connect: () => Promise<Device>,
   result: Record<string, unknown>,
   previousChrome?: string[],
   screenshots = true,
 ): Promise<Device> {
+  if (keyboard !== undefined) {
+    regionalKeyboard(keyboard)
+  }
   const port = localhostPort(pageUrl)
   if (port !== undefined) {
     await adb(['reverse', `tcp:${port}`, `tcp:${port}`])
@@ -418,7 +430,12 @@ export async function openKeyboard(
   const keys =
     keyboard === undefined
       ? await gboardKeys(device)
-      : await ensureLanguage(device, keyboard, name, out)
+      : await ensureLanguage(device, {
+          keyboard,
+          name,
+          out,
+          layout,
+        })
   const labels = pySorted(keys.keys())
   result.gboard_labels = labels
   phase(
@@ -876,9 +893,9 @@ export function isJapanese(keys: Iterable<string>): boolean {
 export type KeyboardState = 'japanese-qwerty' | 'banner' | 'other' | 'partial'
 
 /**
- * What a Gboard dump's nodes show. A whole layout has every letter key and a space key, and anything less
- * is a dump taken mid-redraw. The new-language banner covers the keyboard, so it counts as shown on its
- * own.
+ * What a Gboard dump's nodes show. A letter layout has a space key and either the Latin alphabet or
+ * a switch to symbols and complete regional letter rows. The new-language banner covers the keyboard, so it
+ * counts as shown on its own.
  */
 export function keyboardState(nodes: PackageNode[]): KeyboardState {
   const keys = nodeKeys(nodes)
@@ -889,14 +906,51 @@ export function keyboardState(nodes: PackageNode[]): KeyboardState {
   ) {
     return 'banner'
   }
-  const whole =
-    LETTERS.every(
-      (letter) => keys.has(letter) || keys.has(letter.toUpperCase()),
-    ) && roleKey(nodes, 'space') !== undefined
-  if (!whole) {
+  const latin = LETTERS.every(
+    (letter) => keys.has(letter) || keys.has(letter.toUpperCase()),
+  )
+  const regional =
+    !latin &&
+    nodes.some(({id}) => id === 'key_pos_switch_to_symbol') &&
+    regionalLetterGrid(nodes)
+  if ((!latin && !regional) || roleKey(nodes, 'space') === undefined) {
     return 'partial'
   }
   return isJapanese(keys.keys()) ? 'japanese-qwerty' : 'other'
+}
+
+function regionalLetterGrid(nodes: PackageNode[]): boolean {
+  const rows: number[][] = []
+  let hasNonAsciiLetter = false
+  for (const {id, label} of nodes) {
+    const cell = /^key_pos_(\d+)_(\d+)$/.exec(id)
+    if (!cell) {
+      continue
+    }
+    if (!/^\p{L}\p{M}*$/u.test(label)) {
+      return false
+    }
+    hasNonAsciiLetter ||= !/^[a-z]$/i.test(label)
+    const row = Number(cell[1])
+    const columns = (rows[row] ??= [])
+    columns.push(Number(cell[2]))
+  }
+  return (
+    hasNonAsciiLetter &&
+    rows.length >= 3 &&
+    Array.from(rows).every((columns, row) => {
+      // Gboard may reserve column zero of the last row for a separate Shift key.
+      if (!columns || columns.length < 2) {
+        return false
+      }
+      const [first] = columns.sort((a, b) => a - b)
+      return (
+        first !== undefined &&
+        (first === 0 || (row === rows.length - 1 && first === 1)) &&
+        columns.every((column, index) => column === first + index)
+      )
+    })
+  )
 }
 
 export async function openInChrome(url: string): Promise<void> {
@@ -1093,14 +1147,29 @@ export async function gboardNodes(
   return nodes
 }
 
-/** Wait until Gboard shows `wanted` after a tap that switches its layout. `ensureLanguage` checks the result. */
-async function waitForKeyboardState(
+function visibleKeySet(nodes: PackageNode[]): Set<string> {
+  return new Set(
+    nodes.map(({label, id}) =>
+      JSON.stringify([label, id.startsWith('key_pos_') ? id : '']),
+    ),
+  )
+}
+
+/** Wait for a complete, changed keyboard after a switch or banner dismissal. */
+async function waitForChangedKeys(
   device: Device,
-  wanted: KeyboardState,
+  previous: Set<string>,
 ): Promise<void> {
   for (let check = 0; check < 10; check++) {
-    if (keyboardState(await gboardNodes(device)) === wanted) {
-      return
+    const nodes = packageNodes(await device.dumpHierarchy(), GBOARD)
+    if (keyboardState(nodes) !== 'partial') {
+      const current = visibleKeySet(nodes)
+      if (
+        current.size !== previous.size ||
+        [...current].some((key) => !previous.has(key))
+      ) {
+        return
+      }
     }
     await sleep(0.5)
   }
@@ -1236,72 +1305,82 @@ export function languageKey(nodes: PackageNode[]): PackageNode | undefined {
     : undefined
 }
 
-const LANGUAGE_NAMES = {en: 'English', ja: 'Japanese'} as const
-
-/**
- * Tap Gboard's language key until it shows `keyboard`'s layout, and return that layout's keys. Gboard
- * opens on the language it showed last, so a run can find the other one's layout left by an earlier run.
- */
+/** Check that preparation selected the project’s subtype and return its visible keys. */
 export async function ensureLanguage(
   device: Device,
-  keyboard: ResolvedRunOptions['keyboard'],
-  name: string,
-  out: string,
+  {
+    keyboard,
+    name,
+    out,
+    layout,
+  }: {
+    keyboard: string
+    name: string
+    out: string
+    layout?: string | undefined
+  },
 ): Promise<Keys> {
-  const language = LANGUAGE_NAMES[keyboard]
-  for (let attempt = 0; attempt < 6; attempt++) {
-    const nodes = await gboardNodes(device)
-    const keys = nodeKeys(nodes)
-    // Gboard v15 shows a "Japanese is now installed" banner over the keyboard. Its text mentions the
-    // globe key, so close it first and only ever tap the language key itself.
-    const banner = [...keys.keys()].filter((label) =>
-      label.toLowerCase().startsWith('close the new language'),
-    )
-    if (!banner.length && isJapanese(keys.keys()) === (keyboard === 'ja')) {
-      if (keyboard === 'ja' && !keys.has('k') && !keys.has('K')) {
-        throw new Error(
-          `japanese layout is not romaji QWERTY, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
-        )
-      }
-      phase(`${language.toLowerCase()} layout active after ${attempt} switches`)
-      return keys
+  regionalKeyboard(keyboard)
+  let wantedHash: string | undefined
+  try {
+    const prepared = JSON.parse(
+      readFileSync(join(out, 'gboard-layout.json'), 'utf8'),
+    ) as {keyboard?: string; layout?: string; hash?: string}
+    if (
+      prepared.keyboard === keyboard &&
+      (composes(keyboard) || prepared.layout === layout)
+    ) {
+      wantedHash = prepared.hash
     }
-    writeArtifact(
-      `${out}/${name}-lang-${attempt}.xml`,
-      await device.dumpHierarchy(),
-    )
-    if (banner.length) {
-      phase('closing the new language banner')
-      await device.click(...keys.get(banner[0]!)!)
-      await waitForKeyboardState(device, 'other')
-      continue
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error
     }
-    const next = languageKey(nodes)
-    phase(
-      `not ${language.toLowerCase()} yet, language key ${pyRepr(next?.label ?? null)}, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
-    )
-    if (next) {
-      await device.click(...next.center)
-    } else {
-      // The space bar cycles languages on a long swipe, and long-press opens the picker.
-      const space = roleKey(nodes, 'space')?.center
-      if (!space) {
-        break
-      }
-      await device.swipe(
-        space[0] - 150,
-        space[1],
-        space[0] + 150,
-        space[1],
-        0.3,
-      )
-    }
-    await waitForKeyboardState(
-      device,
-      keyboard === 'ja' ? 'japanese-qwerty' : 'other',
+  }
+  if (wantedHash === undefined) {
+    throw new Error(
+      `Gboard layout for ${keyboard}${layout === undefined ? '' : ` (${layout})`} was not set by preparation in out/gboard-layout.json.`,
     )
   }
-  throw new Error(`could not switch Gboard to ${language}`)
+  const selected = await selectedGboardSubtype()
+  if (
+    selected.hash !== wantedHash ||
+    !matchesKeyboard(selected.tag, keyboard)
+  ) {
+    throw new Error(
+      `Setup did not leave the emulator on the project's language: wanted ${keyboard} (${wantedHash}), selected ${describeSubtype(selected)}.`,
+    )
+  }
+
+  const keys = nodeKeys(await gboardNodesAfterLanguageBanner(device, name, out))
+  if (composes(keyboard) && !keys.has('k') && !keys.has('K')) {
+    throw new Error(
+      `japanese layout is not romaji QWERTY, labels ${pyRepr(pySorted(keys.keys()).slice(0, 60))}`,
+    )
+  }
+  phase(`Gboard layout active for ${keyboard}`)
+  return keys
+}
+
+/** Read the keyboard after dismissing Gboard’s installation banner, if present. */
+export async function gboardNodesAfterLanguageBanner(
+  device: Device,
+  name: string,
+  out: string,
+): Promise<PackageNode[]> {
+  const nodes = await gboardNodes(device)
+  const keys = nodeKeys(nodes)
+  const banner = [...keys.keys()].find((label) =>
+    label.toLowerCase().startsWith('close the new language'),
+  )
+  if (banner !== undefined) {
+    writeArtifact(`${out}/${name}-lang-0.xml`, await device.dumpHierarchy())
+    phase('closing the new language banner')
+    await device.click(...keys.get(banner)!)
+    await waitForChangedKeys(device, visibleKeySet(nodes))
+    return gboardNodes(device)
+  }
+  return nodes
 }
 
 /**

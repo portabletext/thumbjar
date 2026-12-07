@@ -44,7 +44,7 @@ const device = vi.hoisted(() => ({
   onDelete: undefined as (() => void) | undefined,
   /** Replaces the default effect and events of a tap on any other key when set. */
   onKey: undefined as ((name: string) => void) | undefined,
-  keyboard: 'ja',
+  keyboard: 'ja-JP',
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
   window: {} as Record<string, unknown>,
@@ -102,7 +102,7 @@ beforeEach(() => {
   ]
   device.onDelete = undefined
   device.onKey = undefined
-  device.keyboard = 'ja'
+  device.keyboard = 'ja-JP'
   device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
   device.outcomePolls = []
   device.onOutcomePoll = undefined
@@ -110,7 +110,7 @@ beforeEach(() => {
   vi.stubGlobal('window', device.window)
   const element = (selector: unknown) => ({
     waitForExist: () => {},
-    getAttribute: () => (device.keyboard === 'ja' ? '削除' : 'Delete'),
+    getAttribute: () => (device.keyboard === 'ja-JP' ? '削除' : 'Delete'),
     isExisting: device.candidate,
     click: () => {
       device.calls.push('click')
@@ -297,7 +297,7 @@ function safariError<T extends Error>(error: T, at: string): T {
 }
 
 test('skips the whole case before opening a session when a later step is unsupported', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   for (const step of [
     {type: 'type', text: 'foo'},
     {type: 'compose', letters: 'foo', commit: 'none'},
@@ -319,7 +319,7 @@ test('skips the whole case before opening a session when a later step is unsuppo
 })
 
 test('rejects a malformed step after a valid one before opening a session, with the shape check Android uses', async (context) => {
-  device.keyboard = 'ja'
+  device.keyboard = 'ja-JP'
   const malformed = [
     {type: 'compose', letters: 'kyou'},
     {type: 'page', action: 'load'},
@@ -367,7 +367,7 @@ test('a missing Japanese candidate fails the step and skips later steps without 
   await expect(
     runOnSimulator(context, {
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'ja',
+      keyboard: 'ja-JP',
       steps: [
         {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         {type: 'compose', letters: 'foo', commit: 'space'},
@@ -393,7 +393,7 @@ test('waits for a required Japanese candidate that appears on the second lookup'
   device.candidate.mockReturnValueOnce(false).mockReturnValue(true)
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja',
+    keyboard: 'ja-JP',
     steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
     out: device.out,
   })
@@ -446,7 +446,7 @@ test('stops waiting for a required Japanese candidate when the signal aborts', a
       {...context, signal: controller.signal},
       {
         url: 'http://localhost:8765/editor.html',
-        keyboard: 'ja',
+        keyboard: 'ja-JP',
         steps: [
           {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         ],
@@ -459,10 +459,10 @@ test('stops waiting for a required Japanese candidate when the signal aborts', a
 })
 
 test('records page boundaries and taps each letter once in each compose step', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'compose', letters: 'foo', commit: 'space'},
@@ -523,10 +523,10 @@ test('records page boundaries and taps each letter once in each compose step', a
 test('a dropped first tap fails with the letter missing instead of tapping it again', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
   device.dropped = true
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'compose', letters: 'bar', commit: 'space'},
@@ -542,7 +542,7 @@ test('a dropped first tap fails with the letter missing instead of tapping it ag
 })
 
 test('an iOS session fault before a typing tap ends faulted', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.remote.mockRejectedValueOnce(new Error('session failed'))
   await expect(
     runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
@@ -552,7 +552,7 @@ test('an iOS session fault before a typing tap ends faulted', async (context) =>
 })
 
 test('an iOS session turns on autocorrect and predictive text before typing', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   expect(device.settings).toEqual({
     keyboardAutocorrection: true,
@@ -567,7 +567,7 @@ test('an iOS session turns on autocorrect and predictive text before typing', as
 })
 
 test('an iOS session opens on the simulator THUMBJAR_IOS_UDID and THUMBJAR_IOS_VERSION select, and ignores UDID and IOS_VERSION', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   vi.stubEnv('THUMBJAR_IOS_UDID', 'udid-a')
   vi.stubEnv('THUMBJAR_IOS_VERSION', '26.1')
   vi.stubEnv('UDID', 'udid-b')
@@ -588,7 +588,7 @@ test('an iOS session opens on the simulator THUMBJAR_IOS_UDID and THUMBJAR_IOS_V
 })
 
 test('an iOS session that WebDriverAgent leaves with autocorrect off ends faulted before a typing tap', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.appliesSettings = false
   await expect(
     runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
@@ -610,11 +610,11 @@ test('an iOS fault after a typing tap ends inconclusive', async (context) => {
 })
 
 test("lists the page source, screenshot and result JSON of each of a test's calls", async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   for (const letters of ['foo', 'bar']) {
     await runSteps(context, [{type: 'compose', letters, commit: 'space'}])
   }
-  device.keyboard = 'ja'
+  device.keyboard = 'ja-JP'
   device.candidate.mockReturnValue(true)
   await runSteps(context, [
     {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
@@ -684,7 +684,7 @@ test("records the abort reason of a test that times out before the driver's clea
         openSession = () => resolve(session!())
       }),
   )
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const options = {
     steps: [
       {type: 'compose' as const, letters: 'foo', commit: 'space' as const},
@@ -714,7 +714,7 @@ test("records the abort reason of a test that times out before the driver's clea
 })
 
 test('a page step awaits the action with its args in Safari and records its boundary', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const calls: unknown[] = []
   pageActions({
     load: async (args) => {
@@ -729,7 +729,7 @@ test('a page step awaits the action with its args in Safari and records its boun
   })
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [
       {type: 'page', name: 'load', args: 'foo'},
       {type: 'compose', letters: 'bar', commit: 'space'},
@@ -779,7 +779,7 @@ test('a page step awaits the action with its args in Safari and records its boun
 })
 
 test('an unknown page action ends the call as a page exception and skips the later steps', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   pageActions({})
   const error = await runSteps(context, [
     {type: 'page', name: 'missing', args: {offset: 1}},
@@ -814,7 +814,7 @@ test('an unknown page action ends the call as a page exception and skips the lat
 })
 
 test('a page action that throws fails its step with the page exception, its stack included', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   pageActions({
     select: () => {
       throw safariError(new TypeError('no such offset'), 'select')
@@ -822,7 +822,7 @@ test('a page action that throws fails its step with the page exception, its stac
   })
   const error = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'page', name: 'select'}],
     out: device.out,
   }).catch((thrown: Error) => thrown)
@@ -838,7 +838,7 @@ test('a page action that throws fails its step with the page exception, its stac
 })
 
 test('keeps a stack that already starts with the error, and describes a thrown non-Error by its string', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   pageActions({
     node: () => {
       const error = new RangeError('too far')
@@ -861,7 +861,7 @@ test('keeps a stack that already starts with the error, and describes a thrown n
     messages.push(
       await runOnSimulator(context, {
         url: 'http://localhost:8765/editor.html',
-        keyboard: 'en',
+        keyboard: 'en-US',
         steps: [{type: 'page', name}],
         out: device.out,
       }).catch((thrown: Error) => (thrown.cause as Error).message),
@@ -875,13 +875,13 @@ test('keeps a stack that already starts with the error, and describes a thrown n
 })
 
 test('a page action that throws synchronously fails its step with the page exception', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   bridge().action = () => {
     throw safariError(new TypeError('not ready'), 'action')
   }
   const error = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'page', name: 'load'}],
     out: device.out,
   }).catch((thrown: Error) => thrown)
@@ -893,7 +893,7 @@ test('a page action that throws synchronously fails its step with the page excep
 })
 
 test('a page action whose outcome the page lost fails its step as navigation, as no page exception', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   pageActions({
     navigate: async () => {
       // A new document holds none of the old one's globals.
@@ -903,7 +903,7 @@ test('a page action whose outcome the page lost fails its step as navigation, as
   })
   const error = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'page', name: 'navigate'}],
     out: device.out,
   }).catch((thrown: Error) => thrown)
@@ -919,7 +919,7 @@ test('a page action whose outcome the page lost fails its step as navigation, as
 
 test('an earlier action that settles late does not settle a later page step', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   let settleOld!: () => void
   pageActions({
     old: () =>
@@ -933,7 +933,7 @@ test('an earlier action that settles late does not settle a later page step', as
   })
   const options = {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en' as const,
+    keyboard: 'en-US' as const,
     out: device.out,
   }
   // The earlier call stops waiting on its action at the deadline, and the action keeps running in the page.
@@ -962,11 +962,11 @@ test('an earlier action that settles late does not settle a later page step', as
 
 test('a page action that never settles fails its step naming the action after 10 seconds of polls 100 ms apart, as no page exception', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   pageActions({hang: () => new Promise<void>(() => {})})
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'page', name: 'hang'}],
     out: device.out,
   }).then(
@@ -1001,7 +1001,7 @@ test('a page action that never settles fails its step naming the action after 10
 
 test('aborting a page step stops its polls at once with the abort reason', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   pageActions({hang: () => new Promise<void>(() => {})})
   const controller = new AbortController()
   const reason = new Error('Test timed out in 5000ms.')
@@ -1014,7 +1014,7 @@ test('aborting a page step stops its polls at once with the abort reason', async
     {...context, signal: controller.signal},
     {
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
+      keyboard: 'en-US',
       steps: [{type: 'page', name: 'hang'}],
       out: device.out,
     },
@@ -1034,7 +1034,7 @@ test('aborting a page step stops its polls at once with the abort reason', async
 })
 
 test("a page exception survives an abort during the failed step's cleanup, and fails the test in its verdict", async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   pageActions({})
   const controller = new AbortController()
   const reason = new Error('Test timed out in 5000ms.')
@@ -1094,7 +1094,7 @@ test("a page exception survives an abort during the failed step's cleanup, and f
 })
 
 test('an abort before the page step fails still ends the call aborted', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const controller = new AbortController()
   const reason = new Error('Test timed out in 5000ms.')
   pageActions({
@@ -1125,7 +1125,7 @@ test('runs cases with page steps on the simulator', () => {
   expect(
     simulatorUnsupportedNote({
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
+      keyboard: 'en-US',
       steps: [
         {type: 'page', name: 'load', args: 'foo'},
         {type: 'compose', letters: 'foo', commit: 'space'},
@@ -1136,10 +1136,10 @@ test('runs cases with page steps on the simulator', () => {
 })
 
 test('an enter step taps Return after an English word and records its boundary', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'enter'},
@@ -1164,7 +1164,7 @@ test('an enter step taps Return after an English word and records its boundary',
 
 test('an enter step whose Return the page records no event for still succeeds after settling 1.5 seconds', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   // As in a single-line field, Return changes nothing and the page records nothing.
   device.returnEvents = []
   device.returnText = ''
@@ -1174,7 +1174,7 @@ test('an enter step whose Return the page records no event for still succeeds af
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'enter'}],
     out: device.out,
   }).then((run) => ({run, at: Date.now()}))
@@ -1199,13 +1199,13 @@ test('an enter step whose Return the page records no event for still succeeds af
 })
 
 test('an enter step records a line break the page prevented, and the text stays unchanged', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.returnEvents = [
     {type: 'beforeinput', inputType: 'insertLineBreak', defaultPrevented: true},
   ]
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'enter'}],
     out: device.out,
   })
@@ -1236,7 +1236,7 @@ test('an enter step after a committed Japanese word taps Return once', async (co
   device.candidate.mockReturnValue(true)
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja',
+    keyboard: 'ja-JP',
     steps: [
       {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
       {type: 'enter'},
@@ -1263,7 +1263,7 @@ test('an enter step after a Japanese word committed by Space and Return taps Ret
   }
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja',
+    keyboard: 'ja-JP',
     steps: [
       {type: 'compose', letters: 'kyou', commit: 'space'},
       {type: 'enter'},
@@ -1285,7 +1285,7 @@ test('an enter step after a Japanese word committed by Space and Return taps Ret
 
 test('aborting during an enter step stops its settle at once with the abort reason, and taps nothing more', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const controller = new AbortController()
   const reason = new Error('Test timed out in 5000ms.')
   let tappedAt = 0
@@ -1297,7 +1297,7 @@ test('aborting during an enter step stops its settle at once with the abort reas
     {...context, signal: controller.signal},
     {
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
+      keyboard: 'en-US',
       steps: [
         {type: 'enter'},
         {type: 'compose', letters: 'foo', commit: 'space'},
@@ -1321,7 +1321,7 @@ test('aborting during an enter step stops its settle at once with the abort reas
 
 test('aborting while the Return tap is in flight ends the enter step without waiting to settle', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const controller = new AbortController()
   const reason = new Error('Test timed out in 5000ms.')
   let tappedAt = 0
@@ -1333,7 +1333,7 @@ test('aborting while the Return tap is in flight ends the enter step without wai
     {...context, signal: controller.signal},
     {
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
+      keyboard: 'en-US',
       steps: [
         {type: 'enter'},
         {type: 'compose', letters: 'foo', commit: 'space'},
@@ -1359,7 +1359,7 @@ test('runs cases with enter and backspace steps on the simulator', () => {
   const note = (steps: Step[]) =>
     simulatorUnsupportedNote({
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'ja',
+      keyboard: 'ja-JP',
       steps,
       out: device.out,
     })
@@ -1376,7 +1376,7 @@ test('skips a backspace step whose times is not a positive integer, as on Androi
   const note = (times: number) =>
     simulatorUnsupportedNote({
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
+      keyboard: 'en-US',
       steps: [{type: 'backspace', times}],
       out: device.out,
     })
@@ -1389,11 +1389,11 @@ test('skips a backspace step whose times is not a positive integer, as on Androi
 })
 
 test('a backspace step with no times taps Delete once and records the removed character', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.text = 'foo'
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'backspace'}],
     out: device.out,
   })
@@ -1416,11 +1416,11 @@ test('a backspace step with no times taps Delete once and records the removed ch
 })
 
 test('a backspace step with `times` taps Delete that many times and records the deleted characters', async (context) => {
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.text = 'foobar'
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'backspace', times: 3}],
     out: device.out,
   })
@@ -1446,7 +1446,7 @@ test('a backspace step with `times` taps Delete that many times and records the 
 
 test('a backspace step settles once after the last tap for 1.5 seconds', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.text = 'foo'
   const tappedAt: number[] = []
   device.onDelete = () => {
@@ -1454,7 +1454,7 @@ test('a backspace step settles once after the last tap for 1.5 seconds', async (
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'backspace', times: 2}],
     out: device.out,
   }).then((run) => ({run, at: Date.now()}))
@@ -1475,7 +1475,7 @@ test('a backspace step on the Japanese keyboard taps the Delete key once per tim
   device.text = 'あ'
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'ja',
+    keyboard: 'ja-JP',
     steps: [{type: 'backspace'}],
     out: device.out,
   })
@@ -1487,7 +1487,7 @@ test('a backspace step on the Japanese keyboard taps the Delete key once per tim
 
 test('aborting during a backspace step stops its settle at once with the abort reason, and taps nothing more', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.text = 'foo'
   const controller = new AbortController()
   const reason = new Error('Test timed out in 5000ms.')
@@ -1500,7 +1500,7 @@ test('aborting during a backspace step stops its settle at once with the abort r
     {...context, signal: controller.signal},
     {
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
+      keyboard: 'en-US',
       steps: [
         {type: 'backspace'},
         {type: 'compose', letters: 'foo', commit: 'space'},
@@ -1524,7 +1524,7 @@ test('aborting during a backspace step stops its settle at once with the abort r
 
 test('aborting while a Delete tap is in flight ends the backspace step without tapping again or settling', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   device.text = 'foo'
   const controller = new AbortController()
   const reason = new Error('Test timed out in 5000ms.')
@@ -1537,7 +1537,7 @@ test('aborting while a Delete tap is in flight ends the backspace step without t
     {...context, signal: controller.signal},
     {
       url: 'http://localhost:8765/editor.html',
-      keyboard: 'en',
+      keyboard: 'en-US',
       steps: [
         {type: 'backspace', times: 3},
         {type: 'compose', letters: 'foo', commit: 'space'},
@@ -1676,7 +1676,7 @@ function described(events: PageEvent[]): string[] {
 
 test('a page that re-mounts its field after an input is waited for, and its events before and after stay in order in the steps and the run', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const page = await useConnectedPage()
   device.onReturn = () => {
     page.edit('insertLineBreak', (text) => `${text}\n`)
@@ -1684,7 +1684,7 @@ test('a page that re-mounts its field after an input is waited for, and its even
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'enter'}, {type: 'backspace'}],
     out: device.out,
   })
@@ -1717,7 +1717,7 @@ test('a page that re-mounts its field after an input is waited for, and its even
 
 test('a page that re-mounts its field inside a page action keeps the events of both fields in the step and the run', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   await useConnectedPage((page) => ({
     remount: async () => {
       page
@@ -1737,7 +1737,7 @@ test('a page that re-mounts its field inside a page action keeps the events of b
   }))
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'enter'}, {type: 'page', name: 'remount'}, {type: 'enter'}],
     out: device.out,
   })
@@ -1765,7 +1765,7 @@ test('a page that re-mounts its field inside a page action keeps the events of b
 
 test('a page step that starts while the page is between disconnect and connect waits for the page to connect again', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const loads: unknown[] = []
   const page = await useConnectedPage(() => ({
     load: (args) => {
@@ -1780,7 +1780,7 @@ test('a page step that starts while the page is between disconnect and connect w
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'page', name: 'load', args: 'foo'}],
     out: device.out,
   })
@@ -1795,7 +1795,7 @@ test('a page step that starts while the page is between disconnect and connect w
 
 test('a page that disconnects in a step and never connects again fails within 20 seconds, naming `connectJar`', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const page = await useConnectedPage()
   let unmountedAt = 0
   device.onReturn = () => {
@@ -1805,7 +1805,7 @@ test('a page that disconnects in a step and never connects again fails within 20
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'enter'}],
     out: device.out,
   }).then(
@@ -1832,7 +1832,7 @@ test('a page that disconnects in a step and never connects again fails within 20
 function composeFoo(context: Parameters<typeof runOnSimulator>[0]) {
   return runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
-    keyboard: 'en',
+    keyboard: 'en-US',
     steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
     out: device.out,
   }).then(
@@ -1843,7 +1843,7 @@ function composeFoo(context: Parameters<typeof runOnSimulator>[0]) {
 
 test('an exception the page throws while a compose step waits for its input fails the step at once', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   let throwing = false
   const page = await useConnectedPage(undefined, () => {
     if (throwing) {
@@ -1870,7 +1870,7 @@ test('an exception the page throws while a compose step waits for its input fail
 
 test('a page that disconnects while a compose step waits for its input and never connects again fails within 20 seconds, naming `connectJar`', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const page = await useConnectedPage()
   let unmountedAt = 0
   device.onKey = (name) => {
@@ -1896,7 +1896,7 @@ test('a page that disconnects while a compose step waits for its input and never
 
 test('a page that re-mounts its field as a compose step commits is waited for, and the step keeps its input', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const page = await useConnectedPage()
   device.onKey = (name) => {
     page.edit('insertText', (text) => text + (name === 'space' ? ' ' : name))
@@ -1922,7 +1922,7 @@ test('a page that re-mounts its field as a compose step commits is waited for, a
 
 test('a page that re-mounts its field while the last read before the deadline is in flight is waited for, and the step keeps its input', async (context) => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
-  device.keyboard = 'en'
+  device.keyboard = 'en-US'
   const page = await useConnectedPage()
   const connect = page.connect
   let spaceAt: number | undefined

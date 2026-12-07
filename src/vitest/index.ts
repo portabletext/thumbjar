@@ -2,6 +2,7 @@ import {fileURLToPath} from 'node:url'
 import type {TestProjectInlineConfiguration} from 'vitest/config'
 import {DEVICE_TEST_TIMEOUT_SECONDS} from '../device/budget.ts'
 import type {KeyMap} from '../key-map.ts'
+import {regionalKeyboard, resolveKeyboard} from '../keyboard.ts'
 
 const IOS_TEST_TIMEOUT_SECONDS = 1200
 
@@ -15,7 +16,8 @@ declare module 'vitest' {
     thumbjar?: {
       version: 2
       device: 'android' | 'ios'
-      keyboard: 'ja' | 'en'
+      keyboard: string
+      layout?: string
       page: string
     }
     /** The project's `out` directory, which the global setup provides. */
@@ -30,8 +32,8 @@ declare module 'vitest' {
 type CommonOptions = {
   /** The project name. Defaults to the keyboard, plus `-<layout>` when given, prefixed `ios-` on iOS. */
   name?: string
-  /** `ja` switches the keyboard to its Japanese QWERTY layout first, `en` leaves it on English. */
-  keyboard: 'ja' | 'en'
+  /** The keyboard's regional BCP-47 tag, such as `ja-JP` or `en-US`. */
+  keyboard: string
   /**
    * The built page, relative to the config's root. thumbjar serves its directory and opens this file.
    * Global setup fetches it before any test runs.
@@ -49,7 +51,7 @@ type CommonOptions = {
 export type JarProjectOptions =
   | (CommonOptions & {
       device?: 'android'
-      /** The Gboard layout, which only the default project name uses. */
+      /** The layout name shown in Gboard settings. */
       layout?: string
     })
   | (CommonOptions & {device: 'ios'})
@@ -66,7 +68,7 @@ export type JarProjectOptions =
  * never completed. It appends each test file's outcome counts and a table of its tests to
  * `GITHUB_STEP_SUMMARY` when set, so a GitHub Actions run gets them in its job summary.
  *
- * The project is named `name`, or after its keyboard: `ja`, `en`, `ios-ja` or `ios-en`, with `-<layout>` added
+ * The project is named `name` or after its keyboard tag, prefixed `ios-` on iOS, with `-<layout>` added
  * when a layout is given. Add setup files of your own with Vitest's `mergeConfig`; they run after thumbjar's.
  *
  * Artifacts go to `out/<project name>/` under the Vitest root, regardless of the working directory.
@@ -80,7 +82,7 @@ export type JarProjectOptions =
  *   test: {
  *     projects: [
  *       jarProject({
- *         keyboard: 'ja',
+ *         keyboard: 'ja-JP',
  *         page: 'dist/index.html',
  *         include: ['tests/*.test.ts'],
  *       }),
@@ -94,9 +96,15 @@ export type JarProjectOptions =
 export function jarProject(
   options: JarProjectOptions,
 ): TestProjectInlineConfiguration {
-  const {keyboard, page, include} = options
+  const {page, include} = options
   const device = options.device ?? 'android'
-  const layout = options.device === 'ios' ? undefined : options.layout
+  const {keyboard, layout} =
+    options.device === 'ios'
+      ? {keyboard: regionalKeyboard(options.keyboard), layout: undefined}
+      : resolveKeyboard(options.keyboard, options.layout)
+  if (device === 'ios' && keyboard !== 'ja-JP' && keyboard !== 'en-US') {
+    throw new Error(`Keyboard ${keyboard} is not supported on iOS yet.`)
+  }
   const name =
     options.name ??
     `${device === 'ios' ? 'ios-' : ''}${keyboard}${layout === undefined ? '' : `-${layout}`}`
@@ -110,7 +118,13 @@ export function jarProject(
       ],
       setupFiles: [fileURLToPath(import.meta.resolve('thumbjar/vitest/setup'))],
       provide: {
-        thumbjar: {version: 2, device, keyboard, page},
+        thumbjar: {
+          version: 2,
+          device,
+          keyboard,
+          page,
+          ...(layout === undefined ? {} : {layout}),
+        },
       },
       fileParallelism: false,
       retry: 0,

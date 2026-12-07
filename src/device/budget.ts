@@ -1,3 +1,4 @@
+import {composes} from '../keyboard.ts'
 // Time bounds of one `jar(context).run()` call, in seconds. Every stage of the call is cut off at
 // its bound, so the call ends within `RUN_ON_DEVICE_WORST_SECONDS` however
 // the device hangs, as long as its adb processes exit on SIGKILL. After one that does not, no typing starts
@@ -117,7 +118,7 @@ export function deviceTestFileSeconds(testCount: number): number {
 
 /**
  * `thumbjar prepare`'s stages before this change, the ANR settle, the device facts, Chrome and the soft
- * keyboard, the Japanese layout and the page check. They have no cap of their own, so the prep's deadline
+ * keyboard, Gboard language setup and the page check. They have no cap of their own, so the prep's deadline
  * bounds them together.
  */
 export const PREP_STAGES_SECONDS = 600
@@ -158,31 +159,32 @@ export const ENGLISH_WARMUP_SECONDS = 180
 export const ENGLISH_WARMUP_KILL_SECONDS = 10
 
 /** Bounds for mapping the text layouts, including the Japanese number and symbol pages and time for slow key effects. */
-export const KEY_WALK_SECONDS = {en: 420, ja: 1020}
+export const KEY_WALK_SECONDS = {nonComposing: 420, composing: 1020}
 export const KEY_WALK_KILL_SECONDS = 10
 
 /**
  * The longest `thumbjar prepare` runs for `keyboard`, its kill-after included, so the time a caller's prep
- * stage needs. English adds the warm-up to its stages and the Play Store block. Japanese adds the boot
+ * stage needs. The non-composing budget includes the English warm-up. The composing budget includes the boot
  * capture before its deadline and the dictionary wait and check, and the wait ends
  * `DICTIONARY_LOAD_SECONDS` after the emulator came online, which the stages before it already cover, or
  * with one last read when they ran past it.
  *
  * @internal
  */
-export function prepWorstSeconds(keyboard: 'ja' | 'en'): number {
-  const english =
+export function prepWorstSeconds(keyboard: string): number {
+  const composing = composes(keyboard)
+  const common =
     SELF_UPDATE_BLOCK_SECONDS +
     KILL_GRACE_SECONDS +
     PREP_STAGES_SECONDS +
     PREP_KILL_SECONDS +
-    KEY_WALK_SECONDS[keyboard] +
+    KEY_WALK_SECONDS[composing ? 'composing' : 'nonComposing'] +
     KEY_WALK_KILL_SECONDS
-  if (keyboard === 'en') {
-    return english + ENGLISH_WARMUP_SECONDS + ENGLISH_WARMUP_KILL_SECONDS
+  if (!composing) {
+    return common + ENGLISH_WARMUP_SECONDS + ENGLISH_WARMUP_KILL_SECONDS
   }
   return (
-    english -
+    common -
     PREP_STAGES_SECONDS +
     Math.max(PREP_STAGES_SECONDS, DICTIONARY_LOAD_SECONDS) +
     CAPTURE_SEED_SECONDS +
@@ -194,11 +196,11 @@ export function prepWorstSeconds(keyboard: 'ja' | 'en'): number {
   )
 }
 
-export function prepDeadlineSeconds(keyboard: 'ja' | 'en'): number {
+export function prepDeadlineSeconds(keyboard: string): number {
   return (
     prepWorstSeconds(keyboard) -
     PREP_KILL_SECONDS -
-    (keyboard === 'ja' ? CAPTURE_SEED_SECONDS + KILL_GRACE_SECONDS : 0)
+    (composes(keyboard) ? CAPTURE_SEED_SECONDS + KILL_GRACE_SECONDS : 0)
   )
 }
 
@@ -270,7 +272,7 @@ export const EMULATOR_START_WORST_SECONDS =
  * @internal
  */
 export function runAttemptWorstSeconds(
-  keyboard: 'ja' | 'en',
+  keyboard: string,
   testCount: number,
 ): number {
   return (

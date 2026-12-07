@@ -1,0 +1,60 @@
+<hierarchy>
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_header_access_points_menu" text="" content-desc="Открыть меню" bounds="[5,1517][115,1633]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="" text="" content-desc="Клавиатура стикеров" bounds="[140,1517][300,1633]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="" text="" content-desc="Клавиатура с GIF-изображениями" bounds="[300,1517][460,1633]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="" text="" content-desc="Буфер обмена" bounds="[460,1517][620,1633]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="" text="" content-desc="Настройки" bounds="[620,1517][780,1633]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="" text="" content-desc="Настройки темы" bounds="[780,1517][940,1633]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_header_power_key" text="" content-desc="Включить голосовой ввод" bounds="[965,1517][1075,1633]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_0" text="" content-desc="Й" bounds="[6,1654][103,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="1" content-desc="" bounds="[81,1654][97,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_1" text="" content-desc="Ц" bounds="[103,1654][200,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="2" content-desc="" bounds="[174,1654][194,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_2" text="" content-desc="У" bounds="[200,1654][297,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="3" content-desc="" bounds="[270,1654][291,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_3" text="" content-desc="К" bounds="[297,1654][394,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="4" content-desc="" bounds="[366,1654][388,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_4" text="" content-desc="Е" bounds="[394,1654][491,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="5" content-desc="" bounds="[464,1654][485,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_5" text="" content-desc="Н" bounds="[491,1654][588,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="6" content-desc="" bounds="[561,1654][582,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_6" text="" content-desc="Г" bounds="[588,1654][685,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="7" content-desc="" bounds="[659,1654][679,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_7" text="" content-desc="Ш" bounds="[685,1654][782,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="8" content-desc="" bounds="[755,1654][776,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_8" text="" content-desc="Щ" bounds="[782,1654][879,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="9" content-desc="" bounds="[852,1654][873,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_9" text="" content-desc="З" bounds="[879,1654][976,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/0_resource_name_obfuscated" text="0" content-desc="" bounds="[946,1654][970,1699]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_0_10" text="" content-desc="Х" bounds="[976,1654][1074,1808]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_0" text="" content-desc="Ф" bounds="[6,1808][103,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_1" text="" content-desc="Ы" bounds="[103,1808][200,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_2" text="" content-desc="В" bounds="[200,1808][297,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_3" text="" content-desc="А" bounds="[297,1808][394,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_4" text="" content-desc="П" bounds="[394,1808][491,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_5" text="" content-desc="Р" bounds="[491,1808][588,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_6" text="" content-desc="О" bounds="[588,1808][685,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_7" text="" content-desc="Л" bounds="[685,1808][782,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_8" text="" content-desc="Д" bounds="[782,1808][879,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_9" text="" content-desc="Ж" bounds="[879,1808][976,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_1_10" text="" content-desc="Э" bounds="[976,1808][1074,1963]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_shift" text="" content-desc="Shift enabled" bounds="[6,1963][125,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_1" text="" content-desc="Я" bounds="[125,1963][217,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_2" text="" content-desc="Ч" bounds="[217,1963][309,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_3" text="" content-desc="С" bounds="[309,1963][401,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_4" text="" content-desc="М" bounds="[401,1963][493,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_5" text="" content-desc="И" bounds="[493,1963][585,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_6" text="" content-desc="Т" bounds="[585,1963][677,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_7" text="" content-desc="Ь" bounds="[677,1963][769,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_8" text="" content-desc="Б" bounds="[769,1963][861,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_2_9" text="" content-desc="Ю" bounds="[861,1963][954,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_del" text="" content-desc="Удалить" bounds="[954,1963][1074,2118]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_switch_to_symbol" text="" content-desc="Клавиатура символов" bounds="[5,2118][165,2274]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_bottom_symbol_1" text="" content-desc="," bounds="[165,2118][272,2274]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_switch_to_next_language" text="" content-desc="Следующий язык" bounds="[272,2118][379,2274]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_space" text="" content-desc="Пробел" bounds="[379,2118][807,2274]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_bottom_symbol_2" text="" content-desc="." bounds="[807,2118][914,2274]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="com.google.android.inputmethod.latin:id/key_pos_ime_action" text="" content-desc="Ввод" bounds="[914,2118][1075,2274]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="android:id/input_method_nav_back" text="" content-desc="Back" bounds="[21,2274][204,2400]" />
+  <node package="com.google.android.inputmethod.latin" resource-id="android:id/input_method_nav_ime_switcher" text="" content-desc="Switch input method" bounds="[876,2274][1059,2400]" />
+</hierarchy>

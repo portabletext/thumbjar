@@ -16,7 +16,8 @@ import {deviceTestFileSeconds} from '../device/budget.ts'
  */
 type Found = {
   project: string
-  keyboard: 'ja' | 'en'
+  keyboard: string
+  layout?: string
   page: string
   file: string
   root: string
@@ -101,7 +102,8 @@ async function find(config: string, file: string): Promise<Found> {
       project: TestProject
       testFile: string
       device: 'android' | 'ios'
-      keyboard: 'ja' | 'en'
+      keyboard: string
+      layout?: string
       page: string
     }[] = []
     for (const project of vitest.projects) {
@@ -149,6 +151,7 @@ async function find(config: string, file: string): Promise<Found> {
       root,
       tests,
       seconds: deviceTestFileSeconds(tests),
+      ...(match.layout === undefined ? {} : {layout: match.layout}),
     }
   } finally {
     await vitest.close()

@@ -29,14 +29,17 @@ describe(retryAfter.name, () => {
     })
   })
 
-  test('retries a run whose Japanese keyboard setup failed on a device the check found reachable', () => {
+  test.each([
+    'japanese setup, see ja-setup.log',
+    'Gboard setup, see gboard-setup.log',
+  ])('retries %s on a device the check found reachable', (reason) => {
     expect(
       retryAfter(
-        'BOOTED at 160\nPREP FAILED: japanese setup, see ja-setup.log\nCHECKED device at 400\n',
+        `BOOTED at 160\nPREP FAILED: ${reason}\nCHECKED device at 400\n`,
       ),
     ).toEqual({
       retry: true,
-      line: "JA_SETUP_RETRY: Gboard's Japanese keyboard setup failed, retrying once on a fresh emulator",
+      line: 'GBOARD_SETUP_RETRY: Gboard keyboard setup failed, retrying once on a fresh emulator',
     })
   })
 

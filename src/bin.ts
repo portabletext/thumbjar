@@ -5,6 +5,7 @@
 import {resolve} from 'node:path'
 import {parseArgs} from 'node:util'
 import {localhostPort} from './device/page-url.ts'
+import {resolveKeyboard} from './keyboard.ts'
 
 const USAGE = `Usage:
   thumbjar run <file> [--config vitest.config.ts] [--port 8765]
@@ -25,9 +26,9 @@ const USAGE = `Usage:
 
 // The internal command:
 //
-// prepare --keyboard ja|en --page-url <url> [--out-dir out] [--booted <epoch seconds>] [--reused]
+// prepare --keyboard <tag> [--layout <name>] --page-url <url> [--out-dir out] [--booted <epoch seconds>] [--reused]
 //     Prepare a booted emulator: keep Play Store from updating apps, wait out the post-boot ANR storm, set up
-//     Chrome and Gboard, add the Japanese layout for `--keyboard ja` and wait until Gboard has loaded its Japanese
+//     Chrome and Gboard, add the Japanese layout for `--keyboard ja-JP` and wait until Gboard has loaded its Japanese
 //     dictionary, at most 360 seconds after --booted, when the emulator came online, or after the prep started
 //     without it, check that <url> answers and reverse its port to the device when it is on localhost. With
 //     --reused, for an emulator that was already running with Japanese set up, it restarts Gboard and waits for
@@ -67,6 +68,7 @@ if (command === 'serve') {
     args: rest,
     options: {
       'keyboard': {type: 'string'},
+      'layout': {type: 'string'},
       'page-url': {type: 'string'},
       'out-dir': {type: 'string', default: 'out'},
       'booted': {type: 'string'},
@@ -74,15 +76,16 @@ if (command === 'serve') {
     },
   })
   if (
-    (values.keyboard !== 'ja' && values.keyboard !== 'en') ||
+    values.keyboard === undefined ||
     values['page-url'] === undefined ||
     (values.booted !== undefined && !/^\d+$/.test(values.booted))
   ) {
     usage()
   }
+  const keyboardOptions = resolveKeyboard(values.keyboard, values.layout)
   const {prepare} = await import('./prepare/prepare.ts')
   process.exitCode = await prepare({
-    keyboard: values.keyboard,
+    ...keyboardOptions,
     pageUrl: values['page-url'],
     port: localhostPort(values['page-url']) ?? '',
     out: resolve(values['out-dir']),

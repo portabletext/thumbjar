@@ -7,8 +7,8 @@ The `thumbjar` command prepares an emulator and runs device tests on it. `thumbj
 ## thumbjar run
 
 ```sh
-npx thumbjar run tests/ja.test.ts
-npx thumbjar run tests/ja.test.ts --config vitest.android.config.ts --port 9000
+npx thumbjar run tests/ja-JP.test.ts
+npx thumbjar run tests/ja-JP.test.ts --config vitest.android.config.ts --port 9000
 ```
 
 Finds the device project that includes the file, serves its page, prepares the device for its keyboard, runs the file and collects diagnostics. It is the usual way to run device tests.
@@ -53,9 +53,9 @@ When `run` booted the emulator itself and closed it, and the run failed in one o
 
 - The emulator never finished booting.
 - adb lost the device after boot.
-- Gboard's Japanese keyboard setup failed, or its dictionary never loaded, on a device that was still reachable.
+- Gboard keyboard setup failed, or its Japanese dictionary never loaded, on a device that was still reachable.
 
-It decides from `timing.txt`, logs a `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `JA_SETUP_RETRY` or `DICTIONARY_RETRY` line saying why, appends `RETRY` to `timing.txt` and boots again. `out/` is not emptied for the retry: `timing.txt`, `phases.log` and `emulator.log` stay and hold both runs, the retry's after the first's, and every other file and directory the first run wrote moves to `out/attempt-1/` first, so the retry's `http.log`, `prepare.log`, `boot-logcat.txt`, `logcat.txt`, final captures, verdict and driver files overwrite none of the first run's. A file that cannot be moved stays in `out/`, and `phases.log` names it.
+It decides from `timing.txt`, logs a `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `GBOARD_SETUP_RETRY` or `DICTIONARY_RETRY` line saying why, appends `RETRY` to `timing.txt` and boots again. `out/` is not emptied for the retry: `timing.txt`, `phases.log` and `emulator.log` stay and hold both runs, the retry's after the first's, and every other file and directory the first run wrote moves to `out/attempt-1/` first, so the retry's `http.log`, `prepare.log`, `boot-logcat.txt`, `logcat.txt`, final captures, verdict and driver files overwrite none of the first run's. A file that cannot be moved stays in `out/`, and `phases.log` names it.
 
 `run` never retries a test failure on a reachable device, a run on a device it did not boot, from `ANDROID_SERIAL` or an emulator that was already running, a run it could not close the emulator of, or a run you stopped, and never retries a retry. This is the same in CI and on your machine.
 
@@ -63,11 +63,13 @@ It decides from `timing.txt`, logs a `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `JA_SETU
 
 Preparation first waits for the device to finish booting, until `getprop sys.boot_completed` prints `1`, and fails after 360 seconds without it. Nothing else touches the device before then. It then attempts to disable Play Store updates, waits out system error dialogs after boot, sets up Chrome and the soft keyboard and checks that the page answers.
 
-For `ja`, it adds Gboard's Japanese QWERTY layout and waits for this boot's dictionary load, at most 360 seconds after the emulator came online. On a `thumbjar` emulator that `run` found running with the layout already added by an earlier run, the device log may no longer hold that load, so preparation force-stops Gboard, selects it again as the input method, raises it in Japanese on the page, and waits for the load Gboard logs after the restart instead. Either way it then switches Gboard to Japanese and checks that typing `kyou` offers conversion candidates, and that Gboard rebuilt its Japanese session on the loaded dictionary, after the switch or, after a restart, after the restarted Gboard's load.
+Preparation leaves the Android emulator on the project’s Gboard language and layout. Each run checks that selection before it types. If you omit `layout`, preparation uses Gboard’s default for that language. For `ja-JP`, it selects romaji QWERTY and keeps the default `en-US` layout for the dictionary check.
+
+For `ja-JP`, preparation also waits for this boot's dictionary load, at most 360 seconds after the emulator came online. On a `thumbjar` emulator that `run` found running with the layout already added by an earlier run, the device log may no longer hold that load, so preparation force-stops Gboard, selects it again as the input method, raises it in Japanese on the page, and waits for the load Gboard logs after the restart instead. Either way it then switches Gboard to Japanese and checks that typing `kyou` offers conversion candidates, and that Gboard rebuilt its Japanese session on the loaded dictionary, after the switch or, after a restart, after the restarted Gboard's load.
 
 When Gboard logs `Failed to load data [Status::MMAP_FAILURE(4)]` for its dictionary file, the file it downloaded is broken and Gboard fails on it on every boot. When no load follows within 20 seconds, preparation fails then, without waiting out the 360 seconds. Clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin` and run again, so preparation adds the Japanese layout again and Gboard downloads the dictionary afresh.
 
-For `en`, it types `hello` and Space into the page so Chrome and Gboard are past their first use. The page URL gets `thumbjar=english-warmup` added, so your page can tell. A page that saves its input will save `Hello`. It tries up to three times and fails if no attempt gives `Hello`, ignoring case. Each attempt is a line in `en-warmup.jsonl` and, on GitHub Actions, in the step summary.
+For `en-US` with the default layout, it types `hello` and Space into the page so Chrome and Gboard are past their first use. The page URL gets `thumbjar=english-warmup` added, so your page can tell. A page that saves its input will save `Hello`. It tries up to three times and fails if no attempt gives `Hello`, ignoring case. Each attempt is a line in `en-warmup.jsonl` and, on GitHub Actions, in the step summary.
 
 ## thumbjar serve
 
@@ -79,7 +81,7 @@ Serves a directory over HTTP and logs one line per request. `--port` defaults to
 
 ## Artifacts
 
-Each `jar(context).run()` writes to a directory of its own under `{project root}/out`: `<project>/<test name>/<n>/`, where `<project>` is the Vitest project's name, `<test name>` is the test name in lowercase with dashes, and `<n>` counts the runs from 1. A leading `Scenario: ` is dropped. The files in it start with the test name, such as `ja/kyou-converts-to/1/kyou-converts-to.json`, so two projects, two tests of the same name, or two runs in one test never write to the same file. Retry artifacts add `-retry`.
+Each `jar(context).run()` writes to a directory of its own under `{project root}/out`: `<project>/<test name>/<n>/`, where `<project>` is the Vitest project's name, `<test name>` is the test name in lowercase with dashes, and `<n>` counts the runs from 1. A leading `Scenario: ` is dropped. The files in it start with the test name, such as `ja-JP/kyou-converts-to/1/kyou-converts-to.json`, so two projects, two tests of the same name, or two runs in one test never write to the same file. Retry artifacts add `-retry`.
 
 Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run`, as the iOS tests use, keeps the directories an earlier run left and numbers its own calls after them. `verdict.json` lists the files of this run.
 
@@ -97,7 +99,7 @@ Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run
 - `logcat.txt` holds the device log from the start of the test stage.
 - `logcat-crash.txt`, `chrome-exit-info.txt` and `final.png` are collected after the test stage.
 - `prepare.log` holds preparation's own output, written only in a terminal, where it does not go to the screen.
-- `diagnose.txt` is written by preparation. Japanese preparation adds `ja-setup.log` and `ja-dictionary.log`. English preparation adds `en-warmup.log` and `en-warmup.jsonl`.
+- `diagnose.txt` is written by preparation. Japanese preparation adds `ja-setup.log` and `ja-dictionary.log`. The default US English warm-up adds `en-warmup.log` and `en-warmup.jsonl`. Other Gboard setup, including US English with an explicit layout, writes `gboard-setup.log`.
 
 After failed preparation or failed tests, `run` checks the device and records the result in `timing.txt`.
 

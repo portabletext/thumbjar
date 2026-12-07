@@ -3,15 +3,16 @@ import {join} from 'node:path'
 import {beforeEach, expect, inject, test, vi} from 'vitest'
 import {AdbError, CommandError} from '../../device/adb.ts'
 import {driverRuns, runSteps} from '../../driver.ts'
+import {composes} from '../../keyboard.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
-  globalThis.gboardDevice.keyboard = inject('thumbjar')?.keyboard ?? 'en'
+  globalThis.gboardDevice.keyboard = inject('thumbjar')?.keyboard ?? 'en-US'
   vi.useFakeTimers()
 })
 
 test("Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection", async (context) => {
-  const ja = inject('thumbjar')?.keyboard === 'ja'
+  const ja = composes(inject('thumbjar')?.keyboard ?? 'en-US')
   globalThis.gboardDevice.blurringTaps = [3]
   const running = runSteps(context, [
     {type: 'page', name: 'load', args: 'foo'},
@@ -66,7 +67,7 @@ test("Scenario: Each step's record holds whether the field has focus, read in th
 })
 
 test("Scenario: After a step fails, the page's text, selection and focus are read into its record, and the error is the step's", async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.rejectedTaps = [3]
@@ -85,7 +86,7 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
     message: error.message,
     cause: String(error.cause),
     records: artifactRecords(
-      'en/after-a-step-fails-the-page-s-text-selection-and-focus-are-read-into-its-record-and-the-error-is-the-step-s/1/after-a-step-fails-the-page-s-text-selection-and-focus-are-read-into-its-record-and-the-error-is-the-step-s',
+      'en-US/after-a-step-fails-the-page-s-text-selection-and-focus-are-read-into-its-record-and-the-error-is-the-step-s/1/after-a-step-fails-the-page-s-text-selection-and-focus-are-read-into-its-record-and-the-error-is-the-step-s',
     ),
   }).toEqual({
     message: [
@@ -141,7 +142,7 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
 })
 
 test("Scenario: The page is read into the failed step's record after the attempt timed out, on a clock of its own", async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.hungTaps = [2]
@@ -155,14 +156,14 @@ test("Scenario: The page is read into the failed step's record after the attempt
   expect({
     message: error.message,
     records: artifactRecords(
-      'en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own',
+      'en-US/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own',
     ),
   }).toEqual({
     message: [
-      'attempt en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
+      'attempt en-US/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
       'Steps:',
       "  1. page: done, textAfter 'foo', keys none",
-      "  2. enter: failed (DeadlineError: attempt en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s), textAfter 'foo\\n', keys Enter",
+      "  2. enter: failed (DeadlineError: attempt en-US/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s), textAfter 'foo\\n', keys Enter",
     ].join('\n'),
     records: [
       {
@@ -178,7 +179,7 @@ test("Scenario: The page is read into the failed step's record after the attempt
         type: 'enter',
         status: 'failed',
         reason:
-          'DeadlineError: attempt en/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
+          'DeadlineError: attempt en-US/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own/1/the-page-is-read-into-the-failed-step-s-record-after-the-attempt-timed-out-on-a-clock-of-its-own timed out after 180s',
         textAfter: 'foo\n',
         selectionAfter: {anchor: 4, focus: 4},
         focusedAfter: true,
@@ -190,7 +191,7 @@ test("Scenario: The page is read into the failed step's record after the attempt
 })
 
 test("Scenario: A read after the failed step that does not answer leaves its text, selection and focus unread, and the error is the step's", async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.rejectedTaps = [2]
@@ -207,7 +208,7 @@ test("Scenario: A read after the failed step that does not answer leaves its tex
     cause: String(error.cause),
     run: driverRuns.at(-1),
     records: artifactRecords(
-      'en/a-read-after-the-failed-step-that-does-not-answer-leaves-its-text-selection-and-focus-unread-and-the-error-is-the-step-s/1/a-read-after-the-failed-step-that-does-not-answer-leaves-its-text-selection-and-focus-unread-and-the-error-is-the-step-s',
+      'en-US/a-read-after-the-failed-step-that-does-not-answer-leaves-its-text-selection-and-focus-unread-and-the-error-is-the-step-s/1/a-read-after-the-failed-step-that-does-not-answer-leaves-its-text-selection-and-focus-unread-and-the-error-is-the-step-s',
     ),
   }).toEqual({
     message: [
@@ -252,7 +253,7 @@ test("Scenario: A read after the failed step that does not answer leaves its tex
 })
 
 test("Scenario: A failed step read back before the test's deadline ends the call inconclusive", async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   const deadline = new AbortController()
@@ -269,7 +270,7 @@ test("Scenario: A failed step read back before the test's deadline ends the call
     cause: String(error.cause),
     run: driverRuns.at(-1),
     records: artifactRecords(
-      'en/a-failed-step-read-back-before-the-test-s-deadline-ends-the-call-inconclusive/1/a-failed-step-read-back-before-the-test-s-deadline-ends-the-call-inconclusive',
+      'en-US/a-failed-step-read-back-before-the-test-s-deadline-ends-the-call-inconclusive/1/a-failed-step-read-back-before-the-test-s-deadline-ends-the-call-inconclusive',
     ),
   }).toEqual({
     cause: 'Error: injected tap 2 was rejected',
@@ -308,7 +309,7 @@ test("Scenario: A failed step read back before the test's deadline ends the call
 })
 
 test("Scenario: A failed step whose read back is still running at the test's deadline ends the call inconclusive, and the read is stopped", async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   const deadline = new AbortController()
@@ -326,7 +327,7 @@ test("Scenario: A failed step whose read back is still running at the test's dea
     cause: String(error.cause),
     run: driverRuns.at(-1),
     records: artifactRecords(
-      'en/a-failed-step-whose-read-back-is-still-running-at-the-test-s-deadline-ends-the-call-inconclusive-and-the-read-is-stopped/1/a-failed-step-whose-read-back-is-still-running-at-the-test-s-deadline-ends-the-call-inconclusive-and-the-read-is-stopped',
+      'en-US/a-failed-step-whose-read-back-is-still-running-at-the-test-s-deadline-ends-the-call-inconclusive-and-the-read-is-stopped/1/a-failed-step-whose-read-back-is-still-running-at-the-test-s-deadline-ends-the-call-inconclusive-and-the-read-is-stopped',
     ),
   }).toEqual({
     cause: 'Error: injected tap 2 was rejected',
@@ -1023,7 +1024,7 @@ test("Scenario: A rejected tap before any input, with the failure dump still run
 })
 
 test("Scenario: A retry that refuses a Chrome that did not restart still ends the call on the first attempt's step records", async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.rejectedDumpsFrom = [4]
@@ -1262,10 +1263,10 @@ test('Scenario: No diagnostic read sits between two inputs', async (context) => 
 })
 
 test('Scenario: A candidate Gboard offers is tapped', async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'ja') {
+  if (!composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs ja')
   }
-  globalThis.gboardDevice.keyboard = 'ja'
+  globalThis.gboardDevice.keyboard = 'ja-JP'
   globalThis.gboardDevice.candidate = '今日'
   const running = runSteps(context, [
     {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
@@ -1285,10 +1286,10 @@ test('Scenario: A candidate Gboard offers is tapped', async (context) => {
 })
 
 test('Scenario: A candidate Gboard does not offer fails the step instead of committing with Space', async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'ja') {
+  if (!composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs ja')
   }
-  globalThis.gboardDevice.keyboard = 'ja'
+  globalThis.gboardDevice.keyboard = 'ja-JP'
   const running = runSteps(context, [
     {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
     {type: 'enter'},
@@ -1347,7 +1348,7 @@ test.for([
 ])(
   'Scenario: $text in English text types each capital after a tap on Shift, which Gboard releases after the letter',
   async ({text, taps}, context) => {
-    if (inject('thumbjar')?.keyboard !== 'en') {
+    if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
       return context.skip('needs en')
     }
     const running = runSteps(context, [{type: 'type', text}])
@@ -1364,7 +1365,7 @@ test.for([
 )
 
 test("Scenario: 'Hello World' in English text where Gboard capitalises by itself taps Shift for no letter it already shows as a capital", async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.autoCapitalize = true
@@ -1381,7 +1382,7 @@ test("Scenario: 'Hello World' in English text where Gboard capitalises by itself
 })
 
 test('Scenario: A dump that still shows the case from before the last tap does not draw a second Shift tap', async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.autoCapitalize = true
@@ -1411,7 +1412,7 @@ test('Scenario: A dump that still shows the case from before the last tap does n
 })
 
 test('Scenario: A dump that still shows capitals after a capital does not type the next capital without Shift', async (context) => {
-  if (inject('thumbjar')?.keyboard !== 'en') {
+  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.laggingShiftDump = true

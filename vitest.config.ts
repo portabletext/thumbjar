@@ -12,7 +12,7 @@ export default defineConfig({
       thumbjar: {
         version: 2,
         device: 'android',
-        keyboard: 'en',
+        keyboard: 'en-US',
         page: 'editor.html',
       },
       // The out directory thumbjar's global setup provides to a device project.

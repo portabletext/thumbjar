@@ -2,7 +2,7 @@ import {beforeEach, expect, inject, test, vi} from 'vitest'
 import {driverRuns, runSteps} from '../../driver.ts'
 import * as typing from '../../gboard/typing.ts'
 
-const contextKeyboard = () => inject('thumbjar')?.keyboard ?? 'en'
+const contextKeyboard = () => inject('thumbjar')?.keyboard ?? 'en-US'
 beforeEach(() => {
   gboardDevice.reset()
   gboardDevice.keyboard = contextKeyboard()

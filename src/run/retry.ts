@@ -9,12 +9,12 @@ type RunState =
   | 'never booted'
   | 'lost'
   | 'dictionary not loaded'
-  | 'japanese setup failed'
+  | 'gboard setup failed'
   | 'no retry'
 
 /**
  * Whether to run once more after a failed first run: only when its emulator never booted, adb lost the
- * device after boot, or Gboard's Japanese setup failed or its dictionary never loaded on a device the check
+ * device after boot, or Gboard setup failed or its Japanese dictionary never loaded on a device the check
  * found reachable, and never after a retry. A test failure on a reachable device is never retried.
  */
 export function retryAfter(
@@ -44,10 +44,10 @@ export function retryAfter(
       line: "DICTIONARY_RETRY: Gboard's Japanese dictionary never loaded, retrying once on a fresh emulator",
     }
   }
-  if (state === 'japanese setup failed') {
+  if (state === 'gboard setup failed') {
     return {
       retry: true,
-      line: "JA_SETUP_RETRY: Gboard's Japanese keyboard setup failed, retrying once on a fresh emulator",
+      line: 'GBOARD_SETUP_RETRY: Gboard keyboard setup failed, retrying once on a fresh emulator',
     }
   }
   return {retry: false}
@@ -67,8 +67,9 @@ function runState(run: string): RunState {
   if (/^PREP DICTIONARY_NOT_LOADED$/m.test(run)) {
     return 'dictionary not loaded'
   }
-  // `thumbjar prepare` fails the Japanese setup with this reason (prepare.ts), and `thumbjar run` copies it here.
-  return /^PREP FAILED: japanese setup, see ja-setup\.log$/m.test(run)
-    ? 'japanese setup failed'
+  return /^PREP FAILED: (?:japanese setup, see ja-setup\.log|Gboard setup, see gboard-setup\.log)$/m.test(
+    run,
+  )
+    ? 'gboard setup failed'
     : 'no retry'
 }

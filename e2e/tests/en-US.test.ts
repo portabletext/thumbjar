@@ -73,7 +73,7 @@ test('Scenario: afterTap on a delivers a Gboard accessibility event within a sec
           'event-smoke',
           {
             url: pageUrl(config.page, pagePort()),
-            keyboard: 'en',
+            keyboard: config.keyboard,
             out: inject('thumbjarOutDir') ?? 'out',
           },
           async () => {
