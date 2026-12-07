@@ -287,10 +287,15 @@ export async function driveSteps(
   providedMap: KeyMap | undefined,
 ): Promise<Run> {
   if (device === 'ios') {
-    const {simulatorUnsupportedNote, runOnSimulator} =
-      await import('./ios/typing.ts')
+    const [{simulatorUnsupportedNote, runOnSimulator}, {iosKeyboard}] =
+      await Promise.all([import('./ios/typing.ts'), import('./ios/key-map.ts')])
     context.signal.throwIfAborted()
-    const note = simulatorUnsupportedNote(resolved)
+    const {tag, layout} = iosKeyboard(resolved.keyboard)
+    const keyMap =
+      providedMap?.keyboard === tag && providedMap.layout === layout
+        ? providedMap
+        : undefined
+    const note = simulatorUnsupportedNote(resolved, keyMap !== undefined)
     if (note) {
       context.skip(note)
     }
@@ -321,6 +326,7 @@ export async function driveSteps(
                 run.pageException = GUARDED_INSPECTION.message(thrownInPage)
               }
             },
+            keyMap,
           ),
         )
         run.state = 'complete'

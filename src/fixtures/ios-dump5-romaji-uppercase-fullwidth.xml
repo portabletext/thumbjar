@@ -1,0 +1,39 @@
+<!-- Trimmed to the keyboard from mac-proof/dump5/thumbjar-ios-proof-78-dump5-ja-JP/xml/02787.xml (iOS 18.3.1), read before the tap that typed U+3000 (event 2789) -->
+  <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" x="0" y="583" width="402" height="233">
+    <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="233">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" name="UIKeyboardLayoutStar Preview" x="0" y="583" width="402" height="233">
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="Q" label="Q" x="0" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="W" label="W" x="40" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="E" label="E" x="80" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="R" label="R" x="120" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="T" label="T" x="160" y="590" width="42" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="Y" label="Y" x="201" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="U" label="U" x="241" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="I" label="I" x="281" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="O" label="O" x="321" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="P" label="P" x="361" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="A" label="A" x="0" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="S" label="S" x="40" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="D" label="D" x="80" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="F" label="F" x="120" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="G" label="G" x="160" y="644" width="42" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="H" label="H" x="201" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="J" label="J" x="241" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="K" label="K" x="281" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="L" label="L" x="321" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="ー" label="ー" x="361" y="644" width="41" height="46"/>
+        <XCUIElementTypeButton type="XCUIElementTypeButton" value="1" name="shift" label="shift" x="0" y="698" width="52" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="Z" label="Z" x="60" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="X" label="X" x="100" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="C" label="C" x="140" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="V" label="V" x="181" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="B" label="B" x="221" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="N" label="N" x="261" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="M" label="M" x="301" y="698" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="delete" label="削除" x="350" y="698" width="52" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="more" label="数字" x="0" y="752" width="101" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="全角空白" label="全角空白" x="100" y="752" width="202" height="46"/>
+        <XCUIElementTypeButton type="XCUIElementTypeButton" name="Return" label="改行" x="301" y="752" width="101" height="46"/>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeOther>
+  </XCUIElementTypeKeyboard>

@@ -12,47 +12,17 @@ import {
   iosLayout,
   iosWalkableKeys,
   selectIosLayout,
+  walkIosKeyboard,
   type IosKeyboardSession,
 } from './key-map.ts'
-
-const PAGES = [
-  'romaji-letters',
-  'romaji-uppercase',
-  'romaji-numbers',
-  'romaji-symbols',
-  'english-letters',
-  'english-uppercase',
-  'english-numbers',
-  'english-symbols',
-  'kana-letters',
-] as const
-type Page = (typeof PAGES)[number]
-
-const xml = Object.fromEntries(
-  PAGES.map((page) => [
-    page,
-    readFileSync(
-      new URL(`../fixtures/ios-${page}.xml`, import.meta.url),
-      'utf8',
-    ),
-  ]),
-) as Record<Page, string>
-
-const TIP =
-  '<XCUIElementTypeButton type="XCUIElementTypeButton" name="続ける" label="続ける" x="40" y="700" width="322" height="50"/>'
-
-/** The page with iOS's quick-switch tip over it. The source still lists the keys behind the tip. */
-function withTip(source: string): string {
-  return source.replace(
-    /(<\/XCUIElementTypeWindow>\s*<\/XCUIElementTypeApplication>)/,
-    `${TIP}$1`,
-  )
-}
-
-/** English letters with `q` renamed, which no layout fingerprint matches. */
-function unknown(letter: string): string {
-  return xml['english-letters'].replaceAll('"q"', `"${letter}"`)
-}
+import {
+  composing,
+  dumped,
+  simulator,
+  unknown,
+  xml,
+  type Page,
+} from './simulator.test-support.ts'
 
 const walkable = (page: Page) =>
   iosWalkableKeys(iosKeyboardGrid(xml[page])).map(({id}) => id)
@@ -100,46 +70,146 @@ describe(iosWalkableKeys.name, () => {
   test.each<[Page, string]>([
     [
       'romaji-letters',
-      'q w e r t y u i o p a s d f g h j k l ー shift z x c v b n m more 空白',
+      'q w e r t y u i o p a s d f g h j k l ー shift z x c v b n m more',
     ],
     [
       'romaji-uppercase',
-      'Q W E R T Y U I O P A S D F G H J K L ー shift Z X C V B N M more 半角空白',
+      'Q W E R T Y U I O P A S D F G H J K L ー shift Z X C V B N M more',
     ],
     [
       'romaji-numbers',
-      '1 2 3 4 5 6 7 8 9 0 - / : @ ( ) 「 」 ¥ アンパサンド shift 。 、 ？ ！ 顔文字 more 空白',
+      '1 2 3 4 5 6 7 8 9 0 - / : @ ( ) 「 」 ¥ アンパサンド shift 。 、 ？ ！ 顔文字 more',
     ],
     [
       'romaji-symbols',
-      '[ ] { } # % ^ * + = _ \\ ; | < > " \' $ € shift . , ？ ！ ・ more 空白',
+      '[ ] { } # % ^ * + = _ \\ ; | < > " \' $ € shift . , ？ ！ ・ more',
     ],
     [
       'english-letters',
-      'q w e r t y u i o p a s d f g h j k l shift z x c v b n m more space',
+      'q w e r t y u i o p a s d f g h j k l shift z x c v b n m more',
     ],
     [
       'english-uppercase',
-      'Q W E R T Y U I O P A S D F G H J K L shift Z X C V B N M more space',
+      'Q W E R T Y U I O P A S D F G H J K L shift Z X C V B N M more',
     ],
     [
       'english-numbers',
-      '1 2 3 4 5 6 7 8 9 0 - / : ; ( ) ¥ ampersand @ " shift . , ? ! \' more space',
+      '1 2 3 4 5 6 7 8 9 0 - / : ; ( ) ¥ ampersand @ " shift . , ? ! \' more',
     ],
     [
       'english-symbols',
-      "[ ] { } # % ^ * + = _ \\ | ~ < > $ € £ • shift . , ? ! ' more space",
+      "[ ] { } # % ^ * + = _ \\ | ~ < > $ € £ • shift . , ? ! ' more",
     ],
     [
       'kana-letters',
       '完了 あ か さ 逆順 た な は 　 文字 ま や ら 顔文字 わ 、',
     ],
   ])(
-    '%s leaves out delete, return, emoji, the globe and dictation',
+    '%s leaves out delete, return, emoji, the globe, dictation and the space key',
     (page, ids) => {
       expect(walkable(page)).toEqual(ids.split(' '))
     },
   )
+})
+
+describe('Romaji letters on iOS 26.2', () => {
+  // Probe run 48900721202: iOS 26.2 names the emoji key `emoji` and puts it between `more` and space.
+  const keys = iosKeyboardGrid(
+    readFileSync(
+      new URL('../fixtures/ios-26-romaji-letters.xml', import.meta.url),
+      'utf8',
+    ),
+  )
+
+  test('keeps its identity while a composition is open and the space key reads 次候補', () => {
+    const source = readFileSync(
+      new URL('../fixtures/ios-26-romaji-letters.xml', import.meta.url),
+      'utf8',
+    )
+    const composingSource = source.replace(
+      'name="space" label=" "',
+      'name="space" label="次候補"',
+    )
+    expect(composingSource).not.toBe(source)
+    expect(
+      pageIdentity(iosWalkableKeys(iosKeyboardGrid(composingSource))),
+    ).toBe(pageIdentity(iosWalkableKeys(keys)))
+  })
+
+  test('leaves out the emoji key and the space key', () => {
+    expect(iosWalkableKeys(keys).map(({id}) => id)).toEqual(
+      'q w e r t y u i o p a s d f g h j k l ー shift z x c v b n m more'.split(
+        ' ',
+      ),
+    )
+  })
+})
+
+describe('the space key', () => {
+  const identity = (source: string) =>
+    pageIdentity(iosWalkableKeys(iosKeyboardGrid(source)))
+
+  test('English letters keep their identity when iOS reloads the keyboard and the space key reads " "', () => {
+    // dump5 en-US: source 242 is the last read with `space`; from source 244 on, after a reload, it reads " ".
+    expect(identity(dumped['english-letters-reloaded'])).toBe(
+      identity(dumped['english-letters-space']),
+    )
+  })
+
+  test('Romaji uppercase keeps its identity whether the space key reads 半角空白 or 全角空白', () => {
+    // dump5 ja-JP stranded.json: the walker held uppercase Romaji as two pages that differ only in the space key.
+    expect(identity(dumped['romaji-uppercase-fullwidth'])).toBe(
+      identity(dumped['romaji-uppercase-halfwidth']),
+    )
+  })
+
+  test('a walk that meets English letters before and after iOS reloads the keyboard completes', async () => {
+    // iOS reloads the keyboard during the walk, as in dump5 en-US between sources 242 and 244. The sources before
+    // read the space key as `space`, every one after as " ".
+    const {session, state} = simulator('english-letters', {
+      extra: {
+        'english-letters': dumped['english-letters-reloaded'],
+        'english-uppercase': dumped['english-uppercase-reloaded'],
+        'english-numbers': dumped['english-numbers-reloaded'],
+        'english-symbols': dumped['english-symbols-reloaded'],
+      },
+    })
+    const source = session.source
+    session.source = async () => {
+      const shown = await source()
+      return state.taps.length < 3 && state.page === 'english-letters'
+        ? dumped['english-letters-space']
+        : shown
+    }
+    const map = await walkKeyboard(iosKeyboardWalk(session))
+    expect(map.pages.map(({name}) => name).sort()).toEqual([
+      'english letters',
+      'english numbers',
+      'english symbols',
+      'english uppercase',
+    ])
+    expect(state.page).toBe('english-letters')
+  })
+})
+
+describe(walkIosKeyboard.name, () => {
+  test('fails, naming the key, when a key typed nothing and stayed on its page', async () => {
+    // Every key on the English and Romaji pages types or changes the page, so a key that did neither had its taps swallowed.
+    const {session} = simulator('english-letters')
+    const tapAt = session.tapAt
+    session.tapAt = async (x, y) => {
+      const q = iosKeyboardGrid(await session.source()).find(
+        ({id}) => id === 'q',
+      )
+      if (q && q.center[0] === x && q.center[1] === y) {
+        return
+      }
+      await tapAt(x, y)
+    }
+    await expect(walkIosKeyboard(session)).rejects.toThrow(
+      'iOS typed nothing and stayed on english letters for the "q" key',
+    )
+  })
 })
 
 describe(iosLayout.name, () => {
@@ -162,169 +232,6 @@ describe(iosLayout.name, () => {
     expect(iosLayout([{id: 'more', label: 'abc', slot: 0}])).toBeUndefined()
   })
 })
-
-/**
- * A simulated iPhone over the captured pages. A tap is matched to a key by its center on the page on screen.
- * Each page's transitions follow the measured keyboard: `more` toggles letters and numbers, `shift` toggles
- * letters and uppercase and numbers and symbols, a capital letter types and returns to the letters, and the
- * globe moves through `cycle`.
- */
-function simulator(
-  start: string,
-  {
-    cycle = [] as string[],
-    extra = {} as Record<string, string>,
-    tipOnFirstGlobe = false,
-    tipOnEveryGlobe = false,
-    clearShifts = false,
-    clearLag = 0,
-    globeLag = 0,
-    keyLag = 0,
-    tipLag = 0,
-  } = {},
-) {
-  const pages: Record<string, string> = {...xml, ...extra}
-  const state = {
-    page: start,
-    text: '',
-    tip: false,
-    taps: [] as string[],
-    clears: 0,
-  }
-  const edges: Partial<Record<string, Record<string, string>>> = {
-    'romaji-letters': {shift: 'romaji-uppercase', more: 'romaji-numbers'},
-    'romaji-uppercase': {shift: 'romaji-letters', more: 'romaji-numbers'},
-    'romaji-numbers': {shift: 'romaji-symbols', more: 'romaji-letters'},
-    'romaji-symbols': {shift: 'romaji-numbers', more: 'romaji-letters'},
-    'english-letters': {
-      shift: 'english-uppercase',
-      more: 'english-numbers',
-    },
-    'english-uppercase': {
-      shift: 'english-letters',
-      more: 'english-numbers',
-    },
-    'english-numbers': {shift: 'english-symbols', more: 'english-letters'},
-    'english-symbols': {shift: 'english-numbers', more: 'english-letters'},
-  }
-  const typed: Record<string, string> = {
-    空白: ' ',
-    半角空白: ' ',
-    space: ' ',
-    アンパサンド: '&',
-    ampersand: '&',
-  }
-  const center = (attributes: string) => {
-    const number = (name: string) =>
-      Number(new RegExp(` ${name}="([^"]*)"`).exec(attributes)![1])
-    return [
-      Math.floor(number('x') + number('width') / 2),
-      Math.floor(number('y') + number('height') / 2),
-    ]
-  }
-  const globe = center(
-    /<XCUIElementTypeButton ([^>]*name="次のキーボード"[^>]*)>/.exec(
-      pages[start]!,
-    )![1]!,
-  )
-  const tip = center(TIP)
-  let globeTaps = 0
-  let pending: {page: string; reads: number} | undefined
-  let tipReads = -1
-  let clearReads = -1
-  const clear = () => {
-    state.text = ''
-    // An emptied field can turn on auto-capitalization.
-    if (clearShifts) {
-      state.page = state.page.replace('letters', 'uppercase')
-    }
-  }
-  // A lagging clear lands, text and Shift together, after `clearLag` reads of the source or the field.
-  const clearRead = () => {
-    if (clearReads >= 0 && clearReads-- === 0) {
-      clear()
-    }
-  }
-  const session: IosKeyboardSession = {
-    source() {
-      clearRead()
-      if (tipReads >= 0 && tipReads-- === 0) {
-        state.tip = false
-      }
-      if (pending && pending.reads-- === 0) {
-        state.page = pending.page
-        pending = undefined
-      }
-      return Promise.resolve(
-        state.tip ? withTip(pages[state.page]!) : pages[state.page]!,
-      )
-    },
-    tapAt(x, y) {
-      if (state.tip) {
-        if (x === tip[0] && y === tip[1]) {
-          state.taps.push('続ける')
-          if (tipLag) {
-            tipReads = tipLag
-          } else {
-            state.tip = false
-          }
-        } else {
-          state.taps.push('covered')
-        }
-        return Promise.resolve()
-      }
-      if (x === globe[0] && y === globe[1]) {
-        state.taps.push('globe')
-        if (tipOnEveryGlobe || (tipOnFirstGlobe && globeTaps++ === 0)) {
-          state.tip = true
-          return Promise.resolve()
-        }
-        // A tap before the last one landed moves on from the keyboard that one is switching to.
-        const from = pending?.page ?? state.page
-        const next = cycle[(cycle.indexOf(from) + 1) % cycle.length]!
-        if (globeLag) {
-          pending = {page: next, reads: globeLag}
-        } else {
-          state.page = next
-        }
-        return Promise.resolve()
-      }
-      const key = iosKeyboardGrid(pages[state.page]!).find(
-        ({center}) => center[0] === x && center[1] === y,
-      )
-      if (!key) {
-        throw new Error(`No key at ${x}, ${y} on ${state.page}`)
-      }
-      state.taps.push(key.id)
-      const to = edges[state.page]?.[key.id]
-      if (to && keyLag) {
-        pending = {page: to, reads: keyLag}
-      } else if (to) {
-        state.page = to
-      } else if (typed[key.id] ?? [...key.label].length === 1) {
-        state.text += typed[key.id] ?? key.label
-        if (state.page.endsWith('-uppercase')) {
-          state.page = state.page.replace('uppercase', 'letters')
-        }
-      }
-      return Promise.resolve()
-    },
-    fieldValue() {
-      clearRead()
-      return Promise.resolve(state.text)
-    },
-    clearField() {
-      state.clears++
-      if (clearLag) {
-        clearReads = clearLag
-      } else {
-        clear()
-      }
-      return Promise.resolve()
-    },
-  }
-  return {session, state}
-}
 
 describe(iosKeyboardWalk.name, () => {
   test('reads the walkable keys, the field and a page name', async () => {
@@ -414,6 +321,7 @@ describe(iosKeyboardWalk.name, () => {
       },
       fieldValue: () => Promise.resolve(''),
       clearField: () => Promise.resolve(),
+      composing: () => Promise.resolve(false),
     }
     await expect(iosKeyboardWalk(session).reset()).rejects.toThrow(
       'iOS did not change its keyboard page after tapping letters on numbers; it showed no keyboard.',
@@ -441,6 +349,7 @@ describe(iosKeyboardWalk.name, () => {
       },
       fieldValue: () => Promise.resolve(''),
       clearField: () => Promise.resolve(),
+      composing: () => Promise.resolve(false),
     }
     await iosKeyboardWalk(session).reset()
     expect(taps).toBe(1)
@@ -552,6 +461,112 @@ describe(iosKeyboardWalk.name, () => {
   })
 })
 
+describe('an open composition', () => {
+  // Romaji composes what it types. 顔文字 types ^_^ as a list of candidates and opens the letters, as on iOS 18.3.
+  const options = {composes: true, candidates: {顔文字: ['^_^', '^ ^']}}
+
+  async function tap(session: IosKeyboardSession, id: string) {
+    const key = iosKeyboardGrid(await session.source()).find(
+      (key) => key.id === id,
+    )!
+    await session.tapAt(...key.center)
+  }
+
+  test('the simulated keyboard writes it back after a clear', async () => {
+    const {session, state} = simulator('romaji-letters', options)
+    await tap(session, 'q')
+    expect(await session.source()).toBe(composing(xml['romaji-letters']))
+    await session.clearField()
+    expect(state.text).toBe('')
+    expect(await session.source()).toBe(composing(xml['romaji-letters']))
+    await tap(session, 'w')
+    expect(state.text).toBe('qw')
+    await tap(session, 'more')
+    expect(await session.source()).toBe(xml['romaji-numbers'])
+    await tap(session, '1')
+    await session.clearField()
+    await tap(session, 'Return')
+    expect(state.text).toBe('1')
+    expect(await session.source()).toBe(xml['romaji-numbers'])
+  })
+
+  test('the simulated keyboard types candidates on space and shift', async () => {
+    const {session, state} = simulator('romaji-numbers', options)
+    await tap(session, '顔文字')
+    expect([state.page, state.text]).toEqual(['romaji-letters', '^_^'])
+    await session.clearField()
+    await tap(session, '次候補')
+    expect([state.page, state.text]).toEqual(['romaji-letters', '^_^'])
+    await session.clearField()
+    await tap(session, 'shift')
+    expect([state.page, state.text]).toEqual(['romaji-letters', '^ ^'])
+    expect(await session.source()).toBe(xml['romaji-letters'])
+  })
+
+  test('clear commits it before emptying the field', async () => {
+    const {session, state} = simulator('romaji-numbers', options)
+    await tap(session, '顔文字')
+    await iosKeyboardWalk(session).clear()
+    expect(state.taps).toEqual(['顔文字', 'Return'])
+    expect([state.text, state.composition]).toEqual(['', undefined])
+    expect(await session.source()).toBe(xml['romaji-letters'])
+  })
+
+  test('reset commits it before returning to the letters', async () => {
+    const {session, state} = simulator('romaji-letters', options)
+    await tap(session, 'more')
+    await tap(session, '1')
+    await iosKeyboardWalk(session).reset()
+    expect(state.taps).toEqual(['more', '1', 'Return', 'more'])
+    expect([state.page, state.text, state.composition]).toEqual([
+      'romaji-letters',
+      '',
+      undefined,
+    ])
+  })
+
+  test('fails when Return leaves it open', async () => {
+    const {session, state} = simulator('romaji-letters', options)
+    await tap(session, 'q')
+    const tapAt = session.tapAt
+    session.tapAt = async (x, y) => {
+      await tapAt(x, y)
+      state.composition ??= {text: 'q', shown: 0, marked: 1}
+      state.events.push({type: 'compositionstart'})
+    }
+    await expect(iosKeyboardWalk(session).clear()).rejects.toThrow(
+      'iOS kept its composition open after tapping Return; it shows romaji letters (q w e r t y).',
+    )
+    expect(state.taps).toEqual(['q', 'Return'])
+    expect(state.clears).toBe(0)
+  })
+
+  test('the walk closes it before tapping on', async () => {
+    const {session, state} = simulator('romaji-letters', options)
+    const map = await walkKeyboard(iosKeyboardWalk(session))
+    const keys = (name: string) =>
+      map.pages.find((page) => page.name === name)!.keys
+    expect(map.pages.map(({name}) => name).sort()).toEqual([
+      'romaji letters',
+      'romaji numbers',
+      'romaji symbols',
+      'romaji uppercase',
+    ])
+    const typed = (name: string, id: string) => {
+      const key = keys(name).find((key) => key.id === id)!
+      return key.effect === 'types' ? key.typed : key.effect
+    }
+    expect(typed('romaji letters', 'w')).toBe('w')
+    expect(typed('romaji numbers', '1')).toBe('1')
+    expect(typed('romaji numbers', '顔文字')).toBe('^_^')
+    expect([state.page, state.text, state.composition]).toEqual([
+      'romaji-letters',
+      '',
+      undefined,
+    ])
+  })
+})
+
 describe(selectIosLayout.name, () => {
   const cycle: Page[] = ['romaji-letters', 'kana-letters', 'english-letters']
 
@@ -598,6 +613,47 @@ describe(selectIosLayout.name, () => {
     expect(state.taps).toEqual(['globe'])
   })
 
+  test('fails without tapping again when a globe tap lands on a keyboard with the same keys', async () => {
+    const {session, state} = simulator('english-letters', {
+      cycle: ['english-letters', 'second-english', 'romaji-letters'],
+      extra: {'second-english': xml['english-letters']},
+      globeLag: 2,
+    })
+    await expect(selectIosLayout(session, 'romaji', 3)).rejects.toThrow(
+      'iOS did not change its keyboard page after tapping the globe on english letters; it showed english letters (q w e r t y).',
+    )
+    expect(state.taps).toEqual(['globe'])
+  })
+
+  test('waits for keys that lag the keyboard the globe names before tapping again', async () => {
+    // The globe names the next keyboard for three reads before the keys behind it change.
+    const named = xml['romaji-letters'].replace(
+      'value="日本語かな"',
+      'value="English (Japan)"',
+    )
+    let taps = 0
+    let reads = 0
+    const session: IosKeyboardSession = {
+      source: () =>
+        Promise.resolve(
+          taps === 0
+            ? xml['romaji-letters']
+            : reads++ < 3
+              ? named
+              : xml['kana-letters'],
+        ),
+      tapAt: () => {
+        taps++
+        return Promise.resolve()
+      },
+      fieldValue: () => Promise.resolve(''),
+      clearField: () => Promise.resolve(),
+      composing: () => Promise.resolve(false),
+    }
+    await selectIosLayout(session, 'kana', 3)
+    expect(taps).toBe(1)
+  })
+
   test('dismisses the quick-switch tip the first globe tap shows', async () => {
     const {session, state} = simulator('romaji-letters', {
       cycle,
@@ -625,6 +681,7 @@ describe(selectIosLayout.name, () => {
       },
       fieldValue: () => Promise.resolve(''),
       clearField: () => Promise.resolve(),
+      composing: () => Promise.resolve(false),
     }
     await selectIosLayout(session, 'kana', 3)
     expect(taps).toBe(1)
@@ -681,6 +738,7 @@ describe(selectIosLayout.name, () => {
       tapAt: () => Promise.reject(new Error('no tap expected')),
       fieldValue: () => Promise.resolve(''),
       clearField: () => Promise.resolve(),
+      composing: () => Promise.resolve(false),
     }
     await expect(selectIosLayout(session, 'kana', 3)).rejects.toThrow(
       /^iOS did not settle its keyboard in 5 reads; it showed kana letters \(.*\), romaji letters \(q w e r t y\), kana letters/,
@@ -697,6 +755,7 @@ describe(selectIosLayout.name, () => {
       tapAt: () => Promise.reject(new Error('no tap expected')),
       fieldValue: () => Promise.resolve(''),
       clearField: () => Promise.resolve(),
+      composing: () => Promise.resolve(false),
     }
     await expect(selectIosLayout(session, 'romaji', 3)).rejects.toThrow(
       'iOS has no next keyboard key to switch from english to romaji.',

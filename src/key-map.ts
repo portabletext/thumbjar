@@ -169,7 +169,7 @@ export function routeToCharacter(
     return path
   }
   throw new KeyUnavailableError(
-    `Gboard cannot reach ${JSON.stringify(character)} from the current keyboard page.`,
+    `The key map cannot reach ${JSON.stringify(character)} from the current keyboard page.`,
   )
 }
 
@@ -307,7 +307,7 @@ export async function walkKeyboard(
           const {text, page} = observed
           if (text) {
             throw new Error(
-              `Gboard typed ${JSON.stringify(text)} while checking the ${edge.label} switch.`,
+              `The keyboard typed ${JSON.stringify(text)} while checking the ${edge.label} switch.`,
             )
           }
           if (
@@ -551,7 +551,7 @@ export function verifyTyped(
   if (actual !== expected) {
     invalidate()
     throw new StaleKeyMapError(
-      `Gboard key map out of date. Expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}. Run thumbjar again to rebuild the map.`,
+      `Key map out of date. Expected ${JSON.stringify(expected)}, received ${JSON.stringify(actual)}. Run thumbjar again to rebuild the map.`,
     )
   }
 }
@@ -559,7 +559,7 @@ export function verifyTyped(
 export function isKeyMapCache(file: string, directory: string): boolean {
   return (
     dirname(resolve(file)) === resolve(directory) &&
-    /^[\w.-]+\.thumbjar-keys-v1-[\w.%!~*'()-]+\.json$/.test(basename(file))
+    /^[\w.-]+\.thumbjar-keys-v\d+-[\w.%!~*'()-]+\.json$/.test(basename(file))
   )
 }
 

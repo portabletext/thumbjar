@@ -1,0 +1,37 @@
+<!-- Trimmed to the keyboard from mac-proof/dump5/thumbjar-ios-proof-78-dump5-en-US/xml/00578.xml (iOS 18.3.1), after iOS reloaded the keyboard -->
+  <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" x="0" y="583" width="402" height="233">
+    <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="583" width="402" height="233">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" name="UIKeyboardLayoutStar Preview" x="0" y="583" width="402" height="233">
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="1" label="1" x="0" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="2" label="2" x="40" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="3" label="3" x="80" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="4" label="4" x="120" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="5" label="5" x="160" y="590" width="42" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="6" label="6" x="201" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="7" label="7" x="241" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="8" label="8" x="281" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="9" label="9" x="321" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="0" label="0" x="361" y="590" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="-" label="-" x="0" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="/" label="/" x="40" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name=":" label=":" x="80" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name=";" label=";" x="120" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="(" label="(" x="160" y="644" width="42" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name=")" label=")" x="201" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="£" label="£" x="241" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="ampersand" label="ampersand" x="281" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="@" label="@" x="321" y="644" width="41" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="&quot;" label="&quot;" x="361" y="644" width="41" height="46"/>
+        <XCUIElementTypeButton type="XCUIElementTypeButton" name="shift" label="symbols" x="0" y="698" width="52" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="." label="." x="60" y="698" width="57" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="," label="," x="116" y="698" width="57" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="?" label="?" x="173" y="698" width="57" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="!" label="!" x="229" y="698" width="57" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="'" label="'" x="285" y="698" width="58" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="delete" label="delete" x="350" y="698" width="52" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name="more" label="letters" x="0" y="752" width="101" height="46"/>
+        <XCUIElementTypeKey type="XCUIElementTypeKey" name=" " label=" " x="100" y="752" width="202" height="46"/>
+        <XCUIElementTypeButton type="XCUIElementTypeButton" name="Return" label="return" x="301" y="752" width="101" height="46"/>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeOther>
+  </XCUIElementTypeKeyboard>

@@ -239,8 +239,20 @@ test('invalidates the cache when a key types a different character', () => {
     const invalidate = () => invalidateKeyMap(file, directory)
     expect(existsSync(file)).toBe(true)
     expect(() => verifyTyped('=', '-', invalidate)).toThrow(
-      'key map out of date',
+      'Key map out of date',
     )
+    expect(existsSync(file)).toBe(false)
+  } finally {
+    rmSync(directory, {recursive: true, force: true})
+  }
+})
+
+test('invalidates a cache whose name carries a later map version', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'thumbjar-keys-'))
+  const file = join(directory, 'iOS-18-3.thumbjar-keys-v2-ja-JP-romaji.json')
+  try {
+    writeKeyMap(file, {keyboard: 'ja-JP', layout: 'romaji', pages: []})
+    invalidateKeyMap(file, directory)
     expect(existsSync(file)).toBe(false)
   } finally {
     rmSync(directory, {recursive: true, force: true})
