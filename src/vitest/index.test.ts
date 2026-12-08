@@ -1,3 +1,5 @@
+import {globSync, readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test} from 'vitest'
 import {mergeConfig} from 'vitest/config'
@@ -193,3 +195,27 @@ test.each(['12 keys', 'Godan'])(
     )
   },
 )
+
+test('no module under src outside src/vitest imports Vitest', () => {
+  const src = fileURLToPath(new URL('../', import.meta.url))
+  // A static or dynamic import, an `import type`, a re-export or a `typeof import(…)` of `vitest` or a subpath.
+  const importsVitest =
+    /\b(?:from\s*|import\s*(?:\(\s*)?)['"`]vitest(?:\/[^'"`]*)?['"`]/
+  const offenders = globSync('**/*.ts', {
+    cwd: src,
+    exclude: [
+      'vitest/**',
+      'fixtures/**',
+      '**/*.test.ts',
+      '**/*.test-support.ts',
+    ],
+  }).filter((file) =>
+    // Comments are left out, so an `@example` may show a Vitest test and a comment can't split an import.
+    importsVitest.test(
+      readFileSync(join(src, file), 'utf8')
+        .replace(/\/\*[\s\S]*?\*\//g, ' ')
+        .replace(/(^|[^:])\/\/.*$/gm, '$1'),
+    ),
+  )
+  expect(offenders.sort()).toEqual([])
+})

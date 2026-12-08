@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {jar} from '../../jar.ts'
+import {jar} from '../../vitest/jar.ts'
 
 test.fails('Scenario: A forgotten second chain in a test marked fails', async (context) => {
   await jar(context).thumb.enter().run()

@@ -1,6 +1,6 @@
 import {beforeEach, describe, expect, test, vi} from 'vitest'
-import {runSteps} from '../../driver.ts'
 import type {Step} from '../../steps.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 const enterAfterFoo: Step[] = [
   {type: 'page', name: 'load', args: 'foo'},

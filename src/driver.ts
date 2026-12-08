@@ -6,7 +6,6 @@
 
 import {mkdirSync} from 'node:fs'
 import {join, relative} from 'node:path'
-import {inject, type TestContext} from 'vitest'
 import {
   assertNoUnstoppedProcess,
   DeviceLost,
@@ -26,7 +25,6 @@ import {
   SERVER_CLOSE_SECONDS,
 } from './device/budget.ts'
 import {PageExceptionError} from './device/cdp.ts'
-import {pagePort, pageUrl} from './device/page-url.ts'
 import {Device} from './device/u2.ts'
 import {
   collectArtifacts,
@@ -58,32 +56,24 @@ import {
   type AdbLoss,
   type AttemptHooks,
 } from './gboard/typing.ts'
-import {KeyUnavailableError, StaleKeyMapError} from './key-map.ts'
-import {composes, resolveKeyboard} from './keyboard.ts'
-import type {ResolvedRunOptions, Run, Step, StepRecord} from './steps.ts'
+import {KeyUnavailableError, StaleKeyMapError, type KeyMap} from './key-map.ts'
+import {composes} from './keyboard.ts'
+import type {ResolvedRunOptions, Run, StepRecord} from './steps.ts'
 
 const WATCHDOG_SECONDS = ATTEMPT_SECONDS - 15
 
-function resolveRunOptions(steps: Step[]): ResolvedRunOptions {
-  const thumbjar = inject('thumbjar')
-  if (thumbjar === undefined) {
-    throw new Error(
-      '`jar(context).run()` needs `thumbjar` in the provided context; define the project with `jarProject`.',
-    )
-  }
-  const out = inject('thumbjarOutDir')
-  if (out === undefined) {
-    throw new Error(
-      "`jar(context).run()` needs the out directory thumbjar's global setup provides; define the project with `jarProject`.",
-    )
-  }
-  return {
-    url: pageUrl(thumbjar.page, pagePort()),
-    ...(thumbjar.device === 'ios'
-      ? {keyboard: thumbjar.keyboard}
-      : resolveKeyboard(thumbjar.keyboard, thumbjar.layout)),
-    steps,
-    out,
+/**
+ * The test a call belongs to. `skip` ends the test as skipped with `note` and does not return. `task` is
+ * the test's identity in `driverRuns`; its name, and its project's name when it has one, name the call's
+ * artifact directory.
+ */
+export type DeviceTest = {
+  signal: AbortSignal
+  skip(note: string): never
+  task: {
+    name: string
+    fails?: boolean | undefined
+    file?: {projectName?: string | undefined} | undefined
   }
 }
 
@@ -266,11 +256,10 @@ let previousRun: Promise<void> = Promise.resolve()
  * `jarProject({device: 'ios'})`, drive compose steps with lowercase letters and a Space commit or a
  * required Japanese candidate in Mobile Safari through Appium, in one attempt.
  *
- * `context` is the context Vitest passes to the test whose `jar(context)` chain calls it. The skip, the timeout, the artifact
- * names and the `driverRuns` record all belong to that test, also in a concurrent test. Only the context's
- * shape is checked, so the context of another test makes that test the owner of the call. `test.each`
- * passes no context, `test.for` does. Calls still drive the device one at a time, in the order they were
- * made, and a call's wait for the calls before it counts against its own test's timeout.
+ * `context` is the test whose `jar(context)` chain calls it, on `device`. The skip, the timeout, the artifact
+ * names and the `driverRuns` record all belong to that test, also in a concurrent test. Calls still drive
+ * the device one at a time, in the order they were made, and a call's wait for the calls before it counts
+ * against its own test's timeout. `providedMap` is the key map `thumbjar prepare` read, if any.
  *
  * Before it touches the device it checks that the backend can drive every step on `keyboard`. When it cannot,
  * it skips the test with a note that names each step it cannot drive, its position, its type and why, so
@@ -290,12 +279,13 @@ let previousRun: Promise<void> = Promise.resolve()
  * value the step threw. Any other failure rejects with its error unchanged. Each call writes its artifacts
  * to a directory of its own, `<outDir>/<project>/<test name>/<n>/`, numbered from 1.
  */
-export async function runSteps(
-  context: TestContext,
-  steps: Step[],
+export async function driveSteps(
+  context: DeviceTest,
+  device: 'android' | 'ios',
+  resolved: ResolvedRunOptions,
+  providedMap: KeyMap | undefined,
 ): Promise<Run> {
-  const resolved = resolveRunOptions(steps)
-  if (inject('thumbjar')?.device === 'ios') {
+  if (device === 'ios') {
     const {simulatorUnsupportedNote, runOnSimulator} =
       await import('./ios/typing.ts')
     context.signal.throwIfAborted()
@@ -369,7 +359,6 @@ export async function runSteps(
       throw error
     }
   }
-  const providedMap = inject('thumbjarKeys')
   const keyboard = resolved.keyboard
   const layout =
     resolved.layout ?? (composes(keyboard) ? 'romaji-qwerty' : 'default')
@@ -465,7 +454,7 @@ async function drive<T>(
     name: string
     fails: boolean
     signal: AbortSignal
-    task: TestContext['task']
+    task: DeviceTest['task']
   },
   attempt: (run: DriverRun) => Attempt<T>,
 ): Promise<T> {
@@ -1122,30 +1111,6 @@ function cleanUpChrome(): Promise<void> {
 }
 
 /**
- * Checks the public parts of `TestContext` that `jar` and `runSteps` use, so a chain started with anything
- * else fails before it can skip or record anything.
- */
-export function isTestContext(value: unknown): value is TestContext {
-  if (
-    (typeof value !== 'object' && typeof value !== 'function') ||
-    value === null
-  ) {
-    return false
-  }
-  const context = value as Partial<Record<keyof TestContext, unknown>>
-  return GUARDED_INSPECTION.guard(
-    () =>
-      context.signal instanceof AbortSignal &&
-      typeof context.skip === 'function' &&
-      typeof context.onTestFinished === 'function' &&
-      typeof context.task === 'object' &&
-      context.task !== null &&
-      typeof (context.task as {name?: unknown}).name === 'string',
-    false,
-  )
-}
-
-/**
  * Claim the directory of one call of `task`, `<project>/<test name>/<n>` under `out`, with `n` the first number
  * from 1 that no call took yet, and answer the stem of the call's files in it, relative to `out`. The directory is
  * made without `recursive`, so two calls never get the same one, also across test files and projects that write to
@@ -1154,7 +1119,7 @@ export function isTestContext(value: unknown): value is TestContext {
  */
 export function claimArtifactName(
   out: string,
-  task: TestContext['task'],
+  task: DeviceTest['task'],
   keyboard: string,
 ): string {
   const test = slug(task.name) || 'test'

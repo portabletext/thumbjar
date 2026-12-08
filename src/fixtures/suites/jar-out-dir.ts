@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {jar} from '../../jar.ts'
+import {jar} from '../../vitest/jar.ts'
 
 test('Scenario: A run without the out directory global setup provides', async (context) => {
   await expect(jar(context).thumb.enter().run()).rejects.toThrow(

@@ -3,15 +3,15 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test, vi} from 'vitest'
+import type {Step} from '../steps.ts'
+import {runSuite} from '../suite.test-support.ts'
 import {jar} from './jar.ts'
-import type {Step} from './steps.ts'
-import {runSuite} from './suite.test-support.ts'
 
 const submitted = vi.hoisted(() => ({steps: [] as unknown[]}))
 
 // Each `.run()` hands its steps to `runSteps`; this records them in place of driving, so a test reads
 // what the chain submits. The fixture suites run in their own Vitest, where this mock does not apply.
-vi.mock(import('./driver.ts'), async (importOriginal) => ({
+vi.mock(import('./run-steps.ts'), async (importOriginal) => ({
   ...(await importOriginal()),
   runSteps: (_context, steps) => {
     submitted.steps = structuredClone(steps)
@@ -26,7 +26,7 @@ async function submittedSteps(chain: {run(): Promise<unknown>}) {
   return submitted.steps
 }
 
-const root = fileURLToPath(new URL('..', import.meta.url))
+const root = fileURLToPath(new URL('../..', import.meta.url))
 
 const EN_CONTEXT = {
   thumbjar: {

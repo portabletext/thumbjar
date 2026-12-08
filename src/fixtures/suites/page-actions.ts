@@ -1,7 +1,8 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {beforeEach, expect, inject, test, vi} from 'vitest'
-import {driverRuns, runSteps, slug} from '../../driver.ts'
+import {driverRuns, slug} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()

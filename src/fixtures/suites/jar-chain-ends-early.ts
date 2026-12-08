@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {jar} from '../../jar.ts'
+import {jar} from '../../vitest/jar.ts'
 
 test('Scenario: A chain in a test that skips itself before running it', (context) => {
   jar(context).thumb.enter()

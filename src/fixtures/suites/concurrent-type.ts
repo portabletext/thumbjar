@@ -1,6 +1,7 @@
 import {afterAll, describe, expect, test, TestRunner} from 'vitest'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
 import type {Step} from '../../steps.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 const options: Step[] = [
   {type: 'page', name: 'load', args: 'foo'},

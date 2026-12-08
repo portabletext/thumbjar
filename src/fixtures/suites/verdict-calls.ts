@@ -1,5 +1,5 @@
 import {expect, inject, test, vi} from 'vitest'
-import {runSteps} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 const keyboard = () => inject('thumbjar')?.keyboard ?? 'en-US'
 

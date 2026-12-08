@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {jar} from '../../jar.ts'
+import {jar} from '../../vitest/jar.ts'
 
 test('Scenario: A run the test does not await', (context) => {
   void jar(context).thumb.enter().run()

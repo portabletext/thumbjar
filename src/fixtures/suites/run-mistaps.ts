@@ -1,6 +1,7 @@
 import {beforeEach, expect, inject, test, vi} from 'vitest'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
 import * as typing from '../../gboard/typing.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 const contextKeyboard = () => inject('thumbjar')?.keyboard ?? 'en-US'
 beforeEach(() => {

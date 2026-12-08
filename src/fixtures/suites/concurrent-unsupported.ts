@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {runSteps} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 let startSibling: () => void
 const siblingStarted = new Promise<void>((resolve) => {
