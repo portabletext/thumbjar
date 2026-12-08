@@ -79,7 +79,7 @@ function fixture(given: Fixture) {
   mkdirSync(bin)
   mkdirSync(out)
   const home = join(directory, 'home')
-  // The AVD folder `thumbjar setup` creates, which a run boots nothing without.
+  // The AVD folder `thumbjar setup android` creates, which a run boots nothing without.
   mkdirSync(join(home, '.android', 'avd'), {recursive: true})
   const sdk =
     given.sdk === 'darwin'
@@ -533,7 +533,7 @@ describe('chooseDevice', () => {
     },
   )
 
-  test('lists and boots the AVDs in ~/.android/avd, the directory thumbjar setup creates the AVD in, by ANDROID_AVD_HOME', async () => {
+  test('lists and boots the AVDs in ~/.android/avd, the directory thumbjar setup android creates the AVD in, by ANDROID_AVD_HOME', async () => {
     const {out, home, avdHomes} = fixture({avds: ['thumbjar']})
     await startAndClose(await choose(), out)
     expect(avdHomes()).toEqual([
@@ -565,7 +565,7 @@ describe('chooseDevice', () => {
   })
 
   test.each(['missing', 'a file'] as const)(
-    'fails naming the AVD folder and thumbjar setup, and runs no emulator, when ANDROID_AVD_HOME is %s, which the emulator would pass over for another folder',
+    'fails naming the AVD folder and thumbjar setup android, and runs no emulator, when ANDROID_AVD_HOME is %s, which the emulator would pass over for another folder',
     async (kind) => {
       const {out, home, avdHomes} = fixture({avds: ['thumbjar']})
       const given = join(home, 'avd')
@@ -577,7 +577,7 @@ describe('chooseDevice', () => {
       await expect(
         device.start(out, new AbortController().signal, () => {}),
       ).rejects.toThrow(
-        `no device is running and there is no thumbjar AVD to boot: ${given}, the folder thumbjar setup creates it in, is not a directory. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
+        `no device is running and there is no thumbjar AVD to boot: ${given}, the folder thumbjar setup android creates it in, is not a directory. Create it with \`thumbjar setup android\`, or start a device yourself and set ANDROID_SERIAL.`,
       )
       expect({closed: await device.close(), avdHomes: avdHomes()}).toEqual({
         closed: undefined,
@@ -766,7 +766,7 @@ describe('chooseDevice', () => {
     await expect(
       device.start(out, new AbortController().signal, () => {}),
     ).rejects.toThrow(
-      `no device is running and there is no thumbjar AVD to boot: \`emulator -list-avds\` does not list it in ${join(home, '.android', 'avd')}. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
+      `no device is running and there is no thumbjar AVD to boot: \`emulator -list-avds\` does not list it in ${join(home, '.android', 'avd')}. Create it with \`thumbjar setup android\`, or start a device yourself and set ANDROID_SERIAL.`,
     )
     expect({closed: await device.close(), calls: calls()}).toEqual({
       closed: undefined,
@@ -826,7 +826,7 @@ describe('chooseDevice', () => {
     {sdk: 'darwin', platform: 'darwin'},
     {sdk: 'linux', platform: 'linux'},
   ] as const)(
-    'finds the Android SDK $sdk on $platform, as thumbjar setup does',
+    'finds the Android SDK $sdk on $platform, as thumbjar setup android does',
     async ({sdk, platform}) => {
       const {out, calls} = fixture({avds: ['Pixel_8_API_35'], sdk})
       const device = await choose({}, {platform, arch: 'arm64'})

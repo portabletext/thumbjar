@@ -2,11 +2,11 @@
 
 Full docs: `docs/host.md` and `docs/running.md` in the thumbjar repo at the installed version's tag.
 
-## thumbjar setup
+## thumbjar setup android
 
 ```sh
-npx thumbjar setup
-npx thumbjar setup --with-kvm   # Linux CI only
+npx thumbjar setup android
+npx thumbjar setup android --with-kvm   # Linux CI only
 ```
 
 Runs on macOS arm64 and Linux x86_64 and fails on any other host. It first checks for what it does not install, and lists everything missing with the command that installs it:
@@ -21,6 +21,24 @@ Then it installs into the SDK (`ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/
 `--with-kvm` installs a udev rule with non-interactive `sudo -n` so every user can open `/dev/kvm`. Use it on GitHub's hosted Linux runners. Don't use it on a developer's machine without asking; there, suggest adding the user to the `kvm` group. On macOS it only prints a note.
 
 If setup fails on the KVM check and `/dev/kvm` does not exist (containers, agent sandboxes, VMs without nested virtualization), this host cannot run the emulator. Go to [ci.md](ci.md).
+
+## thumbjar setup ios
+
+```sh
+npx thumbjar setup ios
+```
+
+Runs on macOS and fails on any other host. It checks for a full Xcode (not the Command Line Tools), a working `xcrun simctl`, an installed iOS runtime and the `webdriverio` peer dependency, and lists everything missing with the command that installs it. Then it creates `thumbjar`, a simulator on the newest iPhone and the newest installed iOS runtime, and installs the pinned Appium and XCUITest driver into `~/.thumbjar/appium`. Anything already in place prints `✓` and is left alone.
+
+A simulator named `thumbjar` that cannot boot or is not an iPhone stops setup with the `xcrun simctl delete` that removes it; setup deletes none itself.
+
+Boot the simulator and start Appium yourself, then run the file. `thumbjar run` is Android only, see [the thumbjar README](https://github.com/portabletext/thumbjar#run-on-ios).
+
+```sh
+xcrun simctl boot thumbjar
+APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
+npx vitest run --project ios-ja-JP
+```
 
 ## thumbjar run
 

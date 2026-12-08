@@ -41,7 +41,24 @@ The `THUMBJAR_IOS_UDID` and `THUMBJAR_IOS_VERSION` environment variables select 
 
 The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja-JP`. `thumbjar run` is Android only: it fails before any device work when the file is in an iOS project.
 
-Install Xcode, the simulator and Appium yourself; `thumbjar setup` and the workflow in [ci.md](ci.md) are for Android.
+## thumbjar setup ios
+
+```sh
+npx thumbjar setup ios
+```
+
+Prepares the Mac. It first checks for what it cannot install, a full Xcode, a working `xcrun simctl`, an installed iOS runtime and the `webdriverio` peer dependency, and lists everything missing with the command that installs it. Then it creates `thumbjar`, a simulator on the newest plain iPhone the newest installed runtime supports, and installs Appium 4.0.0 and the XCUITest driver 13.1.3 into `~/.thumbjar/appium`, leaving your own `~/.appium` untouched. Anything already in place prints `✓` and is left as it is, so a second run changes nothing.
+
+A simulator named `thumbjar` that cannot boot, because its runtime is gone, or that is not an iPhone, stops setup with its UDID and the `xcrun simctl delete` that removes it. Setup deletes no simulator itself, since yours may hold data you want.
+
+Boot the simulator and start that Appium yourself, each in its own terminal. `APPIUM_HOME` points Appium at the driver setup installed for it.
+
+```sh
+xcrun simctl boot thumbjar
+APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
+```
+
+Setup enables no keyboard, so a `ja-JP` project still needs the Romaji keyboard above. The workflow in [ci.md](ci.md) is for Android.
 
 ## What it supports
 

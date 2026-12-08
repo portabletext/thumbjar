@@ -3071,7 +3071,7 @@ while :; do sleep 0.1; done
       // An SDK without platform-tools, so the run finds the fake adb on PATH, not a real SDK's, and with \`boots\`
       // the fake emulator.
       ANDROID_HOME: options.boots ? join(directory, 'sdk') : directory,
-      // The AVD folder `thumbjar setup` created, which the run boots nothing without.
+      // The AVD folder `thumbjar setup android` created, which the run boots nothing without.
       ANDROID_AVD_HOME: join(directory, 'avd'),
       NODE_PATH: '',
       THUMBJAR_KEYBOARD: undefined,

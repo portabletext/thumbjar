@@ -155,13 +155,13 @@ export async function chooseDevice(
           `no device is running and \`emulator\` is neither in the Android SDK, at ${emulator.inSdk}, nor on PATH, so thumbjar cannot boot the ${AVD} AVD. Install the emulator with \`sdkmanager emulator\`, set ANDROID_HOME to the Android SDK that has it, or start a device yourself and set ANDROID_SERIAL.`,
         )
       }
-      // The directory `thumbjar setup` created the AVD in, given to every emulator call so it looks nowhere else. The
+      // The directory `thumbjar setup android` created the AVD in, given to every emulator call so it looks nowhere else. The
       // emulator passes over an ANDROID_AVD_HOME that is not an existing directory for folders of its own, which may
       // hold another thumbjar AVD, so the run boots nothing then.
       const home = avdHome()
       if (!statSync(home, {throwIfNoEntry: false})?.isDirectory()) {
         throw new DeviceError(
-          `no device is running and there is no ${AVD} AVD to boot: ${home}, the folder thumbjar setup creates it in, is not a directory. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
+          `no device is running and there is no ${AVD} AVD to boot: ${home}, the folder thumbjar setup android creates it in, is not a directory. Create it with \`thumbjar setup android\`, or start a device yourself and set ANDROID_SERIAL.`,
         )
       }
       const env = {...process.env, ANDROID_AVD_HOME: home}
@@ -178,7 +178,7 @@ export async function chooseDevice(
       }
       if (!avds.stdout.split(/\r?\n/).some((line) => line.trim() === AVD)) {
         throw new DeviceError(
-          `no device is running and there is no ${AVD} AVD to boot: \`emulator -list-avds\` does not list it in ${home}. Create it with \`thumbjar setup\`, or start a device yourself and set ANDROID_SERIAL.`,
+          `no device is running and there is no ${AVD} AVD to boot: \`emulator -list-avds\` does not list it in ${home}. Create it with \`thumbjar setup android\`, or start a device yourself and set ANDROID_SERIAL.`,
         )
       }
       // The emulator on console port n is emulator-n on adb, so passing a free port names the one this run owns.

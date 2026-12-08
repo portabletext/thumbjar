@@ -26,11 +26,11 @@ You need Node 24 or later, and then the tools for the device you test on.
 
 ### Android
 
-You need the Android SDK with `adb` and `emulator`, and an API 36 Play Store emulator with Chrome and Gboard. On macOS arm64 or Linux x86_64, `npx thumbjar setup` installs the emulator and image and creates `thumbjar`, the Android Virtual Device (AVD) that `thumbjar run` boots. See [docs/host.md](docs/host.md) for host setup.
+You need the Android SDK with `adb` and `emulator`, and an API 36 Play Store emulator with Chrome and Gboard. On macOS arm64 or Linux x86_64, `npx thumbjar setup android` installs the emulator and image and creates `thumbjar`, the Android Virtual Device (AVD) that `thumbjar run` boots. See [docs/host.md](docs/host.md) for host setup.
 
 ### iOS
 
-You need macOS with Xcode and a booted iOS Simulator, the optional `webdriverio` peer dependency and an Appium server with the XCUITest driver listening on `127.0.0.1:4723`. The Japanese example below also needs the [Japanese Romaji keyboard](docs/ios.md#requirements) enabled in the simulator. Install Xcode, the simulator and Appium yourself; `thumbjar setup` is for Android only. See [docs/ios.md](docs/ios.md#requirements).
+You need macOS with Xcode and a booted iOS Simulator, the optional `webdriverio` peer dependency and an Appium server with the XCUITest driver listening on `127.0.0.1:4723`. The Japanese example below also needs the [Japanese Romaji keyboard](docs/ios.md#requirements) enabled in the simulator. `npx thumbjar setup ios` creates the `thumbjar` simulator and installs Appium and the XCUITest driver. See [docs/ios.md](docs/ios.md#requirements).
 
 ```sh
 npm install --save-dev webdriverio
@@ -99,7 +99,7 @@ Build the page into `dist`, then run the file.
 
 ### Run on Android
 
-`thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file. When no device is running it boots the `thumbjar` AVD and closes it afterwards. `npx thumbjar setup` creates it, see [docs/host.md](docs/host.md).
+`thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file. When no device is running it boots the `thumbjar` AVD and closes it afterwards. `npx thumbjar setup android` creates it, see [docs/host.md](docs/host.md).
 
 ```sh
 npx thumbjar run tests/ja-JP.test.ts
@@ -108,7 +108,7 @@ npx thumbjar run tests/ja-JP.test.ts
 In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
 
 ```yaml
-- run: npx thumbjar setup --with-kvm
+- run: npx thumbjar setup android --with-kvm
 - run: npx thumbjar run tests/ja-JP.test.ts
 - if: always()
   uses: actions/upload-artifact@v7
@@ -142,7 +142,7 @@ npx skills add portabletext/thumbjar
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
 - [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps, KVM, the pinned emulator, the retry, time budgets and flakes.
 - [iOS Simulator](docs/ios.md): the Appium backend and what it supports.
-- [Host setup](docs/host.md): `thumbjar setup`, KVM on Linux, macOS and the emulator image.
+- [Host setup](docs/host.md): `thumbjar setup android`, KVM on Linux, macOS and the emulator image.
 
 ## License
 

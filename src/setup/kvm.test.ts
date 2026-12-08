@@ -66,7 +66,7 @@ test('on Linux without --with-kvm, a /dev/kvm this user cannot open fails with -
     calls: [],
     waited: 0,
     out: [
-      '✗ /dev/kvm is not readable and writable by this user, so the emulator cannot use KVM. Run thumbjar setup --with-kvm to let every user open it, or run:',
+      '✗ /dev/kvm is not readable and writable by this user, so the emulator cannot use KVM. Run thumbjar setup android --with-kvm to let every user open it, or run:',
       ...BY_HAND.map((line) => `  ${line}`),
     ],
   })
@@ -137,7 +137,7 @@ test('fails at the first sudo call that fails, saying why, with the commands to 
     calls: 1,
     out: [
       '✗ sudo -n tee /etc/udev/rules.d/99-kvm4all.rules exited with 1: sudo: a password is required',
-      '  Run these yourself, then thumbjar setup again:',
+      '  Run these yourself, then thumbjar setup android again:',
       ...BY_HAND.map((line) => `  ${line}`),
     ],
   })
@@ -152,7 +152,7 @@ test('names a later sudo call that fails, with no output', async () => {
     result: false,
     out: [
       '✗ sudo -n udevadm control --reload-rules exited with 3',
-      '  Run these yourself, then thumbjar setup again:',
+      '  Run these yourself, then thumbjar setup android again:',
     ],
   })
 })
@@ -165,7 +165,7 @@ test('fails with the commands to run as root when there is no sudo', async () =>
   expect({result: result.result, out: result.out.slice(4)}).toEqual({
     result: false,
     out: [
-      '✗ sudo is not on PATH, so thumbjar cannot install the udev rule. Run these as root, then thumbjar setup again:',
+      '✗ sudo is not on PATH, so thumbjar cannot install the udev rule. Run these as root, then thumbjar setup android again:',
       ...BY_HAND.map((line) => `  ${line.replaceAll('sudo ', '')}`),
     ],
   })

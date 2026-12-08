@@ -8,7 +8,7 @@ thumbjar runs on Linux and macOS.
 - The Android SDK, with its `platform-tools` (`adb`) and `emulator` packages. `thumbjar run` finds them in the SDK at `ANDROID_HOME` or `ANDROID_SDK_ROOT`, by default `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, else on your `PATH`. Tests you run with Vitest yourself call `adb` from your `PATH`.
 - An API 36 Play Store system image. Play Store images come with Chrome and Gboard.
 
-`thumbjar run` uses the device `ANDROID_SERIAL` names, else a running `thumbjar` AVD, else boots the `thumbjar` AVD and closes it when the run ends. On macOS arm64 and Linux x86_64, [`thumbjar setup`](#thumbjar-setup) installs the emulator and image and creates the AVD. On another host, create it once yourself from the API 36 Play Store image, for example:
+`thumbjar run` uses the device `ANDROID_SERIAL` names, else a running `thumbjar` AVD, else boots the `thumbjar` AVD and closes it when the run ends. On macOS arm64 and Linux x86_64, [`thumbjar setup android`](#thumbjar-setup-android) installs the emulator and image and creates the AVD. On another host, create it once yourself from the API 36 Play Store image, for example:
 
 ```sh
 avdmanager create avd --name thumbjar --package "system-images;android-36;google_apis_playstore;x86_64" --device pixel_6
@@ -16,14 +16,14 @@ avdmanager create avd --name thumbjar --package "system-images;android-36;google
 
 Use the image for your CPU, `arm64-v8a` or `x86_64`. See [running.md](running.md#the-device).
 
-## thumbjar setup
+## thumbjar setup android
 
 ```sh
-npx thumbjar setup
-npx thumbjar setup --with-kvm
+npx thumbjar setup android
+npx thumbjar setup android --with-kvm
 ```
 
-On macOS on Apple Silicon (arm64) and Linux x86_64, `thumbjar setup` installs what the emulator needs into the Android SDK and creates the `thumbjar` AVD. It fails on any other host.
+On macOS on Apple Silicon (arm64) and Linux x86_64, `thumbjar setup android` installs what the emulator needs into the Android SDK and creates the `thumbjar` AVD. It fails on any other host.
 
 First it checks for what it does not install, and lists everything missing with the command that installs it:
 
@@ -52,7 +52,7 @@ On Linux x86_64, use an x86_64 emulator image. The emulator needs KVM: `/dev/kvm
 When `/dev/kvm` is missing, turn on hardware virtualization, nested virtualization on a VM, and load the `kvm` kernel module. When it exists but your user cannot open it, either add your user to the `kvm` group and log in again, or let every user open it, as GitHub's hosted runners need, with:
 
 ```sh
-npx thumbjar setup --with-kvm
+npx thumbjar setup android --with-kvm
 ```
 
 That installs this udev rule with non-interactive `sudo -n`, reloads udev's rules, triggers the rule for `/dev/kvm` and checks again, printing the commands before it runs them:

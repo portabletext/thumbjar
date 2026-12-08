@@ -2,7 +2,7 @@ name: Device tests
 
 # Types on real Gboard in an Android emulator into the pages in `e2e/page`, so thumbjar's own CI
 # shows it both passes a correct page and catches a page with a planted input bug. Each job runs thumbjar from this
-# checkout as plain steps, as docs/ci.md shows: `thumbjar setup --with-kvm`, then `thumbjar run` for that row's test file
+# checkout as plain steps, as docs/ci.md shows: `thumbjar setup android --with-kvm`, then `thumbjar run` for that row's test file
 # in the device project of `e2e/vitest.config.ts` that includes it, then the upload of `e2e/out/`. `thumbjar run` boots
 # a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard setup or dictionary
 # load. Not a required check.
@@ -56,7 +56,7 @@ jobs:
       - name: Set up the Android SDK
         timeout-minutes: 128
         working-directory: e2e
-        run: npx --no thumbjar setup --with-kvm
+        run: npx --no thumbjar setup android --with-kvm
 
       # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap.
       - name: Run on emulator
