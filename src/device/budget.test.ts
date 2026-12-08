@@ -195,7 +195,7 @@ describe('the run step timeout', () => {
       const stdout = execFileSync(
         process.execPath,
         [
-          fileURLToPath(new URL('../run/project.ts', import.meta.url)),
+          fileURLToPath(new URL('../vitest/project.ts', import.meta.url)),
           e2e,
           'vitest.config.ts',
           `tests/${keyboard}.test.ts`,

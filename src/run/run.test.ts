@@ -104,7 +104,7 @@ setInterval(()=>{},1000)
       writeFileSync(
         loader,
         `import {registerHooks} from 'node:module'
-registerHooks({load(url,context,next){if(url.endsWith('/bin.ts') && ['serve','prepare'].includes(process.argv[2]))return {format:'module',shortCircuit:true,source:${JSON.stringify(`await import(${JSON.stringify(stageFile)})`)}};if(url.endsWith('/run/project.ts'))return {format:'module',shortCircuit:true,source:${JSON.stringify(
+registerHooks({load(url,context,next){if(url.endsWith('/bin.ts') && ['serve','prepare'].includes(process.argv[2]))return {format:'module',shortCircuit:true,source:${JSON.stringify(`await import(${JSON.stringify(stageFile)})`)}};if(url.endsWith('/vitest/project.ts'))return {format:'module',shortCircuit:true,source:${JSON.stringify(
           `process.stdout.write(${JSON.stringify(`${answer}
 `)})`,
         )}};return next(url,context)}})
@@ -2909,7 +2909,7 @@ describe('the test stage worker', () => {
       const result = childProcesses.spawnSync(
         process.execPath,
         [
-          processes.entry('run/tests'),
+          processes.entry('vitest/tests'),
           createRequire(import.meta.url).resolve('vitest/node'),
           join(directory, 'vitest.android.config.ts'),
           project,
@@ -3756,7 +3756,7 @@ async function controlledRun(
           const stage =
             args[1] === 'prepare'
               ? 'prepare'
-              : args[0] === processes.entry('run/tests')
+              : args[0] === processes.entry('vitest/tests')
                 ? 'tests'
                 : command === 'adb'
                   ? `adb ${args[0]}`
@@ -3786,7 +3786,7 @@ async function controlledRun(
             )
           }
         }
-        if (args[0] === processes.entry('run/project')) {
+        if (args[0] === processes.entry('vitest/project')) {
           if (interruption?.stopAt === 'page url') {
             settings.signal?.addEventListener(
               'abort',
@@ -3886,7 +3886,7 @@ async function controlledRun(
           return realExecute(command, args, settings)
         } else {
           expect(args.slice(0, 2)).toEqual([
-            processes.entry('run/tests'),
+            processes.entry('vitest/tests'),
             join(directory, 'node_modules/vitest/node.mjs'),
           ])
           calls.push(
@@ -3914,7 +3914,7 @@ async function controlledRun(
           (interruption.stopAt === 'device check log'
             ? args[0] === processes.entry('run/check')
             : interruption.stopAt === 'retry tests'
-              ? args[0] === processes.entry('run/tests') && choices > 1
+              ? args[0] === processes.entry('vitest/tests') && choices > 1
               : command !== 'adb' &&
                 args[1] !== 'serve' &&
                 args[1] !== 'prepare')
