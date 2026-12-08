@@ -5,7 +5,7 @@
       <path d="M0,0 L12,6 L0,12 z" fill="#171717"/>
     </marker>
     <marker id="acc" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
-      <path d="M0,0 L12,6 L0,12 z" fill="#d97706"/>
+      <path d="M0,0 L12,6 L0,12 z" fill="#15803d"/>
     </marker>
   </defs>
 
@@ -50,5 +50,5 @@
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="752" font-size="27" text-anchor="middle">Chrome DevTools</text>
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="788" font-size="27" text-anchor="middle">Protocol, or</text>
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#6b6b6b" x="1270" y="824" font-size="27" text-anchor="middle">WebDriver on iOS</text>
-  <line fill="none" stroke="#d97706" stroke-width="4" x1="1456" y1="880" x2="1076" y2="880" marker-end="url(#acc)"/>
+  <line fill="none" stroke="#15803d" stroke-width="4" x1="1456" y1="880" x2="1076" y2="880" marker-end="url(#acc)"/>
 </svg>
