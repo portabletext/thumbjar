@@ -12,43 +12,8 @@ import {
 } from '../device/budget.ts'
 import {Deadline, execute, killGroup, within} from '../process.ts'
 import {AVD, avdHome} from '../setup/android.ts'
+import {DeviceError, type Device} from './backend.ts'
 import {androidTool} from './sdk.ts'
-
-/** The device `thumbjar run` runs on, chosen by `chooseDevice`. */
-export type Device = {
-  /** Lines for `phases.log` about the choice. */
-  notes: string[]
-  /** Why there is no device to run on, before anything was booted. */
-  error?: string
-  /** The `adb` the device was chosen with, which the run's stages call too, or none for the one on PATH. */
-  adb?: string
-  /** Whether `start` boots the AVD, so the device's boot time is known only after it. */
-  boots: boolean
-  /**
-   * Whether the device is a `thumbjar` emulator that was already running, which an earlier run may have prepared
-   * long ago, so its boot's log lines may be gone.
-   */
-  reused: boolean
-  /**
-   * Boots the AVD when `boots`, writing its output to `emulator.log` in `out`, and resolves once Android finished
-   * booting with the serial to give adb and when the emulator came online, in epoch seconds. Rejects with a
-   * `DeviceError` when it cannot. Without `boots` it resolves at once with the serial chosen, or none for adb's own
-   * default device.
-   */
-  start: (
-    out: string,
-    signal: AbortSignal,
-    note: (line: string) => void,
-  ) => Promise<{serial: string | undefined; booted?: number}>
-  /**
-   * Closes the emulator `start` booted, if any, and resolves once its process group is gone, with the line to log.
-   * `closed` is `false` only when a process this run spawned is still running. A device this run did not boot is
-   * never touched.
-   */
-  close: () => Promise<{closed: boolean; line: string} | undefined>
-}
-
-export class DeviceError extends Error {}
 
 type Dependencies = {
   platform?: NodeJS.Platform
@@ -88,7 +53,10 @@ export async function chooseDevice(
     ...(adb === undefined ? {} : {adb}),
     boots: false,
     reused,
-    start: () => Promise.resolve({serial}),
+    start: () =>
+      Promise.resolve(
+        serial === undefined ? {} : {env: {ANDROID_SERIAL: serial}},
+      ),
     close: () => Promise.resolve(undefined),
   })
   if (!options.boot) {
@@ -294,7 +262,8 @@ export async function chooseDevice(
       note(
         `device: ${serial} booted in ${Math.round((Date.now() - bootStart) / 1000)}s`,
       )
-      return {serial, booted: booted!}
+      // adb reads it, so every adb call from here on, the prep's and the tests' included, talks to this device.
+      return {env: {ANDROID_SERIAL: serial}, booted: booted!}
     },
     close: async () => {
       if (child?.pid === undefined || serial === undefined) {
