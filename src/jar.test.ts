@@ -229,7 +229,7 @@ describe(jar.name, () => {
     ).toEqual({
       file: 'failed',
       errors: [
-        'A `jar(context)` chain in "Scenario: A run not awaited in a test marked fails" started `.run()` but the test ended before it finished. The driver ended on a driver fault in "Scenario: A run not awaited in a test marked fails". These tests are marked `test.fails`, which counts any error as the expected failure, so they say nothing about the editor.',
+        'A `jar(context)` chain in "Scenario: A run not awaited in a test marked fails" started `.run()` without awaiting what it returns. The driver ended on a driver fault in "Scenario: A run not awaited in a test marked fails". These tests are marked `test.fails`, which counts any error as the expected failure, so they say nothing about the editor.',
       ],
       tests: [
         {name: 'Scenario: A run the test does not await', state: 'failed'},
@@ -239,6 +239,31 @@ describe(jar.name, () => {
         },
         {name: 'Scenario: An awaited run that rejects', state: 'passed'},
         {name: 'Scenario: The errors of the unawaited runs', state: 'passed'},
+      ],
+    })
+  }, 30_000)
+
+  test('fails a test that never awaits a run that rejects at once, and the file for a `test.fails` one', async () => {
+    expect(
+      await runSuite({
+        root,
+        file: 'src/fixtures/suites/jar-chain-unawaited-rejects-at-once.ts',
+        setupFiles: ['src/vitest/setup.ts'],
+      }),
+    ).toEqual({
+      file: 'failed',
+      errors: [
+        'A `jar(context)` chain in "Scenario: An unawaited run that rejects at once, in a test marked fails" started `.run()` without awaiting what it returns. No driver call was recorded for "Scenario: An unawaited run that rejects at once, in a test marked fails". These tests are marked `test.fails`, which counts any error as the expected failure, so they say nothing about the editor.',
+      ],
+      tests: [
+        {
+          name: 'Scenario: An unawaited run that rejects at once',
+          state: 'failed',
+        },
+        {
+          name: 'Scenario: An unawaited run that rejects at once, in a test marked fails',
+          state: 'passed',
+        },
       ],
     })
   }, 30_000)

@@ -87,6 +87,9 @@ export function jar(context: TestContext): Jar {
   let ran = false
   // Whether the promise `.run()` returned has settled.
   let settled = false
+  // Whether the test awaited what `.run()` returned, or chained on it. Settling cannot tell: a run that
+  // rejects at once settles before the test ends whether or not the test awaited it.
+  let awaited = false
   // Whether the last call was `.keys`, so `.pick` or `.space` may commit its word.
   let afterKeys = false
   const add = (step: Step): Chain => {
@@ -143,25 +146,50 @@ export function jar(context: TestContext): Jar {
     run: () => {
       open()
       ran = true
-      return runSteps(context, steps).finally(() => {
+      const result = runSteps(context, steps).finally(() => {
         settled = true
       })
+      // A run the test never awaited fails the test below; this keeps its rejection from also being
+      // reported as unhandled.
+      result.catch(() => {})
+      // The same shape as the promise Vitest returns for `expect(…).resolves`: every way to consume it
+      // marks it awaited.
+      const run: Promise<Run> = {
+        // oxlint-disable-next-line unicorn/no-thenable -- it stands in for the promise it wraps, as Vitest does for `expect(…).resolves`
+        then: (onFulfilled, onRejected) => {
+          awaited = true
+          return result.then(onFulfilled, onRejected)
+        },
+        catch: (onRejected) => {
+          awaited = true
+          return result.catch(onRejected)
+        },
+        finally: (onFinally) => {
+          awaited = true
+          return result.finally(onFinally)
+        },
+        [Symbol.toStringTag]: 'Promise',
+      }
+      return run
     },
   }
   // `test.fails` takes this error as its expected failure; the setup file fails the file for that test.
   context.onTestFinished(() => {
-    if (settled) {
+    if (ran && awaited && settled) {
       return
     }
     // Vitest runs this hook before it flips a `test.fails` result, so `pass` means the test body itself
     // passed.
     const passed = context.task.result?.state === 'pass'
-    const sentence = ran
-      ? `A \`jar(context)\` chain in "${context.task.name}" started \`.run()\` but the test ended before it finished.`
-      : `A \`jar(context)\` chain in "${context.task.name}" never ran.`
-    // A chain that never ran is recorded whatever else failed, so a `test.fails` test cannot pass on an
-    // unrelated error. An awaited run cut off by a timeout is the timeout's failure, not an open chain.
-    if (passed || !ran) {
+    const sentence = !ran
+      ? `A \`jar(context)\` chain in "${context.task.name}" never ran.`
+      : !awaited
+        ? `A \`jar(context)\` chain in "${context.task.name}" started \`.run()\` without awaiting what it returns.`
+        : `A \`jar(context)\` chain in "${context.task.name}" started \`.run()\` but the test ended before it finished.`
+    // A chain that never ran or a run never awaited is recorded whatever else failed, so a `test.fails`
+    // test cannot pass on an unrelated error. An awaited run cut off by a timeout is the timeout's
+    // failure, not an open chain.
+    if (passed || !ran || !awaited) {
       recordOpenChain(context.task, sentence)
     }
     // A skipped test, or one that failed or timed out on its own, keeps its own outcome and error.
