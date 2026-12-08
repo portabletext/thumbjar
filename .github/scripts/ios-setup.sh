@@ -86,17 +86,20 @@ for ((attempt = 1; attempt <= 60; attempt++)); do
 done
 pgrep -fl "$sim_app" | tee -a "$out/sim.txt" || { echo "Simulator.app did not start within 60 s: $sim_app" >&2; exit 1; }
 echo "second boot seconds: $(( $(date +%s) - boot_start ))" | tee -a "$out/sim.txt"
-for i in 0 5 15 30 60; do sleep $i; echo "== +$i s"; sp defaults export -g - > "$out/export-$i.plist" 2>"$out/export-$i.err"; echo "rc=$? bytes=$(wc -c < "$out/export-$i.plist")"; plutil -extract AppleKeyboards json -o - "$out/export-$i.plist" || true; plutil -extract AppleLanguages json -o - "$out/export-$i.plist" || true; done 2>&1 | tee "$out/export-poll.txt"
 plutil -convert xml1 -o "$out/global-after-boot.plist" "$global" || true
 ls -la "$prefs" > "$out/prefs-ls-after.txt"
-if ! actual=$(sp defaults export -g - | plutil -extract AppleKeyboards json -o - -); then
+echo "old read (json): $(plutil -extract AppleKeyboards json -o - "$global" 2>&1)" | tee -a "$out/sim.txt"
+echo "data values in global: $(grep -c "<data>" "$out/global-after-boot.plist")" | tee -a "$out/sim.txt"
+# Extract the subtree as XML first: json refuses the whole file once it holds <data> values.
+if ! actual=$(plutil -extract AppleKeyboards xml1 -o - "$global" | plutil -convert json -o - -); then
   echo "The simulator has no AppleKeyboards after boot" >&2
   exit 1
 fi
 echo "AppleKeyboards after boot: $actual" | tee -a "$out/sim.txt"
 if [ "$lang" = ja ] && ! jq -e --arg romaji "$romaji" --arg kana "$kana" '
-  map(split(";")[0]) |
-  (index($romaji | split(";")[0]) != null and index($kana | split(";")[0]) != null)
+  # iOS rewrites the software layout on boot (Kana-Japanese became Kana), so compare the input mode only.
+  map(split("@")[0]) |
+  (index($romaji | split("@")[0]) != null and index($kana | split("@")[0]) != null)
 ' <<< "$actual" > /dev/null; then
   echo "Japanese keyboards missing after boot. Expected $romaji and $kana in $global, found $actual" >&2
   exit 1
