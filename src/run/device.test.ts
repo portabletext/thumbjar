@@ -13,7 +13,8 @@ import {join, relative} from 'node:path'
 import {afterEach, describe, expect, test, vi} from 'vitest'
 import {COMMAND_READ_SECONDS} from '../device/budget.ts'
 import {processAlive} from '../process.test-support.ts'
-import {chooseDevice, type Device} from './device.ts'
+import type {Device} from './backend.ts'
+import {chooseDevice} from './device.ts'
 
 vi.setConfig({testTimeout: 30_000})
 
@@ -283,7 +284,7 @@ describe('chooseDevice', () => {
       notes: ['device: R5CT1234, from ANDROID_SERIAL'],
       boots: false,
       reused: false,
-      started: {serial: 'R5CT1234'},
+      started: {env: {ANDROID_SERIAL: 'R5CT1234'}},
       progress: [],
       closed: undefined,
       calls: ['adb devices'],
@@ -332,7 +333,7 @@ describe('chooseDevice', () => {
       notes: ['device: reusing the running thumbjar emulator emulator-5558'],
       boots: false,
       reused: true,
-      started: {serial: 'emulator-5558'},
+      started: {env: {ANDROID_SERIAL: 'emulator-5558'}},
       progress: [],
       closed: undefined,
       calls: [
@@ -381,7 +382,7 @@ describe('chooseDevice', () => {
     expect(processAlive(pid)).toEqual(true)
     const closed = await device.close()
     expect({
-      serial: started.serial,
+      serial: started.env?.ANDROID_SERIAL,
       booted:
         started.booted! >= before &&
         started.booted! <= Math.floor(Date.now() / 1000),
@@ -426,7 +427,7 @@ describe('chooseDevice', () => {
     const {started, closed} = await startAndClose(device, out)
     const pid = spawned()[0]!
     expect({
-      serial: started.serial,
+      serial: started.env?.ANDROID_SERIAL,
       closed,
       alive: processAlive(pid),
       emulator: calls().filter((line) => line.startsWith('emulator -avd')),
@@ -597,7 +598,7 @@ describe('chooseDevice', () => {
     )
     await device.close()
     expect({
-      serial: started.serial,
+      serial: started.env?.ANDROID_SERIAL,
       after: calls().slice(
         calls().lastIndexOf(
           'adb -s emulator-5554 shell getprop sys.boot_completed',
@@ -783,7 +784,7 @@ describe('chooseDevice', () => {
     const device = await choose()
     expect({
       error: device.error,
-      serial: (await startAndClose(device, out)).started.serial,
+      serial: (await startAndClose(device, out)).started.env?.ANDROID_SERIAL,
       calls: [...new Set(calls())],
     }).toEqual({
       error: undefined,
@@ -879,7 +880,7 @@ describe('chooseDevice', () => {
       calls: calls(),
     }).toEqual({
       notes: [],
-      started: {serial: undefined},
+      started: {},
       progress: [],
       closed: undefined,
       calls: [],
