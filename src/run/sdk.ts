@@ -8,7 +8,7 @@ const IN_SDK = {
 } as const
 
 /**
- * Finds `adb` or `emulator` the way `thumbjar setup` finds the Android SDK: at `ANDROID_HOME`, else
+ * Finds `adb` or `emulator` the way `thumbjar setup android` finds the Android SDK: at `ANDROID_HOME`, else
  * `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` elsewhere. The SDK's own tool comes
  * first, then the one on PATH, as an absolute path. `inSdk` is where the SDK's would be, for the message when neither is there.
  */

@@ -26,16 +26,19 @@ When they disagree with this skill, the installed version wins.
 ## Decision flow
 
 1. **Write or change the test.** See [references/writing-tests.md](references/writing-tests.md).
-2. **Can this host run the emulator?** Run `npx thumbjar setup`. It first checks for what it cannot install, Java 17+, the Android SDK command-line tools and, on Linux, a `/dev/kvm` this user can open, and fails listing whatever is missing. Then it installs the emulator, platform-tools and system image and creates the `thumbjar` AVD. It only runs on macOS arm64 and Linux x86_64.
-   - Setup succeeds: run locally, see [references/running.md](references/running.md).
-   - No usable `/dev/kvm`, no SDK route, another platform (agent sandboxes and containers usually land here): do not try to work around it. Use CI, see [references/ci.md](references/ci.md). Ask the user before you push anything.
-3. **Read the result** from `out/`, see [references/results.md](references/results.md). Start with `out/verdict.json`.
+2. **Which device does its project set?** `device: 'ios'` in `jarProject` means the iOS Simulator; the default, `'android'`, means the Android emulator. Follow step 3 for iOS or step 4 for Android.
+3. **iOS: can this host run the Simulator?** It needs macOS with a full Xcode, so on any other host the test cannot run here; say so rather than working around it. There is no iOS CI workflow. On a Mac, run `npx thumbjar setup ios`, then boot the simulator and start Appium yourself and run the file with `npx vitest run --project <name>`, see [references/running.md](references/running.md#thumbjar-setup-ios).
+4. **Android: can this host run the emulator?** Run `npx thumbjar setup android`. It first checks for what it cannot install, Java 17+, the Android SDK command-line tools and, on Linux, a `/dev/kvm` this user can open, and fails listing whatever is missing. Then it installs the emulator, platform-tools and system image and creates the `thumbjar` AVD. It only runs on macOS arm64 and Linux x86_64.
+   - Setup succeeds: run `npx thumbjar run <file>` locally, see [references/running.md](references/running.md).
+   - No usable `/dev/kvm`, no SDK route, another platform (agent sandboxes and containers usually land here): do not try to work around it. Use CI, see [references/ci.md](references/ci.md). Ask the user before you push anything. The workflow there is Android only.
+5. **Read the result** from `out/`, see [references/results.md](references/results.md). Start with `out/verdict.json`.
 
 ## Commands
 
 ```sh
-npx thumbjar setup                 # check the host, install the emulator, image and AVD
-npx thumbjar setup --with-kvm      # Linux CI only: lets every user open /dev/kvm with sudo -n
+npx thumbjar setup android         # check the host, install the emulator, image and AVD
+npx thumbjar setup ios             # macOS: create the thumbjar simulator, install Appium and XCUITest
+npx thumbjar setup android --with-kvm  # Linux CI only: lets every user open /dev/kvm with sudo -n
 npx thumbjar run tests/ja-JP.test.ts  # run one device test file; writes out/ under the Vitest root
 npx thumbjar run <file> --config vitest.android.config.ts --port 9000
 npx thumbjar serve dist --port 8765  # serve a page directory when you run Vitest yourself
@@ -51,6 +54,6 @@ npx thumbjar serve dist --port 8765  # serve a page directory when you run Vites
 ## References
 
 - [references/writing-tests.md](references/writing-tests.md): the device project, `jar(context)` and its steps, the page side, assertions, tests per file.
-- [references/running.md](references/running.md): `thumbjar setup`, `thumbjar run`, device selection, the retry, `thumbjar serve`.
+- [references/running.md](references/running.md): `thumbjar setup android` and `thumbjar setup ios`, `thumbjar run`, device selection, the retry, `thumbjar serve`.
 - [references/results.md](references/results.md): what `out/` holds and how to read a run.
 - [references/ci.md](references/ci.md): the GitHub Actions steps, and dispatching CI from a host that cannot run the emulator.

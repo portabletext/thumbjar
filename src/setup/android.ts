@@ -1,4 +1,4 @@
-// `thumbjar setup`: checks what it cannot install, KVM on Linux among them, then installs into the Android SDK what
+// `thumbjar setup android`: checks what it cannot install, KVM on Linux among them, then installs into the Android SDK what
 // `thumbjar run` boots, the pinned emulator, platform-tools and the Play Store system image, creates the `thumbjar` AVD
 // and checks the uiautomator2 server jar the driver installs on the device. CI runs it as a plain step, so CI boots the
 // same AVD. Each item already in place is only checked, so a second run changes nothing.
@@ -33,11 +33,11 @@ import {type KvmAccess, type Sudo, KVM_WORST_SECONDS, kvm} from './kvm.ts'
 import {registerEmulator} from './register-emulator.ts'
 import {duration, executable, onPath} from './tools.ts'
 
-/** The AVD `thumbjar setup` creates, and `thumbjar run` reuses when one of its emulators is running and boots when none is. */
+/** The AVD `thumbjar setup android` creates, and `thumbjar run` reuses when one of its emulators is running and boots when none is. */
 export const AVD = 'thumbjar'
 
 /**
- * The directory `thumbjar setup` creates the AVD in and `thumbjar run`'s emulator lists and boots it from, by
+ * The directory `thumbjar setup android` creates the AVD in and `thumbjar run`'s emulator lists and boots it from, by
  * thumbjar's own rule: `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. It is not the
  * emulator's lookup, which passes over an `ANDROID_AVD_HOME` that is not an existing directory and tries other roots,
  * such as `ANDROID_PREFS_ROOT` and `ANDROID_SDK_HOME`. So setup creates the directory, and run boots nothing when it
@@ -119,7 +119,7 @@ export async function setupAndroid(
   const host = `${platform}-${arch}`
   if (host !== 'darwin-arm64' && host !== 'linux-x64') {
     fail([
-      `thumbjar setup supports macOS on Apple Silicon (arm64) and Linux x86_64, not ${platform} ${arch}.`,
+      `thumbjar setup android supports macOS on Apple Silicon (arm64) and Linux x86_64, not ${platform} ${arch}.`,
     ])
     return 1
   }
@@ -213,7 +213,7 @@ export async function setupAndroid(
   if (!avdExists && existsSync(join(avds, `${AVD}.avd`))) {
     fail([
       `${join(avds, `${AVD}.avd`)} has no ${AVD}.ini beside it, so the emulator does not list it and avdmanager cannot delete it.`,
-      'Remove it and run thumbjar setup again:',
+      'Remove it and run thumbjar setup android again:',
       `  rm -r ${join(avds, `${AVD}.avd`)}`,
     ])
     return 1
@@ -233,7 +233,7 @@ export async function setupAndroid(
     if (mismatch !== undefined) {
       fail([
         mismatch,
-        'Delete it and run thumbjar setup again:',
+        'Delete it and run thumbjar setup android again:',
         `  ANDROID_AVD_HOME=${avds} avdmanager delete avd --name ${AVD}`,
       ])
       return 1

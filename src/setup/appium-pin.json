@@ -1,0 +1,8 @@
+{
+  "appium": "4.0.0",
+  "driver": {
+    "name": "xcuitest",
+    "package": "appium-xcuitest-driver",
+    "version": "13.1.3"
+  }
+}

@@ -1,4 +1,4 @@
-// `thumbjar setup`'s KVM check on Linux. The x86_64 emulator needs to open /dev/kvm, which GitHub's hosted Ubuntu
+// `thumbjar setup android`'s KVM check on Linux. The x86_64 emulator needs to open /dev/kvm, which GitHub's hosted Ubuntu
 // runners ship as root:kvm 0660 with the runner's user outside the kvm group. With `--with-kvm`, setup installs the udev
 // rule GitHub documents for those runners, with non-interactive sudo, and checks again. Without it, setup only says
 // what to run. macOS has no /dev/kvm: the emulator uses Hypervisor.framework there.
@@ -89,7 +89,7 @@ export async function kvm(
   }
   if (!options.withKvm) {
     io.fail([
-      `${DEVICE} is not readable and writable by this user, so the emulator cannot use KVM. Run thumbjar setup --with-kvm to let every user open it, or run:`,
+      `${DEVICE} is not readable and writable by this user, so the emulator cannot use KVM. Run thumbjar setup android --with-kvm to let every user open it, or run:`,
       ...shown('sudo '),
     ])
     return false
@@ -107,7 +107,7 @@ export async function kvm(
     const result = await sudo(['-n', ...step.args], step.stdin)
     if (result === 'missing') {
       io.fail([
-        'sudo is not on PATH, so thumbjar cannot install the udev rule. Run these as root, then thumbjar setup again:',
+        'sudo is not on PATH, so thumbjar cannot install the udev rule. Run these as root, then thumbjar setup android again:',
         ...shown(''),
       ])
       return false
@@ -119,7 +119,7 @@ export async function kvm(
         result.timedOut
           ? `${command} did not finish within ${SUDO_SECONDS} seconds, so thumbjar stopped it.`
           : `${command} exited with ${result.status}${why ? `: ${why}` : ''}`,
-        'Run these yourself, then thumbjar setup again:',
+        'Run these yourself, then thumbjar setup android again:',
         ...shown('sudo '),
       ])
       return false

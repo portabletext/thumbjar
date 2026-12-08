@@ -13,12 +13,16 @@ const USAGE = `Usage:
       prepare the device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
       Vitest root. The device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
       that AVD booted for the run and closed when it ends.
-  thumbjar setup [--with-kvm]
-      Check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open, install
-      the pinned emulator, platform-tools and the pinned API 36 Play Store system image, create the thumbjar AVD
-      that thumbjar run boots and check the uiautomator2 server jar. Anything already in place is left as it is.
-      With --with-kvm on Linux, when this user cannot open /dev/kvm, install a udev rule with sudo -n that lets
-      every user open it. Runs on macOS arm64 and Linux x86_64.
+  thumbjar setup <android|ios> [--with-kvm]
+      Prepare this host for the platform you test on. Anything already in place is left as it is.
+      android: check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open,
+      install the pinned emulator, platform-tools and the pinned API 36 Play Store system image, create the thumbjar
+      AVD that thumbjar run boots and check the uiautomator2 server jar. Runs on macOS arm64 and Linux x86_64.
+      With --with-kvm on Linux, which android takes and ios does not, when this user cannot open /dev/kvm, install a
+      udev rule with sudo -n that lets every user open it.
+      ios: check for a full Xcode, an installed iOS runtime and the webdriverio peer dependency, create the thumbjar
+      simulator on the newest iPhone and runtime, and install the pinned Appium and XCUITest driver into
+      ~/.thumbjar/appium. Runs on macOS.
   thumbjar serve <dir> [--port 8765]
       Serve a built page directory over HTTP, one log line per request.
   thumbjar --help
@@ -56,11 +60,23 @@ if (command === 'serve') {
     allowPositionals: true,
     options: {'with-kvm': {type: 'boolean', default: false}},
   })
-  if (positionals.length !== 0) {
+  const [platform] = positionals
+  // --with-kvm is about /dev/kvm, which only the Android emulator opens, so `setup ios --with-kvm` is a usage error
+  // rather than a flag that does nothing.
+  if (
+    positionals.length !== 1 ||
+    (platform !== 'android' && platform !== 'ios') ||
+    (platform === 'ios' && values['with-kvm'])
+  ) {
     usage()
   }
-  const {setupAndroid} = await import('./setup/android.ts')
-  process.exitCode = await setupAndroid({withKvm: values['with-kvm']})
+  if (platform === 'android') {
+    const {setupAndroid} = await import('./setup/android.ts')
+    process.exitCode = await setupAndroid({withKvm: values['with-kvm']})
+  } else {
+    const {setupIos} = await import('./setup/ios.ts')
+    process.exitCode = await setupIos()
+  }
 } else if (command === 'run') {
   process.exitCode = await runCommand(rest)
 } else if (command === 'prepare') {

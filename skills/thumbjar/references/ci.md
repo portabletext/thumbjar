@@ -5,7 +5,7 @@
 In GitHub Actions, thumbjar runs as plain steps on `ubuntu-latest`. There is no thumbjar action. The steps:
 
 ```yaml
-- run: npx thumbjar setup --with-kvm
+- run: npx thumbjar setup android --with-kvm
 - run: npx thumbjar run tests/ja-JP.test.ts
 - if: always()
   uses: actions/upload-artifact@v7

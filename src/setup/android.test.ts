@@ -53,7 +53,7 @@ type Fixture = {
   tools?: ('sdkmanager' | 'avdmanager' | 'unzip')[]
   /** sdkmanager and avdmanager are on PATH outside the SDK, as Homebrew's are, instead of in it. */
   outside?: boolean
-  /** The SDK already holds everything `thumbjar setup` installs. */
+  /** The SDK already holds everything `thumbjar setup android` installs. */
   installed?: boolean
   imageLicence?: boolean
   acceptImageLicence?: boolean
@@ -471,7 +471,7 @@ test('leaves a thumbjar AVD on another image alone and fails, saying how to repl
   expect(f.stderr()).toEqual(
     [
       `✗ AVD thumbjar is on system-images/android-35/google_apis_playstore/x86_64/, not ${IMAGE}.`,
-      '  Delete it and run thumbjar setup again:',
+      '  Delete it and run thumbjar setup android again:',
       `    ANDROID_AVD_HOME=${f.avds} avdmanager delete avd --name thumbjar`,
       '',
     ].join('\n'),
@@ -490,7 +490,7 @@ test('fails before installing anything when an interrupted create left the AVD f
   expect(f.stderr()).toEqual(
     [
       `✗ ${join(f.avds, `${AVD}.avd`)} has no ${AVD}.ini beside it, so the emulator does not list it and avdmanager cannot delete it.`,
-      '  Remove it and run thumbjar setup again:',
+      '  Remove it and run thumbjar setup android again:',
       `    rm -r ${join(f.avds, `${AVD}.avd`)}`,
       '',
     ].join('\n'),
@@ -624,9 +624,9 @@ test('fails on a host other than macOS arm64 and Linux x86_64 before checking an
   expect(f.calls()).toEqual([])
   expect(f.stderr()).toEqual(
     [
-      '✗ thumbjar setup supports macOS on Apple Silicon (arm64) and Linux x86_64, not darwin x64.',
-      '✗ thumbjar setup supports macOS on Apple Silicon (arm64) and Linux x86_64, not linux arm64.',
-      '✗ thumbjar setup supports macOS on Apple Silicon (arm64) and Linux x86_64, not win32 x64.',
+      '✗ thumbjar setup android supports macOS on Apple Silicon (arm64) and Linux x86_64, not darwin x64.',
+      '✗ thumbjar setup android supports macOS on Apple Silicon (arm64) and Linux x86_64, not linux arm64.',
+      '✗ thumbjar setup android supports macOS on Apple Silicon (arm64) and Linux x86_64, not win32 x64.',
       '',
     ].join('\n'),
   )
@@ -750,7 +750,7 @@ test('fails before installing anything, with the other missing prerequisites, wh
   expect(f.calls()).toEqual([])
   const stderr = f.stderr()
   expect(stderr).toContain(
-    '✗ /dev/kvm is not readable and writable by this user, so the emulator cannot use KVM. Run thumbjar setup --with-kvm to let every user open it, or run:\n',
+    '✗ /dev/kvm is not readable and writable by this user, so the emulator cannot use KVM. Run thumbjar setup android --with-kvm to let every user open it, or run:\n',
   )
   expect(stderr).toContain('✗ Java 17 or later is missing')
   expect(existsSync(join(f.sdk, 'platform-tools'))).toEqual(false)
@@ -871,7 +871,7 @@ test('leaves an existing AVD and its unpinned image alone before downloading', a
   expect(f.stderr()).toEqual(
     [
       '✗ The data for AVD thumbjar was created on system image revision 8. Setup requires revision 7.',
-      '  Delete it and run thumbjar setup again:',
+      '  Delete it and run thumbjar setup android again:',
       `    ANDROID_AVD_HOME=${f.avds} avdmanager delete avd --name thumbjar`,
       '',
     ].join('\n'),

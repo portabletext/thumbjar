@@ -4,9 +4,9 @@ Device tests run on GitHub's `ubuntu-latest` runners with an x86_64 Android emul
 
 ## The steps
 
-Run thumbjar as plain workflow steps: `thumbjar setup --with-kvm` prepares the runner, `thumbjar run` runs one device test file, and `actions/upload-artifact` uploads what the run wrote. The steps run the `thumbjar` your lockfile installs, so the workflow and the package never disagree on a version.
+Run thumbjar as plain workflow steps: `thumbjar setup android --with-kvm` prepares the runner, `thumbjar run` runs one device test file, and `actions/upload-artifact` uploads what the run wrote. The steps run the `thumbjar` your lockfile installs, so the workflow and the package never disagree on a version.
 
-![thumbjar setup installs the pinned emulator, then thumbjar run boots the emulator and runs the test file. If the run failed, thumbjar run reads timing.txt for the boot, the preparation and an adb check: when the device broke, it retries once on a fresh emulator; a test failing on a working device is not retried. The upload step then uploads what the run wrote to out/, verdict.json when the tests got that far, and the job fails if the tests failed. The job log has the full preparation output.](../assets/ci.svg)
+![thumbjar setup android installs the pinned emulator, then thumbjar run boots the emulator and runs the test file. If the run failed, thumbjar run reads timing.txt for the boot, the preparation and an adb check: when the device broke, it retries once on a fresh emulator; a test failing on a working device is not retried. The upload step then uploads what the run wrote to out/, verdict.json when the tests got that far, and the job fails if the tests failed. The job log has the full preparation output.](../assets/ci.svg)
 
 ```yaml
 jobs:
@@ -27,7 +27,7 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-      - run: npx thumbjar setup --with-kvm
+      - run: npx thumbjar setup android --with-kvm
         timeout-minutes: 128
 
       - run: npx thumbjar run tests/${{ matrix.keyboard }}.test.ts
@@ -42,7 +42,7 @@ jobs:
 
 Run setup after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page. Swap `npm ci` and `npm run build` for your package manager and page build. When the package is in a subdirectory, give the setup and run steps its `working-directory` and upload `<directory>/out/`. `out/` is under the Vitest root, so a config that sets `root` moves it.
 
-[`thumbjar setup --with-kvm`](host.md#thumbjar-setup):
+[`thumbjar setup android --with-kvm`](host.md#thumbjar-setup-android):
 
 - lets the runner's user open `/dev/kvm`, see [KVM](#kvm);
 - installs platform-tools with `sdkmanager` if missing;
@@ -69,7 +69,7 @@ The rule lets every user on the machine open `/dev/kvm`. Setup prints the comman
 
 ### The pinned emulator
 
-`thumbjar setup` installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup. The build is fixed per thumbjar release.
+`thumbjar setup android` installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup. The build is fixed per thumbjar release.
 
 Unless the SDK already has that build, setup streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails setup and leaves the SDK as it was.
 
@@ -100,7 +100,7 @@ Every stage of thumbjar has a deadline. When it passes, thumbjar stops that stag
 - One `jar(context).run()` takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier runs counts against it.
 - Preparing the device takes at most 1,919 seconds for `ja-JP` and 1,252 seconds for non-composing keyboards such as `en-US` and `ru-RU`. That includes the text-layout walk on a fresh emulator, capped at 1,020 seconds for `ja-JP` and 420 seconds for non-composing keyboards, plus 10 seconds to stop. Rich-symbol discovery on demand counts toward the test's deadline.
 - `thumbjar run` finds the file's device project in the Vitest config and collects the file's tests in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
-- The timed stages of `thumbjar setup --with-kvm` total 7404 seconds (123 minutes and 24 seconds). Allow 37 seconds for `java -version`, 86 for the KVM rule, 1807 each for the two `sdkmanager` calls (installing platform-tools and accepting the system image licence), 510 for the pinned emulator, 3030 for the pinned system image (three 900-second downloads, two 15-second waits and a 300-second unzip) and 127 for `avdmanager create avd`. The Java and SDK tools' bounds include 5 seconds to stop and 2 seconds of kill grace. When `sdkmanager` or `avdmanager` runs out of time, setup stops it and reports the call and its bound. Filesystem work such as swapping in the verified image and writing the AVD config runs outside these timers.
+- The timed stages of `thumbjar setup android --with-kvm` total 7404 seconds (123 minutes and 24 seconds). Allow 37 seconds for `java -version`, 86 for the KVM rule, 1807 each for the two `sdkmanager` calls (installing platform-tools and accepting the system image licence), 510 for the pinned emulator, 3030 for the pinned system image (three 900-second downloads, two 15-second waits and a 300-second unzip) and 127 for `avdmanager create avd`. The Java and SDK tools' bounds include 5 seconds to stop and 2 seconds of kill grace. When `sdkmanager` or `avdmanager` runs out of time, setup stops it and reports the call and its bound. Filesystem work such as swapping in the verified image and writing the AVD config runs outside these timers.
 - `thumbjar run` waits up to 360 seconds for the emulator it booted to come online, finish booting and take the settings it gives it after boot.
 
 These bounds assume adb processes exit after SIGKILL. When one does not, no later typing starts.
