@@ -3,7 +3,7 @@
 
 import {pyRepr} from '../device/util.ts'
 import {composes} from '../keyboard.ts'
-import {stepShapeReason, stepType} from '../step-shape.ts'
+import {cannotDriveNote, stepShapeReason} from '../step-shape.ts'
 import type {ResolvedRunOptions, Step} from '../steps.ts'
 
 /**
@@ -43,20 +43,9 @@ export function unsupportedNote(
   keyboard: ResolvedRunOptions['keyboard'],
   mapped = false,
 ): string | undefined {
-  // `Array.from` visits an empty slot as `undefined`, where `map` and `every` skip it and would let it
-  // reach the device.
-  const unsupported = Array.from(steps, (step, index) => {
-    const reason = unsupportedReason(step, keyboard, mapped)
-    if (reason === undefined) {
-      return undefined
-    }
-    const type = stepType(step)
-    return `step ${index + 1}${type === undefined ? '' : ` (${type})`}: ${reason}`
-  }).filter((entry) => entry !== undefined)
-  if (unsupported.length === 0) {
-    return undefined
-  }
-  return `Gboard cannot drive ${unsupported.join('; ')}`
+  return cannotDriveNote('Gboard', steps, (step) =>
+    unsupportedReason(step, keyboard, mapped),
+  )
 }
 
 /** Why Gboard cannot drive a well-formed `compose` step on `keyboard`. */

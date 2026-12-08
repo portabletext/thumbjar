@@ -12,6 +12,7 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
+import {unsupportedNote} from '../gboard/support.ts'
 import {connectJar} from '../page.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
 import {runSteps} from '../vitest/run-steps.ts'
@@ -350,13 +351,13 @@ test('rejects a malformed step after a valid one before opening a session, with 
     taps: device.taps,
   }).toEqual({
     notes: [
-      "step 2 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'",
-      'step 2 (page): a `page` step needs a nonempty action `name`',
-      'step 2 (compose): a `compose` step taps `letters`, and a `type` step types `text`',
-      "step 2 (compose): unknown commit 'enter'",
-      'step 2 (type): `text` is None, not a string',
-      'step 2: None is not a step',
-      "step 2: unknown step type 'moveCaret'",
+      "The iOS keyboard cannot drive step 2 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'",
+      'The iOS keyboard cannot drive step 2 (page): a `page` step needs a nonempty action `name`',
+      'The iOS keyboard cannot drive step 2 (compose): a `compose` step taps `letters`, and a `type` step types `text`',
+      "The iOS keyboard cannot drive step 2 (compose): unknown commit 'enter'",
+      'The iOS keyboard cannot drive step 2 (type): `text` is None, not a string',
+      'The iOS keyboard cannot drive step 2: None is not a step',
+      "The iOS keyboard cannot drive step 2: unknown step type 'moveCaret'",
     ],
     sessions: [],
     taps: [],
@@ -1121,6 +1122,46 @@ test('an abort before the page step fails still ends the call aborted', async (c
   }).toEqual({state: 'aborted', aborted: true, pageException: undefined})
 })
 
+test('skips a case with the same note as Android, apart from the keyboard name', () => {
+  const steps = new Array<Step>(5)
+  steps[1] = null as never
+  steps[2] = {type: 'compose', letters: 'kyou'} as never
+  steps[3] = {type: 'moveCaret'} as never
+  steps[4] = {type: 'enter'}
+  const ios = simulatorUnsupportedNote({
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps,
+    out: device.out,
+  })
+  expect(ios).toEqual(
+    unsupportedNote(steps, 'ja-JP')?.replace('Gboard', 'The iOS keyboard'),
+  )
+  expect(ios).toEqual(
+    "The iOS keyboard cannot drive step 1: None is not a step; step 2: None is not a step; step 3 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'; step 4: unknown step type 'moveCaret'",
+  )
+})
+
+test('names a step only one keyboard cannot drive in the same sentence, with its own reason', () => {
+  const steps: Step[] = [
+    {type: 'enter'},
+    {type: 'compose', letters: 'F', commit: 'space'},
+  ]
+  expect({
+    ios: simulatorUnsupportedNote({
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en-US',
+      steps,
+      out: device.out,
+    }),
+    android: unsupportedNote(steps, 'en-US'),
+  }).toEqual({
+    ios: 'The iOS keyboard cannot drive step 2 (compose): iOS simulator supports lowercase a-z letter keys only',
+    android:
+      "Gboard cannot drive step 2 (compose): `letters` names keys by their lowercase letter, and 'F' depends on Gboard's Shift state, so use 'f'",
+  })
+})
+
 test('runs cases with page steps on the simulator', () => {
   expect(
     simulatorUnsupportedNote({
@@ -1381,10 +1422,10 @@ test('skips a backspace step whose times is not a positive integer, as on Androi
       out: device.out,
     })
   expect([0, -1, 1.5, Infinity].map(note)).toEqual([
-    'step 1 (backspace): `times` is 0, not a positive integer',
-    'step 1 (backspace): `times` is -1, not a positive integer',
-    'step 1 (backspace): `times` is 1.5, not a positive integer',
-    'step 1 (backspace): `times` is Infinity, not a positive integer',
+    'The iOS keyboard cannot drive step 1 (backspace): `times` is 0, not a positive integer',
+    'The iOS keyboard cannot drive step 1 (backspace): `times` is -1, not a positive integer',
+    'The iOS keyboard cannot drive step 1 (backspace): `times` is 1.5, not a positive integer',
+    'The iOS keyboard cannot drive step 1 (backspace): `times` is Infinity, not a positive integer',
   ])
 })
 
