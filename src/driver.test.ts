@@ -463,6 +463,11 @@ describe(runSteps.name, () => {
           note: 'Gboard cannot drive step 1: None is not a step',
         },
         {
+          name: 'Scenario: A null step before a step Gboard drives is unsupported and never reaches the device',
+          state: 'skipped',
+          note: 'Gboard cannot drive step 1: None is not a step',
+        },
+        {
           name: 'Scenario: The device saw only the case Gboard can drive',
           state: 'passed',
         },
