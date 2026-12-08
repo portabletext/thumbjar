@@ -26,7 +26,7 @@ test('Scenario: The errors of the unawaited runs', (context) => {
 
   expect(errors).toEqual({
     'Scenario: A run the test does not await': [
-      'A `jar(context)` chain in "Scenario: A run the test does not await" started `.run()` but the test ended before it finished. Await what `.run()` returns.',
+      'A `jar(context)` chain in "Scenario: A run the test does not await" started `.run()` without awaiting what it returns. Await what `.run()` returns.',
     ],
   })
 })
