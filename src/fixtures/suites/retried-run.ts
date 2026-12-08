@@ -51,6 +51,10 @@ test.fails('Scenario: An empty slot before a step Gboard drives is unsupported a
   await runSteps(context, steps)
 })
 
+test('Scenario: A null step before a step Gboard drives is unsupported and never reaches the device', async (context) => {
+  await runSteps(context, [null as never, {type: 'enter'}])
+})
+
 test('Scenario: The device saw only the case Gboard can drive', () => {
   expect({
     calls: globalThis.deviceCalls,

@@ -58,6 +58,7 @@ import {
 } from './gboard/typing.ts'
 import {KeyUnavailableError, StaleKeyMapError, type KeyMap} from './key-map.ts'
 import {composes} from './keyboard.ts'
+import {stepShapeReason} from './step-shape.ts'
 import type {ResolvedRunOptions, Run, StepRecord} from './steps.ts'
 
 const WATCHDOG_SECONDS = ATTEMPT_SECONDS - 15
@@ -366,7 +367,10 @@ export async function driveSteps(
     providedMap?.keyboard === keyboard && providedMap?.layout === layout
       ? {...providedMap}
       : resolved.steps.some(
-            (step) => step.type === 'type' && /[^a-zA-Z ]/u.test(step.text),
+            (step) =>
+              stepShapeReason(step) === undefined &&
+              step.type === 'type' &&
+              /[^a-zA-Z ]/u.test(step.text),
           )
         ? {keyboard, layout, pages: []}
         : undefined
