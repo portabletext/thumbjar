@@ -1,7 +1,8 @@
 import {expect, test, vi} from 'vitest'
 import {ATTEMPT_SECONDS, JOIN_GRACE_SECONDS} from './device/budget.ts'
-import {lastDriverRun, runSteps} from './driver.ts'
+import {lastDriverRun} from './driver.ts'
 import type {StepTaps} from './gboard/typing.ts'
+import {runSteps} from './vitest/run-steps.ts'
 
 const control = vi.hoisted(() => ({
   attempts: 0,

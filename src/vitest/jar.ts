@@ -4,8 +4,10 @@
 // branches.
 
 import type {TestContext} from 'vitest'
-import {isTestContext, recordOpenChain, runSteps} from './driver.ts'
-import type {Json, Run, Step} from './steps.ts'
+import {GUARDED_INSPECTION} from '../device/util.ts'
+import {recordOpenChain} from '../driver.ts'
+import type {Json, Run, Step} from '../steps.ts'
+import {runSteps} from './run-steps.ts'
 
 /**
  * The page side of a `jar(context)` chain. Not exported: `jar` returns it.
@@ -203,4 +205,28 @@ export function jar(context: TestContext): Jar {
     )
   })
   return chain
+}
+
+/**
+ * Checks the public parts of `TestContext` that `jar` and `runSteps` use, so a chain started with anything
+ * else fails before it can skip or record anything.
+ */
+function isTestContext(value: unknown): value is TestContext {
+  if (
+    (typeof value !== 'object' && typeof value !== 'function') ||
+    value === null
+  ) {
+    return false
+  }
+  const context = value as Partial<Record<keyof TestContext, unknown>>
+  return GUARDED_INSPECTION.guard(
+    () =>
+      context.signal instanceof AbortSignal &&
+      typeof context.skip === 'function' &&
+      typeof context.onTestFinished === 'function' &&
+      typeof context.task === 'object' &&
+      context.task !== null &&
+      typeof (context.task as {name?: unknown}).name === 'string',
+    false,
+  )
 }

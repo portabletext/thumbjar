@@ -1,5 +1,6 @@
 import {expect, test, vi} from 'vitest'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 test.fails('Scenario: Typing kyou into an empty block times out while Chrome stops', async (context) => {
   const typed = await runSteps(context, [

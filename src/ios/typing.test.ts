@@ -8,13 +8,13 @@ import {sleep} from '../device/util.ts'
 import {
   driverRuns,
   failedStepRecords,
-  runSteps,
   slug,
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
 import {connectJar} from '../page.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
+import {runSteps} from '../vitest/run-steps.ts'
 import {summaryLines, testOutcome} from '../vitest/summary.ts'
 import {verdictTest} from '../vitest/verdict.ts'
 import {runOnSimulator, simulatorUnsupportedNote} from './typing.ts'

@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {runSteps} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 test.fails('Scenario: Typing kyou into an empty block', async (context) => {
   const typed = await runSteps(context, [

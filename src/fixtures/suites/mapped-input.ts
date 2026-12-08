@@ -2,10 +2,11 @@ import {existsSync, unlinkSync} from 'node:fs'
 import {join} from 'node:path'
 import {beforeEach, expect, inject, test, vi} from 'vitest'
 import {Device} from '../../device/u2.ts'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
 import {androidKeyboardWalk} from '../../gboard/key-map.ts'
 import {readKeyMap, writeKeyMap} from '../../key-map.ts'
 import {composes} from '../../keyboard.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 beforeEach(() => {
   gboardDevice.reset()

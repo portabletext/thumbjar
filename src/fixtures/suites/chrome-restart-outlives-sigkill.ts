@@ -1,5 +1,6 @@
 import {expect, test, vi} from 'vitest'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 test('Scenario: Stopping Chrome for the retry leaves an adb process that outlives SIGKILL', async (context) => {
   globalThis.firstAttemptFaults = true

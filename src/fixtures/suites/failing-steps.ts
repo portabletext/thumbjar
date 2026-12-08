@@ -1,6 +1,7 @@
 import {expect, test, vi} from 'vitest'
 import {PageExceptionError} from '../../device/cdp.ts'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 test('Scenario: Backspace, Enter and Backspace fail before any input, then on Enter in the retry', async (context) => {
   vi.useFakeTimers()

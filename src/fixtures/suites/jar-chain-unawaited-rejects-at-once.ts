@@ -1,5 +1,5 @@
 import {test} from 'vitest'
-import {jar} from '../../jar.ts'
+import {jar} from '../../vitest/jar.ts'
 
 // Run without `jarProject`'s provided context, so `.run()` rejects before its first wait.
 

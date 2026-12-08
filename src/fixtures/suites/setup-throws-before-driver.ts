@@ -1,5 +1,5 @@
 import {beforeEach, describe, test} from 'vitest'
-import {runSteps} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 describe('Setup that throws', () => {
   beforeEach(() => {

@@ -1,7 +1,8 @@
 import {expect, test} from 'vitest'
-import {driverRuns, runSteps} from '../../driver.ts'
-import {jar} from '../../jar.ts'
+import {driverRuns} from '../../driver.ts'
 import type {Step} from '../../steps.ts'
+import {jar} from '../../vitest/jar.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 test('Scenario: A call without the test context throws before its steps are checked', () => {
   expect(() =>

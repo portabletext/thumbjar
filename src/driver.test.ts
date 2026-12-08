@@ -13,13 +13,14 @@ import {fileURLToPath} from 'node:url'
 import {describe, expect, type TestContext, test, vi} from 'vitest'
 import {startVitest} from 'vitest/node'
 import packageJson from '../package.json' with {type: 'json'}
-import {claimArtifactName, runSteps, slug} from './driver.ts'
+import {claimArtifactName, slug} from './driver.ts'
 import {
   fixtureJapaneseKeyMap,
   fixtureKeyMap,
 } from './fixtures/suites/key-map-fixture.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
 import {runSuite as runSuiteIn} from './suite.test-support.ts'
+import {runSteps} from './vitest/run-steps.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const EVERY_OUTCOME = 'src/fixtures/suites/every-outcome.ts'

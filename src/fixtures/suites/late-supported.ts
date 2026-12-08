@@ -1,5 +1,6 @@
 import {expect, test} from 'vitest'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 let startNextTest: () => void
 const nextTestStarted = new Promise<void>((resolve) => {

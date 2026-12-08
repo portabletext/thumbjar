@@ -1,5 +1,5 @@
 import {expect, test} from 'vitest'
-import {jar} from '../../jar.ts'
+import {jar} from '../../vitest/jar.ts'
 
 test('Scenario: Pressing Enter through the chain', async (context) => {
   const run = await jar(context).thumb.enter().run()

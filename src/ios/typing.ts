@@ -1,10 +1,9 @@
 import {join} from 'node:path'
-import type {TestContext} from 'vitest'
 import {remote} from 'webdriverio'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {pyRepr, recordArtifact, sleep, writeArtifact} from '../device/util.ts'
-import {claimArtifactName} from '../driver.ts'
+import {claimArtifactName, type DeviceTest} from '../driver.ts'
 import {
   FIELD_BOUNDARY,
   NOT_CONNECTED,
@@ -104,7 +103,7 @@ const SETTLE_MS = 1500
  * can interrupt.
  */
 export async function runOnSimulator(
-  context: TestContext,
+  context: Pick<DeviceTest, 'signal' | 'task'>,
   options: ResolvedRunOptions,
   onTaps?: (taps: StepTaps[], records: StepRecord[]) => void,
   onPageException?: (error: PageExceptionError) => void,

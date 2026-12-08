@@ -3,8 +3,9 @@ import {join} from 'node:path'
 import {beforeEach, expect, inject, test, vi} from 'vitest'
 import {AdbError, CommandError, DeviceLost} from '../../device/adb.ts'
 import {HTTPError} from '../../device/u2.ts'
-import {driverRuns, runSteps} from '../../driver.ts'
+import {driverRuns} from '../../driver.ts'
 import type {Step} from '../../steps.ts'
+import {runSteps} from '../../vitest/run-steps.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
