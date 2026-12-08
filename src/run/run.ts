@@ -784,7 +784,7 @@ async function stages(
       tests = await execute(
         process.execPath,
         [
-          entry('run/tests'),
+          entry('vitest/tests'),
           vitestNode(),
           resolve(config),
           found.project,
@@ -946,14 +946,14 @@ function runEnvironment(port: string): NodeJS.ProcessEnv {
   }
 }
 
-/** The Vitest config reader, `run/project`, on `args`: the config, then the file to find the project of, if any. */
+/** The Vitest config reader, `vitest/project`, on `args`: the config, then the file to find the project of, if any. */
 function readConfig(
   args: string[],
   options: {env: NodeJS.ProcessEnv; seconds: number; signal: AbortSignal},
 ) {
   return executeChild(
     process.execPath,
-    [entry('run/project'), process.cwd(), ...args],
+    [entry('vitest/project'), process.cwd(), ...args],
     {
       // Vitest's CLI sets these before it resolves the config, so a config that branches on them selects here
       // what the test stage runs. Only the reader gets them.
