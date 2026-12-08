@@ -20,7 +20,7 @@ jobs:
         with:
           node-version: 24
       - run: pnpm install
-      - run: pnpm build
+      - run: pnpm build && pnpm build:e2e
       - name: Select Xcode
         run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
       - name: thumbjar setup ios
