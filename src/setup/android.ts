@@ -4,8 +4,6 @@
 // same AVD. Each item already in place is only checked, so a second run changes nothing.
 
 import {
-  accessSync,
-  constants,
   existsSync,
   mkdirSync,
   readFileSync,
@@ -13,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import {homedir} from 'node:os'
-import {delimiter, dirname, join, relative, resolve} from 'node:path'
+import {dirname, join, relative, resolve} from 'node:path'
 import {COMMAND_KILL_SECONDS, KILL_GRACE_SECONDS} from '../device/budget.ts'
 import {packagedJar} from '../device/u2-jar.ts'
 import {errorRepr} from '../device/util.ts'
@@ -33,6 +31,7 @@ import {
 } from './install-system-image.ts'
 import {type KvmAccess, type Sudo, KVM_WORST_SECONDS, kvm} from './kvm.ts'
 import {registerEmulator} from './register-emulator.ts'
+import {duration, executable, onPath} from './tools.ts'
 
 /** The AVD `thumbjar setup` creates, and `thumbjar run` reuses when one of its emulators is running and boots when none is. */
 export const AVD = 'thumbjar'
@@ -483,28 +482,4 @@ function emulatorBuild(sdk: string): string | undefined {
         .exec(readFileSync(properties, 'utf8'))?.[1]
         ?.trim()
     : undefined
-}
-
-function onPath(name: string): string | undefined {
-  return (process.env.PATH ?? '')
-    .split(delimiter)
-    .filter((directory) => directory !== '')
-    .map((directory) => join(directory, name))
-    .find(executable)
-}
-
-function executable(file: string): boolean {
-  try {
-    accessSync(file, constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/** `seconds` in whole minutes when it is, else in seconds. */
-function duration(seconds: number): string {
-  const [count, unit] =
-    seconds % 60 === 0 ? [seconds / 60, 'minute'] : [seconds, 'second']
-  return `${count} ${unit}${count === 1 ? '' : 's'}`
 }
