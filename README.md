@@ -117,11 +117,11 @@ In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
 
 ### Run on iOS
 
-`thumbjar run` is for Android. On iOS, boot the simulator and start Appium, then serve the page's directory in one terminal and run the iOS project with Vitest in another. `thumbjar serve` uses port 8765, where the tests look for the page.
+`thumbjar run` runs a file in an iOS project the same way: it enables the keyboard, boots the `thumbjar` simulator, starts Appium and runs the file. `npx thumbjar setup ios` creates the simulator and installs Appium, see [docs/ios.md](docs/ios.md).
 
 ```sh
-npx thumbjar serve dist
-npx vitest run --project ios-ja-JP
+npx thumbjar setup ios
+npx thumbjar run tests/ios/ja-JP.test.ts
 ```
 
 On iOS, a test can type lowercase letters, pick a Japanese candidate, press Return or Delete and run page actions. A test that does anything else is skipped, and a call that fails is not retried. See [What it supports](docs/ios.md#what-it-supports).

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// The `thumbjar` command. `run` boots the `thumbjar` AVD when no device is running and closes it after; `prepare` runs
-// against one that is booted. `setup` and `serve` need no device.
+// The `thumbjar` command. `run` boots the `thumbjar` AVD or simulator when no device is running and closes it after;
+// `prepare` runs against an Android device that is booted. `setup` and `serve` need no device.
 
 import {resolve} from 'node:path'
 import {parseArgs} from 'node:util'
@@ -9,10 +9,15 @@ import {resolveKeyboard} from './keyboard.ts'
 
 const USAGE = `Usage:
   thumbjar run <file> [--config vitest.config.ts] [--port 8765]
-      Find the one Android device project in the Vitest config that includes <file>, serve its page's directory,
-      prepare the device for its keyboard, run <file> under its cap and collect diagnostics in out/ under the
-      Vitest root. The device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
-      that AVD booted for the run and closed when it ends.
+      Find the one device project in the Vitest config that includes <file>, serve its page's directory, get the
+      device ready for its keyboard, run <file> under its cap and collect diagnostics in out/ under the Vitest
+      root. It retries once when the device never came up, and never after a test failure.
+      On Android the device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
+      that AVD booted for the run.
+      On iOS it is the simulator THUMBJAR_IOS_UDID names, else the one named \`thumbjar\`, booted with the
+      project's keyboards enabled. It uses the Appium server on port 4723, starting the one thumbjar setup
+      installed when nothing answers there.
+      Either way it closes only a device it booted.
   thumbjar setup <android|ios> [--with-kvm]
       Prepare this host for the platform you test on. Anything already in place is left as it is.
       android: check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open,

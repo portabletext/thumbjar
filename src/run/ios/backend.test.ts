@@ -1,0 +1,429 @@
+import * as childProcesses from 'node:child_process'
+import type {ChildProcess} from 'node:child_process'
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {describe, expect, onTestFinished, test, vi} from 'vitest'
+import type {execute} from '../../process.ts'
+import type {StageContext} from '../backend.ts'
+import {iosBackend} from './backend.ts'
+
+vi.mock('node:child_process', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('node:child_process')>()),
+}))
+
+const UDID = 'BBBB2222-0000-0000-0000-000000000003'
+
+/** Seconds, not minutes, so a stage whose wait never ends fails the test rather than holding it. */
+const WAITS = {simulatorApp: 1, simulatorAppPoll: 0.05, appium: 1}
+
+/** Appium's log of a `POST /session` it never answered, as a WebDriverAgent that never launched leaves. */
+const NO_SESSION = `2026-12-08 23:08:38:358 [HTTP] --> POST /session {"capabilities":{}}
+2026-12-08 23:18:41:751 [HTTP] <-- POST /session - - ms - -
+`
+
+/** Appium's log of a session it opened, after which the driver faulted before any step. */
+const SESSION = `2026-12-08 23:17:53:938 [HTTP] --> POST /session {"capabilities":{}}
+2026-12-08 23:19:10:512 [HTTP] <-- POST /session 200 76505 ms - 565
+`
+
+const DEVELOPER = '/Applications/Xcode_16.4.app/Contents/Developer'
+const SIMULATOR_APP = `${DEVELOPER}/Applications/Simulator.app`
+
+describe('the iOS prepare stage', () => {
+  test('turns the hardware keyboard off, opens the selected Xcode’s Simulator.app on the device, and leaves the Appium that already answers alone', async () => {
+    const host = fixture({appiumAnswers: true})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect({calls: host.calls, started: host.started}).toEqual({
+      calls: [
+        'plutil -extract AppleKeyboards xml1 -o - .GlobalPreferences.plist',
+        'plutil -convert json -o - -',
+        'defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false',
+        `defaults write com.apple.iphonesimulator DevicePreferences ${UDID} -dict-add`,
+        'xcode-select -p',
+        `open -a ${SIMULATOR_APP} --args -CurrentDeviceUDID ${UDID}`,
+        `pgrep -f ${SIMULATOR_APP}`,
+      ],
+      started: [],
+    })
+  })
+
+  test('writes sim.txt with the simulator and the keyboards it came up with', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      keyboards: [
+        'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
+        'ja_JP-Kana@sw=Kana;hw=Automatic',
+        'en_US@sw=QWERTY;hw=Automatic',
+      ],
+      keyboard: 'ja-JP',
+    })
+    await iosBackend(WAITS).prepare(host.context)
+    expect(readFileSync(join(host.out, 'sim.txt'), 'utf8')).toEqual(
+      [
+        `udid ${UDID}`,
+        'ios 26.2',
+        'keyboard ja-JP',
+        'wanted ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana-Japanese;hw=Automatic en_US@sw=QWERTY;hw=Automatic',
+        'AppleKeyboards after boot: ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana;hw=Automatic en_US@sw=QWERTY;hw=Automatic',
+        '',
+      ].join('\n'),
+    )
+  })
+
+  test('says the keyboards were unreadable rather than leaving sim.txt out, when plutil could not read them', async () => {
+    const host = fixture({appiumAnswers: true, keyboards: null})
+    await iosBackend(WAITS).prepare(host.context)
+    expect(
+      readFileSync(join(host.out, 'sim.txt'), 'utf8').split('\n').at(-2),
+    ).toEqual('AppleKeyboards after boot: unreadable')
+  })
+
+  test('starts the Appium thumbjar setup installed when nothing answers, and hands it to the run to stop', async () => {
+    const host = fixture({appiumAnswers: false, appiumInstalled: true})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect({
+      started: host.started,
+      kept: host.kept.length,
+      log: host.phases.filter((line) => line.startsWith('device: starting')),
+    }).toEqual({
+      started: [
+        `${host.appium} --keep-alive-timeout 1800 --log ${join(host.out, 'appium.log')} --log-level info`,
+      ],
+      kept: 1,
+      log: [
+        `device: starting Appium, its log in ${join(host.out, 'appium.log')}`,
+      ],
+    })
+  })
+
+  test('starts that Appium with the APPIUM_HOME thumbjar setup ios installed the XCUITest driver into', async () => {
+    const host = fixture({appiumAnswers: false, appiumInstalled: true})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(host.startedHomes).toEqual([
+      join(host.home, '.thumbjar/appium/home'),
+    ])
+  })
+
+  test('fails pointing at thumbjar setup when nothing answers and Appium is not installed, without starting anything', async () => {
+    const host = fixture({appiumAnswers: false, appiumInstalled: false})
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+    expect({
+      prepared,
+      started: host.started,
+    }).toEqual({
+      prepared: {
+        status: 1,
+        failure: `PREP FAILED: nothing answers http://127.0.0.1:4723/status and there is no Appium at ${host.appium}, so thumbjar cannot drive Safari on the simulator. Install it with \`thumbjar setup ios\`, or start an Appium server with the XCUITest driver on port 4723 yourself.`,
+        timing: [
+          `PREP FAILED: nothing answers http://127.0.0.1:4723/status and there is no Appium at ${host.appium}, so thumbjar cannot drive Safari on the simulator. Install it with \`thumbjar setup ios\`, or start an Appium server with the XCUITest driver on port 4723 yourself.`,
+        ],
+      },
+      started: [],
+    })
+  })
+
+  test('fails when the Simulator.app does not come up, and never reaches Appium', async () => {
+    const host = fixture({appiumAnswers: true, simulatorApp: false})
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+    expect({
+      failure: prepared.failure,
+      appium: host.calls.filter((call) => call.includes('appium')),
+    }).toEqual({
+      failure: `PREP FAILED: ${SIMULATOR_APP} did not start within 1s`,
+      appium: [],
+    })
+  })
+})
+
+describe('the iOS device check', () => {
+  test('finds a simulator simctl still lists as booted, and writes its verdict to timing.txt', async () => {
+    const host = fixture({booted: true})
+    expect({
+      checked: await iosBackend(WAITS).check(host.context),
+      timing: host.timing(),
+    }).toEqual({
+      checked: {text: 'device', ok: true},
+      timing: ['CHECKED device'],
+    })
+  })
+
+  test('marks the simulator lost when simctl no longer lists it as booted', async () => {
+    const host = fixture({booted: false})
+    expect({
+      checked: await iosBackend(WAITS).check(host.context),
+      timing: host.timing(),
+    }).toEqual({checked: {text: 'lost', ok: false}, timing: ['CHECKED lost']})
+  })
+
+  test('records no verdict, and says so, when simctl itself does not answer', async () => {
+    const host = fixture({listStatus: 72})
+    expect({
+      checked: await iosBackend(WAITS).check(host.context),
+      timing: host.timing(),
+    }).toEqual({checked: {text: 'unchecked', ok: false}, timing: []})
+  })
+})
+
+describe('the iOS diagnostics', () => {
+  test('takes a screenshot of the simulator after the tests', async () => {
+    const host = fixture()
+    await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 0)
+    expect({
+      calls: host.calls,
+      phases: host.phases,
+    }).toEqual({
+      calls: [
+        `xcrun simctl io ${UDID} screenshot ${join(host.out, 'final.png')}`,
+      ],
+      phases: [],
+    })
+  })
+
+  test('says so when the screenshot fails, as a simulator that died leaves', async () => {
+    const host = fixture({screenshotStatus: 1})
+    await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 1)
+    expect(host.phases).toEqual(['diagnostics after the tests rc=1'])
+  })
+
+  test('marks a failed test stage whose Appium opened no session, so the run retries it once', async () => {
+    const host = fixture()
+    host.verdict([{outcome: 'driver fault'}, {outcome: 'driver fault'}])
+    host.appiumLog(NO_SESSION)
+    await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 1)
+    expect(host.timing()).toEqual(['PREP NO_SESSION'])
+  })
+
+  test('leaves a failed test stage whose Appium opened a session, as one that faulted on the keyboard is', async () => {
+    const host = fixture()
+    host.verdict([{outcome: 'driver fault', taps: []}])
+    host.appiumLog(SESSION)
+    await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 1)
+    expect(host.timing()).toEqual([])
+  })
+
+  test('leaves a stage whose Appium is the developer’s own, which leaves no log here to read', async () => {
+    const host = fixture()
+    host.verdict([{outcome: 'driver fault'}])
+    await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 1)
+    expect(host.timing()).toEqual([])
+  })
+
+  test('leaves a failed test stage in which a test typed, and a stage that passed', async () => {
+    const typed = fixture()
+    typed.verdict([{outcome: 'failed', taps: [{keys: 3, events: 3}]}])
+    typed.appiumLog(NO_SESSION)
+    await iosBackend(WAITS).diagnostics(typed.context, typed.context.signal, 1)
+    const passed = fixture()
+    passed.verdict([{outcome: 'driver fault'}])
+    passed.appiumLog(NO_SESSION)
+    await iosBackend(WAITS).diagnostics(
+      passed.context,
+      passed.context.signal,
+      0,
+    )
+    expect([typed.timing(), passed.timing()]).toEqual([[], []])
+  })
+})
+
+type Fixture = {
+  keyboard?: string
+  /**
+   * What the simulator's `AppleKeyboards` holds, the English keyboard unless given. `null` is a plutil that
+   * cannot read it, as it cannot on a device whose plist has no such key.
+   */
+  keyboards?: string[] | null
+  appiumAnswers?: boolean
+  appiumInstalled?: boolean
+  simulatorApp?: boolean
+  booted?: boolean
+  listStatus?: number
+  screenshotStatus?: number
+}
+
+/**
+ * The stage context and the tools around it: `calls` holds each command the stages ran, `started` the children
+ * they spawned, and `phases` and `timing` what they logged.
+ */
+function fixture(given: Fixture = {}) {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-ios-')))
+  onTestFinished(() => rmSync(directory, {recursive: true, force: true}))
+  const out = join(directory, 'out')
+  mkdirSync(out)
+  const home = join(directory, 'home')
+  const appium = join(home, '.thumbjar/appium/node_modules/.bin/appium')
+  if (given.appiumInstalled) {
+    mkdirSync(join(home, '.thumbjar/appium/node_modules/.bin'), {
+      recursive: true,
+    })
+    writeFileSync(appium, '#!/bin/sh\n')
+    chmodSync(appium, 0o755)
+  }
+  vi.stubEnv('HOME', home)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  // The server answers only when the fixture says it does, so no test reaches a real port 4723. One the stage
+  // started answers from then on, as a real Appium does once it is listening.
+  let answering = given.appiumAnswers === true
+  vi.stubGlobal('fetch', () =>
+    answering
+      ? Promise.resolve(new Response('{}', {status: 200}))
+      : Promise.reject(new Error('ECONNREFUSED')),
+  )
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  const calls: string[] = []
+  const started: string[] = []
+  const startedHomes: (string | undefined)[] = []
+  const kept: ChildProcess[] = []
+  const phases: string[] = []
+  // An Appium that never runs: the test only reads how it was started and that the run was handed it to stop.
+  vi.spyOn(childProcesses, 'spawn').mockImplementation(((
+    command: string,
+    args: readonly string[],
+    options?: {env?: NodeJS.ProcessEnv},
+  ) => {
+    started.push([command, ...args].join(' '))
+    startedHomes.push(options?.env?.APPIUM_HOME)
+    answering = true
+    const child = new childProcesses.ChildProcess()
+    Object.defineProperty(child, 'pid', {value: undefined})
+    child.unref = () => child
+    return child
+  }) as typeof childProcesses.spawn)
+  onTestFinished(() => {
+    vi.restoreAllMocks()
+  })
+  const listed = {
+    devices: {
+      'com.apple.CoreSimulator.SimRuntime.iOS-26-2': [
+        {
+          name: 'thumbjar',
+          udid: UDID,
+          state: given.booted === false ? 'Shutdown' : 'Booted',
+        },
+      ],
+    },
+  }
+  const run: typeof execute = (command, args, options) => {
+    const tool = command.split('/').at(-1)!
+    const shown = [tool, ...args]
+      .map((part) => (part === UDID ? UDID : part))
+      .join(' ')
+    if (tool === 'plutil') {
+      const [action, key] = args
+      calls.push(
+        action === '-extract'
+          ? `plutil ${action} ${key} xml1 -o - ${args.at(-1)!.split('/').at(-1)}`
+          : shown,
+      )
+      if (action === '-extract') {
+        const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
+        return Promise.resolve(
+          given.keyboards === null
+            ? {status: 1, stdout: '', stderr: 'no value at that key path'}
+            : {status: 0, stdout: JSON.stringify(keyboards), stderr: ''},
+        )
+      }
+      // The convert hands back what the extract wrote, as plutil does for a subtree that holds no <data>.
+      return Promise.resolve({
+        status: 0,
+        stdout: typeof options.stdin === 'object' ? options.stdin.text : '',
+        stderr: '',
+      })
+    }
+    if (tool === 'defaults') {
+      // `-dict-add` carries a plist fragment; the log says which key it wrote on which device.
+      calls.push(
+        args[2] === 'DevicePreferences'
+          ? `defaults ${args[0]} ${args[1]} ${args[2]} ${args[4]} -dict-add`
+          : shown,
+      )
+      return Promise.resolve({status: 0, stdout: '', stderr: ''})
+    }
+    calls.push(shown)
+    if (tool === 'xcode-select') {
+      return Promise.resolve({status: 0, stdout: `${DEVELOPER}\n`, stderr: ''})
+    }
+    if (tool === 'pgrep') {
+      return Promise.resolve({
+        status: given.simulatorApp === false ? 1 : 0,
+        stdout: '',
+        stderr: '',
+      })
+    }
+    if (args[1] === 'list') {
+      return Promise.resolve(
+        given.listStatus === undefined
+          ? {status: 0, stdout: JSON.stringify(listed), stderr: ''}
+          : {status: given.listStatus, stdout: '', stderr: ''},
+      )
+    }
+    if (args[1] === 'io') {
+      return Promise.resolve({
+        status: given.screenshotStatus ?? 0,
+        stdout: '',
+        stderr: '',
+      })
+    }
+    return Promise.resolve({status: 0, stdout: '', stderr: ''})
+  }
+  const context: StageContext = {
+    out,
+    keyboard: given.keyboard ?? 'en-US',
+    pageUrl: 'http://localhost:8765/editor.html',
+    booted: 1700000000,
+    reused: false,
+    env: {THUMBJAR_IOS_UDID: UDID, THUMBJAR_IOS_VERSION: '26.2'},
+    signal: AbortSignal.timeout(20_000),
+    execute: run,
+    output: () => {},
+    errors: () => {},
+    log: (message) => {
+      phases.push(message)
+      return Promise.resolve()
+    },
+    timing: (line) =>
+      writeFileSync(join(out, 'timing.txt'), `${line}\n`, {flag: 'a'}),
+    keep: (child) => {
+      kept.push(child)
+      return {exited: false}
+    },
+  }
+  return {
+    out,
+    appium,
+    calls,
+    started,
+    startedHomes,
+    home,
+    kept,
+    phases,
+    context,
+    timing: () =>
+      existsSync(join(out, 'timing.txt'))
+        ? readFileSync(join(out, 'timing.txt'), 'utf8')
+            .trimEnd()
+            .split('\n')
+            .map((line) => line.replace(/ at \d+$/, ''))
+        : [],
+    verdict: (tests: unknown[]) =>
+      writeFileSync(
+        join(out, 'verdict.json'),
+        JSON.stringify({version: 1, thumbjar: '1.2.1', tests}),
+      ),
+    /** The log an Appium this run started leaves; a run that starts none leaves the file absent. */
+    appiumLog: (text: string) => writeFileSync(join(out, 'appium.log'), text),
+  }
+}

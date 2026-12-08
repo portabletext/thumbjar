@@ -1,0 +1,428 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {describe, expect, onTestFinished, test} from 'vitest'
+import type {execute} from '../../process.ts'
+import {DeviceError} from '../backend.ts'
+import {chooseDevice} from './device.ts'
+
+const BOOTED = 'BBBB2222-0000-0000-0000-000000000003'
+const SHUTDOWN = 'AAAA1111-0000-0000-0000-000000000002'
+
+const ENGLISH = 'en_US@sw=QWERTY;hw=Automatic'
+const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
+const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
+
+describe(chooseDevice.name, () => {
+  test('chooses nothing without `boot`, so a plain `vitest run` keeps the simulator its caller set up', async () => {
+    const host = fixture()
+    const device = await chooseDevice(
+      host.run,
+      {boot: false, signal: signal(), keyboard: 'en-US'},
+      host.dependencies,
+    )
+    expect({
+      boots: device.boots,
+      started: await device.start(host.out, signal(), host.log),
+      closed: await device.close(),
+      calls: host.calls,
+    }).toEqual({boots: false, started: {}, closed: undefined, calls: []})
+  })
+
+  test('reuses a booted simulator that already holds the keyboards, without shutting it down or writing a plist', async () => {
+    const host = fixture({
+      [BOOTED]: {AppleKeyboards: [ROMAJI, KANA, ENGLISH]},
+    })
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'ja-JP'},
+      host.dependencies,
+    )
+    expect({
+      notes: device.notes,
+      boots: device.boots,
+      reused: device.reused,
+      started: await device.start(host.out, signal(), host.log),
+      closed: await device.close(),
+      calls: host.calls,
+    }).toEqual({
+      notes: [
+        `device: the thumbjar simulator ${BOOTED} on iOS 26.2`,
+        `device: reusing the booted simulator ${BOOTED}`,
+      ],
+      boots: false,
+      reused: true,
+      started: {env: {THUMBJAR_IOS_UDID: BOOTED, THUMBJAR_IOS_VERSION: '26.2'}},
+      closed: undefined,
+      calls: [
+        'xcrun simctl list devices -j',
+        'plutil -extract AppleKeyboards xml1 -o - .GlobalPreferences.plist',
+        'plutil -convert json -o - -',
+      ],
+    })
+  })
+
+  test('reuses a booted simulator whose Kana layout iOS rewrote on an earlier boot', async () => {
+    const host = fixture({
+      [BOOTED]: {
+        AppleKeyboards: [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH],
+      },
+    })
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'ja-JP'},
+      host.dependencies,
+    )
+    expect({reused: device.reused, boots: device.boots}).toEqual({
+      reused: true,
+      boots: false,
+    })
+  })
+
+  test("writes the Japanese keyboards, language and locale into a booted simulator's plists while it is shut down, then boots it", async () => {
+    const host = fixture({[BOOTED]: {AppleKeyboards: [ENGLISH]}})
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'ja-JP'},
+      host.dependencies,
+    )
+    const notes: string[] = []
+    const started = await device.start(host.out, signal(), (line) =>
+      notes.push(line),
+    )
+    expect({
+      boots: device.boots,
+      reused: device.reused,
+      started: {env: started.env, booted: typeof started.booted},
+      notes: notes.map((line) => line.replace(/in \d+s$/, 'in Ns')),
+      // The order matters: the shutdown comes before every write, and the boot after all of them.
+      calls: host.calls.filter((call) => !call.startsWith('plutil -extract')),
+      global: host.plist(BOOTED, '.GlobalPreferences.plist'),
+      preferences: host.plist(BOOTED, 'com.apple.Preferences.plist'),
+    }).toEqual({
+      boots: true,
+      reused: false,
+      started: {
+        env: {THUMBJAR_IOS_UDID: BOOTED, THUMBJAR_IOS_VERSION: '26.2'},
+        booted: 'number',
+      },
+      notes: [
+        `device: shutting the simulator ${BOOTED} down to set up its keyboards`,
+        `device: booting the simulator ${BOOTED}`,
+        `device: waiting for ${BOOTED} to finish booting`,
+        `device: ${BOOTED} booted in Ns`,
+      ],
+      calls: [
+        'xcrun simctl list devices -j',
+        'plutil -convert json -o - -',
+        `xcrun simctl shutdown ${BOOTED}`,
+        // The device already had `AppleKeyboards`, so that key is replaced and every other one inserted.
+        'plutil -replace AppleKeyboards -json .GlobalPreferences.plist',
+        'plutil -insert AppleKeyboardsExpanded -integer .GlobalPreferences.plist',
+        'plutil -insert AppleLanguages -json .GlobalPreferences.plist',
+        'plutil -insert AppleLocale -string .GlobalPreferences.plist',
+        // The keyboard picker's plist is not there on a device nobody opened Settings on, so it is created first.
+        'plutil -create xml1 com.apple.Preferences.plist',
+        'plutil -insert KeyboardsCurrentAndNext -json com.apple.Preferences.plist',
+        'plutil -insert KeyboardLastUsed -string com.apple.Preferences.plist',
+        'plutil -insert KeyboardLastUsedForLanguage -json com.apple.Preferences.plist',
+        `xcrun simctl boot ${BOOTED}`,
+        `xcrun simctl bootstatus ${BOOTED} -b`,
+      ],
+      global: {
+        AppleKeyboards: [ROMAJI, KANA, ENGLISH],
+        AppleKeyboardsExpanded: 1,
+        AppleLanguages: ['ja', 'en'],
+        AppleLocale: 'ja_JP',
+      },
+      preferences: {
+        KeyboardsCurrentAndNext: [ROMAJI, KANA, ENGLISH],
+        KeyboardLastUsed: ROMAJI,
+        KeyboardLastUsedForLanguage: {
+          'ja_JP-Romaji': ROMAJI,
+          'ja_JP-Kana': KANA,
+          'en_US': ENGLISH,
+        },
+      },
+    })
+  })
+
+  test('leaves the language and locale alone for English, which needs only the one keyboard', async () => {
+    const host = fixture({[SHUTDOWN]: {}})
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      {...host.dependencies, udid: SHUTDOWN},
+    )
+    await device.start(host.out, signal(), host.log)
+    expect({
+      global: host.plist(SHUTDOWN, '.GlobalPreferences.plist'),
+      lastUsed: host.plist(SHUTDOWN, 'com.apple.Preferences.plist')
+        .KeyboardLastUsed,
+      // Nothing to shut down: this one was not booted.
+      shutdown: host.calls.filter((call) => call.includes('shutdown')),
+    }).toEqual({
+      global: {AppleKeyboards: [ENGLISH], AppleKeyboardsExpanded: 1},
+      lastUsed: ENGLISH,
+      shutdown: [],
+    })
+  })
+
+  test('shuts down only the simulator it booted, and never one it reused', async () => {
+    const host = fixture({
+      [SHUTDOWN]: {},
+      [BOOTED]: {AppleKeyboards: [ENGLISH]},
+    })
+    const booted = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      {...host.dependencies, udid: SHUTDOWN},
+    )
+    await booted.start(host.out, signal(), host.log)
+    const reused = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      {...host.dependencies, udid: BOOTED},
+    )
+    await reused.start(host.out, signal(), host.log)
+    expect([await booted.close(), await reused.close()]).toEqual([
+      {closed: true, line: `device: closed the simulator ${SHUTDOWN}`},
+      undefined,
+    ])
+  })
+
+  test('says the simulator is still running when simctl could not shut it down', async () => {
+    const host = fixture({[SHUTDOWN]: {}}, {shutdownStatus: 164})
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      {...host.dependencies, udid: SHUTDOWN},
+    )
+    await device.start(host.out, signal(), host.log)
+    expect(await device.close()).toEqual({
+      closed: false,
+      line: `DEVICE NOT CLOSED: \`xcrun simctl shutdown ${SHUTDOWN}\` exited with status 164. Shut it down yourself with \`xcrun simctl shutdown ${SHUTDOWN}\`.`,
+    })
+  })
+
+  test('fails the start when the boot runs out of time, and when bootstatus does', async () => {
+    const timedOut = async (stage: 'boot' | 'bootstatus') => {
+      const host = fixture({[SHUTDOWN]: {}}, {timeOut: stage})
+      const device = await chooseDevice(
+        host.run,
+        {boot: true, signal: signal(), keyboard: 'en-US'},
+        {...host.dependencies, udid: SHUTDOWN, bootSeconds: 900},
+      )
+      return device.start(host.out, signal(), host.log).then(
+        () => undefined,
+        (error: unknown) => String(error),
+      )
+    }
+    expect([await timedOut('boot'), await timedOut('bootstatus')]).toEqual([
+      `Error: the simulator ${SHUTDOWN} had not booted after 900s`,
+      `Error: the simulator ${SHUTDOWN} had not finished booting after 900s: \`simctl bootstatus -b\` never returned`,
+    ])
+  })
+
+  test('fails the start as a device error when a plist write fails, before it boots anything', async () => {
+    const host = fixture({[SHUTDOWN]: {}}, {plutilStatus: 1})
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      {...host.dependencies, udid: SHUTDOWN},
+    )
+    const error = await device
+      .start(host.out, signal(), host.log)
+      .catch((error: unknown) => error)
+    expect({
+      kind: error instanceof DeviceError,
+      message: String(error).replace(/ \/\S+\.plist/g, ' <plist>'),
+      booted: host.calls.some((call) => call.includes('boot')),
+    }).toEqual({
+      kind: true,
+      message:
+        'Error: the simulator\'s keyboard preferences could not be written: `plutil -insert AppleKeyboards -json ["en_US@sw=QWERTY;hw=Automatic"] <plist>` exited with status 1',
+      booted: false,
+    })
+  })
+
+  test('answers the reason, before any device work, when there is no simulator to run on', async () => {
+    const host = fixture({})
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      host.dependencies,
+    )
+    expect({
+      error: device.error,
+      started: await device.start(host.out, signal(), host.log),
+      closed: await device.close(),
+    }).toEqual({
+      error:
+        'no simulator named thumbjar and no THUMBJAR_IOS_UDID, so thumbjar has no simulator to run on. Create it with `thumbjar setup ios`, or set THUMBJAR_IOS_UDID to a simulator of your own from `xcrun simctl list devices`.',
+      started: {},
+      closed: undefined,
+    })
+  })
+
+  test('answers the reason when simctl itself fails, so the run never touches a device', async () => {
+    const host = fixture({}, {listStatus: 72})
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      host.dependencies,
+    )
+    expect(device.error).toEqual(
+      '`xcrun simctl list devices -j` exited with status 72',
+    )
+  })
+})
+
+type Plists = Record<string, Record<string, unknown>>
+
+/**
+ * A stand-in for `simctl`, `plutil` and the simulator data directory: `plists` names the simulators that exist,
+ * each with the keys its `.GlobalPreferences.plist` already holds, and the one in `devices` is booted.
+ */
+function fixture(
+  plists: Plists = {},
+  faults: {
+    listStatus?: number
+    shutdownStatus?: number
+    plutilStatus?: number
+    timeOut?: 'boot' | 'bootstatus'
+  } = {},
+) {
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-sim-')))
+  onTestFinished(() => rmSync(directory, {recursive: true, force: true}))
+  const devices = join(directory, 'Devices')
+  const out = join(directory, 'out')
+  mkdirSync(out)
+  for (const [udid, keys] of Object.entries(plists)) {
+    const prefs = join(devices, udid, 'data/Library/Preferences')
+    mkdirSync(prefs, {recursive: true})
+    writeFileSync(join(prefs, '.GlobalPreferences.plist'), JSON.stringify(keys))
+  }
+  const listed = {
+    devices: {
+      'com.apple.CoreSimulator.SimRuntime.iOS-26-2': Object.keys(plists).map(
+        (udid) => ({
+          name: udid === BOOTED ? 'thumbjar' : 'iPhone 17 Pro',
+          udid,
+          state: udid === BOOTED ? 'Booted' : 'Shutdown',
+        }),
+      ),
+    },
+  }
+  const calls: string[] = []
+  const read = (file: string): Record<string, unknown> => {
+    try {
+      return JSON.parse(readFileSync(file, 'utf8'))
+    } catch {
+      return {}
+    }
+  }
+  const run: typeof execute = (command, args, options) => {
+    options.signal?.throwIfAborted()
+    // The call as a reader of the log sees it, with the simulator data path cut to the plist's own name.
+    const shown = [command.split('/').at(-1), ...args]
+      .map((part) => (part ?? '').split('/').at(-1)!)
+      .join(' ')
+    if (command.endsWith('plutil')) {
+      const [action, key] = args
+      const file = args.at(-1)!
+      // The value a write carries is in the plist the test reads back; the log says which key went where.
+      calls.push(
+        action === '-insert' || action === '-replace'
+          ? `plutil ${action} ${key} ${args[2]} ${file.split('/').at(-1)}`
+          : shown,
+      )
+      if (action === '-create') {
+        writeFileSync(file, '{}')
+        return Promise.resolve({status: 0, stdout: '', stderr: ''})
+      }
+      if (action === '-extract') {
+        const plist = read(file)
+        return Promise.resolve(
+          key! in plist
+            ? {status: 0, stdout: JSON.stringify(plist[key!]), stderr: ''}
+            : {status: 1, stdout: '', stderr: 'no value at that key path'},
+        )
+      }
+      if (action === '-convert') {
+        return Promise.resolve({
+          status: 0,
+          stdout:
+            options.stdin !== undefined && typeof options.stdin === 'object'
+              ? options.stdin.text
+              : '',
+          stderr: '',
+        })
+      }
+      if (faults.plutilStatus !== undefined) {
+        return Promise.resolve({
+          status: faults.plutilStatus,
+          stdout: '',
+          stderr: '',
+        })
+      }
+      const plist = read(file)
+      const [, , type, raw] = args
+      plist[key!] =
+        type === '-json'
+          ? JSON.parse(raw!)
+          : type === '-integer'
+            ? Number(raw)
+            : raw
+      writeFileSync(file, JSON.stringify(plist))
+      return Promise.resolve({status: 0, stdout: '', stderr: ''})
+    }
+    calls.push(shown)
+    if (args[1] === 'list') {
+      return Promise.resolve(
+        faults.listStatus === undefined
+          ? {status: 0, stdout: JSON.stringify(listed), stderr: ''}
+          : {status: faults.listStatus, stdout: '', stderr: ''},
+      )
+    }
+    if (args[1] === 'shutdown' && faults.shutdownStatus !== undefined) {
+      return Promise.resolve({
+        status: faults.shutdownStatus,
+        stdout: '',
+        stderr: '',
+      })
+    }
+    if (
+      (args[1] === 'boot' && faults.timeOut === 'boot') ||
+      (args[1] === 'bootstatus' && faults.timeOut === 'bootstatus')
+    ) {
+      return Promise.resolve({
+        status: 124,
+        stdout: '',
+        stderr: '',
+        timedOut: true as const,
+      })
+    }
+    return Promise.resolve({status: 0, stdout: '', stderr: ''})
+  }
+  return {
+    out,
+    calls,
+    run,
+    log: () => {},
+    plist: (udid: string, name: string) =>
+      read(join(devices, udid, 'data/Library/Preferences', name)),
+    dependencies: {devices},
+  }
+}
+
+function signal() {
+  return AbortSignal.timeout(20_000)
+}

@@ -37,6 +37,7 @@ import {
   type StageContext,
 } from './backend.ts'
 import {background, stopBackground, type Background} from './child.ts'
+import {ios} from './ios/backend.ts'
 import {
   item,
   onTerminal,
@@ -48,7 +49,7 @@ import {
 } from './terminal.ts'
 
 /** The device kinds a project can name, and the backend that drives each. */
-const BACKENDS = {android} as const
+const BACKENDS = {android, ios} as const
 
 type DeviceKind = keyof typeof BACKENDS
 
@@ -592,7 +593,11 @@ async function stages(
       errors: prepareErrors,
       log,
       timing: (line) => timing(line),
-      keep: (child) => kept.push(background(child)),
+      keep: (child) => {
+        const running = background(child)
+        kept.push(running)
+        return running
+      },
     }
     const deviceCheck = async () => {
       const {text, ok} = await backend.check(context)
@@ -825,7 +830,7 @@ function projectAnswer(stdout: string): Answer {
       const root = typeof fields.root === 'string' ? fields.root : undefined
       if (
         typeof fields.project === 'string' &&
-        fields.device === 'android' &&
+        (fields.device === 'android' || fields.device === 'ios') &&
         typeof fields.keyboard === 'string' &&
         typeof fields.page === 'string' &&
         typeof fields.file === 'string' &&

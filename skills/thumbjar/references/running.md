@@ -32,13 +32,7 @@ Runs on macOS and fails on any other host. It checks for a full Xcode (not the C
 
 A simulator named `thumbjar` that cannot boot or is not an iPhone stops setup with the `xcrun simctl delete` that removes it; setup deletes none itself.
 
-Boot the simulator and start Appium yourself, then run the file. `thumbjar run` is Android only, see [the thumbjar README](https://github.com/portabletext/thumbjar#run-on-ios).
-
-```sh
-xcrun simctl boot thumbjar
-APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
-npx vitest run --project ios-ja-JP
-```
+Then `npx thumbjar run <file>` runs a file in an iOS project: it enables the keyboard, boots the simulator, starts that Appium and runs the file.
 
 ## thumbjar run
 
@@ -51,7 +45,7 @@ npx thumbjar run tests/ja-JP.test.ts --config vitest.android.config.ts --port 90
 - `--config`: the Vitest config, default `vitest.config.ts`.
 - `--port`: the page server's port, default `8765`.
 
-Build the page first. `run` loads the config, picks the one Android device project that includes the file, serves the directory of its `page`, empties `out/` under the Vitest root, chooses or boots a device, prepares Chrome and Gboard for the keyboard, runs the file through Vitest and collects diagnostics into `out/`. It fails before it boots or prepares the device when no project or more than one includes the file, the match is iOS, the page file doesn't exist, or Vitest collects no test from the file. Collecting imports the file and runs its setup files and top-level code first, so keep work that needs the device or the page in hooks.
+Build the page first. `run` loads the config, picks the one device project that includes the file, serves the directory of its `page`, empties `out/` under the Vitest root, chooses or boots a device, prepares the browser and keyboard (Chrome and Gboard on Android, Safari and the simulator's keyboards on iOS), runs the file through Vitest and collects diagnostics into `out/`. It fails before it boots or prepares the device when no project or more than one includes the file, the page file doesn't exist, or Vitest collects no test from the file. Collecting imports the file and runs its setup files and top-level code first, so keep work that needs the device or the page in hooks.
 
 Exit status: `1` when preparation failed or the run hit its own 195-minute limit; otherwise the test stage's status (or `1` when it booted the emulator and could not close it). After a retry it is the retry's status. The exit status alone is not a verdict; read `out/verdict.json`, see [results.md](results.md).
 
