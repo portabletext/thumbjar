@@ -12,7 +12,7 @@
       content="Nothing is simulated except the finger. Test rich text editors against a real Android or iOS keyboard."
     />
     <meta name="color-scheme" content="light dark" />
-    <link rel="icon" href="logo-small.png" type="image/png" />
+    <link rel="icon" href="logo.svg" type="image/svg+xml" />
     <style>
       :root {
         color-scheme: light dark;
@@ -21,9 +21,9 @@
         --muted: #5c5c58;
         --rule: #e4e3df;
         --surface: #f4f3f0;
-        /* Amber #d97706, darkened for 4.5:1 text contrast on --bg. */
-        --accent: #b45309;
-        --focus: #d97706;
+        /* The logo green, about 5:1 against --bg. */
+        --accent: #15803d;
+        --focus: #15803d;
         --sans:
           system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
           sans-serif;
@@ -49,8 +49,9 @@
           --muted: #a3a29d;
           --rule: #2e2d2b;
           --surface: #1d1d1b;
-          --accent: #f59e0b;
-          --focus: #f59e0b;
+          /* A lighter green; the logo green is too dark for text on the dark --bg. */
+          --accent: #22c55e;
+          --focus: #22c55e;
         }
       }
 
@@ -406,7 +407,7 @@
   <body>
     <header class="section hero">
       <p class="brand">
-        <img src="logo.png" alt="" width="32" height="40" />
+        <img src="logo.svg" alt="" width="32" height="32" />
         <span>thumbjar</span>
       </p>
       <h1>Nothing is simulated except the finger.</h1>
