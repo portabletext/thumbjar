@@ -39,7 +39,7 @@ xcrun simctl boot "$THUMBJAR_IOS_UDID"
 
 The `THUMBJAR_IOS_UDID` and `THUMBJAR_IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
 
-The simulator opens the host's `localhost` directly, so serve the page's directory with `thumbjar serve` and no port forwarding is needed, then run `npx vitest run --project ios-ja-JP`. `thumbjar run` is Android only: it fails before any device work when the file is in an iOS project.
+`thumbjar run tests/ios/ja-JP.test.ts` enables the keyboards, boots the simulator, serves the page and runs the file, as it does on Android, and needs none of the steps above. It uses the simulator `THUMBJAR_IOS_UDID` names, else one named `thumbjar`. To run Vitest yourself instead, serve the page's directory with `thumbjar serve` and run `npx vitest run --project ios-ja-JP`; the simulator opens the host's `localhost` directly, so no port forwarding is needed.
 
 ## thumbjar setup ios
 
@@ -51,14 +51,12 @@ Prepares the Mac. It first checks for what it cannot install, a full Xcode, a wo
 
 A simulator named `thumbjar` that cannot boot, because its runtime is gone, or that is not an iPhone, stops setup with its UDID and the `xcrun simctl delete` that removes it. Setup deletes no simulator itself, since yours may hold data you want.
 
-Boot the simulator and start that Appium yourself, each in its own terminal. `APPIUM_HOME` points Appium at the driver setup installed for it.
+Setup boots nothing and enables no keyboard. `thumbjar run` does both, and starts that Appium when nothing answers on port 4723. To run Vitest yourself instead, boot the simulator, enable the keyboard as above and start Appium, with `APPIUM_HOME` pointing it at the driver setup installed for it.
 
 ```sh
 xcrun simctl boot thumbjar
 APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
 ```
-
-Setup enables no keyboard, so a `ja-JP` project still needs the Romaji keyboard above. The workflow in [ci.md](ci.md) is for Android.
 
 ## What it supports
 

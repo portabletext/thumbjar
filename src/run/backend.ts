@@ -89,10 +89,11 @@ export type StageContext = {
   /** One line of `timing.txt`. */
   timing: (line: string) => void
   /**
-   * Hands the run a child that runs beside its stages, which it stops however the run ends. The child must be
-   * detached, so it leads its own process group and the stop reaches its children too.
+   * Hands the run a child that runs beside its stages, which it stops however the run ends, and answers whether it
+   * has exited since. The child must be detached, so it leads its own process group and the stop reaches its
+   * children too.
    */
-  keep: (child: ChildProcess) => void
+  keep: (child: ChildProcess) => {exited: boolean}
 }
 
 /** What one platform does at the points the run's shared stages differ. */

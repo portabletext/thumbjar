@@ -1,0 +1,83 @@
+// The Appium XCUITest server the iOS tests drive Safari through.
+//
+// `thumbjar run` uses one that is already listening on 4723, as a developer who keeps a server running has, and
+// otherwise starts the one `thumbjar setup ios` installs under ~/.thumbjar/appium and stops it when the run ends. It
+// never installs anything itself: a run that finds neither says so and fails its preparation, after the boot.
+
+import {homedir} from 'node:os'
+import {join} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
+import {
+  APPIUM_POLL_SECONDS,
+  APPIUM_START_SECONDS,
+  APPIUM_STATUS_SECONDS,
+} from '../../device/budget.ts'
+
+/** Where the server listens, which `safariCapabilities` and the global setup also use. */
+export const APPIUM_URL = 'http://127.0.0.1:4723'
+
+/** Where `thumbjar setup ios` installs Appium and its XCUITest driver. */
+export function appiumBinary(): string {
+  return join(homedir(), '.thumbjar/appium/node_modules/.bin/appium')
+}
+
+/** The `APPIUM_HOME` `thumbjar setup ios` installs the XCUITest driver into, where that Appium finds it. */
+export function appiumHome(): string {
+  return join(homedir(), '.thumbjar/appium/home')
+}
+
+/**
+ * How long Appium keeps a session alive with no command: longer than the whole test stage, so a file whose first
+ * test spends minutes launching WebDriverAgent does not lose the session the later tests reuse.
+ */
+const KEEP_ALIVE_SECONDS = 1800
+
+/** Whether a server already answers `/status`, so this run neither starts nor stops one. */
+export async function appiumAnswers(signal?: AbortSignal): Promise<boolean> {
+  const timeout = AbortSignal.timeout(APPIUM_STATUS_SECONDS * 1000)
+  try {
+    const response = await fetch(`${APPIUM_URL}/status`, {
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    })
+    // The body goes unread, so the connection closes instead of waiting on it.
+    await response.body?.cancel()
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
+/** The arguments `thumbjar run` starts Appium with, logging to `log`. */
+export function appiumArgs(log: string): string[] {
+  return [
+    '--keep-alive-timeout',
+    String(KEEP_ALIVE_SECONDS),
+    '--log',
+    log,
+    '--log-level',
+    'info',
+  ]
+}
+
+/**
+ * Waits for the server this run started to answer `/status`, for up to `APPIUM_START_SECONDS`, and answers whether
+ * it did. `exited` says the server process is already gone, which ends the wait at once.
+ */
+export async function appiumReady(options: {
+  signal: AbortSignal
+  exited: () => boolean
+  seconds?: number
+}): Promise<boolean> {
+  const deadline = Date.now() + (options.seconds ?? APPIUM_START_SECONDS) * 1000
+  for (;;) {
+    if (await appiumAnswers(options.signal)) {
+      return true
+    }
+    if (options.exited() || Date.now() >= deadline) {
+      return false
+    }
+    await delay(APPIUM_POLL_SECONDS * 1000, undefined, {
+      signal: options.signal,
+    })
+  }
+}

@@ -1,7 +1,7 @@
 import {existsSync, realpathSync, statSync} from 'node:fs'
 import {relative, resolve} from 'node:path'
 import {createVitest, type TestProject, type Vitest} from 'vitest/node'
-import {deviceTestFileSeconds} from '../device/budget.ts'
+import {deviceTestFileSeconds, iosTestFileSeconds} from '../device/budget.ts'
 
 // `thumbjar run` starts this as a child, `project.ts <cwd> <config> <file>`, in the environment Vitest's CLI
 // sets before it resolves the config, and caps it at `PAGE_URL_READ_SECONDS`. It works in `cwd`, the run's own,
@@ -25,6 +25,13 @@ type Found = {
   root: string
   tests: number
   seconds: number
+}
+
+/** The test stage's cap for `tests` tests of a `device` file, each platform over its own test timeout. */
+function capSeconds(device: 'android' | 'ios', tests: number): number {
+  return device === 'ios'
+    ? iosTestFileSeconds(tests)
+    : deviceTestFileSeconds(tests)
 }
 
 const [cwd, config, file] = process.argv.slice(2) as [string, string, string]
@@ -133,11 +140,6 @@ async function find(config: string, file: string): Promise<Found> {
         `${shown} is in more than one device project: ${matches.map(({name}) => name).join(', ')}`,
       )
     }
-    if (match.device === 'ios') {
-      throw new Error(
-        `${shown} is in the iOS project ${match.name}; thumbjar run drives Android only, see docs/ios.md`,
-      )
-    }
     const page = resolve(root, match.page)
     if (!existsSync(page) || !statSync(page).isFile()) {
       throw new Error(
@@ -153,7 +155,7 @@ async function find(config: string, file: string): Promise<Found> {
       file,
       root,
       tests,
-      seconds: deviceTestFileSeconds(tests),
+      seconds: capSeconds(match.device, tests),
       ...(match.layout === undefined ? {} : {layout: match.layout}),
     }
   } finally {
