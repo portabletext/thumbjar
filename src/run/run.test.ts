@@ -20,15 +20,19 @@ import {fileURLToPath} from 'node:url'
 import {describe, expect, onTestFinished, test, vi} from 'vitest'
 import {
   deviceTestFileSeconds,
+  iosTestFileSeconds,
   RUN_TEST_KILL_SECONDS,
   COMMAND_READ_SECONDS,
   COMMAND_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
   KILL_GRACE_SECONDS,
 } from '../device/budget.ts'
+import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import {processAlive} from '../process.test-support.ts'
 import * as processes from '../process.ts'
+import type {Backend, StageContext} from './backend.ts'
 import {DeviceError, type Device} from './backend.ts'
+import {retryAfter as iosRetryAfter} from './ios/retry.ts'
 import {run} from './run.ts'
 
 vi.mock('node:child_process', async (importOriginal) => ({
@@ -487,7 +491,7 @@ test('fails', () => expect(1).toEqual(2))
     })
   })
 
-  test('fails before any device work when no device project, or more than one, includes the file, when its project is iOS or its page is missing', async () => {
+  test('fails before any device work when no device project, or more than one, includes the file, or its page is missing', async () => {
     const failure = (config: string, file = 'android/tests/en.test.ts') =>
       controlledRun({file, prep: 0, tests: 0, getState: 'device', config})
     expect([
@@ -503,11 +507,6 @@ test('fails', () => expect(1).toEqual(2))
       ),
       await failure(
         vitestConfig([
-          jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
-        ]),
-      ),
-      await failure(
-        vitestConfig([
           jarProject('en-US', 'tests/en.test.ts', {page: 'build/index.html'}),
         ]),
       ),
@@ -516,7 +515,6 @@ test('fails', () => expect(1).toEqual(2))
         'no device project in vitest.android.config.ts includes android/tests/en.test.ts',
         `no test file at ${'<dir>'}/android/tests/missing.test.ts`,
         'android/tests/en.test.ts is in more than one device project: en-US, ja-JP',
-        'android/tests/en.test.ts is in the iOS project ios-en-US; thumbjar run drives Android only, see docs/ios.md',
         "project en-US's page build/index.html is not at <dir>/android/build/index.html; build it first",
       ].map((reason) => ({
         status: 1,
@@ -1998,6 +1996,246 @@ if(process.argv.slice(2).join(' ')==='logcat -v time'){require('node:fs').append
   })
 })
 
+describe('thumbjar run on an iOS device project', () => {
+  test('runs the shared stages on the iOS backend, gives the test stage the simulator and collects the iOS diagnostics', async () => {
+    const backend = fakeIosBackend()
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: vitestConfig([
+        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
+      ]),
+      device: fakeSimulator(),
+      iosBackend: backend,
+    })
+    expect({
+      status: result.status,
+      stages: backend.stages,
+      calls: result.calls,
+      phases: result.phases,
+      timing: result.timing,
+    }).toEqual({
+      status: 0,
+      // No `thumbjar prepare`, no logcat recorder and no adb diagnostics: those are Android's.
+      stages: [
+        'choose en-US',
+        'prepare en-US http://localhost:8765/index.html',
+        'diagnostics tests=0',
+      ],
+      calls: [
+        'run/tests vitest.android.config.ts ios-en-US android/tests/en.test.ts THUMBJAR_IOS_UDID=SIM-1 THUMBJAR_IOS_VERSION=26.2',
+      ],
+      phases: [
+        'device: SIM-1 booted in 60s',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${iosTestFileSeconds(3)} seconds`,
+        'tests rc=0',
+        'device: closed the simulator SIM-1',
+      ],
+      timing: ['BOOTED at 1700000000', 'CHECKED skipped', 'DONE'],
+    })
+  })
+
+  test('checks the simulator after a failed test stage and retries once when no session opened', async () => {
+    const backend = fakeIosBackend({check: 'device', noSession: true})
+    const retry = fakeIosBackend({check: 'device'})
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      config: vitestConfig([
+        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
+      ]),
+      device: fakeSimulator(),
+      iosBackend: backend,
+      retry: {device: fakeSimulator(), prep: 0, iosBackend: retry},
+    })
+    expect({
+      status: result.status,
+      phases: result.phases,
+      timing: result.timing,
+    }).toEqual({
+      status: 1,
+      phases: [
+        'device: SIM-1 booted in 60s',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${iosTestFileSeconds(3)} seconds`,
+        'tests rc=1',
+        'device check: device',
+        'device: closed the simulator SIM-1',
+        'NO_SESSION_RETRY: no Safari session opened on the simulator, retrying once on a freshly booted simulator',
+        "first run's files moved to <dir>/android/out/attempt-1",
+        'device: SIM-1 booted in 60s',
+        'http server',
+        `tests start, android/tests/en.test.ts under ${iosTestFileSeconds(3)} seconds`,
+        'tests rc=1',
+        'device check: device',
+        'device: closed the simulator SIM-1',
+      ],
+      timing: [
+        'BOOTED at 1700000000',
+        'CHECKED device',
+        'PREP NO_SESSION',
+        'DONE',
+        'RETRY',
+        'BOOTED at 1700000000',
+        'CHECKED device',
+        'DONE',
+      ],
+    })
+  })
+
+  test('never retries a test failure on a simulator the check found reachable', async () => {
+    const backend = fakeIosBackend({check: 'device'})
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      config: vitestConfig([
+        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
+      ]),
+      device: fakeSimulator(),
+      iosBackend: backend,
+    })
+    expect({status: result.status, timing: result.timing}).toEqual({
+      status: 1,
+      timing: ['BOOTED at 1700000000', 'CHECKED device', 'DONE'],
+    })
+  })
+
+  test('fails before the tests when the iOS preparation fails, and checks the simulator', async () => {
+    const backend = fakeIosBackend({
+      prepareFailure:
+        'PREP FAILED: nothing answers http://127.0.0.1:4723/status',
+      check: 'device',
+    })
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: vitestConfig([
+        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
+      ]),
+      device: fakeSimulator(),
+      iosBackend: backend,
+    })
+    expect({
+      status: result.status,
+      calls: result.calls,
+      phases: result.phases,
+      timing: result.timing,
+    }).toEqual({
+      status: 1,
+      calls: [],
+      phases: [
+        'device: SIM-1 booted in 60s',
+        'http server',
+        'PREP FAILED: nothing answers http://127.0.0.1:4723/status',
+        'device check: device',
+        'device: closed the simulator SIM-1',
+      ],
+      timing: [
+        'BOOTED at 1700000000',
+        'PREP FAILED: nothing answers http://127.0.0.1:4723/status',
+        'CHECKED device',
+      ],
+    })
+  })
+
+  test('gives a one-test file a cap that covers the timeout its test is allowed', async () => {
+    const backend = fakeIosBackend()
+    const result = await controlledRun({
+      file: 'android/tests/en-textarea.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: vitestConfig([
+        jarProject('en-US', 'tests/en-textarea.test.ts', {device: 'ios'}),
+      ]),
+      device: fakeSimulator(),
+      iosBackend: backend,
+    })
+    expect({
+      cap: result.phases.find((line) => line.startsWith('tests start,')),
+      coversTheTest: iosTestFileSeconds(1) >= IOS_TEST_TIMEOUT_SECONDS,
+    }).toEqual({
+      cap: `tests start, android/tests/en-textarea.test.ts under ${iosTestFileSeconds(1)} seconds`,
+      coversTheTest: true,
+    })
+  })
+})
+
+/** A device as the iOS backend gives it: one this run booted, which names its simulator to the later stages. */
+function fakeSimulator() {
+  return fakeDevice({
+    env: {THUMBJAR_IOS_UDID: 'SIM-1', THUMBJAR_IOS_VERSION: '26.2'},
+    name: {
+      booted: 'device: SIM-1 booted in 60s',
+      closed: 'device: closed the simulator SIM-1',
+    },
+  })
+}
+
+/**
+ * The iOS backend's own stages, recorded instead of run: the real ones are in src/run/ios, and this shows what the
+ * run asks of them and what it does with their answers.
+ */
+function fakeIosBackend(
+  options: {
+    prepareFailure?: string
+    /** The device check's verdict, which it writes to `timing.txt` as the real one does. */
+    check?: 'device' | 'lost'
+    /** The diagnostics find a failed test stage in which no test opened a session. */
+    noSession?: boolean
+  } = {},
+) {
+  const stages: string[] = []
+  return {
+    stages,
+    backend: {
+      choose: (settings: Parameters<Backend['choose']>[0]) => {
+        stages.push(`choose ${settings.keyboard}`)
+        return Promise.resolve(undefined)
+      },
+      prepare: async (context: StageContext) => {
+        stages.push(`prepare ${context.keyboard} ${context.pageUrl}`)
+        if (options.prepareFailure === undefined) {
+          return {status: 0}
+        }
+        await context.log(options.prepareFailure)
+        return {
+          status: 1,
+          failure: options.prepareFailure,
+          timing: [options.prepareFailure],
+        }
+      },
+      check: (context: StageContext) => {
+        stages.push('check')
+        const verdict = options.check ?? 'device'
+        context.timing(`CHECKED ${verdict} at 1700000000`)
+        return Promise.resolve({text: verdict, ok: verdict === 'device'})
+      },
+      diagnostics: (
+        context: StageContext,
+        _signal: AbortSignal,
+        tests: number,
+      ) => {
+        stages.push(`diagnostics tests=${tests}`)
+        if (tests !== 0 && options.noSession) {
+          context.timing('PREP NO_SESSION')
+        }
+        return Promise.resolve()
+      },
+      retryAfter: iosRetryAfter,
+    },
+  }
+}
+
 describe('thumbjar run on a fresh emulator after the one it booted failed as infrastructure', () => {
   const PREPARE_JA =
     'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
@@ -3460,6 +3698,10 @@ function fakeDevice(
     log?: string
     /** Milliseconds the close takes, as a slow emulator shutdown does. */
     closeMs?: number
+    /** What the started device gives every later stage, `ANDROID_SERIAL` unless given. */
+    env?: Record<string, string>
+    /** What the device calls itself in the lines it logs, the thumbjar emulator unless given. */
+    name?: {booted: string; closed: string}
   } = {},
 ): FakeDevice {
   const events: string[] = []
@@ -3506,9 +3748,9 @@ function fakeDevice(
           )
           note('device: waiting for emulator-5556 to finish booting')
         }
-        note('device: emulator-5556 booted in 20s')
+        note(options.name?.booted ?? 'device: emulator-5556 booted in 20s')
         return Promise.resolve({
-          env: {ANDROID_SERIAL: 'emulator-5556'},
+          env: options.env ?? {ANDROID_SERIAL: 'emulator-5556'},
           booted: 1700000000,
         })
       },
@@ -3532,7 +3774,8 @@ function fakeDevice(
         return {
           closed,
           line: closed
-            ? 'device: closed the thumbjar emulator emulator-5556 (pid 42)'
+            ? (options.name?.closed ??
+              'device: closed the thumbjar emulator emulator-5556 (pid 42)')
             : 'DEVICE NOT CLOSED: the thumbjar emulator emulator-5556 (pid 42) is still running',
         }
       },
@@ -3552,11 +3795,18 @@ async function controlledRun(
     throughSymlink?: boolean
     /** The device the run chooses, as `thumbjar run` would with `boot`, instead of adb's default device. */
     device?: FakeDevice
+    /** The iOS backend's own stages, for a run whose project is an iOS one. */
+    iosBackend?: ReturnType<typeof fakeIosBackend>
     /**
      * The device a second choice gets, the fresh emulator of a retry, with its prep's status and failure. Without it a
      * second choice fails the test.
      */
-    retry?: {device: FakeDevice; prep: number; prepFailure?: string}
+    retry?: {
+      device: FakeDevice
+      prep: number
+      prepFailure?: string
+      iosBackend?: ReturnType<typeof fakeIosBackend>
+    }
     /** The lines an earlier run left in `timing.txt`, as a working tree that is not a fresh checkout has them. */
     earlierTiming?: string[]
     /** Run as if stdout were a terminal, so the run prints its short account instead of every line. */
@@ -3911,7 +4161,12 @@ async function controlledRun(
             join(directory, 'node_modules/vitest/node.mjs'),
           ])
           calls.push(
-            `run/tests ${args.slice(2).join(' ').replaceAll(`${directory}/`, '')}`,
+            `run/tests ${args.slice(2).join(' ').replaceAll(`${directory}/`, '')}${
+              // What the started device told the test stage, for a device that names itself in the environment.
+              settings.env?.THUMBJAR_IOS_UDID === undefined
+                ? ''
+                : ` THUMBJAR_IOS_UDID=${settings.env.THUMBJAR_IOS_UDID} THUMBJAR_IOS_VERSION=${settings.env.THUMBJAR_IOS_VERSION}`
+            }`,
           )
           if (options.testsOutput?.stdout !== undefined) {
             settings.stdout?.(Buffer.from(options.testsOutput.stdout))
@@ -3966,6 +4221,36 @@ async function controlledRun(
         return {status, stdout, stderr: ''}
       },
     )
+    /** The device the run is given, whichever backend asked for it, and what a held choice does instead. */
+    const chosen = (settings: {boot: boolean; signal: AbortSignal}) => {
+      expect(settings.boot).toEqual(true)
+      choices += 1
+      if (choices > 1) {
+        if (options.retry === undefined) {
+          throw new Error('the run chose a device a second time')
+        }
+        return Promise.resolve(options.retry.device.device)
+      }
+      if (interruption?.stopAt !== 'device choice') {
+        return Promise.resolve(options.device!.device)
+      }
+      // Holds the choice open, so the stop arrives before the config read names the Vitest root.
+      return new Promise<never>((_resolve, reject) => {
+        const abort = () => {
+          heldStageAborted = true
+          holdingStage = false
+          reject(settings.signal.reason)
+        }
+        settings.signal.addEventListener('abort', abort, {
+          once: true,
+        })
+        removeHeldAbort = () =>
+          settings.signal.removeEventListener('abort', abort)
+        holdingStage = true
+        reached.resolve()
+      })
+    }
+
     running = run(
       {
         file: options.throughSymlink
@@ -3988,40 +4273,39 @@ async function controlledRun(
           : {
               boot: true,
               backends: {
-                android: {
-                  choose: (settings) => {
-                    expect(settings.boot).toEqual(true)
-                    choices += 1
-                    if (choices > 1) {
-                      if (options.retry === undefined) {
-                        throw new Error('the run chose a device a second time')
-                      }
-                      return Promise.resolve(options.retry.device.device)
-                    }
-                    if (interruption?.stopAt !== 'device choice') {
-                      return Promise.resolve(options.device!.device)
-                    }
-                    // Holds the choice open, so the stop arrives before the config read names the Vitest root.
-                    return new Promise<never>((_resolve, reject) => {
-                      const abort = () => {
-                        heldStageAborted = true
-                        holdingStage = false
-                        reject(settings.signal.reason)
-                      }
-                      settings.signal.addEventListener('abort', abort, {
-                        once: true,
-                      })
-                      removeHeldAbort = () =>
-                        settings.signal.removeEventListener('abort', abort)
-                      holdingStage = true
-                      reached.resolve()
-                    })
-                  },
-                },
+                ...(options.iosBackend === undefined
+                  ? {}
+                  : {
+                      ios: {
+                        ...options.iosBackend.backend,
+                        // The device the stages run on is the test's fake; the backend's own choice is only recorded.
+                        choose: async (settings) => {
+                          await options.iosBackend!.backend.choose(settings)
+                          return chosen(settings)
+                        },
+                        prepare: (context) =>
+                          (choices > 1 && options.retry?.iosBackend
+                            ? options.retry.iosBackend
+                            : options.iosBackend!
+                          ).backend.prepare(context),
+                        check: (context) =>
+                          (choices > 1 && options.retry?.iosBackend
+                            ? options.retry.iosBackend
+                            : options.iosBackend!
+                          ).backend.check(context),
+                        diagnostics: (context, signal, tests) =>
+                          (choices > 1 && options.retry?.iosBackend
+                            ? options.retry.iosBackend
+                            : options.iosBackend!
+                          ).backend.diagnostics(context, signal, tests),
+                      },
+                    }),
+                android: {choose: chosen},
               },
             }),
       },
     )
+
     if (interruption !== undefined) {
       await Promise.race([
         reached.promise,

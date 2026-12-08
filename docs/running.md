@@ -1,6 +1,6 @@
 # Running tests
 
-The `thumbjar` command prepares an emulator and runs device tests on it. `thumbjar run` uses the device `ANDROID_SERIAL` names, else a running `thumbjar` AVD, else boots that AVD, see [the device](#the-device). In CI, run `thumbjar setup android --with-kvm` and `thumbjar run` as plain steps, see [ci.md](ci.md#the-steps).
+The `thumbjar` command prepares a device and runs device tests on it: the Android emulator, or the iOS Simulator for a project with `device: 'ios'`. `thumbjar run` picks or boots the device the project's platform calls for, see [the device](#the-device). In CI, run `thumbjar setup android --with-kvm` and `thumbjar run` as plain steps, see [ci.md](ci.md#the-steps); there is no iOS workflow.
 
 `thumbjar setup <android|ios>` (see [host.md](host.md#thumbjar-setup-android) and [ios.md](ios.md#thumbjar-setup-ios)), `thumbjar run` and `thumbjar serve` are the commands for you. `thumbjar run` calls the others internally, and they may change in any release.
 
@@ -17,23 +17,25 @@ Finds the device project that includes the file, serves its page, prepares the d
 
 - `<file>` is the test file to run, relative to the working directory.
 - `--config` is the Vitest config file. It defaults to `vitest.config.ts`.
-- `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL, forwards that port on the device to your machine with `adb reverse`, so Chrome on the device reaches the page at `localhost`, and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
+- `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL, on Android forwards that port on the device to your machine with `adb reverse`, so Chrome on the device reaches the page at `localhost`, and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
 
-`run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set). It takes the projects made with `jarProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. In that project it collects the file's tests, importing the file as `vitest run` does but without running global setup, hooks or tests, and closes Vitest again. Collecting runs the project's setup files, the file's top-level code and the modules it imports before `run` prepares the device or serves the page, so put work that needs the device or the page in hooks such as `beforeAll`. The test stage gets 661 seconds for each test it collected. It fails before it boots or prepares the device when no project matches, when more than one does, when the match is an iOS project, when the project's page does not exist, when Vitest cannot import the file or collects no test from it, or when all of this takes more than 60 seconds.
+`run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set). It takes the projects made with `jarProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. In that project it collects the file's tests, importing the file as `vitest run` does but without running global setup, hooks or tests, and closes Vitest again. Collecting runs the project's setup files, the file's top-level code and the modules it imports before `run` prepares the device or serves the page, so put work that needs the device or the page in hooks such as `beforeAll`. The test stage gets 661 seconds for each test it collected on Android, and 1500 on iOS, each platform's own test timeout. It fails before it boots or prepares the device when no project matches, when more than one does, when the project's page does not exist, when Vitest cannot import the file or collects no test from it, or when all of this takes more than 60 seconds.
 
-The whole `run`, the retry included, stops after 195 minutes. It then stops the stage it is in, logs `RUN TIMED OUT`, closes the emulator it booted and exits with `1`.
+The whole `run`, the retry included, stops after 195 minutes. It then stops the stage it is in, logs `RUN TIMED OUT`, closes the device it booted and exits with `1`.
 
 The project's `page` is resolved against the Vitest root, the config's `root` or the working directory, even for a project with a `root` of its own. `run` serves the page's directory and opens the page by its file name. Everything `run` and the tests write goes to `out/` under the same root, which `run` empties before it writes anything, so `out/` holds that run's files only. An `out/` that is a symlink it leaves as it is, naming that in a phase line, rather than delete through the link.
 
 `run` uses the Vitest installed in the working directory's package and runs exactly the file you give, in that project, as `vitest run --config <config> --project <project>` would.
 
-If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the emulator and could not close it. After a retry, see [the retry](#the-retry), it exits with the retry's status.
+If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the device and could not close it. After a retry, see [the retry](#the-retry), it exits with the retry's status.
 
 ### What you see
 
 In a terminal, `run` prints a line for each stage you wait on, the device it chose, the preparation and the test file, and then Vitest's own report. Preparation's output goes to `prepare.log` in `out/` instead of the terminal, and the `PHASE` lines go to `phases.log`. Only the `PHASE` lines that say a stage went as it should are kept back: every other one is printed, so no failure is lost. A failed preparation prints its reason and then everything it had written to `prepare.log`, and a run that fails ends by naming the `out/` directory holding the rest. Off a terminal, in CI and through a pipe, `run` prints every line, preparation's output included.
 
 ### The device
+
+#### Android
 
 `run` picks the device in this order:
 
@@ -47,19 +49,39 @@ In a terminal, `run` prints a line for each stage you wait on, the device it cho
 
 `BOOTED` in `timing.txt` and the 360-second wait for the Japanese dictionary count from when the emulator `run` booted came online, or from the start of the run on a device that was already running.
 
+#### iOS
+
+`run` picks the simulator `THUMBJAR_IOS_UDID` names, booted or not, else one named `thumbjar`, from `xcrun simctl list devices -j`. With several of that name it takes the newest runtime's and says so. Without either it fails before any device work, naming `thumbjar setup ios`.
+
+A booted simulator whose preferences already hold the project's keyboards is used as it is. Any other is shut down, given the keyboards and booted: the preferences daemon writes its own copy over the plists at shutdown, so a write made while the simulator runs would be undone. It waits up to 900 seconds for `simctl boot` and `simctl bootstatus -b`.
+
+`run` then turns the hardware keyboard off for that simulator, opens the Simulator.app of the Xcode `xcode-select -p` names on it, and leaves an Appium listening on port 4723: the one already answering there, else the one `thumbjar setup ios` installed under `~/.thumbjar/appium`, started with its log in `out/appium.log`. It installs nothing: with neither a server nor an install it says so and fails.
+
+It shuts down only a simulator it booted itself, and stops only an Appium it started. A simulator it found booted with the project's keyboards and an Appium that was already answering are left running.
+
 ### The retry
 
-When `run` booted the emulator itself and closed it, and the run failed in one of these ways, `run` runs once more on a freshly booted emulator.
+When `run` booted the device itself and closed it, and the run failed as infrastructure, `run` runs once more on a freshly booted device. It decides from `timing.txt`, logs a line saying why, appends `RETRY` to `timing.txt` and boots again.
 
-- The emulator never finished booting.
-- adb lost the device after boot.
-- Gboard keyboard setup failed, or its Japanese dictionary never loaded, on a device that was still reachable.
+On Android:
 
-It decides from `timing.txt`, logs a `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `GBOARD_SETUP_RETRY` or `DICTIONARY_RETRY` line saying why, appends `RETRY` to `timing.txt` and boots again. `out/` is not emptied for the retry: `timing.txt`, `phases.log` and `emulator.log` stay and hold both runs, the retry's after the first's, and every other file and directory the first run wrote moves to `out/attempt-1/` first, so the retry's `http.log`, `prepare.log`, `boot-logcat.txt`, `logcat.txt`, final captures, verdict and driver files overwrite none of the first run's. A file that cannot be moved stays in `out/`, and `phases.log` names it.
+- The emulator never finished booting (`BOOT_RETRY`).
+- adb lost the device after boot (`DEVICE_LOST_RETRY`).
+- Gboard keyboard setup failed, or its Japanese dictionary never loaded, on a device that was still reachable (`GBOARD_SETUP_RETRY`, `DICTIONARY_RETRY`).
 
-`run` never retries a test failure on a reachable device, a run on a device it did not boot, from `ANDROID_SERIAL` or an emulator that was already running, a run it could not close the emulator of, or a run you stopped, and never retries a retry. This is the same in CI and on your machine.
+On iOS:
+
+- The simulator never booted (`BOOT_RETRY`).
+- simctl no longer listed it as booted (`DEVICE_LOST_RETRY`).
+- No Safari session opened for any test on a simulator that was still reachable (`NO_SESSION_RETRY`), which is a WebDriverAgent or Safari attach that failed before any step ran.
+
+`out/` is not emptied for the retry: `timing.txt`, `phases.log` and `emulator.log` stay and hold both runs, the retry's after the first's, and every other file and directory the first run wrote moves to `out/attempt-1/` first, so the retry's `http.log`, `prepare.log`, `appium.log`, `boot-logcat.txt`, `logcat.txt`, final captures, verdict and driver files overwrite none of the first run's. A file that cannot be moved stays in `out/`, and `phases.log` names it.
+
+`run` never retries a test failure on a reachable device, a run on a device it did not boot, from `ANDROID_SERIAL`, a running emulator or a simulator it found booted and ready, a run it could not close the device of, or a run you stopped, and never retries a retry. This is the same in CI and on your machine.
 
 ### Preparation
+
+#### Android
 
 Preparation first waits for the device to finish booting, until `getprop sys.boot_completed` prints `1`, and fails after 360 seconds without it. Nothing else touches the device before then. It then attempts to disable Play Store updates, waits out system error dialogs after boot, sets up Chrome and the soft keyboard and checks that the page answers.
 
@@ -70,6 +92,10 @@ For `ja-JP`, preparation also waits for this boot's dictionary load, at most 360
 When Gboard logs `Failed to load data [Status::MMAP_FAILURE(4)]` for its dictionary file, the file it downloaded is broken and Gboard fails on it on every boot. When no load follows within 20 seconds, preparation fails then, without waiting out the 360 seconds. Clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin` and run again, so preparation adds the Japanese layout again and Gboard downloads the dictionary afresh.
 
 For `en-US` with the default layout, it types `hello` and Space into the page so Chrome and Gboard are past their first use. The page URL gets `thumbjar=english-warmup` added, so your page can tell. A page that saves its input will save `Hello`. It tries up to three times and fails if no attempt gives `Hello`, ignoring case. Each attempt is a line in `en-warmup.jsonl` and, on GitHub Actions, in the step summary.
+
+#### iOS
+
+The keyboards go in before the boot, see [the device](#the-device), so preparation after it only writes `sim.txt`, turns the hardware keyboard off, opens the Simulator.app and leaves an Appium listening. The tests themselves drive Safari through that server.
 
 ## thumbjar serve
 
@@ -83,7 +109,7 @@ Serves a directory over HTTP and logs one line per request. `--port` defaults to
 
 Each `jar(context).run()` writes to a directory of its own under `{project root}/out`: `<project>/<test name>/<n>/`, where `<project>` is the Vitest project's name, `<test name>` is the test name in lowercase with dashes, and `<n>` counts the runs from 1. A leading `Scenario: ` is dropped. The files in it start with the test name, such as `ja-JP/kyou-converts-to/1/kyou-converts-to.json`, so two projects, two tests of the same name, or two runs in one test never write to the same file. Retry artifacts add `-retry`.
 
-Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run`, as the iOS tests use, keeps the directories an earlier run left and numbers its own calls after them. `verdict.json` lists the files of this run.
+Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run` keeps the directories an earlier run left and numbers its own calls after them. `verdict.json` lists the files of this run.
 
 - `<test name>.json` holds the options, step records and result.
 - `<test name>-keyboard.xml` and a screenshot capture the keyboard after loading.
@@ -91,15 +117,24 @@ Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run
 
 - `verdict.json` is the run's verdict, one file for every test file. See [below](#verdictjson).
 
-`thumbjar run` also writes these to `out/` under the Vitest root.
+`thumbjar run` also writes these to `out/` under the Vitest root, on both platforms.
 
 - `timing.txt` and `phases.log` time each stage.
 - `http.log` logs the page server's requests.
 - `vitest.log` holds the test output.
-- `logcat.txt` holds the device log from the start of the test stage.
-- `logcat-crash.txt`, `chrome-exit-info.txt` and `final.png` are collected after the test stage.
+- `final.png` is a screenshot taken after the test stage.
 - `prepare.log` holds preparation's own output, written only in a terminal, where it does not go to the screen.
+
+On Android it adds these.
+
+- `logcat.txt` holds the device log from the start of the test stage, and `logcat-crash.txt` and `chrome-exit-info.txt` are collected after it.
 - `diagnose.txt` is written by preparation. Japanese preparation adds `ja-setup.log` and `ja-dictionary.log`. The default US English warm-up adds `en-warmup.log` and `en-warmup.jsonl`. Other Gboard setup, including US English with an explicit layout, writes `gboard-setup.log`.
+- `emulator.log` holds the emulator's own output, for an emulator `run` booted.
+
+On iOS it adds these.
+
+- `sim.txt` names the simulator, its iOS version and the keyboards it came up with.
+- `appium.log` and `appium-stdio.log` hold the server's log, for an Appium `run` started.
 
 After failed preparation or failed tests, `run` checks the device and records the result in `timing.txt`.
 

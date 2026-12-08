@@ -2,6 +2,7 @@ import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test} from 'vitest'
+import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import {prepDeadlines} from '../prepare/prepare.ts'
 import {
   CAPTURE_SEED_SECONDS,
@@ -21,12 +22,18 @@ import {
   DICTIONARY_WAIT_KILL_SECONDS,
   DICTIONARY_WAIT_TAIL_SECONDS,
   deviceTestFileSeconds,
+  iosTestFileSeconds,
   KILL_GRACE_SECONDS,
   PREP_KILL_SECONDS,
   PREP_STAGES_SECONDS,
   prepWorstSeconds,
+  iosAttemptWorstSeconds,
   runAttemptWorstSeconds,
   RUN_DEADLINE_SECONDS,
+  RUN_TEST_KILL_SECONDS,
+  SIMCTL_SECONDS,
+  SIMULATOR_START_WORST_SECONDS,
+  DIAGNOSTICS_SECONDS,
   EMULATOR_BOOT_SECONDS,
   EMULATOR_SIGNAL_EXIT_SECONDS,
   EMULATOR_START_WORST_SECONDS,
@@ -39,6 +46,20 @@ describe(deviceTestFileSeconds.name, () => {
     expect([1, 2, 3, 4].map(deviceTestFileSeconds)).toEqual([
       761, 1422, 2083, 2744,
     ])
+  })
+})
+
+describe(iosTestFileSeconds.name, () => {
+  test("gives each test the iOS timeout on top of the global setup and Vitest's start and exit, and asks adb for nothing", () => {
+    expect([1, 2, 3, 4].map(iosTestFileSeconds)).toEqual([
+      1570, 3070, 4570, 6070,
+    ])
+  })
+
+  test('covers the timeout one iOS test may take, which a cap below it would cut off', () => {
+    expect(
+      iosTestFileSeconds(1) - IOS_TEST_TIMEOUT_SECONDS,
+    ).toBeGreaterThanOrEqual(0)
   })
 })
 
@@ -156,6 +177,38 @@ describe(runAttemptWorstSeconds.name, () => {
   })
 })
 
+describe(iosAttemptWorstSeconds.name, () => {
+  test('adds the simulator it gets ready and closes, the config read, the test file, the device check and the screenshot, each with its time to stop', () => {
+    expect({
+      one: iosAttemptWorstSeconds(1),
+      five: iosAttemptWorstSeconds(5),
+      parts: {
+        simulator: SIMULATOR_START_WORST_SECONDS,
+        configRead: PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS,
+        tests: iosTestFileSeconds(1) + RUN_TEST_KILL_SECONDS,
+        check: SIMCTL_SECONDS + COMMAND_KILL_SECONDS,
+        screenshot: DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS,
+      },
+    }).toEqual({
+      one: 7701,
+      five: 13701,
+      parts: {
+        simulator: 5678,
+        configRead: 65,
+        tests: 1580,
+        check: 305,
+        screenshot: 65,
+      },
+    })
+  })
+
+  test('adds one iOS test timeout per test, and nothing else that depends on the count', () => {
+    expect(iosAttemptWorstSeconds(9) - iosAttemptWorstSeconds(8)).toEqual(
+      IOS_TEST_TIMEOUT_SECONDS,
+    )
+  })
+})
+
 test("counts thumbjar run's own boot and close of the emulator, where the emulator runner's setup was", () => {
   expect(EMULATOR_START_WORST_SECONDS).toEqual(
     // `adb devices` for the choice, `emulator -list-avds` and `adb devices` for a free console port, each read with
@@ -220,6 +273,13 @@ describe('the run step timeout', () => {
       ).toBeLessThanOrEqual(RUN_DEADLINE_SECONDS)
     }
   }, 30_000)
+
+  test('leaves a worst-case iOS attempt of up to three tests inside the same deadline, where the simulator and the 1500-second tests cost more than the emulator and its 661-second ones', () => {
+    expect({
+      three: iosAttemptWorstSeconds(3) <= RUN_DEADLINE_SECONDS,
+      four: iosAttemptWorstSeconds(4) <= RUN_DEADLINE_SECONDS,
+    }).toEqual({three: true, four: false})
+  })
 
   test('is the one fixed value in the workflow and the CI guide, and fits the job under GitHub’s 360-minute limit', () => {
     const workflow = read('.github/workflows/device.yml')

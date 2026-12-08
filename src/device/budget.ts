@@ -1,3 +1,4 @@
+import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import {composes} from '../keyboard.ts'
 // Time bounds of one `jar(context).run()` call, in seconds. Every stage of the call is cut off at
 // its bound, so the call ends within `RUN_ON_DEVICE_WORST_SECONDS` however
@@ -112,6 +113,21 @@ export function deviceTestFileSeconds(testCount: number): number {
     GLOBAL_SETUP_ADB_SECONDS +
     JOIN_GRACE_SECONDS +
     GLOBAL_SETUP_PAGE_SECONDS +
+    VITEST_STARTUP_SECONDS
+  )
+}
+
+/**
+ * The longest a run of one iOS test file of `testCount` tests takes, the timeout to run it under. It is
+ * {@link deviceTestFileSeconds} over the iOS test timeout, and over the iOS global setup, which asks Appium for
+ * `/status` and then the page, and no `adb` for a device.
+ *
+ * @internal
+ */
+export function iosTestFileSeconds(testCount: number): number {
+  return (
+    testCount * IOS_TEST_TIMEOUT_SECONDS +
+    2 * GLOBAL_SETUP_PAGE_SECONDS +
     VITEST_STARTUP_SECONDS
   )
 }
@@ -296,3 +312,59 @@ export function runAttemptWorstSeconds(
  * @internal
  */
 export const RUN_DEADLINE_SECONDS = 195 * 60
+
+/**
+ * How long `thumbjar run` waits for the simulator it boots to come up and for `simctl bootstatus -b` to report it
+ * finished booting, each of the two boots the keyboard seeding needs. The first boot on a hosted macOS runner has
+ * taken up to 330 seconds, and the second 52 to 89.
+ *
+ * @internal
+ */
+export const SIMULATOR_BOOT_SECONDS = 900
+
+/** Each `simctl` call that is not a boot: the device list, the shutdown, the screenshot and `defaults`. */
+export const SIMCTL_SECONDS = 300
+
+/** How long `thumbjar run` waits for the Simulator.app it opened to appear in the process list, polling each second. */
+export const SIMULATOR_APP_SECONDS = 60
+export const SIMULATOR_APP_POLL_SECONDS = 1
+
+/** How long Appium gets to answer `/status` after `thumbjar run` started it, polling every `APPIUM_POLL_SECONDS`. */
+export const APPIUM_START_SECONDS = 120
+export const APPIUM_POLL_SECONDS = 2
+
+/** One request to Appium's `/status`, the check for a server that is already there and each poll after a start. */
+export const APPIUM_STATUS_SECONDS = 5
+
+/**
+ * The longest `thumbjar run` takes to get a simulator ready and close it when none is booted: the device list, the
+ * read of its keyboards, the shutdown, the plist writes, both boots with their `bootstatus`, the Simulator.app wait,
+ * the Appium start and the shutdown at the end, each with its time to stop and kill grace.
+ *
+ * @internal
+ */
+export const SIMULATOR_START_WORST_SECONDS =
+  12 * (SIMCTL_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+  2 * (SIMULATOR_BOOT_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+  SIMULATOR_APP_SECONDS +
+  APPIUM_START_SECONDS
+
+/**
+ * The longest one attempt of `thumbjar run` on the simulator takes for a file of `testCount` tests when every stage
+ * hangs to its bound: getting the simulator ready and closing it, the config read with the collection of the tests,
+ * the test file with its kill-after, the device check and the screenshot after it, each with the time it gets to
+ * stop, plus one kill grace for each of the four `execute` calls the simulator's own stages do not already count.
+ *
+ * @internal
+ */
+export function iosAttemptWorstSeconds(testCount: number): number {
+  return (
+    SIMULATOR_START_WORST_SECONDS +
+    4 * KILL_GRACE_SECONDS +
+    (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +
+    iosTestFileSeconds(testCount) +
+    RUN_TEST_KILL_SECONDS +
+    (SIMCTL_SECONDS + COMMAND_KILL_SECONDS) +
+    (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS)
+  )
+}

@@ -32,13 +32,7 @@ Runs on macOS and fails on any other host. It checks for a full Xcode (not the C
 
 A simulator named `thumbjar` that cannot boot or is not an iPhone stops setup with the `xcrun simctl delete` that removes it; setup deletes none itself.
 
-Boot the simulator and start Appium yourself, then run the file. `thumbjar run` is Android only, see [the thumbjar README](https://github.com/portabletext/thumbjar#run-on-ios).
-
-```sh
-xcrun simctl boot thumbjar
-APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
-npx vitest run --project ios-ja-JP
-```
+Then `npx thumbjar run <file>` runs a file in an iOS project: it enables the keyboard, boots the simulator, starts that Appium and runs the file.
 
 ## thumbjar run
 
@@ -51,23 +45,29 @@ npx thumbjar run tests/ja-JP.test.ts --config vitest.android.config.ts --port 90
 - `--config`: the Vitest config, default `vitest.config.ts`.
 - `--port`: the page server's port, default `8765`.
 
-Build the page first. `run` loads the config, picks the one Android device project that includes the file, serves the directory of its `page`, empties `out/` under the Vitest root, chooses or boots a device, prepares Chrome and Gboard for the keyboard, runs the file through Vitest and collects diagnostics into `out/`. It fails before it boots or prepares the device when no project or more than one includes the file, the match is iOS, the page file doesn't exist, or Vitest collects no test from the file. Collecting imports the file and runs its setup files and top-level code first, so keep work that needs the device or the page in hooks.
+Build the page first. `run` loads the config, picks the one device project that includes the file, serves the directory of its `page`, empties `out/` under the Vitest root, chooses or boots a device, prepares the browser and keyboard (Chrome and Gboard on Android, Safari and the simulator's keyboards on iOS), runs the file through Vitest and collects diagnostics into `out/`. It fails before it boots or prepares the device when no project or more than one includes the file, the page file doesn't exist, or Vitest collects no test from the file. Collecting imports the file and runs its setup files and top-level code first, so keep work that needs the device or the page in hooks.
 
-Exit status: `1` when preparation failed or the run hit its own 195-minute limit; otherwise the test stage's status (or `1` when it booted the emulator and could not close it). After a retry it is the retry's status. The exit status alone is not a verdict; read `out/verdict.json`, see [results.md](results.md).
+Exit status: `1` when preparation failed or the run hit its own 195-minute limit; otherwise the test stage's status (or `1` when it booted the device and could not close it). After a retry it is the retry's status. The exit status alone is not a verdict; read `out/verdict.json`, see [results.md](results.md).
 
-Runs take minutes: booting, preparation (up to about 15 minutes) and up to 661 seconds per test. Run it in the background or with a long timeout rather than killing it early.
+Runs take minutes: booting, preparation (up to about 15 minutes) and up to 661 seconds per test on Android, 1500 on iOS. Run it in the background or with a long timeout rather than killing it early.
 
 ### Device selection
+
+On Android:
 
 1. `ANDROID_SERIAL`, when set. `adb devices` must list it as `device`.
 2. A running emulator of the `thumbjar` AVD.
 3. Otherwise `run` boots the `thumbjar` AVD, headless on Linux without `DISPLAY`, and closes it when the run ends.
 
-`run` ignores every other device and never closes one it did not boot.
+On iOS: the simulator `THUMBJAR_IOS_UDID` names, booted or not, else one named `thumbjar`. A booted one whose keyboards are already the project's is used as it is; any other is shut down, given them and booted.
+
+`run` ignores every other device and never closes one it did not boot. On iOS it also stops the Appium it started, and leaves one that was already answering on port 4723.
 
 ### The retry
 
-Only when `run` booted the emulator itself, and the run failed because the emulator never finished booting, adb lost the device after boot, or Gboard setup or its Japanese dictionary load failed on a reachable device, `run` runs once more on a fresh emulator. It logs `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `GBOARD_SETUP_RETRY` or `DICTIONARY_RETRY`, appends `RETRY` to `timing.txt`, and moves the first run's files to `out/attempt-1/` (except `timing.txt`, `phases.log` and `emulator.log`, which hold both runs).
+Only when `run` booted the device itself, and the run failed as infrastructure, `run` runs once more on a fresh one. It appends `RETRY` to `timing.txt` and moves the first run's files to `out/attempt-1/` (except `timing.txt`, `phases.log` and `emulator.log`, which hold both runs).
+
+On Android that is the emulator never finishing its boot (`BOOT_RETRY`), adb losing the device after boot (`DEVICE_LOST_RETRY`), or Gboard setup or its Japanese dictionary load failing on a reachable device (`GBOARD_SETUP_RETRY`, `DICTIONARY_RETRY`). On iOS it is the simulator never booting (`BOOT_RETRY`), simctl losing it after boot (`DEVICE_LOST_RETRY`), or no Safari session opening for any test on a reachable simulator (`NO_SESSION_RETRY`).
 
 A test failure on a reachable device is never retried, nor a run on a device `run` didn't boot, nor a retry. Don't rerun a failed test yourself to get a pass; report the failure.
 
@@ -81,4 +81,8 @@ Serves a directory over HTTP, one log line per request. Use it only when you run
 
 ## iOS
 
-`thumbjar run` does not run iOS projects. They run under plain `vitest run` against the iOS Simulator and an Appium server on port 4723. See `docs/ios.md` at the installed version's tag.
+```sh
+npx thumbjar run tests/ios/ja-JP.test.ts
+```
+
+Runs a file in an iOS project, the same command and stages as on Android. It needs `thumbjar setup ios` first. See `docs/ios.md` at the installed version's tag.
