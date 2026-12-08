@@ -13,7 +13,7 @@ import {
   type StepTaps,
 } from '../gboard/typing.ts'
 import {composes} from '../keyboard.ts'
-import {stepShapeReason, stepType} from '../step-shape.ts'
+import {cannotDriveNote} from '../step-shape.ts'
 import type {
   Json,
   PageEvent,
@@ -541,15 +541,7 @@ export async function runOnSimulator(
 export function simulatorUnsupportedNote(
   options: ResolvedRunOptions,
 ): string | undefined {
-  // `Array.from` visits an empty slot as `undefined`, as on Android, so it is named and never reaches the device.
-  const unsupported = Array.from(options.steps, (step, index) => {
-    // The shape check Android uses, first, so a step in a removed or malformed shape is rejected before
-    // any tap on both platforms, and a backspace `times` skips on both or on neither.
-    const shape = stepShapeReason(step)
-    if (shape !== undefined) {
-      const type = stepType(step)
-      return `step ${index + 1}${type === undefined ? '' : ` (${type})`}: ${shape}`
-    }
+  return cannotDriveNote('The iOS keyboard', options.steps, (step) => {
     if (
       step.type === 'page' ||
       step.type === 'enter' ||
@@ -557,21 +549,16 @@ export function simulatorUnsupportedNote(
     ) {
       return undefined
     }
-    const reason =
-      step.type === 'type'
-        ? 'iOS simulator does not support type steps'
-        : !/^[a-z]*$/.test(step.letters)
-          ? 'iOS simulator supports lowercase a-z letter keys only'
-          : step.commit === 'none'
-            ? 'iOS simulator does not support uncommitted composition'
-            : composes(options.keyboard) && step.letters === ''
-              ? 'iOS simulator: Japanese words need letters'
-              : !composes(options.keyboard) && typeof step.commit === 'object'
-                ? 'iOS backend does not pick English candidates'
-                : undefined
-    return reason === undefined
-      ? undefined
-      : `step ${index + 1} (${step.type}): ${reason}`
-  }).filter((entry) => entry !== undefined)
-  return unsupported.length > 0 ? unsupported.join('; ') : undefined
+    return step.type === 'type'
+      ? 'iOS simulator does not support type steps'
+      : !/^[a-z]*$/.test(step.letters)
+        ? 'iOS simulator supports lowercase a-z letter keys only'
+        : step.commit === 'none'
+          ? 'iOS simulator does not support uncommitted composition'
+          : composes(options.keyboard) && step.letters === ''
+            ? 'iOS simulator: Japanese words need letters'
+            : !composes(options.keyboard) && typeof step.commit === 'object'
+              ? 'iOS backend does not pick English candidates'
+              : undefined
+  })
 }

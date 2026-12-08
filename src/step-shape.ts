@@ -33,7 +33,7 @@ export function stepShapeReason(step: Step): string | undefined {
 }
 
 /** The type of `step` when it has a known one. */
-export function stepType(step: Step): Step['type'] | undefined {
+function stepType(step: Step): Step['type'] | undefined {
   if (typeof step !== 'object' || step === null) {
     return undefined
   }
@@ -71,4 +71,29 @@ function composeShapeReason(
     return `unknown commit ${pyRepr(commit)}`
   }
   return undefined
+}
+
+/**
+ * The note that skips a case `keyboard` cannot drive, naming each step it cannot drive by its position, its
+ * type when it has a known one, and why, or `undefined` when it can drive every step. Every step passes the
+ * shape check before `reason` sees it, so Android and iOS reject a malformed step with the same words.
+ */
+export function cannotDriveNote(
+  keyboard: 'Gboard' | 'The iOS keyboard',
+  steps: Step[],
+  reason: (step: Step) => string | undefined,
+): string | undefined {
+  // `Array.from` visits an empty slot as `undefined`, where `map` and `every` skip it and would let it
+  // reach the device.
+  const unsupported = Array.from(steps, (step, index) => {
+    const why = stepShapeReason(step) ?? reason(step)
+    if (why === undefined) {
+      return undefined
+    }
+    const type = stepType(step)
+    return `step ${index + 1}${type === undefined ? '' : ` (${type})`}: ${why}`
+  }).filter((entry) => entry !== undefined)
+  return unsupported.length === 0
+    ? undefined
+    : `${keyboard} cannot drive ${unsupported.join('; ')}`
 }
