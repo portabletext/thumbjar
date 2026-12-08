@@ -16,6 +16,8 @@ import {deviceTestFileSeconds} from '../device/budget.ts'
  */
 type Found = {
   project: string
+  /** The platform the project types on, which decides the backend `thumbjar run` drives it with. */
+  device: 'android' | 'ios'
   keyboard: string
   layout?: string
   page: string
@@ -145,6 +147,7 @@ async function find(config: string, file: string): Promise<Found> {
     const tests = await countTests(vitest, match.project, match.testFile)
     return {
       project: match.name,
+      device: match.device,
       keyboard: match.keyboard,
       page,
       file,

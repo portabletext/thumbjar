@@ -1,4 +1,3 @@
-import {spawn, type ChildProcess} from 'node:child_process'
 import {
   appendFileSync,
   existsSync,
@@ -11,52 +10,67 @@ import {
   writeFileSync,
 } from 'node:fs'
 import {createRequire} from 'node:module'
-import {dirname, isAbsolute, join, relative, resolve} from 'node:path'
-import {stripVTControlCharacters, styleText} from 'node:util'
+import {dirname, join, resolve} from 'node:path'
+import {stripVTControlCharacters} from 'node:util'
 import {
-  COMMAND_READ_SECONDS,
   COMMAND_KILL_SECONDS,
   PAGE_URL_READ_SECONDS,
   RUN_TEST_KILL_SECONDS,
-  PREP_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
   RUN_SERVER_KILL_SECONDS,
   RUN_DEADLINE_SECONDS,
-  KILL_GRACE_SECONDS,
 } from '../device/budget.ts'
 import {pageUrl as projectPageUrl} from '../device/page-url.ts'
 import {
   Deadline,
   entry,
   execute as executeChild,
-  killGroup,
   termination,
   within,
 } from '../process.ts'
 import {withAdb} from './adb-path.ts'
-import {chooseDevice, DeviceError, type Device} from './device.ts'
-import {retryAfter} from './retry.ts'
+import {android} from './android.ts'
+import {
+  DeviceError,
+  type Backend,
+  type Device,
+  type StageContext,
+} from './backend.ts'
+import {background, stopBackground, type Background} from './child.ts'
+import {
+  item,
+  onTerminal,
+  paint,
+  pretty,
+  QUIET,
+  shown,
+  WAITING,
+} from './terminal.ts'
+
+/** The device kinds a project can name, and the backend that drives each. */
+const BACKENDS = {android} as const
+
+type DeviceKind = keyof typeof BACKENDS
 
 /**
- * Runs `file` on the device `chooseDevice` picks. With `boot`, as `thumbjar run` passes it, that boots the `thumbjar`
- * AVD when no device is running, and the run closes it however it ends, and the run empties the out directory, when
- * it is a real one and not a symlink, before it writes anything, so it holds this run's files only. Without it, it runs
- * on adb's default device and leaves the out directory as it found it.
+ * Runs `file` on the device the project's backend picks. With `boot`, as `thumbjar run` passes it, that boots the
+ * `thumbjar` AVD or the `thumbjar` simulator when none is running, and the run closes it however it ends, and the run
+ * empties the out directory, when it is a real one and not a symlink, before it writes anything, so it holds this
+ * run's files only. Without it, it runs on adb's default device and leaves the out directory as it found it.
  *
- * When the run spawned the emulator itself and closed it, and the run failed as infrastructure by `retryAfter`, its
- * emulator never booted, adb lost it, or Gboard setup failed or its Japanese dictionary never loaded, it writes
- * `RETRY` to `timing.txt`, moves the first run's files but `timing.txt`, `phases.log` and `emulator.log` to
- * `attempt-1` in the out directory, and runs once more on a freshly booted emulator, which adds to those three. Never
- * after a test failure on a reachable device, a device it did not boot, or a stop, and never twice.
+ * When the run booted the device itself and closed it, and the run failed as infrastructure by the backend's
+ * `retryAfter`, it writes `RETRY` to `timing.txt`, moves the first run's files but `timing.txt`, `phases.log` and
+ * `emulator.log` to `attempt-1` in the out directory, and runs once more on a freshly booted device, which adds to
+ * those three. Never after a test failure on a reachable device, a device it did not boot, or a stop, and never twice.
  *
  * The whole command, the retry included, ends within `runSeconds`, `RUN_DEADLINE_SECONDS` unless given: once it passes,
- * the run stops the stage it is in as a signal would, logs `RUN TIMED OUT`, starts no retry and closes the emulator it
- * booted. A deadline that passes once the stages ended, while the run closes the emulator, is logged after the close,
+ * the run stops the stage it is in as a signal would, logs `RUN TIMED OUT`, starts no retry and closes the device it
+ * booted. A deadline that passes once the stages ended, while the run closes the device, is logged after the close,
  * once all the same. When it passes during the retry, or after a first run that failed as infrastructure but before
  * its retry, the line says the retry was cut short and why the first run failed.
  *
  * Returns the last run's test stage status, or 1 when a stage before it failed, the run was stopped or ran out of
- * time, even while it closed the emulator, or the emulator it booted could not be closed.
+ * time, even while it closed the device, or the device it booted could not be closed.
  */
 export async function run(
   options: {
@@ -64,12 +78,7 @@ export async function run(
     config: string
     port: string
   },
-  dependencies: {
-    pageUrlSeconds?: number
-    runSeconds?: number
-    boot?: boolean
-    chooseDevice?: typeof chooseDevice
-  } = {},
+  dependencies: Dependencies = {},
 ): Promise<number> {
   const stop = termination()
   const runSeconds = dependencies.runSeconds ?? RUN_DEADLINE_SECONDS
@@ -152,7 +161,7 @@ export async function run(
   }
 
   /**
-   * The line that starts the retry after `attempt`, or `undefined` when it gets none: only an emulator this run spawned
+   * The line that starts the retry after `attempt`, or `undefined` when it gets none: only a device this run booted
    * and then closed, in a run nobody stopped, that failed as infrastructure by its `timing.txt`. With `stopped`, it
    * answers the retry a run that was stopped would have had.
    */
@@ -160,17 +169,27 @@ export async function run(
     attempt: Attempt,
     stopped = false,
   ): {line: string; out: string} | undefined {
-    const {out} = attempt
+    const {out, retryAfter} = attempt
     if (
       (stop.signal.aborted && !stopped) ||
       attempt.closed?.closed !== true ||
-      out === undefined
+      out === undefined ||
+      retryAfter === undefined
     ) {
       return undefined
     }
     const decision = retryAfter(read(join(out, 'timing.txt')).toString())
     return decision.retry ? {line: decision.line, out} : undefined
   }
+}
+
+/** What a caller of `run` can replace, which only its tests do, apart from `boot`. */
+type Dependencies = {
+  pageUrlSeconds?: number
+  runSeconds?: number
+  boot?: boolean
+  /** Parts of a platform's backend to use instead of its own. */
+  backends?: {[Kind in DeviceKind]?: Partial<Backend>}
 }
 
 /** The reason `thumbjar run`'s own deadline stops it with, which its PHASE line names. */
@@ -284,9 +303,11 @@ type Attempt = {
   out: string | undefined
   /** Why the stages failed, in the words of the line that said so, when they ran to a failure. */
   failure: string | undefined
+  /** The backend's retry rule, once the config read named the platform. */
+  retryAfter: Backend['retryAfter'] | undefined
   /**
    * The deadline, when it passed after the stages ended, so no stage logged it: while they stopped what they had
-   * started, or while the attempt closed the emulator.
+   * started, or while the attempt closed the device.
    */
   lateTimeout: RunTimedOut | undefined
   /** Logs a line as the attempt's PHASE lines are logged. */
@@ -294,16 +315,12 @@ type Attempt = {
 }
 
 /**
- * Chooses a device, runs the stages on it and closes the emulator it booted, however the stages ended. `empties` is
+ * Chooses a device, runs the stages on it and closes the device it booted, however the stages ended. `empties` is
  * whether the stages empty the out directory first, which only the first attempt of a `thumbjar run` does.
  */
 async function once(
   options: {file: string; config: string; port: string},
-  dependencies: {
-    pageUrlSeconds?: number
-    boot?: boolean
-    chooseDevice?: typeof chooseDevice
-  },
+  dependencies: Dependencies,
   stop: ReturnType<typeof termination>,
   opened: {out?: string},
   empties: boolean,
@@ -349,116 +366,13 @@ async function once(
     out: current.out,
     note,
     failure: current.failure,
+    retryAfter: current.retryAfter,
     lateTimeout:
       stop.signal.reason instanceof RunTimedOut && current.timedOut !== true
         ? stop.signal.reason
         : undefined,
   }
 }
-
-/**
- * Whether the run prints the short account a person at a terminal can read, keeping the detail in `out`. Off a
- * terminal, in CI and through a pipe, every line goes to stdout as it always did.
- */
-function onTerminal(): boolean {
-  return process.stdout.isTTY === true
-}
-
-/**
- * `text` in `styles`, for stdout. `styleText` reads the stream, NO_COLOR and FORCE_COLOR, so a pipe, a dumb
- * terminal and a reader who asked for no colour all get the text alone.
- */
-function paint(styles: Parameters<typeof styleText>[0], text: string): string {
-  return styleText(styles, text, {stream: process.stdout})
-}
-
-/** A path as the reader of a terminal in the working directory knows it, `out/prepare.log`, else in full. */
-function shown(path: string): string {
-  const inside = relative(process.cwd(), path)
-  return inside === '' || inside.startsWith('..') || isAbsolute(inside)
-    ? path
-    : inside
-}
-
-const MARKS = {
-  done: {sign: '\u2713', colour: 'green'},
-  failed: {sign: '\u2717', colour: 'red'},
-  active: {sign: '\u25b8', colour: 'cyan'},
-} as const
-
-/** The column the dim detail of a stage starts in, so the durations of the stages above each other line up. */
-const DETAIL_COLUMN = 29
-
-/**
- * One line of the terminal's checklist: the mark of the stage, what it did, and its detail, a duration or a path,
- * dim after it. A failed stage says the whole of why in red; nothing of a line is left out to fit the column.
- */
-function item(
-  kind: keyof typeof MARKS,
-  label: string,
-  detail?: string,
-): string {
-  const {sign, colour} = MARKS[kind]
-  const text = kind === 'failed' ? paint([colour], label) : label
-  const line = `  ${paint([colour], sign)} ${text}`
-  if (detail === undefined) {
-    return line
-  }
-  const width = 4 + label.length
-  return `${line}${' '.repeat(Math.max(2, DETAIL_COLUMN - width))}${paint(['dim'], detail)}`
-}
-
-/** A line under a stage that tells the reader where the run is, which the stage's own mark then answers. */
-function note(message: string): string {
-  return `    ${paint(['dim'], message)}`
-}
-
-/**
- * The terminal's rendering of a PHASE line: the checklist item it is, for the lines the run knows, and the line
- * itself, indented, for any other. Every line reaches the terminal either way: this chooses how it reads, not
- * whether it is shown.
- */
-function pretty(message: string): string {
-  if (
-    /^(PREP FAILED|DEVICE NOT CLOSED|RUN TIMED OUT)/.test(message) ||
-    /^tests rc=/.test(message) ||
-    /^diagnostics after the tests rc=/.test(message) ||
-    /^device check: /.test(message)
-  ) {
-    return item('failed', message)
-  }
-  const device = /^device: ([^]*)$/.exec(message)
-  if (device === null) {
-    return `  ${message}`
-  }
-  const rest = device[1]!
-  const booted = /^([^]*) booted in (\d+s)$/.exec(rest)
-  if (booted !== null) {
-    return item('done', `${booted[1]!} booted`, booted[2]!)
-  }
-  if (/^closed /.test(rest) || / has exited$/.test(rest)) {
-    return item('done', rest)
-  }
-  const booting = /^(booting the .*?), its output in (.+)$/.exec(rest)
-  if (booting !== null) {
-    // The boot announces itself as the prep does, and the `booted` line above is the stage's own mark.
-    return item('active', booting[1]!, shown(booting[2]!))
-  }
-  // The choice as it happens: which device the run picked, and why there was more than one.
-  return note(rest)
-}
-
-/**
- * The one line a terminal is not shown that the stage does not mark quiet itself: the wait for Android to finish
- * booting, which the ▸ above it and the ✓ below it already say. It is in `phases.log` as every PHASE line is.
- */
-const WAITING = /^device: waiting for \S+ to finish booting$/
-
-/**
- * A PHASE line a terminal is not shown: one that says only that a stage the run always takes went as it should. Any
- * other line, a failure or a message added later among them, reaches the terminal without being named here.
- */
-const QUIET = {quiet: true} as const
 
 /** What `stages` tells the attempt it runs in, as it runs, and what the attempt tells it. */
 type Opened = {
@@ -467,6 +381,8 @@ type Opened = {
   out?: string
   /** Why the stages failed, as the line that said so, once they have. */
   failure?: string
+  /** The backend's retry rule, once the config read named the platform. */
+  retryAfter?: Backend['retryAfter']
   /** Why the first run failed, in the retry. */
   firstFailure?: string | undefined
   /** Set once the stages have logged that the deadline stopped them. */
@@ -475,10 +391,7 @@ type Opened = {
 
 async function stages(
   options: {file: string; config: string; port: string},
-  dependencies: {
-    pageUrlSeconds?: number
-    boot?: boolean
-    chooseDevice?: typeof chooseDevice
+  dependencies: Dependencies & {
     /** Empty the out directory before writing to it, as the first attempt of a `thumbjar run` does. */
     empties: boolean
   },
@@ -510,7 +423,7 @@ async function stages(
       phase('out is a symlink, left as it is')
     }
     opened.note = phase
-    // An emulator the run boots writes `BOOTED` once it is up.
+    // A device the run boots writes `BOOTED` once it is up.
     if (!opened.device?.boots) {
       timing(`BOOTED at ${booted}`, true)
     }
@@ -544,6 +457,7 @@ async function stages(
   const log = (message: string, options?: {quiet: true}) => {
     stop.signal.throwIfAborted()
     phase(message, options)
+    return Promise.resolve()
   }
   const skipped = () => timing(`CHECKED skipped at ${epoch()}`)
   /** Logs the line a stage failed with, which is then why the run failed. */
@@ -551,35 +465,10 @@ async function stages(
     opened.failure = message
     await log(message)
   }
-  const deviceCheck = async () => {
-    const checked = await execute(
-      process.execPath,
-      [entry('run/check'), join(out, 'timing.txt')],
-      {
-        seconds: COMMAND_READ_SECONDS,
-        killAfter: COMMAND_KILL_SECONDS,
-        signal: stop.signal,
-        stderr: (chunk) => process.stderr.write(chunk),
-      },
-    )
-    const message = `device check: ${checked.stdout.trimEnd()}${checked.status !== 0 ? `${checked.stdout ? '\n' : ''}unchecked` : ''}`
-    // A device still there after a failed test stage explains nothing; one that is lost or unreadable explains it.
-    await log(message, ...(message === 'device check: device' ? [QUIET] : []))
-  }
   let server: Promise<unknown> | undefined
-  let recorder: Recorder | undefined
+  const kept: Background[] = []
   let removeAdb = () => {}
   try {
-    opened.device = await (dependencies.chooseDevice ?? chooseDevice)({
-      boot: dependencies.boot ?? false,
-      signal: stop.signal,
-    })
-    if (opened.device.adb !== undefined) {
-      // Every stage calls adb by name, so they run the one the device was chosen with.
-      const adb = withAdb(opened.device.adb, env.PATH)
-      env.PATH = adb.path
-      removeAdb = adb.remove
-    }
     const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
     const discovery = await readConfig([config, file], {
       env,
@@ -587,12 +476,33 @@ async function stages(
       signal: stop.signal,
     })
     const found = projectAnswer(discovery.stdout)
+    let backend: Backend | undefined
+    if ('page' in found) {
+      // The project's device decides which backend drives the stages, and how the run reads its own `timing.txt`.
+      backend = {
+        ...BACKENDS[found.device],
+        ...dependencies.backends?.[found.device],
+      }
+      opened.retryAfter = backend.retryAfter
+      opened.device = await backend.choose({
+        boot: dependencies.boot ?? false,
+        signal: stop.signal,
+        keyboard: found.keyboard,
+        execute,
+      })
+      if (opened.device.adb !== undefined) {
+        // Every stage calls adb by name, so they run the one the device was chosen with.
+        const adb = withAdb(opened.device.adb, env.PATH)
+        env.PATH = adb.path
+        removeAdb = adb.remove
+      }
+    }
     // `thumbjar run` starts from an empty out; its retry does not, so it keeps the first run's files.
     begin(outOf(found.root), dependencies.empties)
-    if (!('page' in found)) {
+    if (!('page' in found) || backend === undefined) {
       await failed(
         `PREP FAILED: find the device project of ${file} in ${config}: ${
-          found.error ??
+          ('error' in found ? found.error : undefined) ??
           (discovery.status === 124 || discovery.status === 137
             ? `Vitest did not resolve the config and collect the file's tests within ${pageUrlSeconds} seconds`
             : `the reader exited with status ${discovery.status} and no answer`)
@@ -605,9 +515,9 @@ async function stages(
     const seconds = String(found.seconds)
     // The head of the terminal's account, printed once the run knows what it is about to run.
     say(
-      `\n${paint(['bold'], 'thumbjar')}  ${file} ${paint(['dim'], '\u00b7')} ${found.keyboard} keyboard\n`,
+      `\n${paint(['bold'], 'thumbjar')}  ${file} ${paint(['dim'], '·')} ${found.keyboard} keyboard\n`,
     )
-    const device = opened.device
+    const device = opened.device!
     for (const note of device.notes) {
       await log(note)
     }
@@ -618,10 +528,8 @@ async function stages(
     }
     try {
       const started = await device.start(out, stop.signal, phase)
-      if (started.serial !== undefined) {
-        // adb reads it, so every adb call from here on, the prep's and the tests' included, talks to this device.
-        env.ANDROID_SERIAL = started.serial
-      }
+      // Every later stage talks to this device: `ANDROID_SERIAL` on Android, the UDID and version on iOS.
+      Object.assign(env, started.env)
       if (started.booted !== undefined) {
         booted = started.booted
         timing(`BOOTED at ${booted}`, true)
@@ -649,8 +557,7 @@ async function stages(
         stderr: httpOutput,
       },
     ).catch(() => {})
-    const earlier = read(join(out, 'phases.log')).length
-    // On a terminal the prep's own output, the diagnose dump and every adb line among it, goes to this file; the
+    // On a terminal the prep's own output, the diagnose dump and every device line among it, goes to this file; the
     // PHASE lines in it are in `phases.log` too, and a failure is printed whatever the output went.
     const prepareLog = join(out, 'prepare.log')
     let prepareOutput: (chunk: Buffer) => void = (chunk) => {
@@ -671,46 +578,37 @@ async function stages(
         ),
       )
     }
+    const context: StageContext = {
+      out,
+      keyboard: found.keyboard,
+      ...(found.layout === undefined ? {} : {layout: found.layout}),
+      pageUrl,
+      booted,
+      reused: device.reused,
+      env,
+      signal: stop.signal,
+      execute,
+      output: prepareOutput,
+      errors: prepareErrors,
+      log,
+      timing: (line) => timing(line),
+      keep: (child) => kept.push(background(child)),
+    }
+    const deviceCheck = async () => {
+      const {text, ok} = await backend.check(context)
+      // A device still there after a failed test stage explains nothing; one that is lost or unreadable explains it.
+      await log(`device check: ${text}`, ...(ok ? [QUIET] : []))
+    }
     const prepareStarted = Date.now()
-    const prepared = await execute(
-      process.execPath,
-      [
-        command,
-        'prepare',
-        '--keyboard',
-        found.keyboard,
-        ...(found.layout === undefined ? [] : ['--layout', found.layout]),
-        '--page-url',
-        pageUrl,
-        '--out-dir',
-        out,
-        '--booted',
-        String(booted),
-        ...(device.reused ? ['--reused'] : []),
-      ],
-      {
-        env,
-        killAfter: PREP_KILL_SECONDS,
-        signal: stop.signal,
-        stdout: prepareOutput,
-        stderr: prepareErrors,
-      },
-    )
+    const prepared = await backend.prepare(context)
     if (prepared.status !== 0) {
-      const reason = read(join(out, 'phases.log'))
-        .subarray(earlier)
-        .toString()
-        .split('\n')
-        .map((line) => /PREP FAILED: .*/.exec(line)?.[0])
-        .filter((line) => line !== undefined)
-        .at(-1)
+      const {failure} = prepared
       opened.failure =
-        reason ?? `the preparation failed with status ${prepared.status}`
-      if (reason) {
-        timing(reason)
-        // The prep logged it to `phases.log` and its own output, which a terminal no longer shows.
-        say(pretty(reason))
-      } else {
+        failure ?? `the preparation failed with status ${prepared.status}`
+      for (const line of prepared.timing ?? []) {
+        timing(line)
+      }
+      if (failure === undefined) {
         // A prep that logged no reason, because it died or failed in a way it has no line for, still failed.
         say(
           item(
@@ -718,6 +616,9 @@ async function stages(
             `the preparation failed with status ${prepared.status}`,
           ),
         )
+      } else {
+        // The prep logged it to `phases.log` and its own output, which a terminal no longer shows.
+        say(pretty(failure))
       }
       if (terminal) {
         // Everything the prep wrote while the terminal was not watching, its stderr among it, so the failure
@@ -730,37 +631,10 @@ async function stages(
           }
         }
       }
-      if (prepared.status === 3) {
-        timing('PREP DICTIONARY_NOT_LOADED')
-      }
       await deviceCheck()
       return 1
     }
-    const capture = spawn(
-      process.execPath,
-      [
-        entry('run/logcat'),
-        String(
-          Number(seconds) +
-            RUN_TEST_KILL_SECONDS +
-            COMMAND_READ_SECONDS +
-            COMMAND_KILL_SECONDS +
-            DIAGNOSTICS_SECONDS +
-            COMMAND_KILL_SECONDS,
-        ),
-        join(out, 'logcat.txt'),
-      ],
-      {detached: true, stdio: 'ignore', env},
-    )
-    capture.unref()
-    const started: Recorder = {child: capture, exited: false}
-    // Its group is cleaned up the moment it exits, while its pid cannot yet be another's, and never after: a recorder
-    // that exits early, as one whose adb lost the device does, may have its pid taken by another process by the stop.
-    capture.once('exit', () => {
-      killGroup(capture.pid, 'SIGKILL')
-      started.exited = true
-    })
-    recorder = started
+    backend.record?.(context, Number(seconds))
     // Appended under the line that announced the stage, never over it: the run owns no row it has written,
     // and anything else that printed while the prep ran stays where the reader saw it.
     say(
@@ -827,32 +701,7 @@ async function stages(
         DIAGNOSTICS_SECONDS,
         COMMAND_KILL_SECONDS,
         stop.signal,
-        async (signal) => {
-          for (const [name, ...args] of [
-            ['logcat-crash.txt', 'logcat', '-d', '-b', 'crash'],
-            [
-              'chrome-exit-info.txt',
-              'shell',
-              'dumpsys',
-              'activity',
-              'exit-info',
-              'com.android.chrome',
-            ],
-            ['final.png', 'exec-out', 'screencap', '-p'],
-          ]) {
-            writeFileSync(join(out, name!), '')
-            const result = await execute('adb', args, {
-              seconds: DIAGNOSTICS_SECONDS,
-              killAfter: COMMAND_KILL_SECONDS,
-              signal,
-              stdout: (chunk) => appendFileSync(join(out, name!), chunk),
-              stderr: (chunk) => process.stderr.write(chunk),
-            })
-            if (name === 'final.png' && result.status !== 0) {
-              await log(`diagnostics after the tests rc=${result.status}`)
-            }
-          }
-        },
+        (signal) => backend.diagnostics(context, signal, tests.status),
       )
     } catch (error) {
       stop.signal.throwIfAborted()
@@ -886,54 +735,8 @@ async function stages(
     throw error
   } finally {
     serverStop.abort()
-    await Promise.all([server, recorder && stopRecorder(recorder)])
+    await Promise.all([server, ...kept.map(stopBackground)])
     removeAdb()
-  }
-}
-
-/**
- * The logcat recorder, and whether it has exited, which its exit handler records once it has killed what was left of
- * its process group: from then on its pid is no longer its own, so nothing signals it.
- */
-type Recorder = {child: ChildProcess; exited: boolean}
-
-/**
- * Stops the logcat recorder and the `adb logcat` it runs, which share the recorder's process group, and waits for the
- * recorder to exit, for at most twice `KILL_GRACE_SECONDS`: SIGTERM, then SIGKILL once the first grace has passed. The
- * run stops it however its stages end, so neither outlives the run; its own bound is for a run that dies before this.
- * A recorder that has exited it leaves alone, as its exit handler killed the rest of its group as it exited.
- */
-async function stopRecorder(recorder: Recorder): Promise<void> {
-  const {child} = recorder
-  // A recorder that never started has no process to stop or wait for.
-  if (child.pid === undefined || recorder.exited) {
-    return
-  }
-  const exited = new Promise<void>((resolve) => {
-    child.once('exit', () => resolve())
-  })
-  const graced = async (seconds: number) => {
-    let timer: NodeJS.Timeout | undefined
-    try {
-      return await Promise.race([
-        exited.then(() => true),
-        new Promise<false>((resolve) => {
-          timer = setTimeout(resolve, seconds * 1000, false)
-        }),
-      ])
-    } finally {
-      clearTimeout(timer)
-    }
-  }
-  killGroup(child.pid, 'SIGTERM')
-  if (!(await graced(KILL_GRACE_SECONDS))) {
-    killGroup(child.pid, 'SIGKILL')
-    await graced(KILL_GRACE_SECONDS)
-  }
-  // `adb` may outlive the recorder that SIGTERM ended at once; it is in the same group, and gets the SIGKILL the
-  // recorder's exit handler sends. A recorder that outlived both graces has not exited, and its group gets it here.
-  if (!recorder.exited) {
-    killGroup(child.pid, 'SIGKILL')
   }
 }
 
@@ -1002,6 +805,7 @@ function epoch() {
 type Answer =
   | {
       project: string
+      device: DeviceKind
       keyboard: string
       layout?: string
       page: string
@@ -1021,6 +825,7 @@ function projectAnswer(stdout: string): Answer {
       const root = typeof fields.root === 'string' ? fields.root : undefined
       if (
         typeof fields.project === 'string' &&
+        fields.device === 'android' &&
         typeof fields.keyboard === 'string' &&
         typeof fields.page === 'string' &&
         typeof fields.file === 'string' &&
@@ -1030,6 +835,7 @@ function projectAnswer(stdout: string): Answer {
       ) {
         return {
           project: fields.project,
+          device: fields.device,
           keyboard: fields.keyboard,
           ...(typeof fields.layout === 'string' ? {layout: fields.layout} : {}),
           page: fields.page,

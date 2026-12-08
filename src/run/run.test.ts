@@ -28,7 +28,7 @@ import {
 } from '../device/budget.ts'
 import {processAlive} from '../process.test-support.ts'
 import * as processes from '../process.ts'
-import {DeviceError, type Device} from './device.ts'
+import {DeviceError, type Device} from './backend.ts'
 import {run} from './run.ts'
 
 vi.mock('node:child_process', async (importOriginal) => ({
@@ -94,6 +94,7 @@ setInterval(()=>{},1000)
       // The config reader's answer, with the test stage's cap at `cap` seconds.
       const answer = JSON.stringify({
         project: 'en-US',
+        device: 'android',
         keyboard: 'en-US',
         page: join(directory, 'index.html'),
         file: join(directory, 'foo.test.ts'),
@@ -1498,6 +1499,7 @@ describe('thumbjar run on the device it chooses', () => {
     expect({status: result.status, paths: [...new Set(device.paths)]}).toEqual({
       status: 1,
       paths: [
+        'config',
         'other',
         'prepare',
         'tests',
@@ -1529,16 +1531,20 @@ describe('thumbjar run on the device it chooses', () => {
     }).toEqual({
       status: 1,
       paths: [
-        'other',
-        'prepare',
-        'tests',
-        'adb logcat',
-        'adb shell',
-        'adb exec-out',
-      ].map(
-        (stage) =>
-          `${stage} adb=${join(tools.sdk, 'adb')} helper=${join(tools.first, 'helper')} PATH after a directory of adb alone`,
-      ),
+        // The config read, which names the project's platform, runs before the run knows which adb to give it.
+        `config adb=${join(tools.second, 'adb')} helper=${join(tools.first, 'helper')} PATH unchanged`,
+        ...[
+          'other',
+          'prepare',
+          'tests',
+          'adb logcat',
+          'adb shell',
+          'adb exec-out',
+        ].map(
+          (stage) =>
+            `${stage} adb=${join(tools.sdk, 'adb')} helper=${join(tools.first, 'helper')} PATH after a directory of adb alone`,
+        ),
+      ],
       shims: [],
     })
   })
@@ -3480,7 +3486,7 @@ function fakeDevice(
           return Promise.reject(new DeviceError(options.startError))
         }
         if (!boots) {
-          return Promise.resolve({serial: 'emulator-5554'})
+          return Promise.resolve({env: {ANDROID_SERIAL: 'emulator-5554'}})
         }
         expect(existsSync(out)).toEqual(true)
         booted = true
@@ -3491,7 +3497,10 @@ function fakeDevice(
           note('device: waiting for emulator-5556 to finish booting')
         }
         note('device: emulator-5556 booted in 20s')
-        return Promise.resolve({serial: 'emulator-5556', booted: 1700000000})
+        return Promise.resolve({
+          env: {ANDROID_SERIAL: 'emulator-5556'},
+          booted: 1700000000,
+        })
       },
       close: async () => {
         events.push('close')
@@ -3758,9 +3767,11 @@ async function controlledRun(
               ? 'prepare'
               : args[0] === processes.entry('vitest/tests')
                 ? 'tests'
-                : command === 'adb'
-                  ? `adb ${args[0]}`
-                  : 'other'
+                : args[0] === processes.entry('vitest/project')
+                  ? 'config'
+                  : command === 'adb'
+                    ? `adb ${args[0]}`
+                    : 'other'
           current.events.push(
             `${stage} ANDROID_SERIAL=${settings.env?.ANDROID_SERIAL ?? ''}`,
           )
@@ -3966,31 +3977,37 @@ async function controlledRun(
           ? {}
           : {
               boot: true,
-              chooseDevice: (settings) => {
-                expect(settings.boot).toEqual(true)
-                choices += 1
-                if (choices > 1) {
-                  if (options.retry === undefined) {
-                    throw new Error('the run chose a device a second time')
-                  }
-                  return Promise.resolve(options.retry.device.device)
-                }
-                if (interruption?.stopAt !== 'device choice') {
-                  return Promise.resolve(options.device!.device)
-                }
-                // Holds the choice open, so the stop arrives before the config read names the Vitest root.
-                return new Promise<never>((_resolve, reject) => {
-                  const abort = () => {
-                    heldStageAborted = true
-                    holdingStage = false
-                    reject(settings.signal.reason)
-                  }
-                  settings.signal.addEventListener('abort', abort, {once: true})
-                  removeHeldAbort = () =>
-                    settings.signal.removeEventListener('abort', abort)
-                  holdingStage = true
-                  reached.resolve()
-                })
+              backends: {
+                android: {
+                  choose: (settings) => {
+                    expect(settings.boot).toEqual(true)
+                    choices += 1
+                    if (choices > 1) {
+                      if (options.retry === undefined) {
+                        throw new Error('the run chose a device a second time')
+                      }
+                      return Promise.resolve(options.retry.device.device)
+                    }
+                    if (interruption?.stopAt !== 'device choice') {
+                      return Promise.resolve(options.device!.device)
+                    }
+                    // Holds the choice open, so the stop arrives before the config read names the Vitest root.
+                    return new Promise<never>((_resolve, reject) => {
+                      const abort = () => {
+                        heldStageAborted = true
+                        holdingStage = false
+                        reject(settings.signal.reason)
+                      }
+                      settings.signal.addEventListener('abort', abort, {
+                        once: true,
+                      })
+                      removeHeldAbort = () =>
+                        settings.signal.removeEventListener('abort', abort)
+                      holdingStage = true
+                      reached.resolve()
+                    })
+                  },
+                },
               },
             }),
       },
@@ -4125,7 +4142,10 @@ async function controlledRun(
               ...(options.retry === undefined
                 ? []
                 : ['retry device:', ...options.retry.device.events]),
-            ].filter((event) => !event.startsWith('other')),
+            ].filter(
+              (event) =>
+                !event.startsWith('other') && !event.startsWith('config'),
+            ),
           }),
       phases: (existsSync(join(out, 'phases.log'))
         ? readFileSync(join(out, 'phases.log'), 'utf8')
