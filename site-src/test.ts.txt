@@ -1,7 +1,5 @@
 test('kyou converts to 今日', async (context) => {
-  const run = await runOnDevice(context, {
-    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
-  })
+  const run = await jar(context).thumb.keys('kyou').pick('今日').run()
 
   expect(run.text).toEqual('今日')
 })
