@@ -1,74 +1,43 @@
-name: Device tests
-
-# Types on real Gboard in an Android emulator into the pages in `e2e/page`, so thumbjar's own CI
-# shows it both passes a correct page and catches a page with a planted input bug. Each job runs thumbjar from this
-# checkout as plain steps, as docs/ci.md shows: `thumbjar setup android --with-kvm`, then `thumbjar run` for that row's test file
-# in the device project of `e2e/vitest.config.ts` that includes it, then the upload of `e2e/out/`. `thumbjar run` boots
-# a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard setup or dictionary
-# load. Not a required check.
-
+name: run ios proof
 on:
-  pull_request:
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
-
-concurrency:
-  group: device-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  android:
-    name: Android (${{ matrix.keyboard }})
-    runs-on: ubuntu-latest
-    # The step caps, 128 + 200 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 354
-
+  ios:
+    if: github.ref == 'refs/heads/probe/setup-ios'
+    name: run ios proof (${{ matrix.keyboard }})
+    runs-on: macos-15
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        keyboard: [ja-JP, en-US, ru-RU]
-
+        keyboard: [en-US, ja-JP]
     steps:
       - uses: actions/checkout@v7
-
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-
-      - name: Install project dependencies
-        timeout-minutes: 8
-        run: pnpm install
-
-      - name: Build thumbjar and the test pages
-        timeout-minutes: 5
+      - run: pnpm install
+      - run: pnpm build
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+      - name: thumbjar setup ios
+        working-directory: e2e
+        run: npx --no thumbjar setup ios
+      - name: thumbjar run (cold)
+        working-directory: e2e
+        run: npx --no thumbjar run tests/ios-${{ matrix.keyboard }}.test.ts --config vitest.ios.config.ts
+      - name: thumbjar run (warm, reuses the simulator)
+        working-directory: e2e
         run: |
-          pnpm build
-          pnpm build:e2e
-
-      # Lets the runner's user open /dev/kvm with a udev rule and sudo, installs the pinned emulator, platform-tools and
-      # the system image, creates the `thumbjar` AVD and checks the packaged uiautomator2 jar. Its timed stages total 7404 seconds, including
-      # 3030 for the image install and 1807 each for installing platform-tools and reviewing image licences with sdkmanager.
-      - name: Set up the Android SDK
-        timeout-minutes: 128
-        working-directory: e2e
-        run: npx --no thumbjar setup android --with-kvm
-
-      # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap.
-      - name: Run on emulator
-        timeout-minutes: 200
-        working-directory: e2e
-        run: npx --no thumbjar run tests/${{ matrix.keyboard }}.test.ts
-
-      # Whatever the run ended with, so a failure's diagnostics are there to read.
-      - name: Upload the diagnostics
+          mv out out-cold
+          npx --no thumbjar run tests/ios-${{ matrix.keyboard }}.test.ts --config vitest.ios.config.ts
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
-        timeout-minutes: 5
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-android-${{ matrix.keyboard }}-${{ github.run_attempt }}
-          path: e2e/out/
+          name: run-ios-${{ matrix.keyboard }}
+          path: |
+            e2e/out/
+            e2e/out-cold/
