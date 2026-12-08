@@ -59,8 +59,8 @@ if (command === 'serve') {
   if (positionals.length !== 0) {
     usage()
   }
-  const {setup} = await import('./setup/setup.ts')
-  process.exitCode = await setup({withKvm: values['with-kvm']})
+  const {setupAndroid} = await import('./setup/android.ts')
+  process.exitCode = await setupAndroid({withKvm: values['with-kvm']})
 } else if (command === 'run') {
   process.exitCode = await runCommand(rest)
 } else if (command === 'prepare') {
