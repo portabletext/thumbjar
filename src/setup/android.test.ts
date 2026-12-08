@@ -15,9 +15,9 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {afterEach, expect, test, vi} from 'vitest'
 import {hangingLauncher} from '../process.test-support.ts'
+import {ANDROID_SETUP_WORST_SECONDS, AVD, setupAndroid} from './android.ts'
 import {TIMED_STAGES_SECONDS} from './install-system-image.ts'
 import type {KvmAccess} from './kvm.ts'
-import {AVD, SETUP_WORST_SECONDS, setup} from './setup.ts'
 
 vi.setConfig({testTimeout: 30_000})
 
@@ -228,7 +228,7 @@ put(path.join(image,'system.img'),'image')
       withKvm?: boolean
     } = {},
   ) =>
-    setup(
+    setupAndroid(
       {withKvm: options.withKvm ?? false},
       {
         kvmAccess: () => kvmAccess.shift() ?? 'usable',
@@ -822,7 +822,7 @@ test('fails naming the build it found when the install leaves another emulator b
   )
 
   expect(
-    await setup(
+    await setupAndroid(
       {withKvm: false},
       {
         platform: 'linux',
@@ -1021,5 +1021,7 @@ test('budgets both sdkmanager calls when macOS has neither platform-tools nor th
     `sdkmanager --sdk_root=${f.sdk} platform-tools`,
     `sdkmanager --sdk_root=${f.sdk} --licenses`,
   ])
-  expect(SETUP_WORST_SECONDS).toBe(37 + 86 + 1807 + 1807 + 510 + 3030 + 127)
+  expect(ANDROID_SETUP_WORST_SECONDS).toBe(
+    37 + 86 + 1807 + 1807 + 510 + 3030 + 127,
+  )
 })

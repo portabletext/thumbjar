@@ -28,7 +28,7 @@ import {
   type KeyboardWalkBackend,
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
-import {avdHome} from '../setup/setup.ts'
+import {avdHome} from '../setup/android.ts'
 import {FIELD_RECT, evalOnField, fieldRect} from './field.ts'
 import {nodeBounds, parseXml} from './hierarchy.ts'
 import {cutOffKeys, panelTabs, scrollIntoView} from './symbols.ts'

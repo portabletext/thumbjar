@@ -11,7 +11,7 @@ import {
   EMULATOR_SIGNAL_EXIT_SECONDS,
 } from '../device/budget.ts'
 import {Deadline, execute, killGroup, within} from '../process.ts'
-import {AVD, avdHome} from '../setup/setup.ts'
+import {AVD, avdHome} from '../setup/android.ts'
 import {androidTool} from './sdk.ts'
 
 /** The device `thumbjar run` runs on, chosen by `chooseDevice`. */

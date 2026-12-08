@@ -77,7 +77,7 @@ const SDKMANAGER_SECONDS = 1800
 const AVDMANAGER_SECONDS = 120
 
 /** Timed setup stages across supported hosts, including the optional KVM rule. */
-export const SETUP_WORST_SECONDS =
+export const ANDROID_SETUP_WORST_SECONDS =
   JAVA_VERSION_SECONDS +
   2 * SDKMANAGER_SECONDS +
   AVDMANAGER_SECONDS +
@@ -103,7 +103,7 @@ type Dependencies = {
 }
 
 /** Sets up the host for `thumbjar run` and resolves with the exit status. */
-export async function setup(
+export async function setupAndroid(
   options: {withKvm: boolean},
   dependencies: Dependencies = {},
 ): Promise<number> {

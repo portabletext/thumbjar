@@ -14,7 +14,7 @@ import {
   writeKeyMap,
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
-import {avdHome} from '../setup/setup.ts'
+import {avdHome} from '../setup/android.ts'
 import {readPageModule} from './page-module.ts'
 
 const PACKAGE = 'com.google.android.inputmethod.latin'
