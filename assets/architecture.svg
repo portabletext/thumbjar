@@ -5,7 +5,7 @@
       <path d="M0,0 L12,6 L0,12 z" fill="#171717"/>
     </marker>
     <marker id="acc" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
-      <path d="M0,0 L12,6 L0,12 z" fill="#d97706"/>
+      <path d="M0,0 L12,6 L0,12 z" fill="#15803d"/>
     </marker>
   </defs>
   <rect x="50" y="50" width="1820" height="1600" fill="#fafafa"/>
@@ -25,21 +25,21 @@
   <rect x="1240" y="720" width="480" height="110" rx="12" fill="#ffffff" stroke="#171717" stroke-width="2"/>
   <text x="1480" y="770" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="40" fill="#171717" font-weight="700" text-anchor="middle">Chrome</text>
   <text x="1480" y="810" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="28" fill="#6b6b6b" text-anchor="middle">your page + connectJar</text>
-  <line x1="1480" y1="450" x2="1480" y2="514" fill="none" stroke="#d97706" stroke-width="4" marker-end="url(#acc)"/>
+  <line x1="1480" y1="450" x2="1480" y2="514" fill="none" stroke="#15803d" stroke-width="4" marker-end="url(#acc)"/>
   <line x1="1480" y1="630" x2="1480" y2="714" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
   <text x="1502" y="663" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">input and</text>
   <text x="1502" y="697" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">composition events</text>
   <line x1="440" y1="360" x2="1236" y2="360" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
-  <circle cx="500" cy="335" r="22" fill="#d97706"/>
+  <circle cx="500" cy="335" r="22" fill="#15803d"/>
   <text x="500" y="345" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
   <text x="536" y="345" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="32" fill="#171717">find the key</text>
   <text x="536" y="402" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">in the accessibility tree</text>
-  <line x1="440" y1="430" x2="1234" y2="430" fill="none" stroke="#d97706" stroke-width="4" marker-end="url(#acc)"/>
-  <circle cx="500" cy="475" r="22" fill="#d97706"/>
+  <line x1="440" y1="430" x2="1234" y2="430" fill="none" stroke="#15803d" stroke-width="4" marker-end="url(#acc)"/>
+  <circle cx="500" cy="475" r="22" fill="#15803d"/>
   <text x="500" y="485" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
   <text x="536" y="485" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="32" fill="#171717">tap its centre</text>
   <line x1="440" y1="775" x2="1236" y2="775" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
-  <circle cx="500" cy="733" r="22" fill="#d97706"/>
+  <circle cx="500" cy="733" r="22" fill="#15803d"/>
   <text x="500" y="743" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#ffffff" font-weight="700" text-anchor="middle">3</text>
   <text x="536" y="743" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="32" fill="#171717">read the page</text>
   <text x="536" y="817" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">Chrome DevTools Protocol</text>
@@ -55,7 +55,7 @@
   <rect x="1240" y="1380" width="480" height="110" rx="12" fill="#ffffff" stroke="#171717" stroke-width="2"/>
   <text x="1480" y="1430" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="40" fill="#171717" font-weight="700" text-anchor="middle">Safari</text>
   <text x="1480" y="1470" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="28" fill="#6b6b6b" text-anchor="middle">your page + connectJar</text>
-  <line x1="1480" y1="1110" x2="1480" y2="1174" fill="none" stroke="#d97706" stroke-width="4" marker-end="url(#acc)"/>
+  <line x1="1480" y1="1110" x2="1480" y2="1174" fill="none" stroke="#15803d" stroke-width="4" marker-end="url(#acc)"/>
   <line x1="1480" y1="1290" x2="1480" y2="1374" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
   <text x="1502" y="1323" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">input and</text>
   <text x="1502" y="1357" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b">composition events</text>
@@ -65,12 +65,12 @@
   <text x="740" y="1310" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" font-size="28" fill="#6b6b6b" text-anchor="middle">127.0.0.1:4723</text>
   <line x1="440" y1="1240" x2="596" y2="1240" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
   <text x="520" y="1222" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#6b6b6b" text-anchor="middle">WebDriver</text>
-  <line x1="880" y1="1050" x2="1234" y2="1050" fill="none" stroke="#d97706" stroke-width="4" marker-end="url(#acc)"/>
-  <circle cx="930" cy="1005" r="22" fill="#d97706"/>
+  <line x1="880" y1="1050" x2="1234" y2="1050" fill="none" stroke="#15803d" stroke-width="4" marker-end="url(#acc)"/>
+  <circle cx="930" cy="1005" r="22" fill="#15803d"/>
   <text x="930" y="1015" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#ffffff" font-weight="700" text-anchor="middle">1</text>
   <text x="966" y="1015" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="32" fill="#171717">tap the key</text>
   <line x1="880" y1="1435" x2="1236" y2="1435" fill="none" stroke="#171717" stroke-width="3" marker-end="url(#ink)"/>
-  <circle cx="930" cy="1393" r="22" fill="#d97706"/>
+  <circle cx="930" cy="1393" r="22" fill="#15803d"/>
   <text x="930" y="1403" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="28" fill="#ffffff" font-weight="700" text-anchor="middle">2</text>
   <text x="966" y="1403" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="32" fill="#171717">read the page</text>
   <text x="100" y="1595" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" font-size="32" fill="#6b6b6b">On both devices, the driver reads the page after each step.</text>
