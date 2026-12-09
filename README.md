@@ -105,7 +105,7 @@ Build the page into `dist`, then run the file.
 npx thumbjar run tests/ja-JP.test.ts
 ```
 
-In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
+In GitHub Actions, run the same commands as steps on `ubuntu-latest`. See [docs/ci.md](docs/ci.md).
 
 ```yaml
 - run: npx thumbjar setup android --with-kvm
@@ -113,6 +113,17 @@ In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
 - if: always()
   uses: actions/upload-artifact@v7
   with: {name: thumbjar, path: out/}
+```
+
+On a `macos-15` runner, the iOS steps are the same three, after choosing the Xcode to build the Simulator and WebDriverAgent against. See [docs/ci.md](docs/ci.md#ios).
+
+```yaml
+- run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+- run: npx thumbjar setup ios
+- run: npx thumbjar run tests/ios/ja-JP.test.ts
+- if: always()
+  uses: actions/upload-artifact@v7
+  with: {name: thumbjar-ios, path: out/}
 ```
 
 ### Run on iOS
@@ -140,7 +151,7 @@ npx skills add portabletext/thumbjar
 - [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file and testing that a test fails.
 - [Writing cases](docs/cases.md): `jar(context)`, steps, `Run`, retries.
 - [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
-- [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps, KVM, the pinned emulator, the retry, time budgets and flakes.
+- [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps on both platforms, KVM, the pinned emulator, the retry, time budgets and flakes.
 - [iOS Simulator](docs/ios.md): the Appium backend and what it supports.
 - [Host setup](docs/host.md): `thumbjar setup android`, KVM on Linux, macOS and the emulator image.
 

@@ -77,6 +77,10 @@ Autocorrect and predictive text are on, as on a person's phone, so Space can rep
 
 There are no driver or transport retries on iOS. The test timeout is 1500 seconds, which leaves room for the first WebDriverAgent launch: the first session on a machine builds and installs WebDriverAgent, which takes several minutes.
 
+## In CI
+
+GitHub Actions runs these tests on a `macos-15` runner, with `thumbjar setup ios` and `thumbjar run` as plain steps. See [ci.md](ci.md#ios).
+
 ## Artifacts
 
 Each call writes `<test name>.json` with the options, step records and result, `<test name>.xml` with the native view hierarchy and `<test name>.png` with a screenshot, in its own directory under `out/<project name>/`, as on Android. See [running.md](running.md#artifacts).

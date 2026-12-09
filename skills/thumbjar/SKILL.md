@@ -27,10 +27,10 @@ When they disagree with this skill, the installed version wins.
 
 1. **Write or change the test.** See [references/writing-tests.md](references/writing-tests.md).
 2. **Which device does its project set?** `device: 'ios'` in `jarProject` means the iOS Simulator; the default, `'android'`, means the Android emulator. Follow step 3 for iOS or step 4 for Android.
-3. **iOS: can this host run the Simulator?** It needs macOS with a full Xcode, so on any other host the test cannot run here; say so rather than working around it. There is no iOS CI workflow. On a Mac, run `npx thumbjar setup ios`, then `npx thumbjar run <file>`, see [references/running.md](references/running.md#thumbjar-setup-ios).
+3. **iOS: can this host run the Simulator?** It needs macOS with a full Xcode, so on any other host the test cannot run here; say so rather than working around it. On a Mac, run `npx thumbjar setup ios`, then `npx thumbjar run <file>`, see [references/running.md](references/running.md#thumbjar-setup-ios). Off a Mac, the test can run in CI on a macOS runner, see [references/ci.md](references/ci.md).
 4. **Android: can this host run the emulator?** Run `npx thumbjar setup android`. It first checks for what it cannot install, Java 17+, the Android SDK command-line tools and, on Linux, a `/dev/kvm` this user can open, and fails listing whatever is missing. Then it installs the emulator, platform-tools and system image and creates the `thumbjar` AVD. It only runs on macOS arm64 and Linux x86_64.
    - Setup succeeds: run `npx thumbjar run <file>` locally, see [references/running.md](references/running.md).
-   - No usable `/dev/kvm`, no SDK route, another platform (agent sandboxes and containers usually land here): do not try to work around it. Use CI, see [references/ci.md](references/ci.md). Ask the user before you push anything. The workflow there is Android only.
+   - No usable `/dev/kvm`, no SDK route, another platform (agent sandboxes and containers usually land here): do not try to work around it. Use CI, see [references/ci.md](references/ci.md). Ask the user before you push anything.
 5. **Read the result** from `out/`, see [references/results.md](references/results.md). Start with `out/verdict.json`.
 
 ## Commands

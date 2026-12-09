@@ -2,7 +2,7 @@
 
 ## The workflow
 
-In GitHub Actions, thumbjar runs as plain steps on `ubuntu-latest`. There is no thumbjar action. The steps:
+In GitHub Actions, thumbjar runs as plain steps. There is no thumbjar action. Android runs on `ubuntu-latest`:
 
 ```yaml
 - run: npx thumbjar setup android --with-kvm
@@ -12,15 +12,28 @@ In GitHub Actions, thumbjar runs as plain steps on `ubuntu-latest`. There is no 
   with: {name: thumbjar, path: out/}
 ```
 
-Before them: checkout, Node 24, the install that brings in `thumbjar`, and the build that writes the device project's page. One run step runs one file; run several files as a matrix with one artifact name each. When the package is in a subdirectory, give the setup and run steps its `working-directory` and upload `<directory>/out/`. `out/` is under the Vitest root, so a config that sets `root` moves it; upload that directory instead.
+A project with `device: 'ios'` runs the same three steps on `macos-15`, with the Xcode choice before them:
 
-If you set `timeout-minutes`, give the run step 200 for any test file, the retry included; `thumbjar run` stops itself after 195 minutes, so it says why it ended before the step's timeout. Both runs share that time, so a retry late in a long run can be cut short, and `RUN TIMED OUT` then says why the first run failed. For the full workflow, the KVM rule, the pinned emulator and the setup and job timeouts, follow `docs/ci.md` in the thumbjar repo at the installed version's tag.
+```yaml
+- run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+- run: npx thumbjar setup ios
+- run: npx thumbjar run tests/ios/ja-JP.test.ts
+- if: always()
+  uses: actions/upload-artifact@v7
+  with: {name: thumbjar-ios, path: out/}
+```
+
+The image carries several Xcodes, and the one `xcode-select -p` names is not always the one you want the Simulator and WebDriverAgent built against. `thumbjar setup ios` needs no `sudo` and no KVM rule, and it downloads Appium and the XCUITest driver rather than a 1.9 GB system image, so it takes minutes, not the tens Android's setup can take. It needs the `webdriverio` peer dependency, so your install step has to bring that in. The first session on a runner builds WebDriverAgent, which has taken over seven minutes; that is inside the first test's own 1500-second timeout. Keep an iOS file to three tests: more does not fit `thumbjar run`'s 195-minute deadline.
+
+Before these steps, on both platforms: checkout, Node 24, the install that brings in `thumbjar`, and the build that writes the device project's page. One run step runs one file; run several files as a matrix with one artifact name each. When the package is in a subdirectory, give the setup and run steps its `working-directory` and upload `<directory>/out/`. `out/` is under the Vitest root, so a config that sets `root` moves it; upload that directory instead.
+
+If you set `timeout-minutes`, give the run step 200 on either platform for any test file, the retry included; `thumbjar run` stops itself after 195 minutes, so it says why it ended before the step's timeout. Both runs share that time, so a retry late in a long run can be cut short, and `RUN TIMED OUT` then says why the first run failed. For the full workflow, the KVM rule, the pinned emulator, the iOS steps and the setup and job timeouts, follow `docs/ci.md` in the thumbjar repo at the installed version's tag.
 
 When a job fails, download the artifact and read it as in [results.md](results.md).
 
 ## When this host can't run the emulator
 
-Agent sandboxes and containers usually have no `/dev/kvm` and no way to get one, and some hosts have no Android SDK route at all. Then the only place the test can run is the project's CI. Don't try to emulate without KVM, and don't report the test as passed or as "should pass".
+Agent sandboxes and containers usually have no `/dev/kvm` and no way to get one, some hosts have no Android SDK route at all, and no host but a Mac runs the iOS Simulator. Then the only place the test can run is the project's CI. Don't try to emulate without KVM, and don't report the test as passed or as "should pass".
 
 1. **Ask the user first.** Dispatching CI means pushing a branch to their remote and spending runner time. Say which branch you'd push and which workflow you'd dispatch. Don't push without a yes.
 2. **Find the workflow.** Look in `.github/workflows/` for one that runs `thumbjar run` and has `workflow_dispatch:` in its `on:`. If none has `workflow_dispatch`, ask the user whether to add it or whether a pushed branch (or a pull request) triggers it; don't edit workflows without asking.
