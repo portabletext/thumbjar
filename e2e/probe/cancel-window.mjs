@@ -45,10 +45,6 @@ if (centre === null) {
   process.exit(1)
 }
 
-// `log stream --style compact` writes `HH:mm:ss.ffffff` with no date: the leg's own date comes from the
-// probe's marks, which are on the same clock and the same run.
-const anchor = timeline(directory)[0]?.at ?? centre
-const day = new Date(anchor)
 const path = `${directory}/device.log`
 if (!existsSync(path)) {
   process.stderr.write(`No ${path}: the leg captured no device log.\n`)
@@ -56,30 +52,47 @@ if (!existsSync(path)) {
 }
 const lines = readFileSync(path, 'utf8').split('\n')
 const matched = []
+// `log show --style ndjson` gives one JSON object per entry with a full UTC timestamp,
+// `2026-12-09 09:56:40.472015+0000`. A line that is not a log entry (the header) is skipped.
 for (const line of lines) {
-  const stamp = /^(\d\d):(\d\d):(\d\d)\.(\d+)/.exec(line)
+  if (!line.startsWith('{')) {
+    continue
+  }
+  let entry
+  try {
+    entry = JSON.parse(line)
+  } catch {
+    continue
+  }
+  const stamp = /^(\d{4})-(\d\d)-(\d\d) (\d\d):(\d\d):(\d\d)\.(\d+)/.exec(
+    entry.timestamp ?? '',
+  )
   if (!stamp) {
     continue
   }
-  const [, hours, minutes, seconds, fraction] = stamp
+  const [, year, month, date, hours, minutes, seconds, fraction] = stamp
   const at = Date.UTC(
-    day.getUTCFullYear(),
-    day.getUTCMonth(),
-    day.getUTCDate(),
+    Number(year),
+    Number(month) - 1,
+    Number(date),
     Number(hours),
     Number(minutes),
     Number(seconds),
     Math.round(Number(`0.${fraction}`) * 1000),
   )
-  // The log has no date, so a line can land on the day before or after the anchor's.
-  const DAY = 86_400_000
-  const offset = [at - DAY, at, at + DAY]
-    .map((candidate) => candidate - centre)
-    .reduce((best, one) => (Math.abs(one) < Math.abs(best) ? one : best))
+  const offset = at - centre
   if (Math.abs(offset) <= window) {
-    matched.push({offset, line})
+    const process = (entry.processImagePath ?? '').split('/').pop() || '?'
+    const where = [process, entry.subsystem, entry.category]
+      .filter(Boolean)
+      .join(' ')
+    matched.push({
+      offset,
+      line: `${where}: ${entry.eventMessage ?? entry.eventType ?? ''}`,
+    })
   }
 }
+matched.sort((x, y) => x.offset - y.offset)
 
 process.stdout.write(
   `# ${directory}: ±${window} ms around ${centredOn}, ${new Date(centre).toISOString()}\n`,
