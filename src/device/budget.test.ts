@@ -281,7 +281,7 @@ describe('the run step timeout', () => {
     }).toEqual({three: true, four: false})
   })
 
-  test('is the one fixed value in the workflow and the CI guide, and fits the job under GitHub’s 360-minute limit', () => {
+  test('is the one fixed value in the workflow and the CI guide, and fits every job under GitHub’s 360-minute limit', () => {
     const workflow = read('.github/workflows/device.yml')
     const guide = read('docs/ci.md')
     // The `timeout-minutes` of each step whose command is `thumbjar run`, before or after its `run:` line.
@@ -290,20 +290,25 @@ describe('the run step timeout', () => {
         .split(/\n(?= *- )/)
         .filter((step) => /run: npx (?:--no )?thumbjar run /.test(step))
         .map((step) => /timeout-minutes: (\S+)/.exec(step)?.[1])
-    const jobTimeout = (text: string) =>
-      Number(/^ {4}timeout-minutes: (\d+)$/m.exec(text)?.[1])
+    // Every job's own `timeout-minutes`, the one at the job's indentation.
+    const jobTimeouts = (text: string) =>
+      [...text.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map((match) =>
+        Number(match[1]),
+      )
     expect({
       runStepMinutes,
       workflow: stepTimeouts(workflow),
       guide: stepTimeouts(guide),
-      workflowJob: jobTimeout(workflow) <= 360,
-      guideJob: jobTimeout(guide) <= 360,
+      workflowJobs: jobTimeouts(workflow).map((minutes) => minutes <= 360),
+      guideJobs: jobTimeouts(guide).map((minutes) => minutes <= 360),
     }).toEqual({
       runStepMinutes: 200,
-      workflow: ['200'],
+      // The Android job's run step and the iOS job's, which share the cap.
+      workflow: ['200', '200'],
       guide: ['200'],
-      workflowJob: true,
-      guideJob: true,
+      // One entry per job, Android's and iOS's, so a job whose cap the pattern misses fails here.
+      workflowJobs: [true, true],
+      guideJobs: [true],
     })
   })
 })
