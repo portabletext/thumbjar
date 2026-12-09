@@ -38,7 +38,10 @@ describe(chooseDevice.name, () => {
 
   test('reuses a booted simulator that already holds the keyboards, without shutting it down or writing a plist', async () => {
     const host = fixture({
-      [BOOTED]: {AppleKeyboards: [ROMAJI, KANA, ENGLISH]},
+      [BOOTED]: {
+        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH]},
+        sounds: {'keyboard-audio': false},
+      },
     })
     const device = await chooseDevice(
       host.run,
@@ -65,6 +68,8 @@ describe(chooseDevice.name, () => {
         'xcrun simctl list devices -j',
         'plutil -extract AppleKeyboards xml1 -o - .GlobalPreferences.plist',
         'plutil -convert json -o - -',
+        'plutil -extract keyboard-audio xml1 -o - com.apple.preferences.sounds.plist',
+        'plutil -convert json -o - -',
       ],
     })
   })
@@ -72,7 +77,10 @@ describe(chooseDevice.name, () => {
   test('reuses a booted simulator whose Kana layout iOS rewrote on an earlier boot', async () => {
     const host = fixture({
       [BOOTED]: {
-        AppleKeyboards: [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH],
+        global: {
+          AppleKeyboards: [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH],
+        },
+        sounds: {'keyboard-audio': false},
       },
     })
     const device = await chooseDevice(
@@ -86,8 +94,29 @@ describe(chooseDevice.name, () => {
     })
   })
 
+  test('shuts a booted simulator down to silence it when it holds the keyboards but still clicks', async () => {
+    const host = fixture({[BOOTED]: {global: {AppleKeyboards: [ENGLISH]}}})
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      host.dependencies,
+    )
+    await device.start(host.out, signal(), host.log)
+    expect({
+      reused: device.reused,
+      boots: device.boots,
+      shutdown: host.calls.filter((call) => call.includes('shutdown')),
+      sounds: host.plist(BOOTED, 'com.apple.preferences.sounds.plist'),
+    }).toEqual({
+      reused: false,
+      boots: true,
+      shutdown: [`xcrun simctl shutdown ${BOOTED}`],
+      sounds: {'keyboard-audio': false},
+    })
+  })
+
   test("writes the Japanese keyboards, language and locale into a booted simulator's plists while it is shut down, then boots it", async () => {
-    const host = fixture({[BOOTED]: {AppleKeyboards: [ENGLISH]}})
+    const host = fixture({[BOOTED]: {global: {AppleKeyboards: [ENGLISH]}}})
     const device = await chooseDevice(
       host.run,
       {boot: true, signal: signal(), keyboard: 'ja-JP'},
@@ -106,6 +135,7 @@ describe(chooseDevice.name, () => {
       calls: host.calls.filter((call) => !call.startsWith('plutil -extract')),
       global: host.plist(BOOTED, '.GlobalPreferences.plist'),
       preferences: host.plist(BOOTED, 'com.apple.Preferences.plist'),
+      sounds: host.plist(BOOTED, 'com.apple.preferences.sounds.plist'),
     }).toEqual({
       boots: true,
       reused: false,
@@ -114,7 +144,7 @@ describe(chooseDevice.name, () => {
         booted: 'number',
       },
       notes: [
-        `device: shutting the simulator ${BOOTED} down to set up its keyboards`,
+        `device: shutting the simulator ${BOOTED} down to set up its keyboards and silence its keys`,
         `device: booting the simulator ${BOOTED}`,
         `device: waiting for ${BOOTED} to finish booting`,
         `device: ${BOOTED} booted in Ns`,
@@ -133,6 +163,9 @@ describe(chooseDevice.name, () => {
         'plutil -insert KeyboardsCurrentAndNext -json com.apple.Preferences.plist',
         'plutil -insert KeyboardLastUsed -string com.apple.Preferences.plist',
         'plutil -insert KeyboardLastUsedForLanguage -json com.apple.Preferences.plist',
+        // The sound setting's own domain, which a simulator nobody silenced does not have either.
+        'plutil -create xml1 com.apple.preferences.sounds.plist',
+        'plutil -insert keyboard-audio -bool com.apple.preferences.sounds.plist',
         `xcrun simctl boot ${BOOTED}`,
         `xcrun simctl bootstatus ${BOOTED} -b`,
       ],
@@ -151,6 +184,7 @@ describe(chooseDevice.name, () => {
           'en_US': ENGLISH,
         },
       },
+      sounds: {'keyboard-audio': false},
     })
   })
 
@@ -178,7 +212,10 @@ describe(chooseDevice.name, () => {
   test('shuts down only the simulator it booted, and never one it reused', async () => {
     const host = fixture({
       [SHUTDOWN]: {},
-      [BOOTED]: {AppleKeyboards: [ENGLISH]},
+      [BOOTED]: {
+        global: {AppleKeyboards: [ENGLISH]},
+        sounds: {'keyboard-audio': false},
+      },
     })
     const booted = await chooseDevice(
       host.run,
@@ -349,11 +386,15 @@ describe(chooseDevice.name, () => {
   })
 })
 
-type Plists = Record<string, Record<string, unknown>>
+type Plists = Record<
+  string,
+  {global?: Record<string, unknown>; sounds?: Record<string, unknown>}
+>
 
 /**
  * A stand-in for `simctl`, `plutil` and the simulator data directory: `plists` names the simulators that exist,
- * each with the keys its `.GlobalPreferences.plist` already holds, and the one in `devices` is booted.
+ * each with the keys its `.GlobalPreferences.plist` and `com.apple.preferences.sounds.plist` already hold, and
+ * the one in `devices` is booted.
  */
 function fixture(
   plists: Plists = {},
@@ -372,10 +413,19 @@ function fixture(
   const devices = join(directory, 'Devices')
   const out = join(directory, 'out')
   mkdirSync(out)
-  for (const [udid, keys] of Object.entries(plists)) {
+  for (const [udid, device] of Object.entries(plists)) {
     const prefs = join(devices, udid, 'data/Library/Preferences')
     mkdirSync(prefs, {recursive: true})
-    writeFileSync(join(prefs, '.GlobalPreferences.plist'), JSON.stringify(keys))
+    writeFileSync(
+      join(prefs, '.GlobalPreferences.plist'),
+      JSON.stringify(device.global ?? {}),
+    )
+    if (device.sounds !== undefined) {
+      writeFileSync(
+        join(prefs, 'com.apple.preferences.sounds.plist'),
+        JSON.stringify(device.sounds),
+      )
+    }
   }
   // simctl's own view of each simulator, which the boot and the shutdown below move, so a close that reads it
   // back sees what the calls before it did.
@@ -456,7 +506,9 @@ function fixture(
           ? JSON.parse(raw!)
           : type === '-integer'
             ? Number(raw)
-            : raw
+            : type === '-bool'
+              ? raw === 'true'
+              : raw
       writeFileSync(file, JSON.stringify(plist))
       return Promise.resolve({status: 0, stdout: '', stderr: ''})
     }
