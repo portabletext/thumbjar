@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AppiumAUT>
+  <XCUIElementTypeApplication type="XCUIElementTypeApplication" name="Safari" label="Safari" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="" processId="20078" bundleId="com.apple.mobilesafari">
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" name="SafariWindow?View=Narrow&amp;BarsKeptMinimized=false&amp;UUID=2ED4B473-EF82-4D4B-B961-7D21B6B811D4&amp;UsingLoweredBar=true&amp;IsSecure=false&amp;IsTabBarAvailable=false" enabled="true" visible="false" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" name="TabDocument?IsLoadedUsingDesktopUserAgent=false&amp;InReaderMode=false&amp;UUID=548AB8C1-4A8E-4A94-9A98-460CFBCC2DBC&amp;IsPrivate=false&amp;IsPageLoaded=true&amp;WebViewProcessID=20372" enabled="true" visible="false" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+          <XCUIElementTypeWebView type="XCUIElementTypeWebView" name="WebView" enabled="true" visible="false" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" name="good" label="good" enabled="true" visible="true" accessible="false" x="0" y="62" width="402" height="714" index="0" traits="">
+              <XCUIElementTypeTextView type="XCUIElementTypeTextView" value="xKhoi " enabled="true" visible="true" accessible="true" x="8" y="70" width="386" height="62" index="0" placeholderValue="" traits="">
+                <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="xKhoi " name="xKhoi" label="xKhoi" enabled="true" visible="true" accessible="false" x="9" y="71" width="55" height="23" index="0" traits="StaticText" />
+              </XCUIElementTypeTextView>
+            </XCUIElementTypeOther>
+          </XCUIElementTypeWebView>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+      <XCUIElementTypePopover type="XCUIElementTypePopover" enabled="true" visible="true" accessible="false" x="72" y="229" width="320" height="201" index="1" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" name="TipView" enabled="true" visible="true" accessible="false" x="72" y="230" width="320" height="200" index="0" traits="">
+          <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="72" y="230" width="320" height="187" index="0" traits="">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="View Bookmarks, Share Menu, and Open Tabs" name="View Bookmarks, Share Menu, and Open Tabs" label="View Bookmarks, Share Menu, and Open Tabs" enabled="true" visible="true" accessible="true" x="152" y="248" width="185" height="65" index="0" traits="Header, StaticText" />
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="You can now view these items in the  menu.&#10;You can change this at any time in Safari settings." name="You can now view these items in the  menu.&#10;You can change this at any time in Safari settings." label="You can now view these items in the  menu.&#10;You can change this at any time in Safari settings." enabled="true" visible="true" accessible="true" x="152" y="316" width="218" height="79" index="1" traits="StaticText" />
+          </XCUIElementTypeOther>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="xmark.circle.fill" label="Close" enabled="true" visible="true" accessible="true" x="351" y="243" width="27" height="27" index="1" traits="Button" />
+        </XCUIElementTypeOther>
+      </XCUIElementTypePopover>
+    </XCUIElementTypeWindow>
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="2" traits="">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="0" y="439" width="402" height="435" index="1" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="0" y="583" width="402" height="233" index="3" traits="">
+          <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" enabled="true" visible="true" accessible="false" x="0" y="583" width="402" height="233" index="0" traits="" />
+        </XCUIElementTypeOther>
+        <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="false" accessible="true" x="0" y="583" width="402" height="291" index="4" traits="">
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="Emoji" label="Emoji" enabled="true" visible="true" accessible="false" x="8" y="805" width="69" height="70" index="0" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="8" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="Dictate" enabled="true" visible="true" accessible="false" x="325" y="805" width="69" height="70" index="1" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="325" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="Dictate" enabled="true" visible="true" accessible="false" x="325" y="805" width="69" height="70" index="2" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="325" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeWindow>
+  </XCUIElementTypeApplication>
+</AppiumAUT>

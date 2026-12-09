@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AppiumAUT>
+  <XCUIElementTypeApplication type="XCUIElementTypeApplication" name="Safari" label="Safari" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="" processId="21944" bundleId="com.apple.mobilesafari">
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" name="SafariWindow?View=Narrow&amp;BarsKeptMinimized=false&amp;UUID=70F8B3FE-40CC-4862-A038-1775D49FE851&amp;UsingLoweredBar=true&amp;IsSecure=false&amp;IsTabBarAvailable=false" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" name="TabDocument?IsLoadedUsingDesktopUserAgent=false&amp;InReaderMode=false&amp;UUID=08EDF310-B871-4A79-B335-ED392E3BD87E&amp;IsPrivate=false&amp;IsPageLoaded=true&amp;WebViewProcessID=21949" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+          <XCUIElementTypeWebView type="XCUIElementTypeWebView" name="WebView" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" name="good" label="good" enabled="true" visible="true" accessible="false" x="0" y="62" width="402" height="714" index="0" traits="">
+              <XCUIElementTypeTextView type="XCUIElementTypeTextView" value="今日" enabled="true" visible="true" accessible="true" x="8" y="70" width="386" height="62" index="0" placeholderValue="" traits="">
+                <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="今日" name="今日" label="今日" enabled="true" visible="true" accessible="false" x="9" y="76" width="40" height="23" index="0" traits="StaticText" />
+              </XCUIElementTypeTextView>
+            </XCUIElementTypeOther>
+          </XCUIElementTypeWebView>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeWindow>
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="2" traits="">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="0" y="438" width="402" height="436" index="1" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" name="SystemInputAssistantView" enabled="true" visible="true" accessible="false" x="0" y="538" width="402" height="45" index="1" traits="">
+          <XCUIElementTypeOther type="XCUIElementTypeOther" name="CenterPageView" enabled="true" visible="true" accessible="false" x="0" y="538" width="402" height="45" index="0" traits="">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="0" y="538" width="402" height="55" index="0" traits="">
+              <XCUIElementTypeCollectionView type="XCUIElementTypeCollectionView" enabled="true" visible="true" accessible="false" x="0" y="538" width="357" height="55" index="0" traits="">
+                <XCUIElementTypeCell type="XCUIElementTypeCell" name="から" label="から, ヒラガナノカラ" enabled="true" visible="true" accessible="true" x="1" y="538" width="58" height="45" index="0" traits="KeyboardKey, Button">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="1" y="538" width="58" height="45" index="0" traits="">
+                    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="から" name="から" label="から" enabled="true" visible="true" accessible="false" x="11" y="542" width="38" height="45" index="0" traits="StaticText" />
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeCell>
+                <XCUIElementTypeCell type="XCUIElementTypeCell" name="一日" label="一日, カンスウジノイチ、ニチヨウビノニチ、ヒ" enabled="true" visible="true" accessible="true" x="59" y="538" width="58" height="45" index="1" traits="KeyboardKey, Button">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="59" y="538" width="58" height="45" index="0" traits="">
+                    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="一日" name="一日" label="一日" enabled="true" visible="true" accessible="false" x="69" y="542" width="38" height="45" index="0" traits="StaticText" />
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeCell>
+                <XCUIElementTypeCell type="XCUIElementTypeCell" name="この頃" label="この頃, ヒラガナノコノ、コロアイノコロ" enabled="true" visible="true" accessible="true" x="117" y="538" width="77" height="45" index="2" traits="KeyboardKey, Button">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="117" y="538" width="77" height="45" index="0" traits="">
+                    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="この頃" name="この頃" label="この頃" enabled="true" visible="true" accessible="false" x="127" y="542" width="57" height="45" index="0" traits="StaticText" />
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeCell>
+                <XCUIElementTypeCell type="XCUIElementTypeCell" name="明日" label="明日, セツメイノメイ、アカルイ、ニチヨウビノニチ、ヒ" enabled="true" visible="true" accessible="true" x="194" y="538" width="58" height="45" index="3" traits="KeyboardKey, Button">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="194" y="538" width="58" height="45" index="0" traits="">
+                    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="明日" name="明日" label="明日" enabled="true" visible="true" accessible="false" x="204" y="542" width="38" height="45" index="0" traits="StaticText" />
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeCell>
+                <XCUIElementTypeCell type="XCUIElementTypeCell" name="このごろ" label="このごろ, ヒラガナノコノゴロ" enabled="true" visible="true" accessible="true" x="252" y="538" width="95" height="45" index="4" traits="KeyboardKey, Button">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="252" y="538" width="95" height="45" index="0" traits="">
+                    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="このごろ" name="このごろ" label="このごろ" enabled="true" visible="true" accessible="false" x="262" y="542" width="75" height="45" index="0" traits="StaticText" />
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeCell>
+                <XCUIElementTypeCell type="XCUIElementTypeCell" name="が日" label="が日, ヒラガナノガ、ニチヨウビノニチ、ヒ" enabled="true" visible="true" accessible="true" x="347" y="538" width="58" height="45" index="5" traits="KeyboardKey, Button">
+                  <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="347" y="538" width="58" height="45" index="0" traits="">
+                    <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="が日" name="が日" label="が日" enabled="true" visible="false" accessible="false" x="357" y="542" width="38" height="45" index="0" traits="StaticText" />
+                  </XCUIElementTypeOther>
+                </XCUIElementTypeCell>
+              </XCUIElementTypeCollectionView>
+              <XCUIElementTypeButton type="XCUIElementTypeButton" name="ほかの候補" label="ほかの候補" enabled="true" visible="true" accessible="true" x="357" y="542" width="45" height="45" index="1" traits="Button" />
+            </XCUIElementTypeOther>
+          </XCUIElementTypeOther>
+        </XCUIElementTypeOther>
+        <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="0" y="583" width="402" height="233" index="3" traits="">
+          <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" enabled="true" visible="true" accessible="false" x="0" y="583" width="402" height="233" index="0" traits="" />
+        </XCUIElementTypeOther>
+        <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="false" accessible="true" x="0" y="583" width="402" height="291" index="4" traits="">
+          <XCUIElementTypeButton type="XCUIElementTypeButton" value="日本語かな" name="次のキーボード" label="次のキーボード" enabled="true" visible="true" accessible="false" x="8" y="805" width="69" height="70" index="0" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="8" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="音声入力" enabled="true" visible="true" accessible="false" x="325" y="805" width="69" height="70" index="1" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="325" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="音声入力" enabled="true" visible="true" accessible="false" x="325" y="805" width="69" height="70" index="2" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="325" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeWindow>
+  </XCUIElementTypeApplication>
+</AppiumAUT>

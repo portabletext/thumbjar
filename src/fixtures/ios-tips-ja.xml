@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AppiumAUT>
+  <XCUIElementTypeApplication type="XCUIElementTypeApplication" name="Safari" label="Safari" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="" processId="17224" bundleId="com.apple.mobilesafari">
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" name="SafariWindow?View=Narrow&amp;BarsKeptMinimized=false&amp;UUID=020530E2-95BE-44C5-AF72-CFC1A779481A&amp;UsingLoweredBar=true&amp;IsSecure=false&amp;IsTabBarAvailable=false" enabled="true" visible="false" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" name="TabDocument?IsLoadedUsingDesktopUserAgent=false&amp;InReaderMode=false&amp;UUID=692BADC4-2DF1-4FBC-A015-CACA48AE9728&amp;IsPrivate=false&amp;IsPageLoaded=true&amp;WebViewProcessID=18018" enabled="true" visible="false" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+          <XCUIElementTypeWebView type="XCUIElementTypeWebView" name="WebView" enabled="true" visible="false" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+            <XCUIElementTypeOther type="XCUIElementTypeOther" name="good" label="good" enabled="true" visible="true" accessible="false" x="0" y="62" width="402" height="714" index="0" traits="">
+              <XCUIElementTypeTextView type="XCUIElementTypeTextView" enabled="true" visible="true" accessible="true" x="8" y="70" width="386" height="62" index="0" placeholderValue="" traits="" />
+            </XCUIElementTypeOther>
+          </XCUIElementTypeWebView>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+      <XCUIElementTypePopover type="XCUIElementTypePopover" enabled="true" visible="true" accessible="false" x="72" y="229" width="320" height="201" index="1" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" name="TipView" enabled="true" visible="true" accessible="false" x="72" y="230" width="320" height="200" index="0" traits="">
+          <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="72" y="230" width="320" height="187" index="0" traits="">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="ブックマーク、共有メニュー、および開いているタブを表示" name="ブックマーク、共有メニュー、および開いているタブを表示" label="ブックマーク、共有メニュー、および開いているタブを表示" enabled="true" visible="true" accessible="true" x="152" y="248" width="176" height="65" index="0" traits="Header, StaticText" />
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="これらの項目は、メニューで表示できるようになりました。&#10;これはSafari設定でいつでも変更できます。" name="これらの項目は、メニューで表示できるようになりました。&#10;これはSafari設定でいつでも変更できます。" label="これらの項目は、メニューで表示できるようになりました。&#10;これはSafari設定でいつでも変更できます。" enabled="true" visible="true" accessible="true" x="152" y="316" width="212" height="79" index="1" traits="StaticText" />
+          </XCUIElementTypeOther>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="xmark.circle.fill" label="閉じる" enabled="true" visible="true" accessible="true" x="351" y="243" width="27" height="27" index="1" traits="Button" />
+        </XCUIElementTypeOther>
+      </XCUIElementTypePopover>
+    </XCUIElementTypeWindow>
+    <XCUIElementTypeWindow type="XCUIElementTypeWindow" enabled="true" visible="true" accessible="false" x="0" y="0" width="402" height="874" index="2" traits="">
+      <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="0" y="439" width="402" height="435" index="0" traits="">
+        <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="0" y="439" width="402" height="435" index="1" traits="">
+          <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="キーボードを素早く切り替える" name="キーボードを素早く切り替える" label="キーボードを素早く切り替える" enabled="true" visible="true" accessible="true" x="24" y="541" width="354" height="21" index="1" traits="StaticText" />
+          <XCUIElementTypeTextView type="XCUIElementTypeTextView" value="キーボードを切り替えるには￼をタップします。&#10;&#10;リストから選択するにはタッチして押さえたままにします。" enabled="false" visible="true" accessible="false" x="24" y="580" width="354" height="239" index="2" traits="NotEnabled, StaticText">
+            <XCUIElementTypeTextView type="XCUIElementTypeTextView" name="キーボードを切り替えるにはをタップします。" label="キーボードを切り替えるにはをタップします。" enabled="true" visible="true" accessible="true" x="63" y="588" width="276" height="45" index="0" traits="StaticText" />
+            <XCUIElementTypeTextView type="XCUIElementTypeTextView" name="リストから選択するにはタッチして押さえたままにします。" label="リストから選択するにはタッチして押さえたままにします。" enabled="true" visible="true" accessible="true" x="49" y="654" width="304" height="45" index="1" traits="StaticText" />
+          </XCUIElementTypeTextView>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="続ける" label="続ける" enabled="true" visible="true" accessible="true" x="24" y="819" width="354" height="21" index="3" traits="Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" value="続ける" name="続ける" label="続ける" enabled="true" visible="true" accessible="false" x="175" y="818" width="52" height="23" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+        </XCUIElementTypeOther>
+        <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="false" accessible="false" x="0" y="583" width="402" height="233" index="4" traits="">
+          <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" enabled="true" visible="false" accessible="false" x="0" y="583" width="402" height="233" index="0" traits="" />
+        </XCUIElementTypeOther>
+        <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="false" accessible="true" x="0" y="583" width="402" height="291" index="5" traits="">
+          <XCUIElementTypeButton type="XCUIElementTypeButton" value="English (Japan)" name="次のキーボード" label="次のキーボード" enabled="true" visible="true" accessible="false" x="8" y="805" width="69" height="70" index="0" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="8" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="音声入力" enabled="true" visible="true" accessible="false" x="325" y="805" width="69" height="70" index="1" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="325" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+          <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="音声入力" enabled="true" visible="true" accessible="false" x="325" y="805" width="69" height="70" index="2" traits="KeyboardKey, Button">
+            <XCUIElementTypeStaticText type="XCUIElementTypeStaticText" enabled="true" visible="false" accessible="false" x="325" y="805" width="1" height="1" index="0" traits="StaticText" />
+          </XCUIElementTypeButton>
+        </XCUIElementTypeOther>
+      </XCUIElementTypeOther>
+    </XCUIElementTypeWindow>
+  </XCUIElementTypeApplication>
+</AppiumAUT>
