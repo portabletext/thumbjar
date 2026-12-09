@@ -6,10 +6,20 @@
 // or, when the page recorded none, the moment the probe sent its first tap. Both are on this host's clock:
 // a page event's is `performance.timeOrigin + event.timeStamp`, which out/device.log's timestamps share.
 //
+// It also prints the nearest out/keyboards.jsonl change on each side of that centre, with the gap in
+// milliseconds, so a cancel that coincides with iOS rewriting the keyboard list is visible without reading
+// the file. Those changes are reported however far away they are: a change 40 s before the tap is still
+// worth seeing, and the gap says how far it is.
+//
 // Usage: node probe/cancel-window.mjs [out] [±milliseconds]
 
 import {existsSync, readFileSync} from 'node:fs'
-import {pageEvents, timeline} from './probe-events.mjs'
+import {
+  describeKeyboards,
+  nearestKeyboardChange,
+  pageEvents,
+  timeline,
+} from './probe-events.mjs'
 
 const directory = process.argv[2] ?? 'out'
 const window = Number(process.argv[3] ?? 500)
@@ -83,6 +93,23 @@ process.stdout.write(
           `${event.epoch - centre >= 0 ? '+' : ''}${Math.round(event.epoch - centre)} ${event.type}`,
       )
       .join(', ') || 'none'
+  }\n`,
+)
+const keyboards = nearestKeyboardChange(directory, centre)
+const gap = (row) =>
+  `${row.at - centre >= 0 ? '+' : ''}${Math.round(row.at - centre)} ms`
+process.stdout.write(
+  `# nearest keyboards.jsonl change before the centre: ${
+    keyboards.before
+      ? `${gap(keyboards.before)}  ${describeKeyboards(keyboards.before)}`
+      : 'none'
+  }\n`,
+)
+process.stdout.write(
+  `# nearest keyboards.jsonl change after the centre: ${
+    keyboards.after
+      ? `${gap(keyboards.after)}  ${describeKeyboards(keyboards.after)}`
+      : 'none'
   }\n`,
 )
 process.stdout.write(`# device.log lines in the window: ${matched.length}\n`)

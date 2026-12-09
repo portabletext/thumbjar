@@ -1,11 +1,18 @@
 // Scratch cancel probe: not for merge. Run from e2e after Appium has written its debug log.
 //
 // Writes out/summary.txt. Its first line is the leg's verdict: arm, leg, whether the field took focus,
-// whether the touch was cancelled, how long after the page's load event the first tap went out, and the
-// error if the leg had one.
+// whether the touch was cancelled, how long after the page's load event the first tap went out, how far the
+// nearest keyboard-list change fell from that tap, and the error if the leg had one.
 
 import {existsSync, readFileSync, writeFileSync} from 'node:fs'
-import {pageEvents, readLines, timeline} from './probe-events.mjs'
+import {
+  describeKeyboards,
+  keyboardChanges,
+  nearestKeyboardChange,
+  pageEvents,
+  readLines,
+  timeline,
+} from './probe-events.mjs'
 
 const directory = process.argv[2] ?? 'out'
 const read = (name) =>
@@ -74,6 +81,18 @@ const firstTap = marks.find((mark) => mark.kind === 'first-tap')
 const msToFirstTap = firstTap?.msSincePageLoad ?? 'unknown'
 const error = outcomes.find((outcome) => outcome.error)?.error ?? ''
 
+// How far the nearest keyboard-list change fell from the first tap, signed: negative before the tap,
+// positive after it. `unknown` when the leg has no first-tap mark or the poll recorded no change at all;
+// the poll's own baseline read is not a change.
+const keyboards = keyboardChanges(directory)
+const nearestChange =
+  typeof firstTap?.at === 'number'
+    ? nearestKeyboardChange(directory, firstTap.at).nearest
+    : null
+const kbChangeGapMs = nearestChange
+  ? Math.round(nearestChange.at - firstTap.at)
+  : 'unknown'
+
 const deviceLog = read('device.log')
 const beforeXml = read('trace-1-before-web-click.xml')
 const tipInSession1 = beforeXml
@@ -81,9 +100,17 @@ const tipInSession1 = beforeXml
   : 'unknown'
 
 const summary = [
-  `arm=${arm} leg=${leg} focused=${focused} cancelled=${cancelled} msToFirstTap=${msToFirstTap} error=${JSON.stringify(error)}`,
+  `arm=${arm} leg=${leg} focused=${focused} cancelled=${cancelled} msToFirstTap=${msToFirstTap} kbChangeGapMs=${kbChangeGapMs} error=${JSON.stringify(error)}`,
   `activeElement=${JSON.stringify(activeElement)} session1TipView=${tipInSession1} probe.jsonl=${JSON.stringify(outcomes)}`,
   `device.log: ${deviceLog ? `${deviceLog.split('\n').length} lines` : 'EMPTY'}`,
+  `Keyboard reads: ${
+    keyboards.length
+      ? keyboards
+          .map((row) => `${row.at} ${describeKeyboards(row)}`)
+          .join(' | ')
+      : 'none (the poll wrote no keyboards.jsonl)'
+  }`,
+  `Keyboards written by ios-boot.sh: ${read('keyboards-written.jsonl').trim().split('\n').filter(Boolean).join(' | ') || 'none'}`,
   `Page events: ${
     events
       .map(

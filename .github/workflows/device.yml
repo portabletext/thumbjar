@@ -3,7 +3,13 @@
 # What claims the first web tap in iOS session 1. Each leg is its own runner: `thumbjar setup ios`, the boot
 # script, Appium, a setup warm-up session that builds WebDriverAgent and closes Safari's first-launch tip, then
 # one probe session that is session 1 on a warm, tip-free simulator. `arm` is the only difference between the
-# two halves: `now` taps as soon as the page is loaded, `settle` waits 10 s after the page's load event first.
+# thirds: `now` taps as soon as the page is loaded, `settle` waits 10 s after the page's load event first, and
+# `settled` taps as `now` does but boots from the keyboard list iOS would settle on by itself, so it has
+# nothing to add after the boot.
+#
+# From the moment the boot script knows the simulator's udid until the probe session is over, every leg polls
+# AppleKeyboards and AddingEmojiKeybordHandled every 500 ms and writes each change to out/keyboards.jsonl, so
+# a tap lost to iOS reloading the keyboard is visible as a change next to the cancel.
 name: iOS cancel probe
 on:
   workflow_dispatch:
@@ -17,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [now, settle]
+        arm: [now, settle, settled]
         leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
@@ -38,10 +44,13 @@ jobs:
         timeout-minutes: 40
         working-directory: e2e
         run: npx --no thumbjar setup ios
-      # Setup boots nothing and enables no keyboard, so this boots that simulator with the keyboard preferences.
+      # Setup boots nothing and enables no keyboard, so this boots that simulator with the keyboard
+      # preferences. It also starts the keyboard poll, before the boot and before any write.
       - name: Boot simulator
         timeout-minutes: 30
-        run: bash .github/scripts/ios-boot.sh e2e/out
+        env:
+          PROBE_ARM: ${{ matrix.arm }}
+        run: bash .github/scripts/ios-boot.sh e2e/out "$PROBE_ARM"
       - name: Record the arm
         env:
           PROBE_ARM: ${{ matrix.arm }}
@@ -110,6 +119,21 @@ jobs:
             exit 1
           fi
           wc -lc out/device.log
+      # Stopped after the probe session, so the poll covers the whole leg from before the boot.
+      - name: Stop the keyboard poll
+        if: always()
+        working-directory: e2e
+        run: |
+          if [ -f out/keyboards-poll.pid ]; then
+            kill "$(cat out/keyboards-poll.pid)" 2> /dev/null || true
+          fi
+          pkill -f 'keyboards-poll.sh' 2> /dev/null || true
+          if [ ! -s out/keyboards.jsonl ]; then
+            echo "out/keyboards.jsonl is empty: this leg polled no keyboard state, not even a baseline read" >&2
+            cat out/keyboards-poll.log >&2 || true
+            exit 1
+          fi
+          cat out/keyboards.jsonl
       - name: Summarise
         if: always()
         env:

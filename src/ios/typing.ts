@@ -584,7 +584,8 @@ export async function runOnSimulator(
     }
     // The `settle` arm's one difference from `now`: it waits until SETTLE_ARM_MS after the page's load
     // event before the first tap. The wait counts from the load, so the checkpoint read below, which the
-    // `now` arm also makes, does not shorten it.
+    // `now` arm also makes, does not shorten it. The match is exact, so `settled`, whose difference is in
+    // the keyboard list ios-boot.sh writes and not in this file, taps as `now` does.
     if (arm === 'settle') {
       const until = loadedAt + SETTLE_ARM_MS
       mark('settle-start', {untilMs: until})

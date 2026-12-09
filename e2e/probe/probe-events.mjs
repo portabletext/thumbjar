@@ -58,3 +58,43 @@ export function pageEvents(directory) {
 export function timeline(directory) {
   return readLines(directory, 'timeline.jsonl')
 }
+
+/**
+ * The keyboard list as `.github/scripts/keyboards-poll.sh` saw it, oldest first. The first row is the
+ * baseline the poll read before the simulator booted, so it is flagged `baseline` and is not a change: every
+ * later row is one. `at` is milliseconds since the epoch on the host's clock, the clock the probe's marks and
+ * `device.log` are on.
+ */
+export function keyboardChanges(directory) {
+  return readLines(directory, 'keyboards.jsonl')
+    .sort((one, other) => (one.at ?? 0) - (other.at ?? 0))
+    .map((row, index) => ({...row, baseline: index === 0}))
+}
+
+/** How a keyboards.jsonl row reads in one line. */
+export function describeKeyboards(row) {
+  const list = Array.isArray(row.AppleKeyboards)
+    ? row.AppleKeyboards.join(',')
+    : JSON.stringify(row.AppleKeyboards ?? null)
+  return `AppleKeyboards=[${list}] AddingEmojiKeybordHandled=${JSON.stringify(row.AddingEmojiKeybordHandled ?? null)}${row.baseline ? ' (baseline read)' : ''}`
+}
+
+/**
+ * The change nearest `centre`, and the nearest one on each side of it. The baseline read is not a change, so
+ * it is left out: it is the state the leg booted into, not something that happened near the tap.
+ */
+export function nearestKeyboardChange(directory, centre) {
+  const changes = keyboardChanges(directory).filter((row) => !row.baseline)
+  const before = changes.filter((row) => row.at <= centre).at(-1) ?? null
+  const after = changes.find((row) => row.at > centre) ?? null
+  const nearest = [before, after]
+    .filter(Boolean)
+    .reduce(
+      (best, row) =>
+        best === null || Math.abs(row.at - centre) < Math.abs(best.at - centre)
+          ? row
+          : best,
+      null,
+    )
+  return {before, after, nearest}
+}
