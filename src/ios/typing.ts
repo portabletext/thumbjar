@@ -21,6 +21,7 @@ import type {
   Run,
   StepRecord,
 } from '../steps.ts'
+import {SESSION_START_MS} from './budget.ts'
 import {keyboardSettings, safariCapabilities} from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
 
@@ -328,7 +329,11 @@ export async function runOnSimulator(
       hostname: '127.0.0.1',
       port: 4723,
       logLevel: 'warn',
-      connectionRetryTimeout: 600_000,
+      connectionRetryTimeout: SESSION_START_MS,
+      // No transport retries. A second `POST /session` would abandon a WebDriverAgent launch still in
+      // progress and ask for another session on the same simulator, which fails while the first one holds
+      // WebDriverAgent; a re-sent tap request would type its key twice.
+      connectionRetryCount: 0,
       capabilities: safariCapabilities(),
     })
     await browser.updateSettings(keyboardSettings)

@@ -1,3 +1,5 @@
+import {WDA_LAUNCH_MS} from './budget.ts'
+
 /**
  * The iOS keyboard's autocorrect and predictive text, on as on a person's phone. They are WebDriverAgent settings, not
  * capabilities, and WebDriverAgent turns both off when it starts, so the session applies them after it opens.
@@ -16,7 +18,7 @@ export function safariCapabilities() {
     'appium:platformVersion': process.env.THUMBJAR_IOS_VERSION,
     'appium:nativeWebTap': true,
     'appium:connectHardwareKeyboard': false,
-    'appium:wdaLaunchTimeout': 900_000,
+    'appium:wdaLaunchTimeout': WDA_LAUNCH_MS,
     'appium:newCommandTimeout': 300,
     'appium:webviewConnectTimeout': 30_000,
     'appium:safariIgnoreFraudWarning': true,

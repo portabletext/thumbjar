@@ -53,7 +53,7 @@ export default defineConfig({
 
 Each driver call writes its artifacts to its own directory, `{project root}/out/<project name>/<test name>/<n>/`. See [running.md](running.md#artifacts).
 
-The project uses the Node environment and runs one file at a time. It sets `retry: 0`, because a failed assertion is a result about your page. On Android the driver retries some of its own faults. See [cases.md](cases.md#retries). On Android the test and hook timeouts are 661 seconds, which covers the worst case of one `jar(context).run()`. On iOS they are 1200 seconds.
+The project uses the Node environment and runs one file at a time. It sets `retry: 0`, because a failed assertion is a result about your page. On Android the driver retries some of its own faults. See [cases.md](cases.md#retries). On Android the test and hook timeouts are 661 seconds, which covers the worst case of one `jar(context).run()`. On iOS they are 1500 seconds, which leaves room for the first WebDriverAgent launch.
 
 ## Global setup
 

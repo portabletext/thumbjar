@@ -3,6 +3,7 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test} from 'vitest'
 import {mergeConfig} from 'vitest/config'
+import {SESSION_START_MS} from '../ios/budget.ts'
 import {jarProject} from './index.ts'
 
 test('exports only `jarProject`, no time budget helpers', async () => {
@@ -20,6 +21,22 @@ describe(jarProject.name, () => {
       testTimeout: project.test?.testTimeout,
       hookTimeout: project.test?.hookTimeout,
     }).toEqual({testTimeout: 661_000, hookTimeout: 661_000})
+  })
+
+  test('leaves an iOS test time of its own after the longest session start', () => {
+    const project = jarProject({
+      device: 'ios',
+      keyboard: 'en-US',
+      page: 'editor.html',
+      include: [],
+    })
+    expect({
+      testTimeout: project.test?.testTimeout,
+      hookTimeout: project.test?.hookTimeout,
+    }).toEqual({
+      testTimeout: SESSION_START_MS + 300_000,
+      hookTimeout: SESSION_START_MS + 300_000,
+    })
   })
 
   test('names the project after its keyboard', () => {
