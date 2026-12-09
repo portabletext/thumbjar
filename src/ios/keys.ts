@@ -6,6 +6,7 @@ import {remote} from 'webdriverio'
 import {phase} from '../device/util.ts'
 import {readKeyMap, walkKeyboard, writeKeyMap, type KeyMap} from '../key-map.ts'
 import {safariCapabilities} from './capabilities.ts'
+import {dumpEvent, dumpSource} from './dump.ts'
 import {
   iosKeyboard,
   iosKeyboardWalk,
@@ -37,13 +38,17 @@ export function nativeKeyboard(
   return {
     async source() {
       await native()
-      return (await browser.execute('mobile: source', {
+      const xml = (await browser.execute('mobile: source', {
         format: 'xml',
         excludedAttributes: 'visible,accessible,index,traits,enabled',
       })) as string
+      // Scratch diagnosis probe for #78, not for merge: off unless THUMBJAR_DUMP is set.
+      dumpSource(xml)
+      return xml
     },
     async tapAt(x, y) {
       await native()
+      dumpEvent('tap', `${x},${y}`)
       await browser.execute('mobile: tap', {x, y})
     },
   }
@@ -123,10 +128,13 @@ export async function iosKeyMap(
       ...nativeKeyboard(browser, native),
       async fieldValue() {
         await page()
-        return (await browser!.execute(FIELD_VALUE)) as string
+        const value = (await browser!.execute(FIELD_VALUE)) as string
+        dumpEvent('value', JSON.stringify(value))
+        return value
       },
       async clearField() {
         await page()
+        dumpEvent('clear', '')
         await browser!.execute(CLEAR_FIELD)
       },
     }
