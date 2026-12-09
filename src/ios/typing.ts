@@ -557,9 +557,10 @@ export async function runOnSimulator(
     await native()
     // The source the lookup below is about to search, so a tap that finds no key leaves behind what the
     // keyboard showed when it started looking as well as when it gave up.
+    // `dumpTapSource` switches to the native context itself, and with the dump off it returns at once, so
+    // the lookup below runs in the context the `native()` above left, exactly as it does without the dump.
     const tag = dumpKeyTag(name)
     await dumpTapSource(`tap_${tag}_before`)
-    await native()
     const key = browser.$(
       `-ios predicate string:(type == "XCUIElementTypeKey" OR type == "XCUIElementTypeButton") AND name ==[c] ${JSON.stringify(name)}`,
     )
