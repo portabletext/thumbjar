@@ -112,8 +112,15 @@ pgrep -fl "$sim_app" | tee -a "$out/sim.txt" || {
   echo "Simulator.app did not start within 60 s: $sim_app" >&2
   exit 1
 }
-if ! actual=$(sp defaults export -g - | plutil -extract AppleKeyboards json -o - -); then
-  echo "The simulator has no AppleKeyboards after boot" >&2
+for ((attempt = 1; attempt <= 30; attempt++)); do
+  if actual=$(sp defaults export -g - 2>/dev/null | plutil -extract AppleKeyboards json -o - - 2>/dev/null); then
+    break
+  fi
+  sleep 1
+done
+if [ -z "$actual" ]; then
+  echo "The simulator's cfprefsd did not load AppleKeyboards within 30 s after boot" >&2
+  sp defaults export -g - 2>&1 | head -40 >&2
   exit 1
 fi
 echo "AppleKeyboards after boot: $actual" | tee -a "$out/sim.txt"
