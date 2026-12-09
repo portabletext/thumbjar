@@ -1,10 +1,9 @@
 import {fileURLToPath} from 'node:url'
 import type {TestProjectInlineConfiguration} from 'vitest/config'
 import {DEVICE_TEST_TIMEOUT_SECONDS} from '../device/budget.ts'
+import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import type {KeyMap} from '../key-map.ts'
 import {regionalKeyboard, resolveKeyboard} from '../keyboard.ts'
-
-const IOS_TEST_TIMEOUT_SECONDS = 1200
 
 declare module 'vitest' {
   /**

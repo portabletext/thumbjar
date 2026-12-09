@@ -625,6 +625,27 @@ test('an iOS session turns on autocorrect and predictive text before typing', as
   ])
 })
 
+test('an iOS session gives POST /session at least as long as Appium may launch WebDriverAgent', async (context) => {
+  device.keyboard = 'en-US'
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  const [options] = device.remote.mock.calls.at(-1)!
+  // Appium answers `POST /session` only once WebDriverAgent is up. A client that gave up first would ask
+  // for a second session while the first one's launch was still running, and that one fails with
+  // "WebDriverAgent is not initialized".
+  expect(options.connectionRetryTimeout).toBeGreaterThanOrEqual(
+    options.capabilities['appium:wdaLaunchTimeout'],
+  )
+})
+
+test('an iOS session turns off transport retries', async (context) => {
+  device.keyboard = 'en-US'
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  const [options] = device.remote.mock.calls.at(-1)!
+  // A second `POST /session` would abandon a WebDriverAgent launch still in progress, and a re-sent tap
+  // would type its key twice.
+  expect(options.connectionRetryCount).toEqual(0)
+})
+
 test('an iOS session opens on the simulator THUMBJAR_IOS_UDID and THUMBJAR_IOS_VERSION select, and ignores UDID and IOS_VERSION', async (context) => {
   device.keyboard = 'en-US'
   vi.stubEnv('THUMBJAR_IOS_UDID', 'udid-a')
