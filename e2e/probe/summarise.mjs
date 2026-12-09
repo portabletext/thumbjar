@@ -315,6 +315,25 @@ say(
   `sources with no file on disk: ${sources.filter((event) => !event.xml).length}`,
 )
 
+// ── Commit candidates ───────────────────────────────────────────────────────
+const candidatesFile = join(directory, 'commit-candidates.json')
+if (existsSync(candidatesFile)) {
+  say('')
+  say('## Commit candidates')
+  const candidates = JSON.parse(readFileSync(candidatesFile, 'utf8'))
+  const names = [...new Set(candidates.map((r) => r.candidate))]
+  for (const name of names) {
+    const rows = candidates.filter((r) => r.candidate === name)
+    const cells = rows.map((r) => {
+      if (r.error) {
+        return `ERR`
+      }
+      return `${r.pass ? 'PASS' : 'FAIL'}[${JSON.stringify(r.afterA?.text ?? null)}]`
+    })
+    say(`  ${name}: ${cells.join(' | ')}`)
+  }
+}
+
 const summary = `${lines.join('\n')}\n`
 writeFileSync(join(directory, 'summary.txt'), summary)
 process.stdout.write(summary)

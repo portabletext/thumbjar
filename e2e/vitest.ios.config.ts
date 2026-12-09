@@ -22,7 +22,7 @@ export default defineConfig({
         device: 'ios',
         keyboard: 'ja-JP',
         page: 'page/editor.html',
-        include: ['tests/ios-ja.test.ts'],
+        include: ['tests/ios-ja.test.ts', 'tests/ios-ja-commit.test.ts'],
       }),
     ],
   },
