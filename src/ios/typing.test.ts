@@ -46,6 +46,10 @@ const device = vi.hoisted(() => ({
   /** Replaces the default effect and events of a tap on any other key when set. */
   onKey: undefined as ((name: string) => void) | undefined,
   keyboard: 'ja-JP',
+  /** The name the simulator's language gives the globe key, the only one its keyboard answers to. */
+  globe: 'Next keyboard',
+  /** The keyboard on screen, which a globe tap flips. Defaults to the one `keyboard` asks for. */
+  layout: undefined as 'en' | 'ja' | undefined,
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
   window: {} as Record<string, unknown>,
@@ -79,6 +83,29 @@ vi.mock('../device/util.ts', async (importOriginal) => ({
 
 vi.mock('webdriverio', () => ({remote: device.remote}))
 
+/** The globe key's names, one per simulator language. */
+const GLOBE_NAMES = new Set(['Next keyboard', '次のキーボード'])
+
+/** The names a selector accepts, in the order its predicate lists them, empty when it names no key. */
+function keyNames(selector: unknown): string[] {
+  if (typeof selector !== 'string') {
+    return []
+  }
+  return [...selector.matchAll(/name ==(?:\[c\])? ("(?:[^"\\]|\\.)*")/g)].map(
+    ([, json]) => JSON.parse(json!) as string,
+  )
+}
+
+/**
+ * The key the simulator's keyboard has among the `selector`'s names, `undefined` when it has none. It has
+ * one globe key, under the name its language gives it, and every other name the driver asks for.
+ */
+function keyOnKeyboard(selector: unknown): string | undefined {
+  return keyNames(selector).find(
+    (name) => !GLOBE_NAMES.has(name) || name === device.globe,
+  )
+}
+
 beforeEach(() => {
   device.out = mkdtempSync(join(tmpdir(), 'thumbjar-ios-'))
   // Writes the file, as WebDriver does.
@@ -104,24 +131,40 @@ beforeEach(() => {
   device.onDelete = undefined
   device.onKey = undefined
   device.keyboard = 'ja-JP'
+  device.globe = 'Next keyboard'
+  device.layout = undefined
   device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
   device.outcomePolls = []
   device.onOutcomePoll = undefined
   device.deleteSession.mockReset()
   vi.stubGlobal('window', device.window)
   const element = (selector: unknown) => ({
-    waitForExist: () => {},
-    getAttribute: () => (device.keyboard === 'ja-JP' ? '削除' : 'Delete'),
+    waitForExist: ({timeout}: {timeout: number} = {timeout: 0}) => {
+      if (
+        keyNames(selector).length > 0 &&
+        keyOnKeyboard(selector) === undefined
+      ) {
+        throw new Error(
+          `element ("${String(selector)}") still not existing after ${timeout}ms`,
+        )
+      }
+    },
+    getAttribute: () =>
+      (device.layout ?? (device.keyboard === 'ja-JP' ? 'ja' : 'en')) === 'ja'
+        ? '削除'
+        : 'Delete',
     isExisting: device.candidate,
     click: () => {
       device.calls.push('click')
-      if (typeof selector !== 'string' || !selector.includes('name ==')) {
+      const name = keyOnKeyboard(selector)
+      if (name === undefined) {
         return
       }
-      const name = JSON.parse(
-        selector.slice(selector.lastIndexOf(' ') + 1),
-      ) as string
       device.taps.push(name)
+      if (GLOBE_NAMES.has(name)) {
+        device.layout = device.layout === 'ja' ? 'en' : 'ja'
+        return
+      }
       if (device.dropped && device.taps.length === 1) {
         return
       }
@@ -540,6 +583,21 @@ test('a dropped first tap fails with the letter missing instead of tapping it ag
   )
   expect(device.taps).toEqual(['f', 'o', 'o', 'space'])
   expect(device.text).toEqual('oospace')
+})
+
+test('switches to the Japanese keyboard on a simulator whose globe key is 次のキーボード', async (context) => {
+  // A simulator set to Japanese names the globe key 次のキーボード and has no 'Next keyboard'.
+  device.globe = '次のキーボード'
+  device.layout = 'en'
+  device.candidate.mockReturnValue(true)
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+    out: device.out,
+  })
+  expect(run.text).toEqual('kyou今日')
+  expect(device.taps).toEqual(['次のキーボード', 'k', 'y', 'o', 'u', '今日'])
 })
 
 test('an iOS session fault before a typing tap ends faulted', async (context) => {
