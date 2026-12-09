@@ -1,3 +1,4 @@
+import {appendFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {remote} from 'webdriverio'
 import {PageExceptionError} from '../device/cdp.ts'
@@ -122,6 +123,175 @@ export async function runOnSimulator(
   }
   let browser!: Awaited<ReturnType<typeof remote>>
   let webContext = ''
+
+  // Scratch cancel probe, not for merge. THUMBJAR_PROBE_FOCUS=1 turns on the first-tap trace; THUMBJAR_PROBE_ARM
+  // picks the first tap's timing. Everything it writes goes straight into `options.out`, as in run 47890560436, so
+  // the two runs' artifacts line up.
+  const trace = process.env.THUMBJAR_PROBE_FOCUS === '1'
+  const arm = process.env.THUMBJAR_PROBE_ARM ?? 'now'
+  const sessionIndex = Number(process.env.THUMBJAR_PROBE_SESSION ?? 0)
+  /** How long the `settle` arm waits after the page's load event before its first tap. */
+  const SETTLE_ARM_MS = 10_000
+  const setupClicks: Array<Record<string, unknown>> = []
+  const textViewSelector =
+    '(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]'
+  /**
+   * One line of `out/timeline.jsonl`, in milliseconds since the epoch on this host's clock. The page's own
+   * events carry `performance.timeOrigin` and `event.timeStamp`, so every row can be read on one clock and
+   * lined up with `out/device.log`.
+   */
+  function mark(kind: string, fields: Record<string, unknown> = {}) {
+    if (!trace) {
+      return
+    }
+    appendFileSync(
+      join(options.out, 'timeline.jsonl'),
+      `${JSON.stringify({sessionIndex, arm, kind, at: Date.now(), ...fields})}\n`,
+    )
+  }
+  /** The page's recorded events so far, each with its own `performance.timeOrigin` and `event.timeStamp`. */
+  async function markPageEvents(after: string) {
+    if (!trace) {
+      return
+    }
+    try {
+      await web()
+      const events = await browser.execute(
+        'return JSON.stringify(window.__thumbjarFocusTrace ?? [])',
+      )
+      mark('page-events', {
+        after,
+        events: typeof events === 'string' ? JSON.parse(events) : null,
+      })
+    } catch (error) {
+      mark('page-events', {after, error: String(error)})
+    }
+  }
+  async function checkpoint(checkpoint: string) {
+    if (!trace) {
+      return
+    }
+    const startedAt = Date.now()
+    const row: Record<string, unknown> = {
+      sessionIndex,
+      arm,
+      sessionId: browser.sessionId,
+      checkpoint,
+      startedAt,
+      clicks: [...setupClicks],
+    }
+    // Keep partial evidence if an individual diagnostic command fails.
+    async function capture(name: string, read: () => Promise<unknown>) {
+      try {
+        row[name] = await read()
+      } catch (error) {
+        row[name] = {error: String(error)}
+      }
+    }
+    try {
+      await capture('web', async () => {
+        await web()
+        return browser.execute(`return {
+          readyState: document.readyState,
+          visibilityState: document.visibilityState,
+          hasFocus: document.hasFocus(),
+          timeOrigin: performance.timeOrigin,
+          activeElement: {tag: document.activeElement?.tagName, id: document.activeElement?.id},
+          events: window.__thumbjarFocusTrace ?? null
+        }`)
+      })
+      await native()
+      await capture('activeAppInfo', () =>
+        browser.execute('mobile: activeAppInfo'),
+      )
+      await capture('source', async () => {
+        const source = await browser.getPageSource()
+        writeArtifact(
+          join(options.out, `trace-${sessionIndex}-${checkpoint}.xml`),
+          source,
+        )
+        return Object.fromEntries(
+          ['Alert', 'Sheet', 'Keyboard', 'TipView', 'PopoverDismissRegion'].map(
+            (type) => [type, source.includes(type)],
+          ),
+        )
+      })
+      await capture('safariWindowNames', () =>
+        browser
+          .$$(
+            '//XCUIElementTypeApplication[@name="Safari"]//XCUIElementTypeWindow',
+          )
+          .map((element) => element.getAttribute('name')),
+      )
+      await capture('textViewRect', async () => {
+        const element = browser.$(textViewSelector)
+        return {...(await element.getLocation()), ...(await element.getSize())}
+      })
+      await capture('screenshot', async () => {
+        const path = join(
+          options.out,
+          `trace-${sessionIndex}-${checkpoint}.png`,
+        )
+        await browser.saveScreenshot(path)
+        return path
+      })
+    } finally {
+      row.finishedAt = Date.now()
+      appendFileSync(
+        join(options.out, 'focus-trace.jsonl'),
+        `${JSON.stringify(row)}\n`,
+      )
+    }
+  }
+  /** A tap the probe sends, bounded by the epoch times the request left and its answer came back. */
+  async function setupClick(kind: string, click: () => Promise<unknown>) {
+    if (!trace) {
+      await click()
+      return
+    }
+    const entry: Record<string, unknown> = {kind, startedAt: Date.now()}
+    setupClicks.push(entry)
+    mark('tap-sent', {kind, startedAt: entry.startedAt})
+    try {
+      await click()
+    } finally {
+      entry.finishedAt = Date.now()
+      mark('tap-returned', {
+        kind,
+        startedAt: entry.startedAt,
+        finishedAt: entry.finishedAt,
+      })
+    }
+  }
+  async function waitForKeyboard(
+    keyboard: ReturnType<typeof browser.$>,
+    phase: string,
+  ) {
+    if (!trace) {
+      await keyboard.waitForExist({timeout: 15_000})
+      return
+    }
+    const startedAt = Date.now()
+    const deadline = startedAt + 15_000
+    let nextCheckpoint = 3000
+    for (;;) {
+      const exists = await keyboard.isExisting()
+      const elapsed = Date.now() - startedAt
+      if (elapsed >= nextCheckpoint) {
+        await checkpoint(`${phase}-wait-${nextCheckpoint / 1000}s`)
+        // Diagnostic commands can exceed a sampling interval. Never queue overlapping commands.
+        nextCheckpoint =
+          (Math.floor((Date.now() - startedAt) / 3000) + 1) * 3000
+      }
+      if (exists) {
+        return
+      }
+      if (Date.now() >= deadline) {
+        throw new Error('Keyboard did not appear within 15000 ms')
+      }
+      await pause(Math.min(500, deadline - Date.now()))
+    }
+  }
   async function web() {
     context.signal.throwIfAborted()
     if (!webContext) {
@@ -334,8 +504,14 @@ export async function runOnSimulator(
       // progress and ask for another session on the same simulator, which fails while the first one holds
       // WebDriverAgent; a re-sent tap request would type its key twice.
       connectionRetryCount: 0,
-      capabilities: safariCapabilities(),
+      capabilities: {
+        ...safariCapabilities(),
+        // Scratch cancel probe, not for merge: the device log is the evidence, and Xcode's log says what
+        // WebDriverAgent did around the tap.
+        ...(trace ? {'appium:showXcodeLog': true} : {}),
+      },
     })
+    mark('session-open', {sessionId: browser.sessionId})
     await browser.updateSettings(keyboardSettings)
     const settings = (await browser.getSettings()) as Record<string, unknown>
     const unapplied = Object.entries(keyboardSettings).filter(
@@ -352,7 +528,52 @@ export async function runOnSimulator(
       )
     }
     await web()
+    if (trace) {
+      // Safari's pid as Appium sees it, the first time the probe can read it.
+      try {
+        await native()
+        mark('active-app', {
+          info: await browser.execute('mobile: activeAppInfo'),
+        })
+      } catch (error) {
+        mark('active-app', {error: String(error)})
+      }
+      await web()
+    }
+    mark('url-sent', {url: openedPageUrl(options.url)})
     await browser.url(openedPageUrl(options.url))
+    const loadedAt = Date.now()
+    mark('page-loaded')
+    if (trace) {
+      // Scratch cancel probe, not for merge. Listeners for the whole cancel signature, each row carrying
+      // `event.timeStamp` and the page's `performance.timeOrigin`, so a page event converts to this host's
+      // clock as timeOrigin + timeStamp and lines up with out/device.log.
+      await browser.execute(`
+        window.__thumbjarFocusTrace = []
+        const types = ['pointerdown', 'pointercancel', 'pointerup', 'touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'focus', 'focusin', 'blur']
+        const listen = (target, listener) => {
+          for (const type of types) target.addEventListener(type, (event) => {
+            window.__thumbjarFocusTrace.push({
+              type, listener, time: Date.now(), timestamp: event.timeStamp,
+              timeOrigin: performance.timeOrigin,
+              target: {tag: event.target?.tagName, id: event.target?.id},
+              isTrusted: event.isTrusted, eventPhase: event.eventPhase,
+              x: event.clientX ?? event.changedTouches?.[0]?.clientX ?? null,
+              y: event.clientY ?? event.changedTouches?.[0]?.clientY ?? null,
+            })
+          }, {capture: true, passive: true})
+        }
+        listen(window, 'window')
+        window.__thumbjarTraceField = () => {
+          const field = window.__thumbjar ? window.__thumbjar.field() : null
+          if (!field) return false
+          if (window.__thumbjarTracedField !== field) listen(field, 'field')
+          window.__thumbjarTracedField = field
+          return true
+        }
+        window.__thumbjarTraceField()
+      `)
+    }
     let field: WebdriverIO.Element | null = null
     await browser.waitUntil(
       async () => (field = await browser.execute(readyField)) !== null,
@@ -361,17 +582,40 @@ export async function runOnSimulator(
     if (field === null) {
       throw new Error(NOT_CONNECTED)
     }
-    await browser.$(field).click()
+    // The `settle` arm's one difference from `now`: it waits until SETTLE_ARM_MS after the page's load
+    // event before the first tap. The wait counts from the load, so the checkpoint read below, which the
+    // `now` arm also makes, does not shorten it.
+    if (arm === 'settle') {
+      const until = loadedAt + SETTLE_ARM_MS
+      mark('settle-start', {untilMs: until})
+      await pause(Math.max(0, until - Date.now()))
+      mark('settle-end', {waitedMs: Date.now() - loadedAt})
+    }
+    if (trace) {
+      await browser.execute('return window.__thumbjarTraceField()')
+      await checkpoint('before-web-click')
+      await web()
+    }
+    mark('first-tap', {msSincePageLoad: Date.now() - loadedAt})
+    await setupClick('web', () => browser.$(field!).click())
+    await markPageEvents('web-click')
+    if (trace) {
+      await pause(1000)
+      await checkpoint('after-web-click-1s')
+    }
     await native()
     const keyboard = browser.$('//XCUIElementTypeKeyboard')
     try {
-      await keyboard.waitForExist({timeout: 15_000})
+      await waitForKeyboard(keyboard, 'web')
     } catch {
-      await browser
-        .$('(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]')
-        .click()
-      await keyboard.waitForExist({timeout: 15_000})
+      await setupClick('native-textview', () =>
+        browser.$(textViewSelector).click(),
+      )
+      await markPageEvents('native-textview-click')
+      await checkpoint('after-native-textview-click')
+      await waitForKeyboard(keyboard, 'native')
     }
+    await markPageEvents('keyboard-up')
     await web()
     if ((await browser.execute(focusField)) === false) {
       throw new Error(NOT_CONNECTED)
@@ -537,6 +781,10 @@ export async function runOnSimulator(
       records,
     )
     if (browser) {
+      // Scratch cancel probe, not for merge: the last read of the page's events, so a session that failed
+      // before its first step still leaves the cancel signature behind.
+      await markPageEvents('session-end').catch(() => {})
+      mark('session-end')
       try {
         await browser.switchContext('NATIVE_APP')
         writeArtifact(`${artifact}.xml`, await browser.getPageSource())
