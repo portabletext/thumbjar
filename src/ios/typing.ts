@@ -130,7 +130,8 @@ let sessionCount = 0
  * page event converts to this host's clock as timeOrigin + timeStamp and lines up with out/device.log.
  */
 const INSTALL_FOCUS_TRACE = `
-  window.__thumbjarFocusTrace = []
+  // A navigation clears the page, so this may run more than once. It keeps the events it already has.
+  window.__thumbjarFocusTrace = window.__thumbjarFocusTrace ?? []
   const types = ['pointerdown', 'pointercancel', 'pointerup', 'touchstart', 'touchend', 'touchcancel', 'mousedown', 'click', 'focus', 'focusin', 'blur']
   const listen = (target, listener) => {
     for (const type of types) target.addEventListener(type, (event) => {
@@ -144,7 +145,11 @@ const INSTALL_FOCUS_TRACE = `
       })
     }, {capture: true, passive: true})
   }
-  listen(window, 'window')
+  // Only the first install listens on the window: a second one would record every event twice.
+  if (!window.__thumbjarTracedWindow) {
+    window.__thumbjarTracedWindow = true
+    listen(window, 'window')
+  }
   window.__thumbjarTraceField = () => {
     const field = window.__thumbjar ? window.__thumbjar.field() : null
     if (!field) return false
@@ -298,6 +303,29 @@ export async function runOnSimulator(
         join(probeOut, 'focus-trace.jsonl'),
         `${JSON.stringify(row)}\n`,
       )
+    }
+  }
+  /**
+   * Install the focus trace in the page and attach it to the field, idempotently. A probe must never fail
+   * the session it is recording, so a failure here is recorded as a mark and swallowed: in run
+   * 48264848761 leg 1 the trace's own `window.__thumbjarTraceField()` threw after a navigation had cleared
+   * it, and that leg recorded nothing at all.
+   */
+  async function installFocusTrace(at: string) {
+    if (!trace) {
+      return
+    }
+    try {
+      await web()
+      await browser.execute(INSTALL_FOCUS_TRACE)
+      mark('trace-installed', {
+        at,
+        field: await browser.execute(
+          'return window.__thumbjarTraceField ? window.__thumbjarTraceField() : null',
+        ),
+      })
+    } catch (error) {
+      mark('trace-installed', {at, error: String(error)})
     }
   }
   /** A tap the probe sends, bounded by the epoch times the request left and its answer came back. */
@@ -640,9 +668,7 @@ export async function runOnSimulator(
     await browser.url(openedPageUrl(options.url))
     const loadedAt = Date.now()
     mark('page-loaded')
-    if (trace) {
-      await browser.execute(INSTALL_FOCUS_TRACE)
-    }
+    await installFocusTrace('page-loaded')
     let field: WebdriverIO.Element | null = null
     await browser.waitUntil(
       async () => (field = await browser.execute(readyField)) !== null,
@@ -652,7 +678,9 @@ export async function runOnSimulator(
       throw new Error(NOT_CONNECTED)
     }
     if (trace) {
-      await browser.execute('return window.__thumbjarTraceField()')
+      // The page may have navigated since the install above, which would take the trace with it, so this
+      // puts it back when it has gone rather than calling a function that is no longer there.
+      await installFocusTrace('before-web-click')
       await checkpoint('before-web-click')
       await web()
     }
