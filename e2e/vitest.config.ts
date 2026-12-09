@@ -32,6 +32,12 @@ export default defineConfig({
         page: 'page/editor.html',
         include: ['tests/ru-RU.test.ts'],
       }),
+      jarProject({
+        device: 'ios',
+        keyboard: 'en-US',
+        page: 'page/editor.html',
+        include: ['tests/ios-en-US.test.ts'],
+      }),
     ],
   },
 })
