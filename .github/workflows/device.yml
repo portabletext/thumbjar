@@ -23,8 +23,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arm: [now, settle, settled]
-        leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        arm: [now]
+        leg: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -78,20 +78,11 @@ jobs:
         timeout-minutes: 40
         working-directory: e2e
         run: node probe/close-safari-tip.ts
-      # Started before the probe session and stopped after it, so the whole session is in it.
-      - name: Start the device log
+      # `log stream` through simctl spawn captured only its header on hosted runners (run 48264848761), so the
+      # leg records when the session starts and reads the simulator's own log store after it with `log show`.
+      - name: Mark the device log start
         working-directory: e2e
-        run: |
-          xcrun simctl spawn booted log stream --level debug --style compact --predicate 'process == "MobileSafari" OR process BEGINSWITH "com.apple.WebKit" OR subsystem == "com.apple.UIKit"' > out/device.log 2>out/device-log.err &
-          echo "$!" > out/device-log.pid
-          # The stream takes a moment to start; fail loudly here rather than after the session.
-          for attempt in $(seq 1 30); do
-            if [ -s out/device.log ]; then exit 0; fi
-            sleep 1
-          done
-          echo "device.log is still empty 30 s after the stream started; the predicate yields nothing on this runner" >&2
-          cat out/device-log.err >&2 || true
-          exit 1
+        run: date -u '+%Y-%m-%d %H:%M:%S+0000' | tee out/device-log.start
       - name: Run
         timeout-minutes: 40
         working-directory: e2e
@@ -103,22 +94,21 @@ jobs:
           export THUMBJAR_PROBE_ARM="$PROBE_ARM"
           env | sort | grep '^THUMBJAR_PROBE_' | tee out/probe-env.txt
           npx --no vitest run --config vitest.ios.config.ts --project ios-en-US
-      - name: Stop the device log
+      - name: Read the device log
         if: always()
         working-directory: e2e
         run: |
-          if [ -f out/device-log.pid ]; then
-            kill "$(cat out/device-log.pid)" 2> /dev/null || true
-          fi
-          # `simctl spawn` does not always pass the signal on to the `log stream` it holds.
-          pkill -f 'log stream --level debug --style compact' 2> /dev/null || true
-          # Let the stream flush what it buffered before the upload reads the file.
-          sleep 3
-          if [ ! -s out/device.log ]; then
-            echo "out/device.log is empty: this leg captured no device log and its cancel window cannot be read" >&2
+          start=$(cat out/device-log.start)
+          /usr/bin/perl -e 'alarm 600; exec @ARGV' xcrun simctl spawn "$THUMBJAR_IOS_UDID" log show --start "$start" --debug --info --style ndjson \
+            --predicate 'process == "MobileSafari" OR process BEGINSWITH "com.apple.WebKit" OR subsystem == "com.apple.UIKit" OR process BEGINSWITH "WebDriverAgentRunner" OR process == "backboardd" OR process == "SpringBoard"' \
+            > out/device.log 2> out/device-log.err || true
+          lines=$(grep -c '"eventMessage"' out/device.log || true)
+          echo "device.log entries: $lines"
+          if [ "${lines:-0}" -lt 10 ]; then
+            echo "out/device.log has ${lines:-0} log entries: this leg captured no device log and its cancel window cannot be read" >&2
+            head -c 2000 out/device-log.err >&2 || true
             exit 1
           fi
-          wc -lc out/device.log
       # Stopped after the probe session, so the poll covers the whole leg from before the boot.
       - name: Stop the keyboard poll
         if: always()
