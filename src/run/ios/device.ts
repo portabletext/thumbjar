@@ -1,6 +1,7 @@
-// The simulator `thumbjar run` types on: which one, and getting it up with the project's keyboards enabled.
+// The simulator `thumbjar run` types on: which one, and getting it up with the project's keyboards enabled and its
+// key clicks off.
 //
-// The keyboards go into the device's own preference plists while it is shut down, the way the Appium project's
+// Both go into the device's own preference plists while it is shut down, the way the Appium project's
 // `configureLocalization` does, because the running preferences daemon flushes its copy over the file at shutdown
 // and would undo a write made while it ran. So a device that does not already hold them is shut down, written and
 // booted; one that does is left as it is and only booted when it is not already up.
@@ -25,6 +26,10 @@ import {
 } from './simctl.ts'
 
 type Run = typeof execute
+
+/** `com.apple.preferences.sounds`, the domain holding the keyboard's click sound, and the key that turns it off. */
+const SOUNDS = 'com.apple.preferences.sounds.plist'
+const KEYBOARD_AUDIO = 'keyboard-audio'
 
 export type SimulatorDependencies = {
   /** The simulator this run uses, instead of `THUMBJAR_IOS_UDID`. */
@@ -75,8 +80,9 @@ export async function chooseDevice(
   const keyboards = keyboardsFor(options.keyboard)
   const prefs = simulatorPreferences(simulator.udid, dependencies.devices)
   const global = join(prefs, '.GlobalPreferences.plist')
-  // A booted device that already holds the keyboards is reused: shutting it down to write what is already there
-  // would cost a boot and lose whatever else is running on it.
+  // A booted device that already holds the keyboards and is already silent is reused: shutting it down to write
+  // what is already there would cost a boot and lose whatever else is running on it. A device seeded before
+  // thumbjar turned the clicks off reads back no `keyboard-audio` and goes through the writes again.
   const seeded =
     simulator.state === 'Booted' &&
     holdsKeyboards(
@@ -88,7 +94,12 @@ export async function chooseDevice(
         }),
       ),
       keyboards,
-    )
+    ) &&
+    (await readPlistKey(run, {
+      plist: join(prefs, SOUNDS),
+      key: KEYBOARD_AUDIO,
+      signal: options.signal,
+    })) === false
   const env = {
     THUMBJAR_IOS_UDID: simulator.udid,
     THUMBJAR_IOS_VERSION: simulator.version,
@@ -124,7 +135,7 @@ export async function chooseDevice(
     start: async (_out, signal, log) => {
       if (simulator.state === 'Booted') {
         log(
-          `device: shutting the simulator ${simulator.udid} down to set up its keyboards`,
+          `device: shutting the simulator ${simulator.udid} down to set up its keyboards and silence its keys`,
         )
         const shutdown = await simctl(['shutdown', simulator.udid], signal)
         if (shutdown.status !== 0) {
@@ -135,7 +146,7 @@ export async function chooseDevice(
           )
         }
       }
-      const failure = await seedKeyboards(run, {
+      const failure = await seedPreferences(run, {
         prefs,
         keyboards,
         keyboard: options.keyboard,
@@ -233,9 +244,10 @@ async function stillBooted(
 /**
  * Writes `keyboards` into the shut-down device's `.GlobalPreferences.plist` and `com.apple.Preferences.plist`, and
  * for Japanese the device language and locale too, so it comes up with the keyboards enabled and on the first of
- * them. Answers the first write that failed, or `undefined` once all of them went through.
+ * them, and turns the keyboard's click sound off. Answers the first write that failed, or `undefined` once all of
+ * them went through.
  */
-async function seedKeyboards(
+async function seedPreferences(
   run: Run,
   options: {
     prefs: string
@@ -279,6 +291,12 @@ async function seedKeyboards(
       plist: preferences,
       key: 'KeyboardLastUsedForLanguage',
       value: ['-json', JSON.stringify(lastUsedForLanguage(keyboards))],
+    },
+    // The click a key makes. `simctl erase` deletes this plist, so every run writes it rather than setup once.
+    {
+      plist: join(prefs, SOUNDS),
+      key: KEYBOARD_AUDIO,
+      value: ['-bool', 'false'],
     },
   ]
   for (const write of writes) {
