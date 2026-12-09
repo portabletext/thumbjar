@@ -99,6 +99,18 @@ type PageActionOutcome = {settled: boolean; error?: string} | null
 const SETTLE_MS = 1500
 
 /**
+ * The button that dismisses iOS's one-time keyboard tip, a sheet over the keyboard holding a heading, a
+ * body and that button. It is matched by that shape, not by the button's name, which iOS writes in the
+ * simulator's own language: 'Continue' in English, 続ける in Japanese, and one per language iOS ships.
+ */
+const KEYBOARD_TIP_BUTTON =
+  '//XCUIElementTypeWindow[.//XCUIElementTypeKeyboard]//XCUIElementTypeOther[XCUIElementTypeStaticText and XCUIElementTypeTextView]/XCUIElementTypeButton'
+
+/** The close button of Safari's one-time tip, inside the TipView its popover holds. */
+const SAFARI_TIP_BUTTON =
+  '//XCUIElementTypeOther[@name="TipView"]/XCUIElementTypeButton'
+
+/**
  * Drive `options` in Mobile Safari through Appium. `onPageException` hears a step's page exception as
  * soon as the step fails, before the failure's diagnostics and the session's cleanup, which a later abort
  * can interrupt.
@@ -314,7 +326,8 @@ export async function runOnSimulator(
   }
   /**
    * Tap the globe, which cycles keyboards. iOS names the key in the simulator's own language, so a
-   * simulator set to Japanese has 次のキーボード and no 'Next keyboard'.
+   * simulator set to Japanese has 次のキーボード and no 'Next keyboard'. The first globe tap on a
+   * simulator nobody has used opens iOS's keyboard tip, so the tap dismisses the tips after it.
    */
   async function tapGlobe() {
     await native()
@@ -323,6 +336,40 @@ export async function runOnSimulator(
     )
     await globe.waitForExist({timeout: 5000})
     await globe.click()
+    await dismissTips()
+  }
+  /**
+   * Close the one-time tips iOS and Safari put over the keyboard on a simulator nobody has used yet.
+   * They swallow every tap that follows: the key is still found and clicked, and types nothing. Each tip
+   * is one existence check, which WebDriverAgent answers from the hierarchy it already has, so a
+   * simulator past its first use pays two queries and no wait.
+   */
+  async function dismissTips() {
+    await native()
+    for (const selector of [KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON]) {
+      const button = browser.$(selector)
+      if (await button.isExisting()) {
+        await button.click()
+      }
+    }
+  }
+  /**
+   * Whether the page saw nothing of the taps a step has sent: read once, its text is still `text` and it
+   * has recorded no event past `events`. A page that is not connected cannot say, and is no reason to
+   * blame the keys.
+   */
+  async function sawNoInput(text: string | null, events: number) {
+    const now = await stateNow().catch(() => null)
+    return now !== null && now.text === text && now.events.length === events
+  }
+  /**
+   * The fault of a step the page saw nothing of. A tap that lands on something over the keyboard still
+   * finds its key and answers 200, so what the driver sent says nothing about what the page received.
+   */
+  function noInput(keys: string[], position: number) {
+    return new Error(
+      `the keys ${keys.join(' ')} typed nothing in step ${position}: something is covering the iOS keyboard`,
+    )
   }
   try {
     browser = await remote({
@@ -376,7 +423,7 @@ export async function runOnSimulator(
     if ((await browser.execute(focusField)) === false) {
       throw new Error(NOT_CONNECTED)
     }
-    await native()
+    await dismissTips()
     for (let attempt = 0; attempt < 5; attempt++) {
       const japanese =
         (await browser
@@ -415,10 +462,20 @@ export async function runOnSimulator(
           await tap('Return')
           await pause(SETTLE_MS)
         } else if (step.type === 'backspace') {
+          const deleting =
+            (last.state.text ?? '') !== '' &&
+            // Delete before the first character is a no-op the page records nothing for, as is Delete in
+            // an empty field.
+            (last.selection === null ||
+              last.selection.anchor > 0 ||
+              last.selection.focus > 0)
           for (let press = 0; press < (step.times ?? 1); press++) {
             await tap('delete')
           }
           await pause(SETTLE_MS)
+          if (deleting && (await sawNoInput(last.state.text, previousEvents))) {
+            throw noInput(keys, index + 1)
+          }
         } else {
           if (step.type !== 'compose') {
             throw new Error('Unsupported iOS step')
@@ -452,6 +509,12 @@ export async function runOnSimulator(
             keys.push(word.candidate!)
             await candidate.click()
           } else if (word.candidate !== undefined) {
+            // The keyboard offers candidates for what it received. When the page saw none of the letters
+            // either, the keys are what went wrong, not the keyboard's dictionary. The polls above have
+            // already given the page 3 seconds, so this read needs no wait of its own.
+            if (await sawNoInput(last.state.text, previousEvents)) {
+              throw noInput(keys, index + 1)
+            }
             const candidates = await browser
               .$$('//XCUIElementTypeCell')
               .map((cell) => cell.getAttribute('name'))
@@ -477,7 +540,16 @@ export async function runOnSimulator(
                 ).length >=
                   word.letters.length + 1
           }
-          await waitForCommit(committed)
+          try {
+            await waitForCommit(committed)
+          } catch (error) {
+            // The 5 seconds of polls have passed, so one read says whether the page received any of the
+            // step at all. None of it is the keys, not a page that recorded the input and committed late.
+            if (await sawNoInput(last.state.text, previousEvents)) {
+              throw noInput(keys, index + 1)
+            }
+            throw error
+          }
         }
         last = await boundary()
         records.push({
