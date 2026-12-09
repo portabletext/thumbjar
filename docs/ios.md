@@ -77,6 +77,8 @@ These skip the whole test before a session opens.
 
 Autocorrect and predictive text are on, as on a person's phone, so Space can replace a misspelled word, for example `teh` with `The` at the start of a field. A test fails before it types if the simulator doesn't turn them on.
 
+A simulator nobody has used yet shows one-time tips over the keyboard, from iOS and from Safari. thumbjar closes them before it types. A step whose keys reach the page as nothing at all fails naming those keys, rather than as a result about your editor further on.
+
 There are no driver or transport retries on iOS. The test timeout is 1500 seconds, which leaves room for the first WebDriverAgent launch: the first session on a machine builds and installs WebDriverAgent, which takes several minutes.
 
 ## Artifacts

@@ -50,6 +50,25 @@ const device = vi.hoisted(() => ({
   globe: 'Next keyboard',
   /** The keyboard on screen, which a globe tap flips. Defaults to the one `keyboard` asks for. */
   layout: undefined as 'en' | 'ja' | undefined,
+  /**
+   * Whether a globe tap opens iOS's one-time keyboard-switch sheet, as it does on a simulator nobody has
+   * used yet. The sheet covers the keyboard: a key is still found and clicked, and types nothing.
+   */
+  tipOnGlobe: false,
+  /** Whether that sheet is up. */
+  keyboardTip: false,
+  /** Whether Safari's one-time tip popover is up. */
+  safariTip: false,
+  /** Whether the page reports no selection, as it does for a caret it cannot map into the field. */
+  noSelection: false,
+  /** Each tip the driver dismissed, in order, with the number of taps it had sent by then. */
+  dismissed: [] as Array<{tip: 'safari' | 'keyboard'; afterTaps: number}>,
+  /**
+   * The context the session is in, which `switchContext` sets. A query for a native element sees the
+   * simulator's screen only in `NATIVE_APP`: from a webview context it reaches into the page, where no
+   * key, candidate or tip exists, and finds nothing.
+   */
+  context: 'NATIVE_APP',
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
   window: {} as Record<string, unknown>,
@@ -106,6 +125,39 @@ function keyOnKeyboard(selector: unknown): string | undefined {
   )
 }
 
+/**
+ * Whether a query for `selector` can see the simulator's screen. A selector string names an element of
+ * the native hierarchy, which the session reaches only from `NATIVE_APP`: from a webview context the same
+ * query searches the page, where no key, candidate or tip exists, and finds nothing. An element the page
+ * itself handed over is not a selector and is the webview's to click.
+ */
+function onScreen(selector: unknown): boolean {
+  return typeof selector !== 'string' || device.context === 'NATIVE_APP'
+}
+
+/** What WebdriverIO throws when `command` runs on an element the query found nothing for. */
+function notFound(command: string, selector: unknown): Error {
+  return new Error(
+    `Can't call ${command} on element with selector "${String(selector)}" because element wasn't found`,
+  )
+}
+
+/**
+ * The one-time tip whose dismiss button the `selector` names, `undefined` when it names no tip: Safari's
+ * popover by the TipView it holds, iOS's keyboard tip by the keyboard window it fills.
+ */
+function tipOfSelector(selector: unknown): 'safari' | 'keyboard' | undefined {
+  if (typeof selector !== 'string') {
+    return undefined
+  }
+  return selector.includes('TipView')
+    ? 'safari'
+    : selector.includes('XCUIElementTypeKeyboard') &&
+        selector.endsWith('XCUIElementTypeButton')
+      ? 'keyboard'
+      : undefined
+}
+
 beforeEach(() => {
   device.out = mkdtempSync(join(tmpdir(), 'thumbjar-ios-'))
   // Writes the file, as WebDriver does.
@@ -130,9 +182,15 @@ beforeEach(() => {
   ]
   device.onDelete = undefined
   device.onKey = undefined
+  device.noSelection = false
   device.keyboard = 'ja-JP'
   device.globe = 'Next keyboard'
   device.layout = undefined
+  device.tipOnGlobe = false
+  device.keyboardTip = false
+  device.safariTip = false
+  device.dismissed = []
+  device.context = 'NATIVE_APP'
   device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
   device.outcomePolls = []
   device.onOutcomePoll = undefined
@@ -141,28 +199,68 @@ beforeEach(() => {
   const element = (selector: unknown) => ({
     waitForExist: ({timeout}: {timeout: number} = {timeout: 0}) => {
       if (
-        keyNames(selector).length > 0 &&
-        keyOnKeyboard(selector) === undefined
+        !onScreen(selector) ||
+        (keyNames(selector).length > 0 && keyOnKeyboard(selector) === undefined)
       ) {
         throw new Error(
           `element ("${String(selector)}") still not existing after ${timeout}ms`,
         )
       }
     },
-    getAttribute: () =>
-      (device.layout ?? (device.keyboard === 'ja-JP' ? 'ja' : 'en')) === 'ja'
+    getAttribute: () => {
+      if (!onScreen(selector)) {
+        throw notFound('getAttribute', selector)
+      }
+      return (device.layout ?? (device.keyboard === 'ja-JP' ? 'ja' : 'en')) ===
+        'ja'
         ? '削除'
-        : 'Delete',
-    isExisting: device.candidate,
+        : 'Delete'
+    },
+    isExisting: () => {
+      if (!onScreen(selector)) {
+        return false
+      }
+      const tip = tipOfSelector(selector)
+      return tip === undefined
+        ? device.candidate()
+        : tip === 'safari'
+          ? device.safariTip
+          : device.keyboardTip
+    },
     click: () => {
+      if (!onScreen(selector)) {
+        throw notFound('click', selector)
+      }
       device.calls.push('click')
+      const tip = tipOfSelector(selector)
+      if (tip !== undefined) {
+        device.dismissed.push({tip, afterTaps: device.taps.length})
+        if (tip === 'safari') {
+          device.safariTip = false
+        } else {
+          device.keyboardTip = false
+        }
+        return
+      }
       const name = keyOnKeyboard(selector)
       if (name === undefined) {
         return
       }
       device.taps.push(name)
       if (GLOBE_NAMES.has(name)) {
+        // Safari's popover floats over the page, so it swallows this tap as it does a key's.
+        if (device.safariTip) {
+          return
+        }
         device.layout = device.layout === 'ja' ? 'en' : 'ja'
+        if (device.tipOnGlobe) {
+          device.tipOnGlobe = false
+          device.keyboardTip = true
+        }
+        return
+      }
+      // A tip covers the keyboard: the key is still found and clicked, and the tap types nothing.
+      if (device.keyboardTip || device.safariTip) {
         return
       }
       if (device.dropped && device.taps.length === 1) {
@@ -225,7 +323,9 @@ beforeEach(() => {
       return {...device.settings}
     },
     getContexts: () => ['WEBVIEW_1'],
-    switchContext: () => {},
+    switchContext: (context: string) => {
+      device.context = context
+    },
     url: () => {
       device.calls.push('url')
     },
@@ -245,18 +345,22 @@ beforeEach(() => {
                         events: device.events,
                         state: {foo: 'bar'},
                       },
-                      selection: {
-                        text: device.text,
-                        anchor: device.text.length,
-                        focus: device.text.length,
-                      },
+                      selection: device.noSelection
+                        ? null
+                        : {
+                            text: device.text,
+                            anchor: device.text.length,
+                            focus: device.text.length,
+                          },
                       focused: true,
                     }
                   : {text: device.text, events: device.events},
               )
             : true,
     $: element,
-    $$: () => ({map: () => ['きょう']}),
+    $$: (selector: unknown) => ({
+      map: () => (onScreen(selector) ? ['きょう'] : []),
+    }),
     // With an interval, polls as WebdriverIO 9 does: every `interval` until `timeout`, keeping a failed
     // poll's error and polling again, and rejecting with it, wrapped, at the timeout. Without one, polls a
     // few times across macrotasks, so a page promise can settle in between.
@@ -408,6 +512,9 @@ test('rejects a malformed step after a valid one before opening a session, with 
 })
 
 test('a missing Japanese candidate fails the step and skips later steps without tapping Space', async (context) => {
+  // The letters reached the page, so the keys are not at fault and the failure names what the keyboard
+  // did offer. Listing those candidates means querying the keyboard, which answers only in the native
+  // context: the read of the page that ruled the keys out has to leave the session there.
   await expect(
     runOnSimulator(context, {
       url: 'http://localhost:8765/editor.html',
@@ -598,6 +705,139 @@ test('switches to the Japanese keyboard on a simulator whose globe key is 次の
   })
   expect(run.text).toEqual('kyou今日')
   expect(device.taps).toEqual(['次のキーボード', 'k', 'y', 'o', 'u', '今日'])
+})
+
+test("dismisses the keyboard tip the first globe tap opens, and types once it's gone", async (context) => {
+  // A simulator nobody has used yet opens iOS's one-time keyboard tip on the first globe tap. It covers
+  // the keyboard, so every key after it is found and clicked and types nothing.
+  device.globe = '次のキーボード'
+  device.layout = 'en'
+  device.tipOnGlobe = true
+  device.candidate.mockReturnValue(true)
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+    out: device.out,
+  })
+  expect(run.text).toEqual('kyou今日')
+  // Dismissed on the globe tap that opened it, before the first letter.
+  expect(device.dismissed).toEqual([{tip: 'keyboard', afterTaps: 1}])
+  expect(device.taps).toEqual(['次のキーボード', 'k', 'y', 'o', 'u', '今日'])
+})
+
+test("dismisses Safari's tip popover before the first tap", async (context) => {
+  // The popover swallows every tap under it, so a dismissal that came after the first key would leave
+  // the field empty.
+  device.keyboard = 'en-US'
+  device.safariTip = true
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en-US',
+    steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
+    out: device.out,
+  })
+  expect(run.text).toEqual('foospace')
+  expect(device.dismissed).toEqual([{tip: 'safari', afterTaps: 0}])
+  expect(device.taps).toEqual(['f', 'o', 'o', 'space'])
+})
+
+test('taps that type nothing fail the step naming them, instead of a later failure about the page', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en-US'
+  // As when something covers the keyboard: the keys are found and clicked, and the field stays empty.
+  device.onKey = () => {}
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en-US',
+    steps: [{type: 'compose', letters: 'foo', commit: 'space'}],
+    out: device.out,
+  }).catch((error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(20_000)
+  await expect(ended).resolves.toEqual(
+    "the keys f o o space typed nothing in step 1: the page recorded no input from them; something may be covering the iOS keyboard\nSteps:\n  1. compose: failed (Error: the keys f o o space typed nothing in step 1: the page recorded no input from them; something may be covering the iOS keyboard), textAfter '', keys f o o space",
+  )
+  expect(device.taps).toEqual(['f', 'o', 'o', 'space'])
+})
+
+test("a Japanese candidate the keyboard never saw the letters for fails on the keys, not on the keyboard's dictionary", async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.onKey = () => {}
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+    out: device.out,
+  }).catch((error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(20_000)
+  await expect(ended).resolves.toEqual(
+    "the keys k y o u typed nothing in step 1: the page recorded no input from them; something may be covering the iOS keyboard\nSteps:\n  1. compose: failed (Error: the keys k y o u typed nothing in step 1: the page recorded no input from them; something may be covering the iOS keyboard), textAfter '', keys k y o u",
+  )
+  expect(device.taps).toEqual(['k', 'y', 'o', 'u'])
+})
+
+test('a backspace step whose Delete keys remove nothing fails naming them', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en-US'
+  device.text = 'foo'
+  device.onDelete = () => {}
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en-US',
+    steps: [{type: 'backspace', times: 2}],
+    out: device.out,
+  }).catch((error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(20_000)
+  await expect(ended).resolves.toEqual(
+    "the keys delete delete typed nothing in step 1: the page recorded no input from them; something may be covering the iOS keyboard\nSteps:\n  1. backspace: failed (Error: the keys delete delete typed nothing in step 1: the page recorded no input from them; something may be covering the iOS keyboard), textAfter 'foo', keys delete delete",
+  )
+  expect(device.taps).toEqual(['delete', 'delete'])
+})
+
+test('a backspace step succeeds when the page reports no selection, since the caret may be where Delete removes nothing', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en-US'
+  device.text = 'foo'
+  device.noSelection = true
+  device.onDelete = () => {}
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en-US',
+    steps: [{type: 'backspace'}],
+    out: device.out,
+  }).then((run) =>
+    run.steps.map(({type, status, textAfter}) => ({type, status, textAfter})),
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+  await expect(ended).resolves.toEqual([
+    {type: 'backspace', status: 'done', textAfter: 'foo'},
+  ])
+  expect(device.taps).toEqual(['delete'])
+})
+
+test('a backspace step on an empty field succeeds, since Delete there removes nothing by right', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en-US'
+  device.onDelete = () => {}
+  const ended = runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'en-US',
+    steps: [{type: 'backspace'}],
+    out: device.out,
+  }).then((run) => run.steps)
+  await vi.advanceTimersByTimeAsync(20_000)
+  await expect(ended).resolves.toEqual([
+    {
+      type: 'backspace',
+      status: 'done',
+      textAfter: '',
+      selectionAfter: {anchor: 0, focus: 0},
+      focusedAfter: true,
+      stateAfter: {foo: 'bar'},
+      events: [],
+      keys: ['delete'],
+    },
+  ])
 })
 
 test('an iOS session fault before a typing tap ends faulted', async (context) => {
@@ -1571,6 +1811,8 @@ test('a backspace step settles once after the last tap for 1.5 seconds', async (
   const tappedAt: number[] = []
   device.onDelete = () => {
     tappedAt.push(Date.now())
+    device.text = [...device.text].slice(0, -1).join('')
+    device.events.push(...device.deleteEvents)
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
