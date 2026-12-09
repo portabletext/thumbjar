@@ -311,6 +311,18 @@ export async function runOnSimulator(
     activeKeys?.push(name)
     await key.click()
   }
+  /**
+   * Tap the globe, which cycles keyboards. iOS names the key in the simulator's own language, so a
+   * simulator set to Japanese has 次のキーボード and no 'Next keyboard'.
+   */
+  async function tapGlobe() {
+    await native()
+    const globe = browser.$(
+      '-ios predicate string:(type == "XCUIElementTypeKey" OR type == "XCUIElementTypeButton") AND (name ==[c] "Next keyboard" OR name ==[c] "次のキーボード")',
+    )
+    await globe.waitForExist({timeout: 5000})
+    await globe.click()
+  }
   try {
     browser = await remote({
       hostname: '127.0.0.1',
@@ -370,7 +382,7 @@ export async function runOnSimulator(
       if (japanese === composes(options.keyboard)) {
         break
       }
-      await tap('Next keyboard')
+      await tapGlobe()
     }
     await browser.waitUntil(
       async () => {
