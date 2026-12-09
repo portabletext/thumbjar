@@ -77,7 +77,7 @@ jobs:
 
   ios:
     name: iOS (en-US)
-    runs-on: macos-15
+    runs-on: macos-26
     # The step caps, 117 + 200 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice.
     timeout-minutes: 343
 
