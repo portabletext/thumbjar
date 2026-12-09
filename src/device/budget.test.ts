@@ -290,20 +290,28 @@ describe('the run step timeout', () => {
         .split(/\n(?= *- )/)
         .filter((step) => /run: npx (?:--no )?thumbjar run /.test(step))
         .map((step) => /timeout-minutes: (\S+)/.exec(step)?.[1])
-    const jobTimeout = (text: string) =>
-      Number(/^ {4}timeout-minutes: (\d+)$/m.exec(text)?.[1])
+    // Every job's own `timeout-minutes`, the one at the job's indentation.
+    const jobTimeouts = (text: string) =>
+      [...text.matchAll(/^ {4}timeout-minutes: (\d+)$/gm)].map((match) =>
+        Number(match[1]),
+      )
+    const underGitHubsLimit = (text: string) => {
+      const timeouts = jobTimeouts(text)
+      return timeouts.length > 0 && timeouts.every((minutes) => minutes <= 360)
+    }
     expect({
       runStepMinutes,
       workflow: stepTimeouts(workflow),
       guide: stepTimeouts(guide),
-      workflowJob: jobTimeout(workflow) <= 360,
-      guideJob: jobTimeout(guide) <= 360,
+      workflowJobs: underGitHubsLimit(workflow),
+      guideJobs: underGitHubsLimit(guide),
     }).toEqual({
       runStepMinutes: 200,
-      workflow: ['200'],
-      guide: ['200'],
-      workflowJob: true,
-      guideJob: true,
+      // The Android job's run step and the iOS job's, which share the cap.
+      workflow: ['200', '200'],
+      guide: ['200', '200'],
+      workflowJobs: true,
+      guideJobs: true,
     })
   })
 })

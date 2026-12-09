@@ -1,11 +1,12 @@
 name: Device tests
 
-# Types on real Gboard in an Android emulator into the pages in `e2e/page`, so thumbjar's own CI
-# shows it both passes a correct page and catches a page with a planted input bug. Each job runs thumbjar from this
-# checkout as plain steps, as docs/ci.md shows: `thumbjar setup android --with-kvm`, then `thumbjar run` for that row's test file
-# in the device project of `e2e/vitest.config.ts` that includes it, then the upload of `e2e/out/`. `thumbjar run` boots
-# a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard setup or dictionary
-# load. Not a required check.
+# Types on a real keyboard into the pages in `e2e/page`, so thumbjar's own CI shows it both passes a correct
+# page and catches a page with a planted input bug: Gboard in an Android emulator on `ubuntu-latest`, and the
+# iOS keyboard in the iOS Simulator on `macos-15`. Each job runs thumbjar from this checkout as plain steps, as
+# docs/ci.md shows: `thumbjar setup android --with-kvm` or `thumbjar setup ios`, then `thumbjar run` for that
+# row's test file in the device project of `e2e/vitest.config.ts` that includes it, then the upload of
+# `e2e/out/`. `thumbjar run` boots the device itself, and once more when the first never booted or was lost
+# after it, and on Android also when Gboard setup or the dictionary load failed. Not a required check.
 
 on:
   pull_request:
@@ -71,4 +72,63 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: thumbjar-android-${{ matrix.keyboard }}-${{ github.run_attempt }}
+          path: e2e/out/
+
+  ios:
+    name: iOS (${{ matrix.keyboard }})
+    runs-on: macos-15
+    # The step caps, 117 + 200 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice.
+    timeout-minutes: 343
+
+    strategy:
+      fail-fast: false
+      matrix:
+        keyboard: [en-US, ja-JP]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install project dependencies
+        timeout-minutes: 8
+        run: pnpm install
+
+      - name: Build thumbjar and the test pages
+        timeout-minutes: 5
+        run: |
+          pnpm build
+          pnpm build:e2e
+
+      # The Xcode the setup and the run use, since the image has several and `xcode-select -p` names one of them.
+      - name: Choose Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+
+      # Creates the `thumbjar` simulator on the newest installed iOS runtime and installs the pinned Appium and
+      # XCUITest driver into ~/.thumbjar/appium. Its bounded calls total 6686 seconds: 37 for `xcode-select -p`,
+      # 307 for each of up to four `xcrun simctl` calls and 1807 for each of up to three npm and appium installs,
+      # each bound with its 5 seconds to stop and 2 of kill grace. The cap adds 5 minutes for the checks and
+      # the filesystem work outside them. On this runner setup has taken 237 to 580 seconds.
+      - name: Set up the iOS Simulator and Appium
+        timeout-minutes: 117
+        working-directory: e2e
+        run: npx --no thumbjar setup ios
+
+      # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap. The
+      # first session on a runner builds and installs WebDriverAgent, which the iOS test timeout covers.
+      - name: Run on the simulator
+        timeout-minutes: 200
+        working-directory: e2e
+        run: npx --no thumbjar run tests/ios-${{ matrix.keyboard }}.test.ts
+
+      # Whatever the run ended with, so a failure's diagnostics are there to read.
+      - name: Upload the diagnostics
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: thumbjar-ios-${{ matrix.keyboard }}-${{ github.run_attempt }}
           path: e2e/out/
