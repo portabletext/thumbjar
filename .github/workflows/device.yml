@@ -1,74 +1,198 @@
-name: Device tests
-
-# Types on real Gboard in an Android emulator into the pages in `e2e/page`, so thumbjar's own CI
-# shows it both passes a correct page and catches a page with a planted input bug. Each job runs thumbjar from this
-# checkout as plain steps, as docs/ci.md shows: `thumbjar setup android --with-kvm`, then `thumbjar run` for that row's test file
-# in the device project of `e2e/vitest.config.ts` that includes it, then the upload of `e2e/out/`. `thumbjar run` boots
-# a fresh emulator, and once more when the first never booted, lost adb, or failed Gboard setup or dictionary
-# load. Not a required check.
-
+# Scratch diagnosis probe for thumbjar#78: not for merge. It changes nothing about #78's behaviour; it only
+# records what the backend saw.
+#
+# One dispatch answers three open questions at once, for each keyboard, three legs over:
+#
+#  1. The en `space` tap. `page('load','x').thumb.keys('kyou').space()` fails in src/ios/typing.ts at
+#     `tap('space')`, which finds no key or button named "space". THUMBJAR_DUMP makes every `tap(name)`
+#     dump the native source it is about to search and, when it gives up, the source it gave up on.
+#  2. The ja cold 確定. The key map walk stops in src/ios/key-map.ts `clearComposedField` → `committed`,
+#     "kept its composition open after tapping 確定". The same dump records every source, tap, field read
+#     and clear of the walk, so the ten reads around each 確定 tap are saved.
+#  3. The first tap of session 1. THUMBJAR_PROBE_FOCUS=1 installs the page focus trace ported from
+#     probe/ios-reliability: pointer, touch, mouse and focus listeners, out/focus-trace.jsonl and
+#     out/timeline.jsonl, and the device log read with `log show` after the session.
+#
+# Each leg erases the simulator and empties ~/.thumbjar, so its key map walk is cold, then runs the leg's
+# test file twice: once cold, and once warm on the map the cold run cached. A failing test never stops the
+# uploads. Three legs of each keyboard, because the faults are intermittent.
+name: "iOS #78 diagnosis"
 on:
-  pull_request:
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
-
-concurrency:
-  group: device-${{ github.ref }}
-  cancel-in-progress: true
-
 permissions:
   contents: read
-
 jobs:
-  android:
-    name: Android (${{ matrix.keyboard }})
-    runs-on: ubuntu-latest
-    # The step caps, 128 + 200 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 354
-
+  ios:
+    name: "iOS #78 (${{ matrix.keyboard }}, leg ${{ matrix.leg }})"
+    runs-on: macos-15
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
-        keyboard: [ja-JP, en-US, ru-RU]
-
+        keyboard: [en-US, ja-JP]
+        leg: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
-
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-
+      - name: Select Xcode 16.4
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
       - name: Install project dependencies
-        timeout-minutes: 8
+        timeout-minutes: 10
         run: pnpm install
-
+      # What main's device CI builds before it runs: the package and the page bundle the e2e pages import.
       - name: Build thumbjar and the test pages
-        timeout-minutes: 5
+        timeout-minutes: 8
         run: |
           pnpm build
           pnpm build:e2e
-
-      # Lets the runner's user open /dev/kvm with a udev rule and sudo, installs the pinned emulator, platform-tools and
-      # the system image, creates the `thumbjar` AVD and checks the packaged uiautomator2 jar. Its timed stages total 7404 seconds, including
-      # 3030 for the image install and 1807 each for installing platform-tools and reviewing image licences with sdkmanager.
-      - name: Set up the Android SDK
-        timeout-minutes: 128
+      # Creates the `thumbjar` simulator and installs the pinned Appium 4.0.0 and XCUITest 13.1.3 into
+      # ~/.thumbjar/appium, as docs/ios.md describes.
+      - name: Set up iOS
+        timeout-minutes: 40
         working-directory: e2e
-        run: npx --no thumbjar setup android --with-kvm
-
-      # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap.
-      - name: Run on emulator
-        timeout-minutes: 200
+        run: npx --no thumbjar setup ios
+      # Setup boots nothing and enables no keyboard. This erases that simulator and boots it with the
+      # keyboard preferences of this leg's language.
+      - name: Erase and boot the simulator
+        timeout-minutes: 30
+        env:
+          LEG_KEYBOARD: ${{ matrix.keyboard }}
+        run: |
+          case "$LEG_KEYBOARD" in
+            ja-JP) lang=ja ;;
+            *) lang=en ;;
+          esac
+          bash .github/scripts/ios-boot.sh e2e/out "$lang"
+      - name: Start Appium and the page server
+        timeout-minutes: 6
         working-directory: e2e
-        run: npx --no thumbjar run tests/${{ matrix.keyboard }}.test.ts
-
-      # Whatever the run ended with, so a failure's diagnostics are there to read.
+        run: |
+          mkdir -p out
+          npx --no thumbjar serve page --port 8765 > out/http.log 2>&1 &
+          APPIUM_HOME="$HOME/.thumbjar/appium/home" "$HOME/.thumbjar/appium/node_modules/.bin/appium" --keep-alive-timeout 1800 --log out/appium.log --log-level debug --log-timestamp > /dev/null 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:4723/status > /dev/null && curl -sfI http://localhost:8765/editor.html > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          echo "Appium or the page server did not come up within 120 s" >&2
+          exit 1
+      - name: Warm Safari
+        timeout-minutes: 6
+        run: |
+          /usr/bin/perl -e 'alarm 90; exec @ARGV' xcrun simctl openurl "$THUMBJAR_IOS_UDID" http://localhost:8765/editor.html || echo "warm: openurl did not return in 90 s; continuing cold"
+          sleep 20
+      # The cold WebDriverAgent build happens here, and this session closes Safari's tip, so the first
+      # session a test opens is session 1 with warm WebDriverAgent and no tip.
+      - name: Warm-up session that closes the Safari tip
+        timeout-minutes: 40
+        continue-on-error: true
+        working-directory: e2e
+        run: /usr/bin/perl -e 'alarm 2280; exec @ARGV' node probe/close-safari-tip.ts
+      # The key map cache lives in ~/.thumbjar, so the cold run below walks the keyboard rather than
+      # loading it. `thumbjar setup ios` put Appium under ~/.thumbjar/appium, which stays.
+      - name: Empty the key map cache
+        run: rm -f "$HOME"/.thumbjar/*.json
+      # `log stream` through simctl spawn captured only its header on hosted runners (run 48264848761), so
+      # the leg records when the run starts and reads the simulator's own log store after it.
+      - name: Mark the device log start
+        working-directory: e2e
+        run: date -u '+%Y-%m-%d %H:%M:%S+0000' | tee out/device-log.start
+      - name: Run cold
+        id: cold
+        timeout-minutes: 45
+        continue-on-error: true
+        working-directory: e2e
+        env:
+          LEG_KEYBOARD: ${{ matrix.keyboard }}
+        run: |
+          export TZ=UTC
+          export THUMBJAR_DUMP="$PWD/out"
+          export THUMBJAR_PROBE_FOCUS=1
+          started=$(date +%s)
+          /usr/bin/perl -e 'alarm 2400; exec @ARGV' npx --no vitest run --config vitest.ios.config.ts --project "ios-$LEG_KEYBOARD" > out/run-cold.log 2>&1
+          status=$?
+          echo "cold exit $status seconds $(($(date +%s) - started))" | tee -a out/timing.txt
+          tail -40 out/run-cold.log
+          exit $status
+      - name: List the key map cache the cold run left
+        if: always()
+        run: ls -la "$HOME/.thumbjar" > e2e/out/cache-ls.txt 2>&1 || true
+      # The same tests again on the map the cold run cached, so the two can be compared. Its dump goes to
+      # out/warm/, so the cold run's numbered sources are not renumbered over.
+      - name: Run warm
+        id: warm
+        timeout-minutes: 30
+        continue-on-error: true
+        working-directory: e2e
+        env:
+          LEG_KEYBOARD: ${{ matrix.keyboard }}
+        run: |
+          export TZ=UTC
+          mkdir -p out/warm
+          export THUMBJAR_DUMP="$PWD/out/warm"
+          export THUMBJAR_PROBE_FOCUS=1
+          started=$(date +%s)
+          /usr/bin/perl -e 'alarm 1800; exec @ARGV' npx --no vitest run --config vitest.ios.config.ts --project "ios-$LEG_KEYBOARD" > out/run-warm.log 2>&1
+          status=$?
+          echo "warm exit $status seconds $(($(date +%s) - started))" | tee -a out/timing.txt
+          tail -40 out/run-warm.log
+          exit $status
+      - name: Read the device log
+        if: always()
+        timeout-minutes: 12
+        working-directory: e2e
+        run: |
+          start=$(cat out/device-log.start)
+          /usr/bin/perl -e 'alarm 600; exec @ARGV' xcrun simctl spawn "$THUMBJAR_IOS_UDID" log show --start "$start" --debug --info --style ndjson \
+            --predicate 'process == "MobileSafari" OR process BEGINSWITH "com.apple.WebKit" OR subsystem == "com.apple.UIKit" OR process BEGINSWITH "WebDriverAgentRunner" OR process == "backboardd" OR process == "SpringBoard"' \
+            > out/device.log 2> out/device-log.err || true
+          lines=$(grep -c '"eventMessage"' out/device.log || true)
+          echo "device.log entries: ${lines:-0}"
+          if [ "${lines:-0}" -lt 10 ]; then
+            echo "out/device.log has ${lines:-0} log entries: this leg captured no device log" >&2
+            head -c 2000 out/device-log.err >&2 || true
+          fi
+      - name: Copy the key map the run wrote
+        if: always()
+        working-directory: e2e
+        run: cp out/thumbjar-keys.json out/thumbjar-keys-copy.json 2> /dev/null || true
+      - name: Summarise
+        if: always()
+        timeout-minutes: 10
+        working-directory: e2e
+        env:
+          PROBE_KEYBOARD: ${{ matrix.keyboard }}
+          PROBE_LEG: ${{ matrix.leg }}
+        run: |
+          node probe/summarise.mjs out "$PROBE_KEYBOARD" "$PROBE_LEG" || true
+          node probe/summarise.mjs out/warm "$PROBE_KEYBOARD" "$PROBE_LEG-warm" > /dev/null || true
+          node probe/cancel-window.mjs out 500 > out/cancel-window.txt 2>&1 || true
+          {
+            echo "### ${PROBE_KEYBOARD} leg ${PROBE_LEG}"
+            echo '```'
+            cat out/summary.txt 2> /dev/null || echo "no summary"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Stop Appium and the page server
+        if: always()
+        run: |
+          pkill -f appium 2> /dev/null || true
+          pkill -f 'thumbjar serve' 2> /dev/null || true
+          /usr/bin/perl -e 'alarm 120; exec @ARGV' xcrun simctl shutdown "$THUMBJAR_IOS_UDID" 2> /dev/null || true
       - name: Upload the diagnostics
         if: always()
-        timeout-minutes: 5
+        timeout-minutes: 20
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-android-${{ matrix.keyboard }}-${{ github.run_attempt }}
+          name: probe-ios-78-${{ matrix.keyboard }}-${{ matrix.leg }}
           path: e2e/out/
+          include-hidden-files: true
+      # The leg's own verdict, after the uploads so a failing test never costs the artifacts.
+      - name: Fail the leg when a run failed
+        if: always()
+        run: |
+          echo "cold=${{ steps.cold.outcome }} warm=${{ steps.warm.outcome }}"
+          [ "${{ steps.cold.outcome }}" = success ] && [ "${{ steps.warm.outcome }}" = success ]
