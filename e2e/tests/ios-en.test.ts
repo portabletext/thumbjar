@@ -13,9 +13,9 @@ test('iOS proof: type with capitals, digits and symbols', async (context) => {
 test('iOS proof: keys still type', async (context) => {
   const run = await jar(context)
     .page('load', 'x')
-    .thumb.keys('kyou')
+    .thumb.keys('the')
     .space()
     .run()
 
-  expect(run.text?.replaceAll(' ', ' ')).toMatch(/^x ?[kK]you ?$/)
+  expect(run.text?.replaceAll(' ', ' ')).toMatch(/^x ?[tT]he ?$/)
 })
