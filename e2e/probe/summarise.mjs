@@ -44,11 +44,17 @@ function testOutcome(name) {
   if (!log) {
     return `${name}: missing (the leg never got this far)`
   }
-  const counts = log.match(/^\s*Tests\s+.*$/m)?.[0].trim() ?? 'no Tests line'
+  // A global-setup failure, which is how a cold leg usually ends, never reaches a `Tests` line: the key
+  // map walk throws before any test runs, and vitest prints it as an unhandled error.
+  const counts =
+    log.match(/^\s*Tests\s+.*$/m)?.[0].trim() ??
+    (/Unhandled Error/.test(log)
+      ? 'no test ran: the run failed before the tests (global setup, the key map walk)'
+      : 'no Tests line and no unhandled error: the run was cut off')
   const cases = [...log.matchAll(/^\s*[✓×↓]\s+(.*?)(?:\s+\d+ms)?$/gm)]
     .map(([line]) => line.trim())
     .join('\n    ')
-  const errors = [...log.matchAll(/^\s*(?:Error|AssertionError):\s*(.*)$/gm)]
+  const errors = [...log.matchAll(/^\s*(?:\w*Error):\s*(.*)$/gm)]
     .map(([, message]) => message.trim())
     .slice(0, 6)
   return [
