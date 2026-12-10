@@ -8,12 +8,14 @@ import {
   openSync,
   closeSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {
   COMMAND_KILL_SECONDS,
+  COMMAND_READ_SECONDS,
   SIMCTL_SECONDS,
   SIMULATOR_APP_POLL_SECONDS,
   SIMULATOR_APP_SECONDS,
@@ -29,7 +31,12 @@ import {
 } from './appium.ts'
 import {chooseDevice} from './device.ts'
 import {keyboardsChanged, keyboardsFor} from './keyboards.ts'
-import {plistStrings, readPlistKey} from './plist.ts'
+import {
+  describePlutilCalls,
+  plistStrings,
+  readPlistKeyTraced,
+  type PlistRead,
+} from './plist.ts'
 import {retryAfter} from './retry.ts'
 import {noSessionOpened} from './session.ts'
 import {simulatorPreferences, XCRUN} from './simctl.ts'
@@ -50,9 +57,15 @@ export function iosBackend(waits: Waits = {}): Backend {
       chooseDevice(execute, {boot, signal, keyboard}),
 
     prepare: async (context) => {
-      const found = await readKeyboards(context)
+      const read = await readKeyboards(context)
+      const found = plistStrings(read.value)
       const changed = settledKeyboards(context, found)
-      writeSimulatorFacts(context, found, changed)
+      writeSimulatorFacts(
+        context,
+        found,
+        changed,
+        await traceRead(context, read),
+      )
       const fail = async (failure: string) => {
         const line = `PREP FAILED: ${failure}`
         await context.log(line)
@@ -127,20 +140,63 @@ export function iosBackend(waits: Waits = {}): Backend {
 
 export const ios = iosBackend()
 
-/** The booted simulator's `AppleKeyboards`, as iOS left it, or `undefined` when plutil could not read it. */
-async function readKeyboards(
+/** The plist the keyboards are read out of, the one the seeding writes while the device is shut down. */
+function globalPreferences(context: StageContext): string {
+  return join(simulatorPreferences(udidOf(context)), '.GlobalPreferences.plist')
+}
+
+/**
+ * The booted simulator's `AppleKeyboards`, as iOS left it, with what each `plutil` call did. The value is
+ * `undefined` when plutil could not read it.
+ */
+async function readKeyboards(context: StageContext): Promise<PlistRead> {
+  return await readPlistKeyTraced(context.execute, {
+    plist: globalPreferences(context),
+    key: 'AppleKeyboards',
+    signal: context.signal,
+  })
+}
+
+/**
+ * Why a read of `AppleKeyboards` answered nothing, for `sim.txt`: both plutil calls' status and stderr,
+ * and the plist itself as `ls -l` reports it with its size. Scratch tracing for the iOS ladder's rung 3,
+ * not for merge: 2 of 16 fresh runners failed prep this way and the cause was never recorded.
+ *
+ * Only on an unreadable read, and only reads: no retry and no wait. A read that answered says nothing
+ * here, so `sim.txt` on a healthy run is the file it already was.
+ */
+async function traceRead(
   context: StageContext,
-): Promise<string[] | undefined> {
-  return plistStrings(
-    await readPlistKey(context.execute, {
-      plist: join(
-        simulatorPreferences(udidOf(context)),
-        '.GlobalPreferences.plist',
-      ),
-      key: 'AppleKeyboards',
-      signal: context.signal,
-    }),
-  )
+  read: PlistRead,
+): Promise<string[]> {
+  if (plistStrings(read.value) !== undefined) {
+    return []
+  }
+  const plist = globalPreferences(context)
+  const listed = await context.execute('/bin/ls', ['-l', plist], {
+    seconds: COMMAND_READ_SECONDS,
+    killAfter: COMMAND_KILL_SECONDS,
+    signal: context.signal,
+  })
+  const size = statSafely(plist)
+  return [
+    ...describePlutilCalls(read.calls).map((line) => `read: ${line}`),
+    `read: ls -l exited ${listed.status}: ${
+      listed.status === 0
+        ? listed.stdout.trim()
+        : listed.stderr.trim() || 'and printed nothing'
+    }`,
+    `read: ${plist} is ${size === undefined ? 'not there' : `${size} bytes`}`,
+  ]
+}
+
+/** The size of `file` in bytes, or `undefined` when it cannot be read. */
+function statSafely(file: string): number | undefined {
+  try {
+    return statSync(file).size
+  } catch {
+    return undefined
+  }
 }
 
 /**
@@ -162,6 +218,7 @@ function writeSimulatorFacts(
   context: StageContext,
   found: string[] | undefined,
   changed: string | undefined,
+  trace: string[],
 ): void {
   const udid = udidOf(context)
   writeFileSync(
@@ -173,6 +230,8 @@ function writeSimulatorFacts(
       `wanted ${keyboardsFor(context.keyboard).join(' ')}`,
       `AppleKeyboards after boot: ${found === undefined ? 'unreadable' : found.join(' ')}`,
       `settled ${changed === undefined ? 'yes' : 'no'}`,
+      // Scratch tracing for rung 3, not for merge: on an unreadable read only, why it was unreadable.
+      ...trace,
       '',
     ].join('\n'),
   )

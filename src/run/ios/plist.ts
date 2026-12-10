@@ -23,6 +23,27 @@ const bounded = {
 }
 
 /**
+ * What one `plutil` call of a read did, for a caller that has to say why a read answered nothing. Scratch
+ * tracing for the iOS ladder's rung 3, not for merge: 2 of 16 fresh runners failed prep on an unreadable
+ * `AppleKeyboards`, and the status alone does not name the cause.
+ */
+export type PlutilCall = {
+  /** The call, as it would be typed, without the arguments' own values. */
+  args: string[]
+  status: number
+  /** Whatever plutil printed, trimmed, which is where its refusals are worded. */
+  stderr: string
+}
+
+/** A read of one key: its value, and what each `plutil` call it took did. */
+export type PlistRead = {
+  /** The parsed value, or `undefined` when the file, the key or the conversion did not give one. */
+  value: unknown
+  /** The extract, and the convert when the extract got far enough for one. */
+  calls: PlutilCall[]
+}
+
+/**
  * The value of `key` in `file`, parsed from JSON, or `undefined` when the file or the key is not there. Both calls
  * run under `signal`.
  */
@@ -30,27 +51,55 @@ export async function readPlistKey(
   run: Run,
   options: {plist: string; key: string; signal: AbortSignal},
 ): Promise<unknown> {
-  const subtree = await run(
-    PLUTIL,
-    ['-extract', options.key, 'xml1', '-o', '-', options.plist],
-    {...bounded, signal: options.signal},
-  )
-  if (subtree.status !== 0) {
-    return undefined
+  return (await readPlistKeyTraced(run, options)).value
+}
+
+/**
+ * {@link readPlistKey} with each `plutil` call's status and stderr beside the value, so a caller can write
+ * down why a read answered nothing rather than only that it did.
+ */
+export async function readPlistKeyTraced(
+  run: Run,
+  options: {plist: string; key: string; signal: AbortSignal},
+): Promise<PlistRead> {
+  const calls: PlutilCall[] = []
+  const call = async (args: string[], stdin?: string) => {
+    const result = await run(PLUTIL, args, {
+      ...bounded,
+      signal: options.signal,
+      ...(stdin === undefined ? {} : {stdin: {text: stdin}}),
+    })
+    calls.push({args, status: result.status, stderr: result.stderr.trim()})
+    return result
   }
-  const json = await run(PLUTIL, ['-convert', 'json', '-o', '-', '-'], {
-    ...bounded,
-    signal: options.signal,
-    stdin: {text: subtree.stdout},
-  })
+  const subtree = await call([
+    '-extract',
+    options.key,
+    'xml1',
+    '-o',
+    '-',
+    options.plist,
+  ])
+  if (subtree.status !== 0) {
+    return {value: undefined, calls}
+  }
+  const json = await call(['-convert', 'json', '-o', '-', '-'], subtree.stdout)
   if (json.status !== 0) {
-    return undefined
+    return {value: undefined, calls}
   }
   try {
-    return JSON.parse(json.stdout)
+    return {value: JSON.parse(json.stdout), calls}
   } catch {
-    return undefined
+    return {value: undefined, calls}
   }
+}
+
+/** Each call of a read in one line, for `sim.txt`: the command, its status and anything it printed. */
+export function describePlutilCalls(calls: PlutilCall[]): string[] {
+  return calls.map(
+    ({args, status, stderr}) =>
+      `plutil ${args.join(' ')} exited ${status}${stderr ? `: ${stderr}` : ' and printed nothing'}`,
+  )
 }
 
 /** The strings of a plist array, for a key such as `AppleKeyboards`, or `undefined` when it holds something else. */

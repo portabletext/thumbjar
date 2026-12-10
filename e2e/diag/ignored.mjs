@@ -28,6 +28,23 @@
 // - `webkit`, the WebKit channels' log lines inside the tap's span, which is where WebKit says what it
 //   made of the touch: `Single tap identified`, `Trigger click`, `commit potential tap`.
 //
+// Run 3 found the tip, so each row also carries what TipKit and the popover dismiss did around the tap:
+//
+// - `tip`, when Safari's TipForMoreButton tip appeared and when TipKit recorded it closed, both in
+//   seconds from the first tap, with the reason it closed with, and `after tap`: the same close counted
+//   from the nearest tap at or before it, which on a leg that fell back to the native click is that
+//   later tap. The reason says who closed it, and over runs 2 and 3 it says so without exception:
+//   `userClosed` is the driver's own `dismissTips` click 0.1 to 0.6 s earlier, on all 20 legs that got
+//   to the keyboard, and `displayCountExceeded` is the tip timing itself out, on all 18 that did not.
+//   So neither column separates a failing leg from a passing one; what they show is when the tip left,
+//   which for a `no-tip` leg should be before the tap, and `none` for a leg whose tip never appeared.
+// - `dismiss`, how long after WebKit's "Trigger click" Safari logged its scene orientation going
+//   `( Pu Ll Lr ) -> ( Pu )`, which run 3 read as the popover dismiss. This column does separate the
+//   kinds in run 3, 0.01 to 0.08 s on every failing leg against 9.75 s or more on every passing one, but
+//   the two "Trigger click" lines it measures between are not the same event: on a passing leg the first
+//   one after the tap is that tap's, and on a failing leg it is the fallback click 20 s later. The line
+//   also fires when the keyboard comes up, which is what a passing leg's gap is measuring.
+//
 // A leg from an earlier run has none of the fields that run added, and reads `?` in their columns rather
 // than as a leg that answered.
 //
@@ -52,6 +69,84 @@ if (!Number.isFinite(window) || window <= 0) {
 
 /** backboardd's line for a touch whose own down it never saw, which run 1 found on every cancelled leg. */
 const SKIP_LINE = "didn't see a previous touch down or range-in event"
+
+/** Safari's own tip, the one on screen before the first tap in every leg of runs 2 and 3. */
+const TIP = 'TipForMoreButton'
+
+/**
+ * Safari's scene orientation going back to portrait alone, which it logs as a popover closes: run 3 found
+ * this line and `Started deferring input view updates` together right before every tip close.
+ */
+const POPOVER_DISMISS =
+  'Scene updated orientation preferences: ( Pu Ll Lr ) -> ( Pu )'
+
+/** WebKit's line for a tap it decided is a click rather than a zoom, which the dismiss is measured from. */
+const TRIGGER_CLICK = 'Trigger click'
+
+/**
+ * What TipKit said about Safari's tip, in seconds from the tap: when the tip appeared, when TipKit
+ * recorded it closed and the reason it recorded.
+ *
+ * `invalidationReason` is TipKit's own word for why the tip went: `userClosed` for a close the user made,
+ * `displayCountExceeded` for the tip giving up on its own. Run 3 found both on failing legs, so the
+ * reason is reported rather than filtered on; the time is what separates them.
+ */
+function tipTimes(log, sent, tap) {
+  if (log === null || tap === undefined) {
+    return null
+  }
+  const lines = log.filter((entry) => entry.line.includes(TIP))
+  const at = (found) =>
+    found === undefined ? null : (found.at - tap.startedAt) / 1000
+  const closed = lines.find((entry) =>
+    /status did change to: invalidated/.test(entry.line),
+  )
+  const reason =
+    closed === undefined
+      ? null
+      : (/invalidationReason: (\w+)/.exec(closed.line)?.[1] ?? 'unnamed')
+  // The tap the close is read against: the last one sent at or before it, which on a leg whose first tap
+  // brought no keyboard is the fallback native click about 20 seconds later, not the first tap.
+  const nearest =
+    closed === undefined
+      ? undefined
+      : [...sent].reverse().find((each) => each.startedAt <= closed.at)
+  return {
+    appeared: at(lines.find((entry) => entry.line.includes('viewDidAppear'))),
+    closed: at(closed),
+    afterTap:
+      closed === undefined || nearest === undefined
+        ? null
+        : (closed.at - nearest.startedAt) / 1000,
+    reason,
+    // A leg whose tip never appeared at all, which is what the `no-tip` arm's intervention should leave.
+    seen: lines.some((entry) => entry.line.includes('viewDidAppear')),
+  }
+}
+
+/**
+ * The gap from WebKit's "Trigger click" to Safari's popover dismiss, in seconds, for the first of each
+ * after the tap. `null` when the log holds no such pair after it, which a leg whose touch never reached
+ * WebKit leaves.
+ */
+function dismissGap(log, tap) {
+  if (log === null || tap === undefined) {
+    return null
+  }
+  const first = (text) =>
+    log.find((entry) => entry.at >= tap.startedAt && entry.line.includes(text))
+  const click = first(TRIGGER_CLICK)
+  const dismiss = first(POPOVER_DISMISS)
+  return click === undefined || dismiss === undefined
+    ? null
+    : (dismiss.at - click.at) / 1000
+}
+
+/** A number of seconds as a cell, signed so a time before the tap reads as one. */
+const seconds = (value) =>
+  value === null || value === undefined
+    ? '?'
+    : `${value >= 0 ? '+' : ''}${value.toFixed(2)}`
 
 /**
  * The WebKit log channels worth reading in the tap's span: the three that carry what WebKit made of a
@@ -213,6 +308,8 @@ function readLeg(directory) {
     afterAtPoint: after?.page?.fieldAtTapPoint,
     pid,
     throttle,
+    tip: tipTimes(log, sent, firstTap),
+    dismiss: dismissGap(log, firstTap),
     // Item 4's window: every process's state changes from 5 s before the tap to 1 s after it, so a
     // suspension near a failing tap can be told to be the page's process or another one.
     throttleWindow:
@@ -278,6 +375,11 @@ const header = [
   'age ms',
   'webkit',
   'lines',
+  'tip up',
+  'tip closed',
+  'after tap',
+  'reason',
+  'dismiss',
 ]
 const rows = legs.map((leg) => [
   // The leg's own directory name, which the artifact named after its arm and number.
@@ -292,6 +394,11 @@ const rows = legs.map((leg) => [
   cell(leg.throttle?.ageMs),
   cell(gestureOutcome(leg.webkit)),
   leg.webkit === null ? '?' : String(leg.webkit.length),
+  leg.tip === null ? '?' : leg.tip.seen ? seconds(leg.tip.appeared) : 'none',
+  seconds(leg.tip?.closed),
+  seconds(leg.tip?.afterTap),
+  cell(leg.tip?.reason),
+  seconds(leg.dismiss),
 ])
 
 const widths = header.map((cellText, column) =>
@@ -320,6 +427,18 @@ for (const leg of legs) {
   )
   out(
     `  events: ${leg.events.map((event) => `${event.type}@${event.at}`).join(' ') || 'none in the tap span'}`,
+  )
+  out(
+    `  tip: ${
+      leg.tip === null
+        ? 'no device log'
+        : leg.tip.seen
+          ? `appeared ${seconds(leg.tip.appeared)} s, closed ${seconds(leg.tip.closed)} s, ${seconds(leg.tip.afterTap)} s after the nearest tap before it (${cell(leg.tip.reason)})`
+          : 'never appeared in this leg'
+    }`,
+  )
+  out(
+    `  popover dismiss after WebKit's Trigger click: ${leg.dismiss === null ? 'no such pair after the tap' : `${seconds(leg.dismiss)} s`}`,
   )
   out(
     `  WebContent: ${cell(leg.pid)}, last throttle state before the tap ${cell(leg.throttle?.state)} ${leg.throttle === null ? '' : `${leg.throttle.ageMs} ms before`}`.trimEnd(),
@@ -361,5 +480,16 @@ for (const kind of ['none', 'ignored', 'skipped-down', 'other']) {
   )
   out(
     `  ${spread('hasFocus', (leg) => leg.hasFocus)} ${spread('visibility', (leg) => leg.visibility)} ${spread('fieldAtTapPoint', (leg) => leg.atPoint)} ${spread('throttle', (leg) => leg.throttle?.state)} ${spread('webkit', (leg) => gestureOutcome(leg.webkit))}`,
+  )
+  // The reading this run turns on: the span the tip closed in, and the span the popover dismiss followed
+  // WebKit's click by. One kind whose legs all fall in one narrow span is what separates the kinds.
+  const range = (name, of, unit) => {
+    const values = own.map(of).filter((value) => typeof value === 'number')
+    return values.length === 0
+      ? `${name}=none`
+      : `${name}=${seconds(Math.min(...values))}..${seconds(Math.max(...values))} ${unit}`
+  }
+  out(
+    `  ${range('tip closed after its tap', (leg) => leg.tip?.afterTap, 's')} ${spread('reason', (leg) => leg.tip?.reason)} ${range('dismiss after click', (leg) => leg.dismiss, 's')}`,
   )
 }

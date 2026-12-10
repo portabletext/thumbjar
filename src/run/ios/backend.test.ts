@@ -85,8 +85,47 @@ describe('the iOS prepare stage', () => {
     const host = fixture({appiumAnswers: true, keyboards: null})
     await iosBackend(WAITS).prepare(host.context)
     expect(
-      readFileSync(join(host.out, 'sim.txt'), 'utf8').split('\n').slice(-3, -1),
+      readFileSync(join(host.out, 'sim.txt'), 'utf8')
+        .split('\n')
+        .filter((line) => !line.startsWith('read: '))
+        .slice(-3, -1),
     ).toEqual(['AppleKeyboards after boot: unreadable', 'settled no'])
+  })
+
+  // Scratch tracing for the iOS ladder's rung 3, not for merge: 2 of 16 fresh runners failed prep on an
+  // unreadable AppleKeyboards and the cause was never recorded.
+  test('writes why an unreadable read was unreadable: both plutil calls and the plist itself', async () => {
+    const host = fixture({appiumAnswers: true, keyboards: null})
+    await iosBackend(WAITS).prepare(host.context)
+    const traced = readFileSync(join(host.out, 'sim.txt'), 'utf8')
+      .split('\n')
+      .filter((line) => line.startsWith('read: '))
+    expect({
+      // The extract failed, so there was no subtree to convert and no second call to report.
+      extract: traced[0],
+      listed: traced[1],
+      size: traced[2]?.endsWith('.GlobalPreferences.plist is not there'),
+      lines: traced.length,
+    }).toEqual({
+      extract:
+        'read: plutil -extract AppleKeyboards xml1 -o - ' +
+        `${host.plist} exited 1: no value at that key path`,
+      listed: `read: ls -l exited 1: ls: ${host.plist}: No such file or directory`,
+      size: true,
+      lines: 3,
+    })
+  })
+
+  test('writes no read trace when the keyboards came back, so a healthy run leaves sim.txt as it was', async () => {
+    const host = fixture({appiumAnswers: true})
+    await iosBackend(WAITS).prepare(host.context)
+    expect(
+      readFileSync(join(host.out, 'sim.txt'), 'utf8')
+        .split('\n')
+        .filter((line) => line.startsWith('read: ')),
+    ).toEqual([])
+    // And it read the plist without listing it: the trace's own `ls` runs on an unreadable read only.
+    expect(host.calls.filter((call) => call.startsWith('ls '))).toEqual([])
   })
 
   test('fails before it prepares anything when iOS turned multilingual typing on after the boot', async () => {
@@ -422,6 +461,15 @@ function fixture(given: Fixture = {}) {
       return Promise.resolve({status: 0, stdout: '', stderr: ''})
     }
     calls.push(shown)
+    if (tool === 'ls') {
+      // Scratch tracing for rung 3. No fixture creates the plist, so `ls` answers as it does for a file
+      // that is not there, word for word as macOS 15's does.
+      return Promise.resolve({
+        status: 1,
+        stdout: '',
+        stderr: `ls: ${args.at(-1)!}: No such file or directory`,
+      })
+    }
     if (tool === 'xcode-select') {
       return Promise.resolve({status: 0, stdout: `${DEVELOPER}\n`, stderr: ''})
     }
@@ -473,6 +521,13 @@ function fixture(given: Fixture = {}) {
   return {
     out,
     appium,
+    /** The plist the keyboard read goes to, which no fixture creates: the trace reports it as absent. */
+    plist: join(
+      home,
+      'Library/Developer/CoreSimulator/Devices',
+      UDID,
+      'data/Library/Preferences/.GlobalPreferences.plist',
+    ),
     calls,
     started,
     startedHomes,

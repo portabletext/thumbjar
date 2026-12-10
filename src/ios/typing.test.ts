@@ -72,6 +72,12 @@ const device = vi.hoisted(() => ({
   keyboardTip: false,
   /** Whether Safari's one-time tip popover is up. */
   safariTip: false,
+  /**
+   * Scratch `no-tip` arm, not for merge: each command run outside the session, and what it answers. The
+   * arm's `defaults write` is the only one src/ios makes.
+   */
+  execute: vi.fn(),
+  commands: [] as string[],
   /** Whether the page reports no selection, as it does for a caret it cannot map into the field. */
   noSelection: false,
   /** Each tip the driver dismissed, in order, with the number of taps it had sent by then. */
@@ -114,6 +120,10 @@ vi.mock('../device/util.ts', async (importOriginal) => ({
 }))
 
 vi.mock('webdriverio', () => ({remote: device.remote}))
+
+// Scratch `no-tip` arm, not for merge: the arm writes Apple's TipKit switch into the simulator's Safari
+// defaults, which is the one command src/ios runs outside the session.
+vi.mock('../process.ts', () => ({execute: device.execute}))
 
 /** The globe key's names, one per simulator language. */
 const GLOBE_NAMES = new Set(['Next keyboard', '次のキーボード'])
@@ -203,6 +213,11 @@ beforeEach(() => {
   device.keyboardTip = false
   device.safariTip = false
   device.dismissed = []
+  device.commands = []
+  device.execute.mockReset().mockImplementation((command, args) => {
+    device.commands.push([command, ...(args as string[])].join(' '))
+    return Promise.resolve({status: 0, stdout: '', stderr: ''})
+  })
   device.context = 'NATIVE_APP'
   device.textViewRect = {x: 8, y: 70, width: 386, height: 62}
   device.rects = []
@@ -2623,6 +2638,101 @@ test('THUMBJAR_IOS_TAP=click sends the web click the unset variable sends', asyn
   })
 })
 
+test('THUMBJAR_IOS_TAP=no-tip closes Safari\u2019s tip, then sends the actions arm\u2019s own tap', async (context) => {
+  device.keyboard = 'en-US'
+  device.safariTip = true
+  vi.stubEnv('THUMBJAR_IOS_TAP', 'no-tip')
+  vi.stubEnv('THUMBJAR_IOS_UDID', 'CCCC3333-0000-0000-0000-000000000004')
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect({
+    // Apple's own switch for a build that must show no tip, written into Safari's defaults domain.
+    commands: device.commands,
+    // The tip was closed before the tap, by its own close button rather than the dismiss region, and
+    // the later `dismissTips` found nothing left to close.
+    dismissed: device.dismissed,
+    // Then the `actions` tap, from the native context, at the centre of the text view's rect.
+    calls: device.calls.slice(0, device.calls.indexOf('url') + 3),
+    tapContext: device.tapContext,
+    nativeTaps: device.nativeTaps,
+  }).toEqual({
+    commands: [
+      '/usr/bin/xcrun simctl spawn CCCC3333-0000-0000-0000-000000000004 defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true',
+    ],
+    dismissed: [{tip: 'safari', afterTaps: 0}],
+    calls: ['updateSettings', 'getSettings', 'url', 'click', 'actions'],
+    tapContext: 'NATIVE_APP',
+    nativeTaps: [],
+  })
+  // That tap is the `actions` arm's, item for item: the only difference between the arms is the close.
+  expect(device.actions).toEqual([
+    {
+      type: 'pointer',
+      parameters: {pointerType: 'touch'},
+      actions: [
+        {
+          type: 'pointerMove',
+          x: 8 + 386 / 2,
+          y: 70 + 62 / 2,
+          duration: 0,
+          origin: 'viewport',
+        },
+        {type: 'pointerDown', button: 0},
+        {type: 'pause', duration: 100},
+        {type: 'pointerUp', button: 0},
+      ],
+      skipRelease: true,
+    },
+  ])
+})
+
+test('THUMBJAR_IOS_TAP=no-tip taps nothing when no tip is up, and still sends the same tap', async (context) => {
+  device.keyboard = 'en-US'
+  device.safariTip = false
+  vi.stubEnv('THUMBJAR_IOS_TAP', 'no-tip')
+  vi.stubEnv('THUMBJAR_IOS_UDID', 'CCCC3333-0000-0000-0000-000000000004')
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect({
+    dismissed: device.dismissed,
+    calls: device.calls.slice(0, device.calls.indexOf('url') + 2),
+    actions: device.actions.length,
+  }).toEqual({
+    dismissed: [],
+    calls: ['updateSettings', 'getSettings', 'url', 'actions'],
+    actions: 1,
+  })
+})
+
+test('THUMBJAR_IOS_TAP=no-tip sends its tap even when the `defaults write` failed', async (context) => {
+  device.keyboard = 'en-US'
+  device.safariTip = true
+  device.execute.mockResolvedValue({
+    status: 1,
+    stdout: '',
+    stderr: 'Could not write domain com.apple.mobilesafari',
+  })
+  vi.stubEnv('THUMBJAR_IOS_TAP', 'no-tip')
+  vi.stubEnv('THUMBJAR_IOS_UDID', 'CCCC3333-0000-0000-0000-000000000004')
+  vi.stubEnv('THUMBJAR_IOS_DIAG', '1')
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  const taken = readFileSync(join(device.out, 'timeline.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as {kind: string; defaults?: string})
+    .find((mark) => mark.kind === 'tip-taken-away')
+  // The arm does not rest on the key, which Safari read before this process ran: what it rests on is the
+  // close below, so the failure is written down and the leg still measures.
+  expect({
+    defaults: taken?.defaults,
+    dismissed: device.dismissed,
+    actions: device.actions.length,
+  }).toEqual({
+    defaults:
+      '`defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips` exited with status 1: Could not write domain com.apple.mobilesafari',
+    dismissed: [{tip: 'safari', afterTaps: 0}],
+    actions: 1,
+  })
+})
+
 test('THUMBJAR_IOS_TAP naming no arm fails before the session opens', async (context) => {
   device.keyboard = 'en-US'
   vi.stubEnv('THUMBJAR_IOS_TAP', 'idle-first')
@@ -2633,7 +2743,7 @@ test('THUMBJAR_IOS_TAP naming no arm fails before the session opens', async (con
     (error: Error) => ({run: undefined, error}),
   )
   expect(error?.message.split('\n')[0]).toEqual(
-    "THUMBJAR_IOS_TAP is 'idle-first', which is no way of sending the first tap: click, native-tap, actions",
+    "THUMBJAR_IOS_TAP is 'idle-first', which is no way of sending the first tap: click, native-tap, actions, no-tip",
   )
   expect(device.remote.mock.calls).toEqual([])
 })

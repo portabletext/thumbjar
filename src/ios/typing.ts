@@ -25,7 +25,7 @@ import {SESSION_START_MS} from './budget.ts'
 import {keyboardSettings, safariCapabilities} from './capabilities.ts'
 import {iosDiagnostics} from './diagnose.ts'
 import {focusField, readyField} from './field.ts'
-import {firstTapArm, sendFirstTap} from './first-tap.ts'
+import {firstTapArm, sendFirstTap, takeTipAway} from './first-tap.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
@@ -501,6 +501,14 @@ export async function runOnSimulator(
     )
     if (field === null) {
       throw new Error(NOT_CONNECTED)
+    }
+    // Scratch `no-tip` arm, not for merge: Safari's tip off the screen before the tap, and no other
+    // difference from `actions`. Before the checkpoint below, so that checkpoint reads the screen the
+    // tap actually lands on and says in its own `covers` whether a TipView is still on it.
+    if (arm === 'no-tip') {
+      diagnose.mark('tip-taken-away', {
+        ...(await takeTipAway({browser, native, signal: context.signal})),
+      })
     }
     if (diagnose.on) {
       // The page mounts its field after the load, so the listeners go on it now rather than on the load's
