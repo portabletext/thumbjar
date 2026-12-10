@@ -39,6 +39,53 @@ export function holdsKeyboards(
   return wanted.every((entry) => modes.has(inputMode(entry)))
 }
 
+/**
+ * The emoji keyboard, which iOS adds to every list of its own accord. No step taps it, and it carries no
+ * multilingual typing, so a list that gained it is still the list thumbjar set up.
+ */
+const EMOJI = 'emoji'
+
+/**
+ * What iOS changed about `found` since thumbjar wrote `wanted`, as the sentence to fail the run with, or
+ * `undefined` once the list is still the one a test can type on.
+ *
+ * iOS edits `AppleKeyboards` after boot: on a Mac it turned multilingual typing on and added the host's own
+ * Danish keyboard, which relabels the space key and reloads the keyboard under a tap in flight, and on a
+ * Japanese device it rewrote `en_US` to the region's `en_JP`, which no step then finds. Both leave the
+ * keyboards a test types on different from the ones the run set up, so the run says which list it found
+ * rather than typing into it.
+ */
+export function keyboardsChanged(
+  found: string[] | undefined,
+  wanted: string[],
+): string | undefined {
+  if (found === undefined) {
+    return "the simulator's AppleKeyboards could not be read, so thumbjar cannot tell which keyboards a test would type on."
+  }
+  const lists = `AppleKeyboards is [${found.join(', ')}], and thumbjar set up [${wanted.join(', ')}].`
+  if (found.some(multilingual)) {
+    return `iOS turned multilingual typing on. ${lists}`
+  }
+  // A keyboard that is gone before one that arrived: iOS rewriting `en_US` to `en_JP` is both at once, and
+  // the keyboard a step can no longer reach is what the run is about to fail on.
+  const gone = wanted.find((entry) => !holdsKeyboards(found, [entry]))
+  if (gone !== undefined) {
+    return `the simulator no longer holds ${gone}. ${lists}`
+  }
+  const modes = new Set(wanted.map(inputMode))
+  const added = found.find(
+    (entry) => inputMode(entry) !== EMOJI && !modes.has(inputMode(entry)),
+  )
+  return added === undefined
+    ? undefined
+    : `iOS added the keyboard ${inputMode(added)}. ${lists}`
+}
+
+/** Whether `keyboard` types in several languages at once, which iOS marks `;ml=1` or `@ml=1`. */
+function multilingual(keyboard: string): boolean {
+  return /[@;]ml=1(;|$)/.test(keyboard)
+}
+
 function inputMode(keyboard: string): string {
   return keyboard.split('@')[0]!
 }

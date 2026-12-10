@@ -75,6 +75,7 @@ describe('the iOS prepare stage', () => {
         'keyboard ja-JP',
         'wanted ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana-Japanese;hw=Automatic en_US@sw=QWERTY;hw=Automatic',
         'AppleKeyboards after boot: ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana;hw=Automatic en_US@sw=QWERTY;hw=Automatic',
+        'settled yes',
         '',
       ].join('\n'),
     )
@@ -84,8 +85,57 @@ describe('the iOS prepare stage', () => {
     const host = fixture({appiumAnswers: true, keyboards: null})
     await iosBackend(WAITS).prepare(host.context)
     expect(
-      readFileSync(join(host.out, 'sim.txt'), 'utf8').split('\n').at(-2),
-    ).toEqual('AppleKeyboards after boot: unreadable')
+      readFileSync(join(host.out, 'sim.txt'), 'utf8').split('\n').slice(-3, -1),
+    ).toEqual(['AppleKeyboards after boot: unreadable', 'settled no'])
+  })
+
+  test('fails before it prepares anything when iOS turned multilingual typing on after the boot', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      keyboards: ['en_US@sw=QWERTY;hw=Automatic;ml=1', 'da_DK@ml=1'],
+    })
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+    const failure =
+      'PREP FAILED: iOS turned multilingual typing on. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic;ml=1, da_DK@ml=1], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic]. A test typing on those keyboards would not be typing on the ones this run set up.'
+    expect({
+      prepared,
+      // The stages after the check never ran, so nothing was opened or started on a simulator the run fails on.
+      rest: host.calls.filter((call) => !call.startsWith('plutil')),
+      // Still written, so a reader of the artifacts sees the list the run failed on.
+      sim: readFileSync(join(host.out, 'sim.txt'), 'utf8')
+        .split('\n')
+        .slice(-3, -1),
+    }).toEqual({
+      prepared: {status: 1, failure, timing: [failure]},
+      rest: [],
+      sim: [
+        'AppleKeyboards after boot: en_US@sw=QWERTY;hw=Automatic;ml=1 da_DK@ml=1',
+        'settled no',
+      ],
+    })
+  })
+
+  test('fails when iOS no longer holds a keyboard the run set up, and leaves the emoji one it adds alone', async () => {
+    const changed = fixture({
+      appiumAnswers: true,
+      keyboard: 'ja-JP',
+      keyboards: [
+        'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
+        'ja_JP-Kana@sw=Kana;hw=Automatic',
+        'en_JP@hw=Automatic;sw=QWERTY',
+      ],
+    })
+    const emoji = fixture({
+      appiumAnswers: true,
+      keyboards: ['en_US@sw=QWERTY;hw=Automatic', 'emoji@sw=Emoji'],
+    })
+    expect([
+      (await iosBackend(WAITS).prepare(changed.context)).failure,
+      (await iosBackend(WAITS).prepare(emoji.context)).failure,
+    ]).toEqual([
+      'PREP FAILED: the simulator no longer holds en_US@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_JP@hw=Automatic;sw=QWERTY], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_US@sw=QWERTY;hw=Automatic]. A test typing on those keyboards would not be typing on the ones this run set up.',
+      undefined,
+    ])
   })
 
   test('starts the Appium thumbjar setup installed when nothing answers, and hands it to the run to stop', async () => {

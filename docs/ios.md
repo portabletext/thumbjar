@@ -39,7 +39,7 @@ xcrun simctl boot "$THUMBJAR_IOS_UDID"
 
 The `THUMBJAR_IOS_UDID` and `THUMBJAR_IOS_VERSION` environment variables select the simulator and are passed to Appium as `appium:udid` and `appium:platformVersion`.
 
-`thumbjar run tests/ios/ja-JP.test.ts` enables the keyboards, turns the keyboard's click sounds off, boots the simulator, serves the page and runs the file, as it does on Android, and needs none of the steps above. It uses the simulator `THUMBJAR_IOS_UDID` names, else one named `thumbjar`. To run Vitest yourself instead, serve the page's directory with `thumbjar serve` and run `npx vitest run --project ios-ja-JP`; the simulator opens the host's `localhost` directly, so no port forwarding is needed.
+`thumbjar run tests/ios/ja-JP.test.ts` enables the keyboards, turns the keyboard's click sounds off, boots the simulator, serves the page and runs the file, as it does on Android, and needs none of the steps above. Once the simulator is up it reads the keyboard list back, and fails the run naming the list it found when iOS has rewritten it, since a test would then be typing on keyboards the run did not set up. It uses the simulator `THUMBJAR_IOS_UDID` names, else one named `thumbjar`. To run Vitest yourself instead, serve the page's directory with `thumbjar serve` and run `npx vitest run --project ios-ja-JP`; the simulator opens the host's `localhost` directly, so no port forwarding is needed.
 
 ## thumbjar setup ios
 
