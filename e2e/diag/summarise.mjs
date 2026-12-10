@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Scratch first-tap diagnostics for the iOS ladder's rung 3: not for merge.
 //
-// Reads one leg's out directory and says, in one block, what happened to its first tap: whether the field
-// ended up focused, the page events in order, whether the native fallback click was needed and whether it
-// worked, and, when the leg failed, the device log around each tap. Writes `out/summary.txt` beside what it
-// prints, so the artifact holds the same block the job summary does.
+// Reads one leg's out directory and says, in one block, what happened to its first tap: which arm sent it,
+// whether the field ended up focused, the page events in order, whether the native fallback click was
+// needed and whether it worked, and, when the leg failed, the device log around each tap. Writes
+// `out/summary.txt` beside what it prints, so the artifact holds the same block the job summary does.
 //
 // Usage: node diag/summarise.mjs [out]
 
@@ -113,8 +113,12 @@ const failures =
         .filter((test) => test.outcome !== 'passed')
         .map((test) => `${test.name}: ${test.outcome}`)
 
+// The arm that sent the first tap, which the driver writes on its own mark (src/ios/first-tap.ts). A leg
+// from run 1, which had one arm and never named it, says so rather than claiming an arm it never ran.
+const arm = firstTap?.arm ?? 'unnamed'
+
 const lines = [
-  `leg=${leg} focused=${focused} cancelled=${cancelled} fallback=${fallbackTap === undefined ? 'no' : 'yes'} failures=${failures.length}`,
+  `leg=${leg} arm=${arm} focused=${focused} cancelled=${cancelled} fallback=${fallbackTap === undefined ? 'no' : 'yes'} failures=${failures.length}`,
   `activeElement=${JSON.stringify(activeElement)}`,
   `time to the first tap, per moment of the session: ${JSON.stringify(sinceFirstTap)}`,
   `fallback: ${fallback}`,

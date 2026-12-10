@@ -22,6 +22,7 @@
 import {appendFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import type {remote} from 'webdriverio'
+import {screenRect} from './first-tap.ts'
 
 type Browser = Awaited<ReturnType<typeof remote>>
 
@@ -252,13 +253,11 @@ export function iosDiagnostics(options: {
             COVERS.map(([name, text]) => [name, source.includes(text)]),
           )
         })
-        row.textViewRect = await capture(async () => {
-          const element = browser?.$(options.textView)
-          return {
-            ...(await element?.getLocation()),
-            ...(await element?.getSize()),
-          }
-        })
+        row.textViewRect = await capture(async () =>
+          browser === undefined
+            ? undefined
+            : await screenRect(browser, options.textView),
+        )
         row.screenshot = await capture(async () => {
           const path = join(options.out, `trace-${call}-${name}.png`)
           await browser?.saveScreenshot(path)

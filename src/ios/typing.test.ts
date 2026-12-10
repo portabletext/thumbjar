@@ -37,6 +37,19 @@ const device = vi.hoisted(() => ({
   appliesSettings: true,
   /** The session's calls that come before typing, in order. */
   calls: [] as string[],
+  /**
+   * Scratch first-tap arms, not for merge. The screen rect WebDriverAgent reports for the native text
+   * view of Safari's web view, which the native arms tap the centre of, in points.
+   */
+  textViewRect: {x: 8, y: 70, width: 386, height: 62},
+  /** Each selector whose screen rect was read, in order. */
+  rects: [] as string[],
+  /** The context the session was in when it sent the first tap, `undefined` until it sent one. */
+  tapContext: undefined as string | undefined,
+  /** Each `mobile: tap` the session sent, in order, with the point it was sent at. */
+  nativeTaps: [] as Array<{x: number; y: number}>,
+  /** Each W3C action chain the session performed, in order, as `perform` serializes it. */
+  actions: [] as unknown[],
   /** Replaces the Return key's default events and text when set. */
   onReturn: undefined as (() => void) | undefined,
   /** The events the page records when the keyboard's Delete key is tapped. */
@@ -191,6 +204,11 @@ beforeEach(() => {
   device.safariTip = false
   device.dismissed = []
   device.context = 'NATIVE_APP'
+  device.textViewRect = {x: 8, y: 70, width: 386, height: 62}
+  device.rects = []
+  device.tapContext = undefined
+  device.nativeTaps = []
+  device.actions = []
   device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
   device.outcomePolls = []
   device.onOutcomePoll = undefined
@@ -205,6 +223,23 @@ beforeEach(() => {
         throw new Error(
           `element ("${String(selector)}") still not existing after ${timeout}ms`,
         )
+      }
+    },
+    // Scratch first-tap arms, not for merge: the two reads WebDriverAgent answers a screen rect with.
+    getLocation: () => {
+      if (!onScreen(selector)) {
+        throw notFound('getLocation', selector)
+      }
+      device.rects.push(String(selector))
+      return {x: device.textViewRect.x, y: device.textViewRect.y}
+    },
+    getSize: () => {
+      if (!onScreen(selector)) {
+        throw notFound('getSize', selector)
+      }
+      return {
+        width: device.textViewRect.width,
+        height: device.textViewRect.height,
       }
     },
     getAttribute: () => {
@@ -232,6 +267,7 @@ beforeEach(() => {
         throw notFound('click', selector)
       }
       device.calls.push('click')
+      device.tapContext ??= device.context
       const tip = tipOfSelector(selector)
       if (tip !== undefined) {
         device.dismissed.push({tip, afterTaps: device.taps.length})
@@ -334,33 +370,40 @@ beforeEach(() => {
     execute: (script: unknown, ...args: unknown[]) =>
       typeof script === 'function'
         ? (script as (...args: unknown[]) => unknown)(...args)
-        : typeof script === 'string' && script.includes('__thumbjarAction')
-          ? pageScript(script, args)
-          : typeof script === 'string'
-            ? JSON.stringify(
-                script.includes('focused:')
-                  ? {
-                      state: {
-                        text: device.text,
-                        events: device.events,
-                        state: {foo: 'bar'},
-                      },
-                      selection: device.noSelection
-                        ? null
-                        : {
-                            text: device.text,
-                            anchor: device.text.length,
-                            focus: device.text.length,
-                          },
-                      focused: true,
-                    }
-                  : {text: device.text, events: device.events},
-              )
-            : true,
+        : // Scratch first-tap arms, not for merge: the native tap the `native-tap` arm sends, which
+          // WebDriverAgent answers by tapping the point and nothing else.
+          script === 'mobile: tap'
+          ? mobileTap(args[0])
+          : typeof script === 'string' && script.includes('__thumbjarAction')
+            ? pageScript(script, args)
+            : typeof script === 'string'
+              ? JSON.stringify(
+                  script.includes('focused:')
+                    ? {
+                        state: {
+                          text: device.text,
+                          events: device.events,
+                          state: {foo: 'bar'},
+                        },
+                        selection: device.noSelection
+                          ? null
+                          : {
+                              text: device.text,
+                              anchor: device.text.length,
+                              focus: device.text.length,
+                            },
+                        focused: true,
+                      }
+                    : {text: device.text, events: device.events},
+                )
+              : true,
     $: element,
     $$: (selector: unknown) => ({
       map: () => (onScreen(selector) ? ['きょう'] : []),
     }),
+    // Scratch first-tap arms, not for merge: WebdriverIO's pointer action builder, which collects the
+    // chain and sends it at `perform`.
+    action: (type: string, params?: unknown) => pointerAction(type, params),
     // With an interval, polls as WebdriverIO 9 does: every `interval` until `timeout`, keeping a failed
     // poll's error and polling again, and rejecting with it, wrapped, at the timeout. Without one, polls a
     // few times across macrotasks, so a page promise can settle in between.
@@ -405,6 +448,64 @@ beforeEach(() => {
     deleteSession: device.deleteSession,
   })
 })
+
+// Scratch first-tap arms, not for merge. The two native ways of sending the first tap, as WebDriverAgent
+// answers them: one `mobile: tap` at a point, and one W3C pointer chain performed in one request.
+
+/** Send a `mobile: tap`, noting the point. A tap only reaches the screen from the native context. */
+function mobileTap(args: unknown): null {
+  if (device.context !== 'NATIVE_APP') {
+    throw new Error("Not yet implemented for Web context: 'mobile: tap'")
+  }
+  const {x, y} = args as {x: number; y: number}
+  device.calls.push('mobile: tap')
+  device.tapContext ??= device.context
+  device.nativeTaps.push({x, y})
+  return null
+}
+
+/**
+ * WebdriverIO's pointer action builder, as far as the arm uses it: each item is collected and `perform`
+ * sends the whole chain, which WebDriverAgent answers as one tap at the chain's point.
+ */
+function pointerAction(type: string, params?: unknown) {
+  const items: unknown[] = []
+  const chain = {
+    move(move: unknown) {
+      items.push({type: 'pointerMove', ...(move as object)})
+      return chain
+    },
+    down(down?: unknown) {
+      items.push({type: 'pointerDown', button: 0, ...((down ?? {}) as object)})
+      return chain
+    },
+    pause(duration: number) {
+      items.push({type: 'pause', duration})
+      return chain
+    },
+    up(up?: unknown) {
+      items.push({type: 'pointerUp', button: 0, ...((up ?? {}) as object)})
+      return chain
+    },
+    perform(skipRelease?: boolean) {
+      if (device.context !== 'NATIVE_APP') {
+        throw new Error(
+          'Pointer actions reach the screen from the native context only',
+        )
+      }
+      device.calls.push('actions')
+      device.tapContext ??= device.context
+      device.actions.push({
+        type,
+        ...(params as object),
+        actions: items,
+        skipRelease: skipRelease === true,
+      })
+      return Promise.resolve()
+    },
+  }
+  return chain
+}
 
 /** Run a page action's script against the stubbed page `window`, noting each poll of its outcome. */
 function pageScript(script: string, args: unknown[]): unknown {
@@ -2331,9 +2432,10 @@ test('a page that re-mounts its field while the last read before the deadline is
 // Scratch first-tap diagnostics for the iOS ladder's rung 3: not for merge. The whole point of the flag is
 // that a run without it is the run main makes, so these two say what the flag does and does not change.
 
-test('a session without THUMBJAR_IOS_DIAG writes no diagnostics and makes the same calls', async (context) => {
+test('a session without THUMBJAR_IOS_DIAG or THUMBJAR_IOS_TAP writes no diagnostics and makes the same calls', async (context) => {
   device.keyboard = 'en-US'
   vi.stubEnv('THUMBJAR_IOS_DIAG', undefined)
+  vi.stubEnv('THUMBJAR_IOS_TAP', undefined)
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   // The call's own artifact directory, named after this file's Vitest project, is all it wrote.
   expect(readdirSync(device.out)).toEqual(['unit'])
@@ -2346,6 +2448,19 @@ test('a session without THUMBJAR_IOS_DIAG writes no diagnostics and makes the sa
     'click',
   ])
   expect(device.saveScreenshot.mock.calls.length).toEqual(1)
+  // That click is the web one: sent from the webview context, with no screen rect read and neither
+  // native way of sending a tap used.
+  expect({
+    tapContext: device.tapContext,
+    rects: device.rects,
+    nativeTaps: device.nativeTaps,
+    actions: device.actions,
+  }).toEqual({
+    tapContext: 'WEBVIEW_1',
+    rects: [],
+    nativeTaps: [],
+    actions: [],
+  })
 })
 
 test('a session with THUMBJAR_IOS_DIAG=1 traces the first tap without changing what it taps', async (context) => {
@@ -2393,4 +2508,100 @@ test('a session with THUMBJAR_IOS_DIAG=1 traces the first tap without changing w
     'before-web-click.png',
     'before-web-click.xml',
   ])
+})
+
+// Scratch first-tap arms for the iOS ladder's rung 3: not for merge. Each arm below says what it sends,
+// so a leg's result is read against the calls its arm made. See `./first-tap.ts`.
+
+test('THUMBJAR_IOS_TAP=native-tap taps the text view rect centre natively instead of clicking the field', async (context) => {
+  device.keyboard = 'en-US'
+  vi.stubEnv('THUMBJAR_IOS_TAP', 'native-tap')
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  // One `mobile: tap` where the web click was, at the centre of the rect WebDriverAgent reported for the
+  // web view's text view, sent from the native context.
+  expect({
+    calls: device.calls.slice(0, device.calls.indexOf('url') + 2),
+    tapContext: device.tapContext,
+    rects: device.rects,
+    nativeTaps: device.nativeTaps,
+    actions: device.actions,
+  }).toEqual({
+    calls: ['updateSettings', 'getSettings', 'url', 'mobile: tap'],
+    tapContext: 'NATIVE_APP',
+    rects: ['(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]'],
+    nativeTaps: [{x: 8 + 386 / 2, y: 70 + 62 / 2}],
+    actions: [],
+  })
+})
+
+test('THUMBJAR_IOS_TAP=actions presses and holds at that same point with W3C pointer actions', async (context) => {
+  device.keyboard = 'en-US'
+  vi.stubEnv('THUMBJAR_IOS_TAP', 'actions')
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect({
+    calls: device.calls.slice(0, device.calls.indexOf('url') + 2),
+    tapContext: device.tapContext,
+    rects: device.rects,
+    nativeTaps: device.nativeTaps,
+  }).toEqual({
+    calls: ['updateSettings', 'getSettings', 'url', 'actions'],
+    tapContext: 'NATIVE_APP',
+    rects: ['(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]'],
+    nativeTaps: [],
+  })
+  // One touch chain in one request: move to the point, press, hold, release, and no `releaseActions`
+  // after it.
+  expect(device.actions).toEqual([
+    {
+      type: 'pointer',
+      parameters: {pointerType: 'touch'},
+      actions: [
+        {
+          type: 'pointerMove',
+          x: 8 + 386 / 2,
+          y: 70 + 62 / 2,
+          duration: 0,
+          origin: 'viewport',
+        },
+        {type: 'pointerDown', button: 0},
+        {type: 'pause', duration: 100},
+        {type: 'pointerUp', button: 0},
+      ],
+      skipRelease: true,
+    },
+  ])
+})
+
+test('THUMBJAR_IOS_TAP=click sends the web click the unset variable sends', async (context) => {
+  device.keyboard = 'en-US'
+  vi.stubEnv('THUMBJAR_IOS_TAP', 'click')
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect({
+    calls: device.calls.slice(0, device.calls.indexOf('url') + 2),
+    tapContext: device.tapContext,
+    rects: device.rects,
+    nativeTaps: device.nativeTaps,
+    actions: device.actions,
+  }).toEqual({
+    calls: ['updateSettings', 'getSettings', 'url', 'click'],
+    tapContext: 'WEBVIEW_1',
+    rects: [],
+    nativeTaps: [],
+    actions: [],
+  })
+})
+
+test('THUMBJAR_IOS_TAP naming no arm fails before the session opens', async (context) => {
+  device.keyboard = 'en-US'
+  vi.stubEnv('THUMBJAR_IOS_TAP', 'idle-first')
+  const {error} = await runSteps(context, [
+    {type: 'compose', letters: 'foo', commit: 'space'},
+  ]).then(
+    (run) => ({run, error: undefined}),
+    (error: Error) => ({run: undefined, error}),
+  )
+  expect(error?.message.split('\n')[0]).toEqual(
+    "THUMBJAR_IOS_TAP is 'idle-first', which is no way of sending the first tap: click, native-tap, actions",
+  )
+  expect(device.remote.mock.calls).toEqual([])
 })

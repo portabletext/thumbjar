@@ -25,6 +25,7 @@ import {SESSION_START_MS} from './budget.ts'
 import {keyboardSettings, safariCapabilities} from './capabilities.ts'
 import {iosDiagnostics} from './diagnose.ts'
 import {focusField, readyField} from './field.ts'
+import {firstTapArm, sendFirstTap} from './first-tap.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
@@ -153,6 +154,10 @@ export async function runOnSimulator(
     context.signal.throwIfAborted()
     await browser.switchContext('NATIVE_APP')
   }
+  // Scratch first-tap arm, today's web click unless THUMBJAR_IOS_TAP picks another. See `./first-tap.ts`.
+  // Read before the session opens, so a name that is no arm says so rather than measuring the default
+  // under it.
+  const arm = firstTapArm()
   // Scratch first-tap diagnostics, off unless THUMBJAR_IOS_DIAG=1. See `./diagnose.ts`.
   const diagnose = iosDiagnostics({
     out: options.out,
@@ -505,8 +510,12 @@ export async function runOnSimulator(
       await diagnose.checkpoint('before-web-click')
       await web()
     }
-    diagnose.mark('first-tap', diagnose.since())
-    await diagnose.tap('web', () => browser.$(field!).click())
+    diagnose.mark('first-tap', {arm, ...diagnose.since()})
+    // Still named `web` and `web-click` in the trace whichever arm sent it, so one reader reads every
+    // leg: it is the tap that stands where today's web click stands, and the arm is on the mark above.
+    await diagnose.tap('web', () =>
+      sendFirstTap({arm, browser, field: field!, native, textView: TEXT_VIEW}),
+    )
     await diagnose.markPageEvents('web-click')
     if (diagnose.on) {
       await pause(DIAGNOSE_SETTLE_MS)
