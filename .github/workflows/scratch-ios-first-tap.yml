@@ -15,7 +15,7 @@
 # shuts down the simulator it booted, and `simctl spawn` needs a booted one, so the collection boots it once
 # more; the log store is on the device's disk and outlives the shutdown. That boot is after every test, so
 # it changes nothing about what the run measured.
-name: "Scratch: Device tests"
+name: "Scratch: iOS first tap"
 
 on:
   workflow_dispatch:
