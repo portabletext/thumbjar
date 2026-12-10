@@ -18,7 +18,9 @@
 name: "Scratch: iOS first tap"
 
 on:
-  workflow_dispatch:
+  # A new workflow file can only be dispatched once it is on main, so this one runs on a push to its own probe branch.
+  push:
+    branches: [probe/ios-rung3-diag]
 
 # Its own group, not device.yml's `device-${{ github.ref }}`: sharing that one would have a scratch dispatch
 # cancel main's device CI on the same ref, and be cancelled by it. Nothing is cancelled in progress either,
