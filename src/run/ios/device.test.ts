@@ -94,6 +94,54 @@ describe(chooseDevice.name, () => {
     })
   })
 
+  test('shuts a booted simulator down to rewrite its keyboards when iOS turned multilingual typing on', async () => {
+    const host = fixture({
+      [BOOTED]: {
+        global: {AppleKeyboards: ['en_US@sw=QWERTY;hw=Automatic;ml=1']},
+        sounds: {'keyboard-audio': false},
+      },
+    })
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      host.dependencies,
+    )
+    await device.start(host.out, signal(), host.log)
+    expect({
+      reused: device.reused,
+      shutdown: host.calls.filter((call) => call.includes('shutdown')),
+      keyboards: host.plist(BOOTED, '.GlobalPreferences.plist').AppleKeyboards,
+    }).toEqual({
+      reused: false,
+      shutdown: [`xcrun simctl shutdown ${BOOTED}`],
+      keyboards: [ENGLISH],
+    })
+  })
+
+  test('shuts a booted simulator down to rewrite its keyboards when it holds one the project did not ask for', async () => {
+    const host = fixture({
+      [BOOTED]: {
+        global: {AppleKeyboards: [ENGLISH, 'da_DK@sw=Danish;hw=Automatic']},
+        sounds: {'keyboard-audio': false},
+      },
+    })
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'en-US'},
+      host.dependencies,
+    )
+    await device.start(host.out, signal(), host.log)
+    expect({
+      reused: device.reused,
+      shutdown: host.calls.filter((call) => call.includes('shutdown')),
+      keyboards: host.plist(BOOTED, '.GlobalPreferences.plist').AppleKeyboards,
+    }).toEqual({
+      reused: false,
+      shutdown: [`xcrun simctl shutdown ${BOOTED}`],
+      keyboards: [ENGLISH],
+    })
+  })
+
   test('shuts a booted simulator down to silence it when it holds the keyboards but still clicks', async () => {
     const host = fixture({[BOOTED]: {global: {AppleKeyboards: [ENGLISH]}}})
     const device = await chooseDevice(

@@ -28,7 +28,7 @@ import {
   APPIUM_URL,
 } from './appium.ts'
 import {chooseDevice} from './device.ts'
-import {keyboardsFor} from './keyboards.ts'
+import {keyboardsChanged, keyboardsFor} from './keyboards.ts'
 import {plistStrings, readPlistKey} from './plist.ts'
 import {retryAfter} from './retry.ts'
 import {noSessionOpened} from './session.ts'
@@ -50,7 +50,18 @@ export function iosBackend(waits: Waits = {}): Backend {
       chooseDevice(execute, {boot, signal, keyboard}),
 
     prepare: async (context) => {
-      await writeSimulatorFacts(context)
+      const found = await readKeyboards(context)
+      const changed = settledKeyboards(context, found)
+      writeSimulatorFacts(context, found, changed)
+      const fail = async (failure: string) => {
+        const line = `PREP FAILED: ${failure}`
+        await context.log(line)
+        return {status: 1, failure: line, timing: [line]}
+      }
+      // Before the stages below: a simulator whose keyboards iOS rewrote is one no later stage can put right.
+      if (changed !== undefined) {
+        return fail(changed)
+      }
       for (const stage of [
         noHardwareKeyboard,
         (context: StageContext) => openSimulatorApp(context, waits),
@@ -58,9 +69,7 @@ export function iosBackend(waits: Waits = {}): Backend {
       ]) {
         const failure = await stage(context)
         if (failure !== undefined) {
-          const line = `PREP FAILED: ${failure}`
-          await context.log(line)
-          return {status: 1, failure: line, timing: [line]}
+          return fail(failure)
         }
       }
       return {status: 0}
@@ -118,16 +127,43 @@ export function iosBackend(waits: Waits = {}): Backend {
 
 export const ios = iosBackend()
 
-/** `sim.txt`: which simulator the run is on and which keyboards it came up with, for a reader of the artifacts. */
-async function writeSimulatorFacts(context: StageContext): Promise<void> {
-  const udid = udidOf(context)
-  const found = plistStrings(
+/** The booted simulator's `AppleKeyboards`, as iOS left it, or `undefined` when plutil could not read it. */
+async function readKeyboards(
+  context: StageContext,
+): Promise<string[] | undefined> {
+  return plistStrings(
     await readPlistKey(context.execute, {
-      plist: join(simulatorPreferences(udid), '.GlobalPreferences.plist'),
+      plist: join(
+        simulatorPreferences(udidOf(context)),
+        '.GlobalPreferences.plist',
+      ),
       key: 'AppleKeyboards',
       signal: context.signal,
     }),
   )
+}
+
+/**
+ * Fails the preparation when iOS changed the keyboard list after the boot, before anything types on it, so the
+ * run says which keyboards it found rather than failing further on as a result about the page.
+ */
+function settledKeyboards(
+  context: StageContext,
+  found: string[] | undefined,
+): string | undefined {
+  const changed = keyboardsChanged(found, keyboardsFor(context.keyboard))
+  return changed === undefined
+    ? undefined
+    : `${changed} A test typing on those keyboards would not be typing on the ones this run set up.`
+}
+
+/** `sim.txt`: which simulator the run is on and which keyboards it came up with, for a reader of the artifacts. */
+function writeSimulatorFacts(
+  context: StageContext,
+  found: string[] | undefined,
+  changed: string | undefined,
+): void {
+  const udid = udidOf(context)
   writeFileSync(
     join(context.out, 'sim.txt'),
     [
@@ -136,6 +172,7 @@ async function writeSimulatorFacts(context: StageContext): Promise<void> {
       `keyboard ${context.keyboard}`,
       `wanted ${keyboardsFor(context.keyboard).join(' ')}`,
       `AppleKeyboards after boot: ${found === undefined ? 'unreadable' : found.join(' ')}`,
+      `settled ${changed === undefined ? 'yes' : 'no'}`,
       '',
     ].join('\n'),
   )

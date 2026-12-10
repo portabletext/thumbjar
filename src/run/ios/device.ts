@@ -15,7 +15,11 @@ import {
 } from '../../device/budget.ts'
 import type {execute} from '../../process.ts'
 import {DeviceError, type Device} from '../backend.ts'
-import {holdsKeyboards, keyboardsFor, lastUsedForLanguage} from './keyboards.ts'
+import {
+  keyboardsChanged,
+  keyboardsFor,
+  lastUsedForLanguage,
+} from './keyboards.ts'
 import {plistStrings, readPlistKey, writePlistKey} from './plist.ts'
 import {
   chooseSimulator,
@@ -80,12 +84,14 @@ export async function chooseDevice(
   const keyboards = keyboardsFor(options.keyboard)
   const prefs = simulatorPreferences(simulator.udid, dependencies.devices)
   const global = join(prefs, '.GlobalPreferences.plist')
-  // A booted device that already holds the keyboards and is already silent is reused: shutting it down to write
-  // what is already there would cost a boot and lose whatever else is running on it. A device seeded before
-  // thumbjar turned the clicks off reads back no `keyboard-audio` and goes through the writes again.
+  // A booted device whose keyboards are already settled and which is already silent is reused: shutting it down
+  // to write what is already there would cost a boot and lose whatever else is running on it. Settled is the same
+  // test the run makes after a boot, so a device where iOS turned multilingual typing on or added a keyboard is
+  // rewritten rather than reused into a run that would fail on it. A device seeded before thumbjar turned the
+  // clicks off reads back no `keyboard-audio` and goes through the writes again.
   const seeded =
     simulator.state === 'Booted' &&
-    holdsKeyboards(
+    keyboardsChanged(
       plistStrings(
         await readPlistKey(run, {
           plist: global,
@@ -94,7 +100,7 @@ export async function chooseDevice(
         }),
       ),
       keyboards,
-    ) &&
+    ) === undefined &&
     (await readPlistKey(run, {
       plist: join(prefs, SOUNDS),
       key: KEYBOARD_AUDIO,
