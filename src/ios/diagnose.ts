@@ -12,17 +12,25 @@
 //   each tap leaving and coming back, and the page's recorded events after each tap. The clock is the one
 //   `log show --style ndjson` timestamps are on, so a line here converts to a line there.
 // - `focus-trace.jsonl`, one line per checkpoint: what the page says about itself, what Appium says the
-//   active app is, which of the usual covers the native hierarchy holds, the web view's text view rect and
-//   every tap sent so far.
+//   active app is, which of the usual covers the native hierarchy holds, the web view's text view rect,
+//   the point the native arms tap at the centre of it, and every tap sent so far.
 // - `trace-<call>-<checkpoint>.xml` and `.png`, the native hierarchy and the screen at that checkpoint.
 //
 // The page's own events carry `performance.timeOrigin` and `event.timeStamp`, so each converts to the host
 // clock as `timeOrigin + timeStamp` without trusting the page's `Date.now()`.
+//
+// Run 2 found a second failure the trace above cannot tell apart from a pass that was slow: the page got
+// the whole tap, `pointerdown` and `touchstart` then `pointerup` and `touchend`, with no cancel and no
+// focus after it. So a checkpoint also reads the things that would make a whole tap land on nothing:
+// whether the page has the focus and is visible, where the field is and how the visual viewport sits over
+// it, and what the page finds at the very point the arm taps. The taps around it are bracketed, one
+// checkpoint just before the first tap and one after it settles, so a reading that changed across the tap
+// can be told from one that was already that way.
 
 import {appendFileSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import type {remote} from 'webdriverio'
-import {screenRect} from './first-tap.ts'
+import {type ScreenRect, screenRect, tapPoint} from './first-tap.ts'
 
 type Browser = Awaited<ReturnType<typeof remote>>
 
@@ -79,32 +87,52 @@ type Diagnostics = {
 /**
  * The page's listeners. `pointercancel` and `touchcancel` are the point of it: earlier probes saw
  * `pointerdown` and `touchstart` arrive and then the touch taken away, with no `focus` after it.
+ *
+ * Run 2's second failure has none of those: the page got the whole tap and the field stayed unfocused. So
+ * each record also carries what the page was at that moment, `document.hasFocus()` and
+ * `document.visibilityState`, and `visibilitychange` on the document and the window's own `focus` and
+ * `blur` are recorded beside the touch. `focus` and `blur` do not bubble but a capture listener on the
+ * window sees both the window's own and an element's, so `target` names which: `#window` for the window,
+ * `#document` for the document, and the tag and id for an element.
  */
 const PAGE_TRACE = `
 const types = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'touchcancel', 'mousedown', 'mouseup', 'click', 'focus', 'focusin', 'blur', 'focusout']
 window.__thumbjarDiagTrace = window.__thumbjarDiagTrace ?? []
+const named = (target) => {
+  if (target === window) {
+    return {tag: '#window', id: ''}
+  }
+  if (target === document) {
+    return {tag: '#document', id: ''}
+  }
+  return {tag: target && target.tagName, id: target && target.id}
+}
+const record = (type, listener, event) => {
+  window.__thumbjarDiagTrace.push({
+    type,
+    listener,
+    time: Date.now(),
+    timestamp: event.timeStamp,
+    timeOrigin: performance.timeOrigin,
+    target: named(event.target),
+    hasFocus: document.hasFocus(),
+    visibilityState: document.visibilityState,
+    isTrusted: event.isTrusted,
+    eventPhase: event.eventPhase,
+    defaultPrevented: event.defaultPrevented,
+    x: event.clientX ?? (event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientX : null),
+    y: event.clientY ?? (event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientY : null),
+  })
+}
 const listen = (target, listener) => {
   for (const type of types) {
-    target.addEventListener(type, (event) => {
-      window.__thumbjarDiagTrace.push({
-        type,
-        listener,
-        time: Date.now(),
-        timestamp: event.timeStamp,
-        timeOrigin: performance.timeOrigin,
-        target: {tag: event.target && event.target.tagName, id: event.target && event.target.id},
-        isTrusted: event.isTrusted,
-        eventPhase: event.eventPhase,
-        defaultPrevented: event.defaultPrevented,
-        x: event.clientX ?? (event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientX : null),
-        y: event.clientY ?? (event.changedTouches && event.changedTouches[0] ? event.changedTouches[0].clientY : null),
-      })
-    }, {capture: true, passive: true})
+    target.addEventListener(type, (event) => record(type, listener, event), {capture: true, passive: true})
   }
 }
 if (window.__thumbjarDiagWindow !== true) {
   window.__thumbjarDiagWindow = true
   listen(window, 'window')
+  document.addEventListener('visibilitychange', (event) => record('visibilitychange', 'document', event), {capture: true, passive: true})
 }
 const field = window.__thumbjar === undefined ? null : window.__thumbjar.field()
 if (field !== null && window.__thumbjarDiagField !== field) {
@@ -119,18 +147,52 @@ const PAGE_EVENTS = 'return JSON.stringify(window.__thumbjarDiagTrace ?? [])'
 /**
  * What the page says about itself at a checkpoint. `fieldFocused` is the question the whole probe is
  * about: whether the tap left the field with the focus, read the same way the driver's boundary reads it.
+ *
+ * `arguments[0]` is the screen the tap is aimed at: `point`, the point in device points the native arms
+ * send the touch to, and `rect`, the native text view's rect in those same points, both as WebDriverAgent
+ * reports them. `elementAtTapPoint` is what the page finds at that point, which says whether anything in
+ * the page is on top of the field where the touch lands.
+ *
+ * The two coordinate systems are tied together by that rect and the field's own `getBoundingClientRect`:
+ * the native text view on this page is the field, so its rect in points is the field's rect in CSS pixels.
+ * `scale` is one against the other and `tapPointCss` is `point` through it. Anchoring on the field means a
+ * point at the centre of the rect the arm read comes out at the centre of the field, so this does not say
+ * whether the arm aimed at the field: it says what the page has at the point the arm aimed at, and whether
+ * the rect moved between the arm reading it and this checkpoint, which shows up as a `tapPointCss` away
+ * from the field's centre.
  */
 const PAGE_CHECKPOINT = `
+const aim = arguments[0]
 const field = window.__thumbjar === undefined ? null : window.__thumbjar.field()
 const active = document.activeElement
+const viewport = window.visualViewport ?? null
+const fieldRect = field === null ? null : field.getBoundingClientRect()
+const name = (node) => node === null || node === undefined ? null : {tag: node.tagName, id: node.id}
+let tapPointCss = null
+let atTapPoint = null
+if (aim && aim.point && aim.rect && fieldRect !== null && aim.rect.width > 0 && aim.rect.height > 0) {
+  const scale = aim.rect.width / fieldRect.width
+  tapPointCss = {
+    x: fieldRect.left + (aim.point.x - aim.rect.x) / scale,
+    y: fieldRect.top + (aim.point.y - aim.rect.y) / scale,
+    scale,
+  }
+  atTapPoint = document.elementFromPoint(tapPointCss.x, tapPointCss.y)
+}
 return JSON.stringify({
   readyState: document.readyState,
   visibilityState: document.visibilityState,
   hasFocus: document.hasFocus(),
   timeOrigin: performance.timeOrigin,
   now: Date.now(),
-  activeElement: active === null ? null : {tag: active.tagName, id: active.id},
+  activeElement: name(active),
   fieldFocused: field !== null && active !== null && field.contains(active),
+  fieldRect: fieldRect === null ? null : {x: fieldRect.x, y: fieldRect.y, width: fieldRect.width, height: fieldRect.height, top: fieldRect.top, left: fieldRect.left},
+  visualViewport: viewport === null ? null : {offsetTop: viewport.offsetTop, offsetLeft: viewport.offsetLeft, pageTop: viewport.pageTop, pageLeft: viewport.pageLeft, width: viewport.width, height: viewport.height, scale: viewport.scale},
+  tapPoint: aim === null || aim === undefined ? null : aim.point,
+  tapPointCss,
+  elementAtTapPoint: name(atTapPoint),
+  fieldAtTapPoint: field !== null && atTapPoint !== null && field.contains(atTapPoint),
   text: field === null ? null : field.textContent,
   events: window.__thumbjarDiagTrace ?? null,
 })`
@@ -193,10 +255,36 @@ export function iosDiagnostics(options: {
     }
   }
   /** A script's answer parsed, which every script above returns as a JSON string. */
-  async function evaluate(script: string): Promise<unknown> {
+  async function evaluate(
+    script: string,
+    ...args: unknown[]
+  ): Promise<unknown> {
     await options.web()
-    const serialized: unknown = await browser?.execute(script)
+    const serialized: unknown = await browser?.execute(script, ...args)
     return typeof serialized === 'string' ? JSON.parse(serialized) : serialized
+  }
+  /**
+   * The screen the tap is aimed at, read from the native context: the text view's rect and the point
+   * {@link tapPoint} sends the touch to, which the native arms tap and {@link PAGE_CHECKPOINT} converts
+   * into the page's own coordinates. Read at each checkpoint rather than once, so a rect that moved
+   * between the first tap and a later checkpoint is visible as a move rather than hidden by a stale read.
+   */
+  async function aim(): Promise<{
+    rect: ScreenRect
+    point: {x: number; y: number}
+  } | null> {
+    if (browser === undefined) {
+      return null
+    }
+    try {
+      await options.native()
+      const rect = await screenRect(browser, options.textView)
+      return {rect, point: tapPoint(rect)}
+    } catch {
+      // A rect the driver cannot read leaves the rest of the checkpoint: the page's own reading drops
+      // the two fields it would have filled and keeps the others.
+      return null
+    }
   }
   return {
     on,
@@ -241,7 +329,12 @@ export function iosDiagnostics(options: {
         taps: taps.map((tap) => ({...tap})),
       }
       try {
-        row.page = await capture(() => evaluate(PAGE_CHECKPOINT))
+        // The page's reading takes the tap's point, so the rect is read first, in the native context the
+        // checkpoint goes back to below anyway.
+        const aimed = await aim()
+        row.textViewRect = aimed?.rect
+        row.tapPoint = aimed?.point
+        row.page = await capture(() => evaluate(PAGE_CHECKPOINT, aimed))
         await options.native()
         row.activeAppInfo = await capture(() =>
           Promise.resolve(browser?.execute('mobile: activeAppInfo')),
@@ -253,11 +346,6 @@ export function iosDiagnostics(options: {
             COVERS.map(([name, text]) => [name, source.includes(text)]),
           )
         })
-        row.textViewRect = await capture(async () =>
-          browser === undefined
-            ? undefined
-            : await screenRect(browser, options.textView),
-        )
         row.screenshot = await capture(async () => {
           const path = join(options.out, `trace-${call}-${name}.png`)
           await browser?.saveScreenshot(path)

@@ -2508,6 +2508,38 @@ test('a session with THUMBJAR_IOS_DIAG=1 traces the first tap without changing w
     'before-web-click.png',
     'before-web-click.xml',
   ])
+  // Each checkpoint brackets the tap with the screen it is aimed at: the text view's rect, as
+  // WebDriverAgent reports it, and the point at its centre the native arms tap and the page converts
+  // into its own coordinates to say what is there.
+  expect(
+    readFileSync(join(device.out, 'focus-trace.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map(
+        (line) =>
+          JSON.parse(line) as {
+            checkpoint: string
+            textViewRect: unknown
+            tapPoint: unknown
+          },
+      )
+      .map(({checkpoint, textViewRect, tapPoint}) => ({
+        checkpoint,
+        textViewRect,
+        tapPoint,
+      })),
+  ).toEqual([
+    {
+      checkpoint: 'before-web-click',
+      textViewRect: {x: 8, y: 70, width: 386, height: 62},
+      tapPoint: {x: 201, y: 101},
+    },
+    {
+      checkpoint: 'after-web-click',
+      textViewRect: {x: 8, y: 70, width: 386, height: 62},
+      tapPoint: {x: 201, y: 101},
+    },
+  ])
 })
 
 // Scratch first-tap arms for the iOS ladder's rung 3: not for merge. Each arm below says what it sends,

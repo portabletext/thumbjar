@@ -4,26 +4,30 @@
 # steps that get a runner to the point of its first tap, the install, `pnpm build` and `pnpm build:e2e`, the
 # Xcode choice and `thumbjar setup ios`, are the ones main runs, and the comments that copy lost are back.
 #
-# Run 1 of rung 3 found what swallows the first tap on the field in a fresh simulator's first session:
-# backboardd skips the synthesized touch's own events, so the path is still "touching" when XCTest's
-# virtual digitizer detaches and is cancelled, and the page sees `pointercancel` where it should see
-# `focus`. It cancelled 4 of 12 legs, all of them sending the tap as `element.click()` in the web context.
+# Runs 1 and 2 of rung 3 found two ways the first tap on the field fails in a fresh simulator's first
+# session. In the first, backboardd skips the synthesized touch's own events, so the path is still
+# "touching" when XCTest's virtual digitizer detaches and is cancelled, and the page sees `pointercancel`
+# where it should see `focus`. In the second, the page gets the whole tap, `pointerdown` and `touchstart`
+# then `pointerup` and `touchend`, with no cancel, and the field still does not focus.
 #
-# This run asks whether another way of sending that same tap avoids the skip. `THUMBJAR_IOS_TAP` picks the
-# way (src/ios/first-tap.ts), and each arm gets 8 legs of its own. A leg is its own runner, which is its
-# own fresh `thumbjar setup ios` and its own cold WebDriverAgent, and runs one `thumbjar run` of a test
-# that loads the page and taps the field once, with `THUMBJAR_IOS_DIAG=1` for the trace in
-# `src/ios/diagnose.ts`. `click` is run 1's arm unchanged, so it measures the same thing again on the same
-# day's runners and the other two are read against it rather than against run 1's numbers.
+# Run 2 compared three ways of sending that tap over 8 legs each. The `actions` arm, W3C pointer actions
+# with a 100 ms hold, produced no skip line on the first tap in any of its 8 legs, so it does not show the
+# first failure; it showed the second once. This run sends every leg that way and asks only about the
+# second: 16 legs of `actions`, which is the sample the one arm can get for the price run 2 spent on three.
+#
+# A leg is its own runner, which is its own fresh `thumbjar setup ios` and its own cold WebDriverAgent, and
+# runs one `thumbjar run` of a test that loads the page and taps the field once, with `THUMBJAR_IOS_DIAG=1`
+# for the trace in `src/ios/diagnose.ts`. `THUMBJAR_IOS_TAP` picks the way the tap is sent
+# (src/ios/first-tap.ts).
 #
 # After the tests the leg reads the simulator's own log for the span the session covered. `thumbjar run`
 # shuts down the simulator it booted, and `simctl spawn` needs a booted one, so the collection boots it once
 # more; the log store is on the device's disk and outlives the shutdown. That boot is after every test, so
 # it changes nothing about what the run measured.
 #
-# Downloaded side by side, the legs make one table: `node diag/arms.mjs <directory>` counts, per arm, the
-# legs that focused the field, the ones the touch was taken away from, the ones that needed the fallback
-# click, and the ones whose device log holds backboardd's skip line inside the tap's own span.
+# Downloaded side by side, the legs make one table: `node diag/ignored.mjs <directory>` gives a row per leg
+# with which failure it had, what the page said about itself on each side of the tap, whether the field was
+# the element at the point the tap landed on, and what state the page's WebContent process was last in.
 name: "Scratch: iOS first tap"
 
 on:
@@ -52,17 +56,15 @@ jobs:
     # Each leg is its own runner, so each is a fresh simulator and a cold WebDriverAgent, which is the state
     # the failures on main were in. A leg that fails must not stop the others: the rate is the measurement.
     #
-    # 3 arms x 8 legs. Run 1 cancelled 4 of 12 `click` legs, so 8 legs an arm is enough to tell an arm that
-    # cancels at that rate from one that does not cancel at all, and leaves the run at 24 runners.
-    # `idle-first` was a fourth arm and is dropped: the pinned XCUITest driver 13.1.3 and its bundled
-    # WebDriverAgent 17.0.12 have no `mobile: waitForAppIdle` and no route or setting that waits for app
-    # idle on its own, only `waitForIdleTimeout`, which bounds the quiescence wait that other calls already
-    # make. There is no such call to add before the click.
+    # One arm, 16 legs. `click` and `native-tap` are dropped because they fail the way run 1 and run 2
+    # already explained, which costs legs without adding to what this run is asking. At run 2's 1 in 8 the
+    # 16 legs are expected to hold 2 of the failure being studied, and every leg, failing or not, is a
+    # reading of the fields this run added: a pass is what a failure is read against.
     strategy:
       fail-fast: false
       matrix:
-        arm: [click, native-tap, actions]
-        leg: [1, 2, 3, 4, 5, 6, 7, 8]
+        arm: [actions]
+        leg: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
     steps:
       - uses: actions/checkout@v7
@@ -105,8 +107,8 @@ jobs:
 
       # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap. The
       # first session on a runner builds and installs WebDriverAgent, which the iOS test timeout covers.
-      # THUMBJAR_IOS_DIAG=1 adds the trace; THUMBJAR_IOS_TAP picks how the first tap is sent, and `click`
-      # is the path main takes.
+      # THUMBJAR_IOS_DIAG=1 adds the trace; THUMBJAR_IOS_TAP picks how the first tap is sent, which for
+      # every leg of this run is `actions`.
       - name: Run on the simulator
         timeout-minutes: 200
         working-directory: e2e

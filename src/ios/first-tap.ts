@@ -54,6 +54,9 @@ export function firstTapArm(): FirstTapArm {
  */
 const HOLD_MS = 100
 
+/** A rect on the screen, in points, as WebDriverAgent reports one. */
+export type ScreenRect = {x: number; y: number; width: number; height: number}
+
 /**
  * The screen rect of the element `selector` names, in points, as WebDriverAgent reports it: `getLocation`
  * and `getSize` are the two reads it answers a rect with.
@@ -61,11 +64,20 @@ const HOLD_MS = 100
 export async function screenRect(
   browser: Browser,
   selector: string,
-): Promise<{x: number; y: number; width: number; height: number}> {
+): Promise<ScreenRect> {
   const element = browser.$(selector)
   const {x, y} = await element.getLocation()
   const {width, height} = await element.getSize()
   return {x, y, width, height}
+}
+
+/**
+ * The point on the screen the native arms tap, the centre of `rect`. The trace converts this same point
+ * into the page's own coordinates to ask what is there (`./diagnose.ts`), so it reads the point the arm
+ * sends rather than one worked out again beside it.
+ */
+export function tapPoint(rect: ScreenRect): {x: number; y: number} {
+  return {x: rect.x + rect.width / 2, y: rect.y + rect.height / 2}
 }
 
 /**
@@ -91,9 +103,7 @@ export async function sendFirstTap(options: {
     return
   }
   await native()
-  const rect = await screenRect(browser, textView)
-  const x = rect.x + rect.width / 2
-  const y = rect.y + rect.height / 2
+  const {x, y} = tapPoint(await screenRect(browser, textView))
   if (arm === 'native-tap') {
     await browser.execute('mobile: tap', {x, y})
     return
