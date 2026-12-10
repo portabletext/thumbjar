@@ -1,4 +1,4 @@
-import {join, relative} from 'node:path'
+import {dirname, join, relative} from 'node:path'
 import {remote} from 'webdriverio'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
@@ -156,7 +156,9 @@ export async function runOnSimulator(
   // Scratch first-tap diagnostics, off unless THUMBJAR_IOS_DIAG=1. See `./diagnose.ts`.
   const diagnose = iosDiagnostics({
     out: options.out,
-    call: relative(options.out, artifact),
+    // The call's artifact directory under `out`, `<project>/<test>/<n>`, which names this call and no
+    // other: `artifact` repeats the test's slug as the files' own basename, which a name here need not.
+    call: relative(options.out, dirname(artifact)),
     web,
     native,
     textView: TEXT_VIEW,
