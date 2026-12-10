@@ -38,6 +38,16 @@ export default defineConfig({
         page: 'page/editor.html',
         include: ['tests/ios-en-US.test.ts'],
       }),
+      // Scratch first-tap diagnostics for the iOS ladder's rung 3: not for merge. Its own project, so the
+      // scratch workflow runs this one file and `thumbjar run tests/ios-en-US.test.ts` keeps the project it
+      // already had.
+      jarProject({
+        name: 'ios-first-tap',
+        device: 'ios',
+        keyboard: 'en-US',
+        page: 'page/editor.html',
+        include: ['tests/ios-first-tap.test.ts'],
+      }),
     ],
   },
 })

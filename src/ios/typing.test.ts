@@ -1,4 +1,4 @@
-import {mkdtempSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, readdirSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {JSDOM} from 'jsdom'
@@ -2326,4 +2326,71 @@ test('a page that re-mounts its field while the last read before the deadline is
     error: undefined,
     text: 'foo ',
   })
+})
+
+// Scratch first-tap diagnostics for the iOS ladder's rung 3: not for merge. The whole point of the flag is
+// that a run without it is the run main makes, so these two say what the flag does and does not change.
+
+test('a session without THUMBJAR_IOS_DIAG writes no diagnostics and makes the same calls', async (context) => {
+  device.keyboard = 'en-US'
+  vi.stubEnv('THUMBJAR_IOS_DIAG', undefined)
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  // The call's own artifact directory, named after this file's Vitest project, is all it wrote.
+  expect(readdirSync(device.out)).toEqual(['unit'])
+  // The session's calls up to the first key: the field is clicked once, and no screenshot is taken but
+  // the one the cleanup takes at the end.
+  expect(device.calls.slice(0, device.calls.indexOf('url') + 2)).toEqual([
+    'updateSettings',
+    'getSettings',
+    'url',
+    'click',
+  ])
+  expect(device.saveScreenshot.mock.calls.length).toEqual(1)
+})
+
+test('a session with THUMBJAR_IOS_DIAG=1 traces the first tap without changing what it taps', async (context) => {
+  device.keyboard = 'en-US'
+  vi.stubEnv('THUMBJAR_IOS_DIAG', '1')
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  const marks = readFileSync(join(device.out, 'timeline.jsonl'), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => (JSON.parse(line) as {kind: string}).kind)
+  expect(marks).toEqual([
+    'session-open',
+    'active-app',
+    'safari-seen',
+    'url-sent',
+    'page-loaded',
+    'page-trace',
+    'page-trace',
+    'first-tap',
+    'tap-sent',
+    'tap-returned',
+    'page-events',
+    'keyboard-up',
+    'page-events',
+    'page-events',
+    'session-end',
+  ])
+  // The trace adds reads, never a tap: the same calls in the same order up to the first key.
+  expect(device.calls.slice(0, device.calls.indexOf('url') + 2)).toEqual([
+    'updateSettings',
+    'getSettings',
+    'url',
+    'click',
+  ])
+  // The checkpoints around the web click, each with its screen and its native hierarchy. The keyboard came
+  // up at once, so the traced wait took no checkpoint of its own and the fallback click never ran.
+  expect(
+    readdirSync(device.out)
+      .filter((name) => name.startsWith('trace-'))
+      .map((name) => name.split('-').slice(-3).join('-'))
+      .sort(),
+  ).toEqual([
+    'after-web-click.png',
+    'after-web-click.xml',
+    'before-web-click.png',
+    'before-web-click.xml',
+  ])
 })

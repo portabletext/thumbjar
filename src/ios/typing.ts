@@ -1,4 +1,4 @@
-import {join} from 'node:path'
+import {join, relative} from 'node:path'
 import {remote} from 'webdriverio'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
@@ -23,6 +23,7 @@ import type {
 } from '../steps.ts'
 import {SESSION_START_MS} from './budget.ts'
 import {keyboardSettings, safariCapabilities} from './capabilities.ts'
+import {iosDiagnostics} from './diagnose.ts'
 import {focusField, readyField} from './field.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
@@ -99,6 +100,18 @@ type PageActionOutcome = {settled: boolean; error?: string} | null
  */
 const SETTLE_MS = 1500
 
+/** The native text view of Safari's web view, which the fallback click taps when the web click brought no keyboard. */
+const TEXT_VIEW = '(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]'
+
+/** How long the field's tap gets to bring the keyboard up, before the fallback click and after it. */
+const KEYBOARD_MS = 15_000
+
+/** How long the trace lets the page settle after a tap before the checkpoint that reads it. */
+const DIAGNOSE_SETTLE_MS = 1000
+
+/** How far apart the trace's checkpoints are while it waits for the keyboard. */
+const DIAGNOSE_CHECKPOINT_MS = 3000
+
 /**
  * Drive `options` in Mobile Safari through Appium. `onPageException` hears a step's page exception as
  * soon as the step fails, before the failure's diagnostics and the session's cleanup, which a later abort
@@ -139,6 +152,70 @@ export async function runOnSimulator(
   async function native() {
     context.signal.throwIfAborted()
     await browser.switchContext('NATIVE_APP')
+  }
+  // Scratch first-tap diagnostics, off unless THUMBJAR_IOS_DIAG=1. See `./diagnose.ts`.
+  const diagnose = iosDiagnostics({
+    out: options.out,
+    call: relative(options.out, artifact),
+    web,
+    native,
+    textView: TEXT_VIEW,
+  })
+  /**
+   * Wait for the keyboard, exactly as the driver does: the same `waitForExist`, the same
+   * {@link KEYBOARD_MS}, and the same error when it runs out, so a traced run fails for the same reason
+   * and with the same words as an untraced one.
+   *
+   * While the trace is on, a second loop runs beside that wait and takes a checkpoint every
+   * {@link DIAGNOSE_CHECKPOINT_MS}, so a wait that runs out leaves the screen and the page at each stage
+   * of it rather than one reading after the failure. It only reads, and it stops as soon as the wait
+   * settles. A checkpoint's own commands can outlast an interval, so the next one is counted from the time
+   * it ended and the reads never queue up on each other.
+   */
+  async function waitForKeyboard(
+    keyboard: ReturnType<typeof browser.$>,
+    phase: string,
+  ) {
+    const waiting = Promise.resolve(
+      keyboard.waitForExist({timeout: KEYBOARD_MS}),
+    )
+    if (!diagnose.on) {
+      await waiting
+      return
+    }
+    const startedAt = Date.now()
+    let settled = false
+    const stop = () => {
+      settled = true
+    }
+    // Chained before any await below, so a wait that fails at once is never an unhandled rejection.
+    const outcome = waiting.then(stop, stop)
+    while (!settled) {
+      await Promise.race([
+        outcome,
+        pause(
+          Math.max(
+            0,
+            DIAGNOSE_CHECKPOINT_MS -
+              ((Date.now() - startedAt) % DIAGNOSE_CHECKPOINT_MS),
+          ),
+        ),
+      ])
+      if (settled) {
+        break
+      }
+      await diagnose.checkpoint(
+        `${phase}-wait-${Math.round((Date.now() - startedAt) / 1000)}s`,
+      )
+    }
+    const waitedMs = Date.now() - startedAt
+    try {
+      await waiting
+    } catch (error) {
+      diagnose.mark('keyboard-missing', {phase, waitedMs, ...diagnose.since()})
+      throw error
+    }
+    diagnose.mark('keyboard-up', {phase, waitedMs, ...diagnose.since()})
   }
   /**
    * Run `script` in the page until it returns something other than `null`, which it returns while the
@@ -377,6 +454,8 @@ export async function runOnSimulator(
       connectionRetryCount: 0,
       capabilities: safariCapabilities(),
     })
+    diagnose.attach(browser)
+    diagnose.stamp('session-open')
     await browser.updateSettings(keyboardSettings)
     const settings = (await browser.getSettings()) as Record<string, unknown>
     const unapplied = Object.entries(keyboardSettings).filter(
@@ -392,8 +471,22 @@ export async function runOnSimulator(
           .join(', ')}`,
       )
     }
+    if (diagnose.on) {
+      // Safari's pid as Appium sees it, the earliest the trace can read it: the device log names the
+      // same process, so a log entry can be told to be this Safari's.
+      await native()
+      diagnose.mark('active-app', {
+        info: await Promise.resolve(
+          browser.execute('mobile: activeAppInfo'),
+        ).catch((error: unknown) => ({error: String(error)})),
+      })
+      diagnose.stamp('safari-seen')
+    }
     await web()
+    diagnose.mark('url-sent', {url: openedPageUrl(options.url)})
     await browser.url(openedPageUrl(options.url))
+    diagnose.stamp('page-loaded')
+    await diagnose.installPageTrace()
     let field: WebdriverIO.Element | null = null
     await browser.waitUntil(
       async () => (field = await browser.execute(readyField)) !== null,
@@ -402,17 +495,32 @@ export async function runOnSimulator(
     if (field === null) {
       throw new Error(NOT_CONNECTED)
     }
-    await browser.$(field).click()
+    if (diagnose.on) {
+      // The page mounts its field after the load, so the listeners go on it now rather than on the load's
+      // field, which may be another element or none.
+      await diagnose.installPageTrace()
+      // The checkpoint reads the native hierarchy, so the session goes back to the page for the click.
+      await diagnose.checkpoint('before-web-click')
+      await web()
+    }
+    diagnose.mark('first-tap', diagnose.since())
+    await diagnose.tap('web', () => browser.$(field!).click())
+    await diagnose.markPageEvents('web-click')
+    if (diagnose.on) {
+      await pause(DIAGNOSE_SETTLE_MS)
+      await diagnose.checkpoint('after-web-click')
+    }
     await native()
     const keyboard = browser.$('//XCUIElementTypeKeyboard')
     try {
-      await keyboard.waitForExist({timeout: 15_000})
+      await waitForKeyboard(keyboard, 'web')
     } catch {
-      await browser
-        .$('(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]')
-        .click()
-      await keyboard.waitForExist({timeout: 15_000})
+      await diagnose.tap('native-textview', () => browser.$(TEXT_VIEW).click())
+      await diagnose.markPageEvents('native-textview-click')
+      await diagnose.checkpoint('after-native-textview-click')
+      await waitForKeyboard(keyboard, 'native')
     }
+    await diagnose.markPageEvents('keyboard-up')
     await web()
     if ((await browser.execute(focusField)) === false) {
       throw new Error(NOT_CONNECTED)
@@ -603,6 +711,10 @@ export async function runOnSimulator(
       records,
     )
     if (browser) {
+      // The last read of the page's events, so a session that failed before its first step still leaves
+      // the cancel signature behind. It must not take the capture below down with it.
+      await diagnose.markPageEvents('session-end').catch(() => {})
+      diagnose.mark('session-end', diagnose.since())
       try {
         await browser.switchContext('NATIVE_APP')
         writeArtifact(`${artifact}.xml`, await browser.getPageSource())
