@@ -56,7 +56,7 @@ export type Thumb = {
 type Keys = Thumb & {
   /** Tap the conversion candidate `candidate`. The step fails when the keyboard does not offer it. */
   pick(candidate: string): Thumb
-  /** Tap Space. On Japanese iOS it taps Space and then Return. */
+  /** Tap Space. On Japanese iOS it then taps Return if the word is still being composed, to commit it. */
   space(): Thumb
 }
 

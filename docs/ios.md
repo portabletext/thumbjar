@@ -60,7 +60,7 @@ APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
 
 ## What it supports
 
-The iOS backend drives `.keys` with lowercase `a` to `z`, committed with `.space()` or a required Japanese candidate with `.pick`. On Japanese, `.space()` taps Space and then Return. A missing candidate fails the step. It does not drive `.type`, and every word must be committed.
+The iOS backend drives `.keys` with lowercase `a` to `z`, committed with `.space()` or a required Japanese candidate with `.pick`. On Japanese, Space converts the word without committing it, so `.space()` taps Return after it when the page still reports an open composition, and taps no Return when Space already committed the word. A missing candidate fails the step. It does not drive `.type`, and every word must be committed.
 
 Page steps run as on Android (see [cases.md](cases.md#page-steps)). The driver starts the action in Safari's page over WebDriver and waits up to 10 seconds for it to settle. An unknown action or a handler that throws is a page exception.
 

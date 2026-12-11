@@ -1,5 +1,6 @@
 import {join} from 'node:path'
 import {remote} from 'webdriverio'
+import {composing} from '../composition.ts'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {
@@ -101,7 +102,9 @@ type PageActionOutcome = {settled: boolean; error?: string} | null
 
 /**
  * How long an enter or backspace step waits after its last tap before it records the page, whatever the
- * page did, as Android's `settle` in `src/gboard/typing.ts` waits 1.5 seconds after each step.
+ * page did, as Android's `settle` in `src/gboard/typing.ts` waits 1.5 seconds after each step. A Japanese
+ * compose step waits it out after its Space too, since what the page recorded by then decides whether the
+ * step taps Return.
  */
 const SETTLE_MS = 1500
 
@@ -169,6 +172,10 @@ export async function runOnSimulator(
       await pause(Math.min(CONNECTED_POLL_MS, remaining))
     }
   }
+  /** The page's state, waiting for a page that is not connected. */
+  async function connectedState(): Promise<PageState> {
+    return parseState(await whenConnected(STATE))
+  }
   /** The page's state, or `null` while it is not connected. */
   async function stateNow(): Promise<PageState | null> {
     await web()
@@ -228,6 +235,23 @@ export async function runOnSimulator(
       }
       await pause(Math.min(COMMIT_POLL_MS, remaining))
     }
+  }
+  /**
+   * Whether the step still holds a composition open: the page recorded a `compositionstart` since
+   * `stepEvents`, its boundary before the step, with no `compositionend` after it. The iOS keyboard writes
+   * a Japanese word into a composition, so this is what says whether the word is half-typed, and the page's
+   * own events are what says it: on iOS 26.2 the Return key reads 改行 whether or not one is open (run
+   * 48818576912), so its label answers nothing.
+   *
+   * The Space before it records its events a moment after the tap answered, and in a burst: a read taken
+   * too early would still show the composition the letters opened, and one taken between the burst's
+   * events a conversion that has not finished. So the caller settles {@link SETTLE_MS} after the tap
+   * first, as an enter or a backspace step does, and this reads once after it. A Space whose events have
+   * not arrived by then leaves a composition open here, which is what Space does on this keyboard anyway.
+   */
+  async function stillComposing(stepEvents: number) {
+    const state = await connectedState()
+    return composing(state.events.slice(stepEvents))
   }
   /** The page's boundary, waiting for a page that is not connected, unless `wait` is false. */
   async function boundary(wait = true) {
@@ -540,8 +564,14 @@ export async function runOnSimulator(
           } else {
             await tap('space')
             if (composes(options.keyboard) && word.letters.length > 0) {
-              // Japanese Space selects a conversion; Return commits it on the simulator.
-              await tap('Return')
+              // Let the Space's events reach the page before reading them, as an enter step does after its
+              // own tap, since what they say decides the next tap.
+              await pause(SETTLE_MS)
+              if (await stillComposing(previousEvents)) {
+                // Space converted the word and left the composition open, which Return commits on the
+                // simulator. Return with nothing open would type a newline into the field instead.
+                await tap('Return')
+              }
             }
           }
           const committed = (state: PageState) => {
