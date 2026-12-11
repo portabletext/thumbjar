@@ -7,13 +7,14 @@ import {
 } from './keyboards.ts'
 
 const ENGLISH = 'en_US@sw=QWERTY;hw=Automatic'
+const ENGLISH_JP = 'en_JP@sw=QWERTY;hw=Automatic'
 const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
 const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
 
 describe(keyboardsFor.name, () => {
   test('gives Japanese Romaji first, then Kana and English, and English alone otherwise', () => {
     expect([keyboardsFor('ja-JP'), keyboardsFor('en-US')]).toEqual([
-      [ROMAJI, KANA, ENGLISH],
+      [ROMAJI, KANA, ENGLISH_JP],
       [ENGLISH],
     ])
   })
@@ -24,7 +25,7 @@ describe(lastUsedForLanguage.name, () => {
     expect(lastUsedForLanguage(keyboardsFor('ja-JP'))).toEqual({
       'ja_JP-Romaji': ROMAJI,
       'ja_JP-Kana': KANA,
-      'en_US': ENGLISH,
+      'en_JP': ENGLISH_JP,
     })
   })
 })
@@ -33,7 +34,7 @@ describe(holdsKeyboards.name, () => {
   test('finds the Japanese keyboards after iOS rewrote Kana-Japanese to Kana on boot, as it did on a runner', () => {
     expect(
       holdsKeyboards(
-        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH],
+        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH_JP],
         keyboardsFor('ja-JP'),
       ),
     ).toEqual(true)
@@ -41,9 +42,9 @@ describe(holdsKeyboards.name, () => {
 
   test('finds them whatever the layouts after @ are, and whatever order they are in', () => {
     expect([
-      holdsKeyboards([ENGLISH, KANA, ROMAJI], keyboardsFor('ja-JP')),
+      holdsKeyboards([ENGLISH_JP, KANA, ROMAJI], keyboardsFor('ja-JP')),
       holdsKeyboards(
-        ['ja_JP-Romaji@sw=QWERTY;hw=', 'ja_JP-Kana@sw=Kana', 'en_US@sw=AZERTY'],
+        ['ja_JP-Romaji@sw=QWERTY;hw=', 'ja_JP-Kana@sw=Kana', 'en_JP@sw=AZERTY'],
         keyboardsFor('ja-JP'),
       ),
     ]).toEqual([true, true])
@@ -51,8 +52,8 @@ describe(holdsKeyboards.name, () => {
 
   test('misses a device that holds only some of them, or none, or whose keyboards could not be read', () => {
     expect([
-      holdsKeyboards([ROMAJI, ENGLISH], keyboardsFor('ja-JP')),
-      holdsKeyboards([ENGLISH], keyboardsFor('ja-JP')),
+      holdsKeyboards([ROMAJI, ENGLISH_JP], keyboardsFor('ja-JP')),
+      holdsKeyboards([ENGLISH_JP], keyboardsFor('ja-JP')),
       holdsKeyboards([], keyboardsFor('en-US')),
       holdsKeyboards(undefined, keyboardsFor('en-US')),
     ]).toEqual([false, false, false, false])
@@ -71,7 +72,7 @@ describe(keyboardsChanged.name, () => {
     expect([
       keyboardsChanged([ENGLISH], keyboardsFor('en-US')),
       keyboardsChanged(
-        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH],
+        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH_JP],
         keyboardsFor('ja-JP'),
       ),
     ]).toEqual([undefined, undefined])
@@ -102,8 +103,8 @@ describe(keyboardsChanged.name, () => {
     )
   })
 
-  test('names the keyboard that is gone when iOS rewrote en_US to the region’s en_JP, as it did on a Japanese run', () => {
-    expect(
+  test('passes the list a ja-JP run comes up with on this runtime, and names en_JP gone on one that kept en_US instead', () => {
+    expect([
       keyboardsChanged(
         [
           ROMAJI,
@@ -113,9 +114,14 @@ describe(keyboardsChanged.name, () => {
         ],
         keyboardsFor('ja-JP'),
       ),
-    ).toEqual(
-      'the simulator no longer holds en_US@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_JP@hw=Automatic;sw=QWERTY, emoji@sw=Emoji], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_US@sw=QWERTY;hw=Automatic].',
-    )
+      keyboardsChanged(
+        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH, 'emoji@sw=Emoji'],
+        keyboardsFor('ja-JP'),
+      ),
+    ]).toEqual([
+      undefined,
+      'the simulator no longer holds en_JP@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_JP@sw=QWERTY;hw=Automatic].',
+    ])
   })
 
   test('says a list it could not read answers nothing about the keyboards a test would type on', () => {

@@ -6,12 +6,18 @@ const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
 const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
 
 /**
+ * The English keyboard of a Japanese device. A ja-JP run sets `AppleLocale` to `ja_JP`, and iOS then rewrites
+ * an `en_US` keyboard to the region's own `en_JP` after boot, so this is the entry the simulator keeps.
+ */
+const ENGLISH_ON_JAPANESE = 'en_JP@sw=QWERTY;hw=Automatic'
+
+/**
  * The `AppleKeyboards` the simulator needs for `keyboard`, the first being the one it comes up on. Japanese gets
  * Romaji first, then Kana, then English, since the backend taps Next keyboard to reach the one the test types on
  * and a Japanese device still needs English for the Latin letters.
  */
 export function keyboardsFor(keyboard: string): string[] {
-  return keyboard === 'ja-JP' ? [ROMAJI, KANA, ENGLISH] : [ENGLISH]
+  return keyboard === 'ja-JP' ? [ROMAJI, KANA, ENGLISH_ON_JAPANESE] : [ENGLISH]
 }
 
 /** `KeyboardLastUsedForLanguage`, which maps each keyboard's input mode to the entry it was last used as. */
