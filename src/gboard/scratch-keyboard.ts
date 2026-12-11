@@ -5,16 +5,12 @@
 
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
+import {composing} from '../composition.ts'
 import {adb} from '../device/adb.ts'
 import {purposePageUrl} from '../device/page-url.ts'
 import type {Device} from '../device/u2.ts'
 import {pyRepr, pySorted, sleep} from '../device/util.ts'
-import {
-  composing,
-  parseCapture,
-  type Capture,
-  type ScratchKeyboard,
-} from './dictionary.ts'
+import {parseCapture, type Capture, type ScratchKeyboard} from './dictionary.ts'
 import {evalOnField, PAGE_STATE} from './field.ts'
 import {packageNodes} from './hierarchy.ts'
 import {
