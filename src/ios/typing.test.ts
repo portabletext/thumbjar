@@ -1,4 +1,4 @@
-import {mkdtempSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, readFileSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {JSDOM} from 'jsdom'
@@ -59,6 +59,15 @@ const device = vi.hoisted(() => ({
   keyboardTip: false,
   /** Whether Safari's one-time tip popover is up. */
   safariTip: false,
+  /**
+   * Whether a tap on the page's field brings the keyboard up. When false, only the driver's fallback tap
+   * on the web view's text view does, as on a simulator whose first tap goes somewhere else.
+   */
+  fieldTapShowsKeyboard: true,
+  /** Whether the fallback tap on the web view's text view brings the keyboard up. */
+  textViewTapShowsKeyboard: true,
+  /** Whether the keyboard is on screen, which a `//XCUIElementTypeKeyboard` query answers. */
+  keyboardUp: false,
   /** Whether the page reports no selection, as it does for a caret it cannot map into the field. */
   noSelection: false,
   /** Each tip the driver dismissed, in order, with the number of taps it had sent by then. */
@@ -104,6 +113,12 @@ vi.mock('webdriverio', () => ({remote: device.remote}))
 
 /** The globe key's names, one per simulator language. */
 const GLOBE_NAMES = new Set(['Next keyboard', '次のキーボード'])
+
+/** The keyboard the driver waits for after a tap on the field. */
+const KEYBOARD = '//XCUIElementTypeKeyboard'
+
+/** The web view's own text view, which the driver taps when the keyboard did not come up. */
+const WEB_TEXT_VIEW = '(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]'
 
 /** The names a selector accepts, in the order its predicate lists them, empty when it names no key. */
 function keyNames(selector: unknown): string[] {
@@ -189,6 +204,9 @@ beforeEach(() => {
   device.tipOnGlobe = false
   device.keyboardTip = false
   device.safariTip = false
+  device.fieldTapShowsKeyboard = true
+  device.textViewTapShowsKeyboard = true
+  device.keyboardUp = false
   device.dismissed = []
   device.context = 'NATIVE_APP'
   device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
@@ -200,6 +218,7 @@ beforeEach(() => {
     waitForExist: ({timeout}: {timeout: number} = {timeout: 0}) => {
       if (
         !onScreen(selector) ||
+        (selector === KEYBOARD && !device.keyboardUp) ||
         (keyNames(selector).length > 0 && keyOnKeyboard(selector) === undefined)
       ) {
         throw new Error(
@@ -232,6 +251,16 @@ beforeEach(() => {
         throw notFound('click', selector)
       }
       device.calls.push('click')
+      if (selector === WEB_TEXT_VIEW) {
+        device.keyboardUp ||= device.textViewTapShowsKeyboard
+        return
+      }
+      if (typeof selector !== 'string') {
+        // The page handed the field over, so this is the session's first tap on it. Safari's tip floats
+        // over the page, so it takes the tap and the keyboard stays down.
+        device.keyboardUp ||= device.fieldTapShowsKeyboard && !device.safariTip
+        return
+      }
       const tip = tipOfSelector(selector)
       if (tip !== undefined) {
         device.dismissed.push({tip, afterTaps: device.taps.length})
@@ -311,7 +340,12 @@ beforeEach(() => {
   device.settings = {keyboardAutocorrection: false, keyboardPrediction: false}
   device.appliesSettings = true
   device.calls = []
-  device.remote.mockResolvedValue({
+  device.remote.mockImplementation(() => {
+    // Appium relaunches Safari for each session, so the keyboard starts down.
+    device.keyboardUp = false
+    return Promise.resolve(session)
+  })
+  const session = {
     updateSettings: (settings: Record<string, unknown>) => {
       device.calls.push('updateSettings')
       if (device.appliesSettings) {
@@ -403,7 +437,7 @@ beforeEach(() => {
     getPageSource: () => '<page/>',
     saveScreenshot: device.saveScreenshot,
     deleteSession: device.deleteSession,
-  })
+  }
 })
 
 /** Run a page action's script against the stubbed page `window`, noting each poll of its outcome. */
@@ -420,6 +454,16 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
+
+/** The JSON the test's one driver call wrote, which the driver names after the test. */
+function callArtifact(context: {
+  task: {name: string}
+}): Record<string, unknown> {
+  const name = slug(context.task.name)
+  return JSON.parse(
+    readFileSync(join(device.out, 'unit', name, '1', `${name}.json`), 'utf8'),
+  ) as Record<string, unknown>
+}
 
 /** Register `actions` the way `connectJar` does. */
 function pageActions(
@@ -875,6 +919,85 @@ test('an iOS session gives POST /session at least as long as Appium may launch W
   expect(options.connectionRetryTimeout).toBeGreaterThanOrEqual(
     options.capabilities['appium:wdaLaunchTimeout'],
   )
+})
+
+test('an iOS session starts Safari with its one-time tips off', async (context) => {
+  device.keyboard = 'en-US'
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  const [options] = device.remote.mock.calls.at(-1)!
+  // Safari's tip reads as a popover over the page and takes the session's first tap on the field.
+  expect(options.capabilities['appium:processArguments']).toEqual({
+    args: ['-com.apple.TipKit.HideAllTips', '1'],
+  })
+})
+
+test('an iOS session records that the first tap focused the field, with no Safari tip on screen', async (context) => {
+  device.keyboard = 'en-US'
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect(callArtifact(context).firstTap).toEqual({
+    safariTip: 'not on screen',
+    focused: 'first tap',
+  })
+})
+
+test('an iOS session records the fallback tap when the keyboard did not come up on the first', async (context) => {
+  device.keyboard = 'en-US'
+  device.fieldTapShowsKeyboard = false
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect(callArtifact(context).firstTap).toEqual({
+    safariTip: 'not on screen',
+    focused: 'fallback tap',
+  })
+})
+
+test('an iOS session whose keyboard never comes up records that no tap focused the field', async (context) => {
+  device.keyboard = 'en-US'
+  device.fieldTapShowsKeyboard = false
+  device.textViewTapShowsKeyboard = false
+  await expect(
+    runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
+  ).rejects.toThrow()
+  expect(callArtifact(context).firstTap).toEqual({
+    safariTip: 'not on screen',
+    focused: 'no tap',
+  })
+})
+
+test('an iOS session says which tap focused the field in a PHASE line', async (context) => {
+  device.keyboard = 'en-US'
+  const lines: string[] = []
+  const printed = vi
+    .spyOn(console, 'log')
+    .mockImplementation((line: unknown) => {
+      lines.push(String(line).replace(/^PHASE \+\s*\d+\.\d+s /, ''))
+    })
+  try {
+    await runSteps(context, [
+      {type: 'compose', letters: 'foo', commit: 'space'},
+    ])
+    device.fieldTapShowsKeyboard = false
+    device.safariTip = true
+    await runSteps(context, [
+      {type: 'compose', letters: 'foo', commit: 'space'},
+    ])
+  } finally {
+    printed.mockRestore()
+  }
+  // The run keeps every PHASE line in `vitest.log`, so CI history gives the fallback rate over the runs.
+  expect(lines.filter((line) => line.startsWith('first tap: '))).toEqual([
+    'first tap: Safari tip not on screen, focused by the first tap',
+    'first tap: Safari tip on screen, focused by the fallback tap',
+  ])
+})
+
+test("an iOS session records Safari's tip as on screen when it is up at the first tap", async (context) => {
+  device.keyboard = 'en-US'
+  device.safariTip = true
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect(callArtifact(context).firstTap).toEqual({
+    safariTip: 'on screen',
+    focused: 'fallback tap',
+  })
 })
 
 test('an iOS session turns off transport retries', async (context) => {
