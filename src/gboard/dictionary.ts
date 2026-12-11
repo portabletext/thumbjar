@@ -9,6 +9,7 @@
 // holds. Lines are in `-v epoch` format, device time in seconds, and logcat heads each buffer's lines with
 // a `--------- beginning of <buffer>` or `--------- switch to <buffer>` line.
 
+import {composing} from '../composition.ts'
 import {DICTIONARY_LOAD_SECONDS} from '../device/budget.ts'
 import {parseXml} from './hierarchy.ts'
 
@@ -728,19 +729,6 @@ function stripLabels(idleXml: string, xml: string): string[] {
 /** The strip labels that hold a CJK ideograph, a conversion the kana reading alone never offers. */
 function kanjiCandidates(labels: string[]): string[] {
   return labels.filter((label) => /\p{Script=Han}/u.test(label))
-}
-
-/** Whether a composition is still open after `events`, the page's event log. */
-export function composing(events: Array<{type: string}>): boolean {
-  let open = false
-  for (const event of events) {
-    if (event.type === 'compositionstart') {
-      open = true
-    } else if (event.type === 'compositionend') {
-      open = false
-    }
-  }
-  return open
 }
 
 /**
