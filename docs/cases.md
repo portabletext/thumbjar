@@ -29,7 +29,7 @@ On the finger side:
 
 - `.keys(letters)` taps one key per character. `letters` names keys by their lowercase letter `a` to `z`, on either layout. Gboard decides whether a key types a capital. On Japanese, pass romaji such as `kyou`.
 - `.pick(candidate)` directly after `.keys` taps that conversion candidate. The step fails if the keyboard does not offer it.
-- `.space()` directly after `.keys` taps Space. On Japanese iOS it taps Space and then Return.
+- `.space()` directly after `.keys` taps Space. On Japanese iOS it taps Return after it when Space left the word composing, since that is what commits it there.
 - Without `.pick` or `.space`, the word stays open for the next step (Android only).
 - `.type(text)` taps the keys for `text`, case included, and adds no commit. For example, `.type('=€')` on English Gboard or `.type('€℃')` on Japanese Gboard. If a character is unavailable, the error names it. On Japanese Gboard, some full-width punctuation such as `！` and `「` has no key, so no step can type it.
 - `.enter()` taps the action key.

@@ -653,6 +653,189 @@ test('stops waiting for a required Japanese candidate when the signal aborts', a
   expect.soft(device.taps).toEqual(['k', 'y', 'o', 'u'])
 })
 
+/**
+ * Make the fake keyboard compose the way the iOS Romaji keyboard does: a letter key opens a composition or
+ * extends the open one, and Return commits the open one, which the page records as `compositionend` and
+ * which adds no newline. Return with no composition open types a newline instead, as it does on the
+ * simulator, so a driver that taps it when nothing is open leaves one in the field.
+ *
+ * `space` is what the Space key does to the composition, which is what these tests vary: `converts` picks
+ * a conversion and leaves the composition open, `commits` closes it, and `types nothing` is a Space the
+ * page records nothing for. `after` delays what Space does by that many milliseconds, as a keyboard whose
+ * conversion reaches the page after the tap answered. `spread` records Space's events that many
+ * milliseconds apart rather than all at once, as the keyboard's own burst arrives.
+ */
+function romajiKeyboard({
+  space,
+  after = 0,
+  spread = 0,
+}: {
+  space: 'converts' | 'commits' | 'types nothing'
+  after?: number
+  spread?: number
+}) {
+  let open = false
+  const end = () => {
+    open = false
+    device.events.push({type: 'compositionend'})
+  }
+  const onSpace = () => {
+    if (space === 'types nothing') {
+      return
+    }
+    device.events.push({type: 'compositionupdate'})
+    if (space !== 'commits') {
+      return
+    }
+    if (spread === 0) {
+      end()
+      return
+    }
+    // The rest of the burst lands later, so a reader that answered on the first event of it would see a
+    // composition this Space goes on to close.
+    setTimeout(end, spread)
+  }
+  device.onKey = (name) => {
+    if (name === 'space') {
+      if (after === 0) {
+        onSpace()
+      } else {
+        setTimeout(onSpace, after)
+      }
+      return
+    }
+    if (!open) {
+      open = true
+      device.events.push({type: 'compositionstart'})
+    }
+    device.text += name
+    device.events.push({type: 'input', inputType: 'insertCompositionText'})
+  }
+  device.onReturn = () => {
+    if (open) {
+      end()
+      return
+    }
+    device.text += '\n'
+    device.events.push(
+      {type: 'beforeinput', inputType: 'insertParagraph'},
+      {type: 'input', inputType: 'insertParagraph'},
+    )
+  }
+}
+
+/** Run one Japanese `kyou` compose step committed with Space, which is the path these tests are about. */
+function composeKyouWithSpace(context: Parameters<typeof runOnSimulator>[0]) {
+  return runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [{type: 'compose', letters: 'kyou', commit: 'space'}],
+    out: device.out,
+  })
+}
+
+test('a Japanese compose step taps Return to commit the conversion Space left open', async (context) => {
+  romajiKeyboard({space: 'converts'})
+
+  const run = await composeKyouWithSpace(context)
+
+  expect({taps: device.taps, text: run.text}).toEqual({
+    taps: ['k', 'y', 'o', 'u', 'space', 'Return'],
+    text: 'kyou',
+  })
+  expect(run.steps[0]?.events.at(-1)).toEqual({type: 'compositionend'})
+})
+
+test('a Japanese compose step whose Space committed the word taps no Return, which would type a newline', async (context) => {
+  // The page says the composition is closed, so there is nothing left for Return to commit and its tap
+  // would only insert a line break into the field the case asserts on.
+  romajiKeyboard({space: 'commits'})
+
+  const run = await composeKyouWithSpace(context)
+
+  expect({taps: device.taps, text: run.text}).toEqual({
+    taps: ['k', 'y', 'o', 'u', 'space'],
+    text: 'kyou',
+  })
+})
+
+test('a Japanese compose step the page recorded no composition for taps no Return, and fails for want of a commit with the field as the keys left it', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  // A field that takes the Japanese keys as plain text, so no composition ever opens. The step has no
+  // commit to wait for either way, and the failure is about that, not about a newline the driver typed.
+  device.onKey = (name) => {
+    device.text += name === 'space' ? ' ' : name
+    device.events.push({type: 'input', inputType: 'insertText'})
+  }
+
+  const ended = composeKyouWithSpace(context).catch(
+    (error: Error) => error.message,
+  )
+  await vi.advanceTimersByTimeAsync(20_000)
+
+  expect(await ended).toMatch(
+    /^the page did not record the step's input within 5000 ms/,
+  )
+  expect({taps: device.taps, text: device.text}).toEqual({
+    taps: ['k', 'y', 'o', 'u', 'space'],
+    text: 'kyou ',
+  })
+})
+
+test('a Japanese compose step reads the composition the step itself left open, not one an earlier step already closed', async (context) => {
+  // The log still holds the first word's `compositionstart`, which a reader that stopped at the first one
+  // would take for an open composition and commit with a Return nothing is left to commit.
+  romajiKeyboard({space: 'converts'})
+
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [
+      {type: 'compose', letters: 'kyou', commit: 'space'},
+      {type: 'compose', letters: 'ka', commit: 'space'},
+    ],
+    out: device.out,
+  })
+
+  expect({taps: device.taps, text: run.text}).toEqual({
+    taps: ['k', 'y', 'o', 'u', 'space', 'Return', 'k', 'a', 'space', 'Return'],
+    text: 'kyouka',
+  })
+})
+
+test('a Japanese compose step waits for the page to record the Space before it decides whether to tap Return', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  // The conversion reaches the page 300 ms after the tap answered. A driver that read the page at once
+  // would still see the composition the letters opened and commit a word Space had already committed.
+  romajiKeyboard({space: 'commits', after: 300})
+
+  const ended = composeKyouWithSpace(context)
+  await vi.advanceTimersByTimeAsync(20_000)
+  const run = await ended
+
+  expect({taps: device.taps, text: run.text}).toEqual({
+    taps: ['k', 'y', 'o', 'u', 'space'],
+    text: 'kyou',
+  })
+})
+
+test("a Japanese compose step waits out the Space's whole burst of events before it decides whether to tap Return", async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  // Space records its conversion first and closes the composition 300 ms later, as the keyboard's events
+  // reach the page in a burst. A driver that answered on the first event of the burst would see the
+  // composition still open and tap a Return that types a newline.
+  romajiKeyboard({space: 'commits', spread: 300})
+
+  const ended = composeKyouWithSpace(context)
+  await vi.advanceTimersByTimeAsync(20_000)
+  const run = await ended
+
+  expect({taps: device.taps, text: run.text}).toEqual({
+    taps: ['k', 'y', 'o', 'u', 'space'],
+    text: 'kyou',
+  })
+})
+
 test('records page boundaries and taps each letter once in each compose step', async (context) => {
   device.keyboard = 'en-US'
   const run = await runOnSimulator(context, {
@@ -1736,14 +1919,9 @@ test('an enter step after a committed Japanese word taps Return once', async (co
 })
 
 test('an enter step after a Japanese word committed by Space and Return taps Return once more', async (context) => {
-  let returns = 0
-  // The first Return commits the conversion; the enter step's Return emits nothing here.
-  device.onReturn = () => {
-    returns++
-    if (returns === 1) {
-      device.events.push({type: 'compositionend'})
-    }
-  }
+  // The compose step's Return commits the conversion Space left open; the enter step's Return comes after
+  // it on a committed field, where it is the line break the step asks for.
+  romajiKeyboard({space: 'converts'})
   const run = await runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
     keyboard: 'ja-JP',

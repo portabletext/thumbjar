@@ -76,10 +76,15 @@ jobs:
           path: e2e/out/
 
   ios:
-    name: iOS (en-US)
+    name: iOS (${{ matrix.keyboard }})
     runs-on: macos-15
     # The step caps, 117 + 200 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice.
     timeout-minutes: 343
+
+    strategy:
+      fail-fast: false
+      matrix:
+        keyboard: [en-US, ja-JP]
 
     steps:
       - uses: actions/checkout@v7
@@ -118,7 +123,7 @@ jobs:
       - name: Run on the simulator
         timeout-minutes: 200
         working-directory: e2e
-        run: npx --no thumbjar run tests/ios-en-US.test.ts
+        run: npx --no thumbjar run tests/ios-${{ matrix.keyboard }}.test.ts
 
       # Whatever the run ended with, so a failure's diagnostics are there to read.
       - name: Upload the diagnostics
@@ -126,5 +131,5 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-ios-en-US-${{ github.run_attempt }}
+          name: thumbjar-ios-${{ matrix.keyboard }}-${{ github.run_attempt }}
           path: e2e/out/
