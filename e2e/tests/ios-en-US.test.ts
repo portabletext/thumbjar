@@ -17,6 +17,25 @@ test('Scenario: Typing the after existing text', async (context) => {
   expect(run.text?.replaceAll(' ', ' ')).toEqual('xThe ')
 })
 
+test("Scenario: Safari's tip was not on screen when the first tap landed", () => {
+  const file = join(
+    inject('thumbjarOutDir') ?? 'out',
+    'ios-en-US/typing-the-after-existing-text/1/typing-the-after-existing-text.json',
+  )
+  // The driver call of the test above wrote this, with what was over the page at its first tap on the
+  // field. Safari shows a one-time tip on a simulator nobody has used yet, and a tap that lands on the
+  // tip's popover does not reach the field, so the session starts Safari with the tips off.
+  const tip = existsSync(file)
+    ? (
+        JSON.parse(readFileSync(file, 'utf8')) as {
+          firstTap?: {safariTip?: string}
+        }
+      ).firstTap?.safariTip
+    : `${file} is not there, so the test above made no driver call`
+
+  expect(tip).toEqual('not on screen')
+})
+
 test('Scenario: The simulator still holds the keyboards the run set up', () => {
   const file = join(inject('thumbjarOutDir') ?? 'out', 'sim.txt')
   // `thumbjar run` writes sim.txt once it has read the keyboard list back off the booted simulator, and fails
