@@ -2,7 +2,13 @@ import {join} from 'node:path'
 import {remote} from 'webdriverio'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
-import {pyRepr, recordArtifact, sleep, writeArtifact} from '../device/util.ts'
+import {
+  phase,
+  pyRepr,
+  recordArtifact,
+  sleep,
+  writeArtifact,
+} from '../device/util.ts'
 import {claimArtifactName, type DeviceTest} from '../driver.ts'
 import {
   FIELD_BOUNDARY,
@@ -402,17 +408,33 @@ export async function runOnSimulator(
     if (field === null) {
       throw new Error(NOT_CONNECTED)
     }
+    await native()
+    const firstTap = {
+      safariTip: (await browser.$(SAFARI_TIP_BUTTON).isExisting())
+        ? 'on screen'
+        : 'not on screen',
+      focused: 'no tap',
+    }
+    // Recorded before the tap, so a session whose keyboard never comes up still says what was over the
+    // page when the tap landed. `focused` names a tap only once the keyboard came up after it.
+    result.firstTap = firstTap
+    await web()
     await browser.$(field).click()
     await native()
     const keyboard = browser.$('//XCUIElementTypeKeyboard')
     try {
       await keyboard.waitForExist({timeout: 15_000})
+      firstTap.focused = 'first tap'
     } catch {
       await browser
         .$('(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]')
         .click()
       await keyboard.waitForExist({timeout: 15_000})
+      firstTap.focused = 'fallback tap'
     }
+    phase(
+      `first tap: Safari tip ${firstTap.safariTip}, focused by the ${firstTap.focused}`,
+    )
     await web()
     if ((await browser.execute(focusField)) === false) {
       throw new Error(NOT_CONNECTED)
