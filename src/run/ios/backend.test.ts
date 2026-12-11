@@ -63,7 +63,7 @@ describe('the iOS prepare stage', () => {
       keyboards: [
         'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
         'ja_JP-Kana@sw=Kana;hw=Automatic',
-        'en_US@sw=QWERTY;hw=Automatic',
+        'en_JP@hw=Automatic;sw=QWERTY',
       ],
       keyboard: 'ja-JP',
     })
@@ -73,8 +73,8 @@ describe('the iOS prepare stage', () => {
         `udid ${UDID}`,
         'ios 26.2',
         'keyboard ja-JP',
-        'wanted ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana-Japanese;hw=Automatic en_US@sw=QWERTY;hw=Automatic',
-        'AppleKeyboards after boot: ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana;hw=Automatic en_US@sw=QWERTY;hw=Automatic',
+        'wanted ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana-Japanese;hw=Automatic en_JP@sw=QWERTY;hw=Automatic',
+        'AppleKeyboards after boot: ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana;hw=Automatic en_JP@hw=Automatic;sw=QWERTY',
         'settled yes',
         '',
       ].join('\n'),
@@ -122,7 +122,7 @@ describe('the iOS prepare stage', () => {
       keyboards: [
         'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
         'ja_JP-Kana@sw=Kana;hw=Automatic',
-        'en_JP@hw=Automatic;sw=QWERTY',
+        'en_US@sw=QWERTY;hw=Automatic',
       ],
     })
     const emoji = fixture({
@@ -133,7 +133,7 @@ describe('the iOS prepare stage', () => {
       (await iosBackend(WAITS).prepare(changed.context)).failure,
       (await iosBackend(WAITS).prepare(emoji.context)).failure,
     ]).toEqual([
-      'PREP FAILED: the simulator no longer holds en_US@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_JP@hw=Automatic;sw=QWERTY], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_US@sw=QWERTY;hw=Automatic]. A test typing on those keyboards would not be typing on the ones this run set up.',
+      'PREP FAILED: the simulator no longer holds en_JP@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_US@sw=QWERTY;hw=Automatic], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_JP@sw=QWERTY;hw=Automatic]. A test typing on those keyboards would not be typing on the ones this run set up.',
       undefined,
     ])
   })

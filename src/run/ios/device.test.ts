@@ -17,6 +17,8 @@ const BOOTED = 'BBBB2222-0000-0000-0000-000000000003'
 const SHUTDOWN = 'AAAA1111-0000-0000-0000-000000000002'
 
 const ENGLISH = 'en_US@sw=QWERTY;hw=Automatic'
+// Scratch probe for rung 4, not for merge: the English entry a ja-JP device keeps, see `keyboardsFor`.
+const ENGLISH_JP = 'en_JP@sw=QWERTY;hw=Automatic'
 const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
 const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
 
@@ -39,7 +41,7 @@ describe(chooseDevice.name, () => {
   test('reuses a booted simulator that already holds the keyboards, without shutting it down or writing a plist', async () => {
     const host = fixture({
       [BOOTED]: {
-        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH]},
+        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP]},
         sounds: {'keyboard-audio': false},
       },
     })
@@ -78,7 +80,11 @@ describe(chooseDevice.name, () => {
     const host = fixture({
       [BOOTED]: {
         global: {
-          AppleKeyboards: [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH],
+          AppleKeyboards: [
+            ROMAJI,
+            'ja_JP-Kana@sw=Kana;hw=Automatic',
+            ENGLISH_JP,
+          ],
         },
         sounds: {'keyboard-audio': false},
       },
@@ -218,18 +224,18 @@ describe(chooseDevice.name, () => {
         `xcrun simctl bootstatus ${BOOTED} -b`,
       ],
       global: {
-        AppleKeyboards: [ROMAJI, KANA, ENGLISH],
+        AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP],
         AppleKeyboardsExpanded: 1,
         AppleLanguages: ['ja', 'en'],
         AppleLocale: 'ja_JP',
       },
       preferences: {
-        KeyboardsCurrentAndNext: [ROMAJI, KANA, ENGLISH],
+        KeyboardsCurrentAndNext: [ROMAJI, KANA, ENGLISH_JP],
         KeyboardLastUsed: ROMAJI,
         KeyboardLastUsedForLanguage: {
           'ja_JP-Romaji': ROMAJI,
           'ja_JP-Kana': KANA,
-          'en_US': ENGLISH,
+          'en_JP': ENGLISH_JP,
         },
       },
       sounds: {'keyboard-audio': false},

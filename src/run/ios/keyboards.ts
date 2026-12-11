@@ -6,12 +6,28 @@ const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
 const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
 
 /**
+ * Scratch probe for the iOS ladder's rung 4, not for merge: the English keyboard of a Japanese device.
+ *
+ * A ja-JP run writes `AppleLocale` `ja_JP`, and iOS then rewrites the English keyboard to the region's own
+ * `en_JP`. Every ja-JP leg recorded on this runtime reads the same list back after the boot, `[ja_JP-Romaji,
+ * ja_JP-Kana, en_JP, emoji]` (runs 48785478876, 48383216093 and the four ios-ci proof runs before them), so
+ * `keyboardsChanged` answers "the simulator no longer holds en_US" and the run fails in its prepare stage
+ * before any test. Asking for the entry iOS keeps is what lets a ja-JP iOS project start at all.
+ *
+ * This is the probe's one change to src. It is not the rung 2 fix: whether to seed `en_JP`, to accept either
+ * English entry, or to keep the device in English and only its keyboards Japanese, is a rung 2 question that
+ * needs its own evidence. Should iOS rewrite it the other way on some runner, the run says so in `sim.txt`
+ * and fails the same way, which is the check doing its job.
+ */
+const ENGLISH_ON_JAPANESE = 'en_JP@sw=QWERTY;hw=Automatic'
+
+/**
  * The `AppleKeyboards` the simulator needs for `keyboard`, the first being the one it comes up on. Japanese gets
  * Romaji first, then Kana, then English, since the backend taps Next keyboard to reach the one the test types on
  * and a Japanese device still needs English for the Latin letters.
  */
 export function keyboardsFor(keyboard: string): string[] {
-  return keyboard === 'ja-JP' ? [ROMAJI, KANA, ENGLISH] : [ENGLISH]
+  return keyboard === 'ja-JP' ? [ROMAJI, KANA, ENGLISH_ON_JAPANESE] : [ENGLISH]
 }
 
 /** `KeyboardLastUsedForLanguage`, which maps each keyboard's input mode to the entry it was last used as. */
