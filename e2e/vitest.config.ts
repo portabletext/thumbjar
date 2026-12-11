@@ -38,6 +38,13 @@ export default defineConfig({
         page: 'page/editor.html',
         include: ['tests/ios-en-US.test.ts'],
       }),
+      // Scratch probe for the iOS ladder's rung 4, not for merge.
+      jarProject({
+        device: 'ios',
+        keyboard: 'ja-JP',
+        page: 'page/editor.html',
+        include: ['tests/ios-ja-commit.test.ts'],
+      }),
     ],
   },
 })

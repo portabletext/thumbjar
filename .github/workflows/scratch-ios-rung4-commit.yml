@@ -1,0 +1,86 @@
+# Scratch probe for the iOS ladder's rung 4, not for merge. A copy of the `ios` job of
+# `.github/workflows/device.yml`, made with `agent-checks/pipeline/scratch-workflow.sh`, changing only
+# the trigger, the jobs kept, the matrix, the test file and the artifact name, plus the summarise step
+# after the run. Every other step, the build steps and their caps included, is that job's own.
+#
+# It runs on a push to the probe branch rather than on a dispatch: a workflow that is not on the default
+# branch cannot be dispatched. Three legs of the same ja-JP file, so each candidate's four attempts per
+# leg are twelve in all, and a runner-to-runner difference shows as a difference between legs rather than
+# as noise inside one. The run never fails on a candidate: the test file always passes, and a failing leg
+# means the session or the simulator, not the keyboard.
+
+name: "Scratch: iOS rung 4 commit candidates"
+
+on:
+  push:
+    branches: [probe/ios-rung4-commit]
+
+concurrency:
+  group: scratch-ios-rung4-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iOS rung 4 (${{ matrix.keyboard }} leg ${{ matrix.leg }})
+    runs-on: macos-15
+    # The step caps, 117 + 200 + 5 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice.
+    timeout-minutes: 348
+
+    strategy:
+      fail-fast: false
+      matrix:
+        keyboard: [ja-JP]
+        leg: [1, 2, 3]
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install project dependencies
+        timeout-minutes: 8
+        run: pnpm install
+
+      - name: Build thumbjar and the test pages
+        timeout-minutes: 5
+        run: |
+          pnpm build
+          pnpm build:e2e
+
+      # The Xcode the setup and the run use, since the image has several and `xcode-select -p` names one of them.
+      - name: Choose Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+
+      - name: Set up the iOS Simulator and Appium
+        timeout-minutes: 117
+        working-directory: e2e
+        run: npx --no thumbjar setup ios
+
+      # The ja-JP device project of `e2e/vitest.config.ts`, which this file is the only test of.
+      - name: Run on the simulator
+        timeout-minutes: 200
+        working-directory: e2e
+        run: npx --no thumbjar run tests/ios-ja-commit.test.ts
+
+      # Before the upload, so its output is uploaded too, and after a failed run as well: a leg that died
+      # part way still left the attempts it got through in `commit-candidates.json`.
+      - name: Summarise the commit candidates
+        if: always()
+        timeout-minutes: 5
+        working-directory: e2e
+        run: node probe/summarise-commit.mjs out
+
+      # Whatever the run ended with, so a failure's diagnostics are there to read.
+      - name: Upload the diagnostics
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: thumbjar-ios-rung4-${{ matrix.keyboard }}-${{ matrix.leg }}-${{ github.run_attempt }}
+          path: e2e/out/
