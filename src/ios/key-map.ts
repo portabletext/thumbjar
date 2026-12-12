@@ -570,13 +570,24 @@ export async function typeIosText(
   }
   /**
    * Type a space on the space key, read live. Any open composition is committed with Return first: while
-   * composing, space reads `次候補` and would pick the next candidate instead of typing a space. A label that
-   * types another character, or one never seen to type, fails rather than toggling the key.
+   * composing, space reads `次候補` and would pick the next candidate instead of typing a space. On a label that
+   * types another character, such as `半角空白` on the Romaji capitals, it goes to the letters and reads the key
+   * again. A label that still types another character, or one never seen to type, fails rather than toggling the key.
    */
   async function typeSpace(character: string): Promise<void> {
     await commitOpenComposition(session, onTap)
-    const keys = iosKeyboardGrid(await settledSource(session))
-    const space = iosSpaceKey(keys)
+    await settle()
+    let keys = iosKeyboardGrid(await settledSource(session))
+    let space = iosSpaceKey(keys)
+    if (space && SPACE_TYPES[space.label] !== character) {
+      await followKeyRoute(
+        page,
+        (from, tried) => routeToPage(map.pages, from, letters, tried),
+        tap,
+      )
+      keys = iosKeyboardGrid(await settledSource(session))
+      space = iosSpaceKey(keys)
+    }
     if (!space) {
       throw new KeyUnavailableError(
         `The iOS keyboard cannot type ${JSON.stringify(character)} now: it shows no space key on ${describe(keys)}.`,
@@ -598,6 +609,8 @@ export async function typeIosText(
     verifyTyped(character, typed.replaceAll('\u00a0', ' '), invalidate)
     await settle()
   }
+  // Letters and compose steps after this one tap keys by name on the letters.
+  const letters = ({name}: KeyPage) => name.endsWith(' letters')
   await settle()
   for (const character of graphemes(text)) {
     if (SPACES.has(character)) {
@@ -610,8 +623,6 @@ export async function typeIosText(
       tap,
     )
   }
-  // Letters and compose steps after this one tap keys by name on the letters.
-  const letters = ({name}: KeyPage) => name.endsWith(' letters')
   await followKeyRoute(
     page,
     (from, tried) => routeToPage(map.pages, from, letters, tried),
