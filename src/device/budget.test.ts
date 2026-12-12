@@ -305,10 +305,10 @@ describe('the run step timeout', () => {
       runStepMinutes: 200,
       // The Android job's run step and the iOS job's, which share the cap.
       workflow: ['200', '200'],
-      guide: ['200'],
+      guide: ['200', '200'],
       // One entry per job, Android's and iOS's, so a job whose cap the pattern misses fails here.
       workflowJobs: [true, true],
-      guideJobs: [true],
+      guideJobs: [true, true],
     })
   })
 })
