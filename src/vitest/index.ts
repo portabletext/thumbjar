@@ -2,28 +2,8 @@ import {fileURLToPath} from 'node:url'
 import type {TestProjectInlineConfiguration} from 'vitest/config'
 import {DEVICE_TEST_TIMEOUT_SECONDS} from '../device/budget.ts'
 import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
-import type {KeyMap} from '../key-map.ts'
 import {regionalKeyboard, resolveKeyboard} from '../keyboard.ts'
-
-declare module 'vitest' {
-  /**
-   * Device project metadata supplied by `jarProject`.
-   *
-   * @public
-   */
-  export interface ProvidedContext {
-    thumbjar?: {
-      version: 2
-      device: 'android' | 'ios'
-      keyboard: string
-      layout?: string
-      page: string
-    }
-    /** The project's `out` directory, which the global setup provides. */
-    thumbjarOutDir?: string
-    thumbjarKeys?: KeyMap
-  }
-}
+import type {} from './context.ts'
 
 /**
  * The options both devices take.

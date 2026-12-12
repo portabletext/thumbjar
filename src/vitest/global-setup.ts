@@ -9,6 +9,7 @@ import {
 } from '../device/budget.ts'
 import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
 import {readKeyMap} from '../key-map.ts'
+import type {} from './context.ts'
 
 /**
  * Remove the `verdict.json` an earlier run left in the out directory, then fail before any test

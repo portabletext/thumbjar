@@ -3,6 +3,7 @@ import {pagePort, pageUrl} from '../device/page-url.ts'
 import {driveSteps} from '../driver.ts'
 import {resolveKeyboard} from '../keyboard.ts'
 import type {ResolvedRunOptions, Run, Step} from '../steps.ts'
+import type {} from './context.ts'
 
 /**
  * Drive `steps` for the test `context` belongs to, on the device, keyboard, page and out directory `jarProject`

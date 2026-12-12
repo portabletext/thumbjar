@@ -10,6 +10,7 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
+import type {} from './context.ts'
 import {summaryLines, tapsBlock, testOutcome} from './summary.ts'
 import {verdictTest, writeVerdict} from './verdict.ts'
 
