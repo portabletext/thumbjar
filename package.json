@@ -82,6 +82,7 @@
     "lint:fix": "oxlint --fix",
     "prepublishOnly": "pnpm build",
     "release": "pnpm build && changeset publish",
+    "site": "node site-src/build.ts && oxfmt site/index.html",
     "test:unit": "vitest run"
   },
   "devDependencies": {
@@ -96,6 +97,7 @@
     "knip": "6.48.0",
     "oxfmt": "^0.80.0",
     "oxlint": "^1.95.0",
+    "shiki": "^4.6.0",
     "typescript": "^7.0.2",
     "vitest": "^5.0.5",
     "webdriverio": "^9.27.1"

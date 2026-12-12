@@ -1,0 +1,388 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fcfcfb;
+  --text: #1a1a19;
+  --muted: #5c5c58;
+  --rule: #e4e3df;
+  --surface: #f4f3f0;
+  /* The logo green, about 5:1 against --bg. */
+  --accent: #15803d;
+  --focus: #15803d;
+  --sans:
+    system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    sans-serif;
+  --mono:
+    ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono',
+    monospace;
+  --text-width: 720px;
+  --code-width: 860px;
+  --s1: 8px;
+  --s2: 16px;
+  --s3: 24px;
+  --s4: 32px;
+  --s5: 40px;
+  --s6: 48px;
+  --s8: 64px;
+  --s10: 80px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141413;
+    --text: #ecebe8;
+    --muted: #a3a29d;
+    --rule: #2e2d2b;
+    --surface: #1d1d1b;
+    /* A lighter green; the logo green is too dark for text on the dark --bg. */
+    --accent: #22c55e;
+    --focus: #22c55e;
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 18px/1.6 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Layout: one column, code may run wider than text. */
+.section {
+  max-width: calc(var(--text-width) + 2 * var(--s3));
+  margin: 0 auto;
+  padding: var(--s8) var(--s3);
+  border-top: 1px solid var(--rule);
+}
+
+.hero {
+  border-top: 0;
+  padding-top: var(--s10);
+}
+
+.code {
+  margin: var(--s4) 0 0;
+}
+
+@media (min-width: 908px) {
+  .code {
+    margin-inline: calc((var(--text-width) - var(--code-width)) / 2);
+  }
+}
+
+/* Type */
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 44px;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+h2 {
+  font-size: 28px;
+  line-height: 1.25;
+  font-weight: 650;
+  margin-bottom: var(--s3);
+}
+
+h3 {
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 650;
+  margin-bottom: var(--s1);
+}
+
+p + p {
+  margin-top: var(--s2);
+}
+
+a {
+  color: var(--accent);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+a:hover {
+  text-decoration-thickness: 2px;
+}
+
+a:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+code {
+  font-family: var(--mono);
+  font-size: 0.875em;
+}
+
+p code,
+li code {
+  padding: 1px 5px;
+  background: var(--surface);
+  border-radius: 4px;
+}
+
+/* Hero */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-bottom: var(--s5);
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.subtitle {
+  margin-top: var(--s2);
+  font-size: 22px;
+  font-weight: 600;
+}
+
+.lede {
+  margin-top: var(--s3);
+  font-size: 20px;
+  color: var(--muted);
+}
+
+.install {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-top: var(--s5);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.install code {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-size: 16px;
+  color: var(--accent);
+}
+
+.install code::before {
+  content: '$ ';
+  color: var(--muted);
+  user-select: none;
+}
+
+.copy {
+  flex: none;
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1 var(--sans);
+  cursor: pointer;
+}
+
+.copy:hover {
+  border-color: var(--muted);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s3);
+  margin-top: var(--s3);
+  font-weight: 600;
+}
+
+/* Lists */
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cards {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+
+.cards li {
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+
+.list li {
+  position: relative;
+  padding-left: var(--s4);
+}
+
+.list li + li {
+  margin-top: var(--s2);
+}
+
+ul.list li::before {
+  content: '';
+  position: absolute;
+  left: var(--s1);
+  top: 0.75em;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+.steps {
+  counter-reset: step;
+}
+
+.steps li::before {
+  counter-increment: step;
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* Code blocks */
+.shiki {
+  margin: 0;
+  padding: var(--s3);
+  overflow-x: auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: var(--surface) !important;
+  font: 15px/1.6 var(--mono);
+  tab-size: 2;
+}
+
+.shiki code {
+  font-size: inherit;
+}
+
+.shiki span {
+  color: var(--shiki-light);
+}
+
+@media (prefers-color-scheme: dark) {
+  .shiki span {
+    color: var(--shiki-dark);
+  }
+}
+
+figcaption {
+  margin-top: var(--s2);
+  font-size: 16px;
+  color: var(--muted);
+}
+
+@media (min-width: 908px) {
+  figcaption {
+    padding-inline: calc((var(--code-width) - var(--text-width)) / 2);
+  }
+}
+
+/* Platforms */
+.columns {
+  display: grid;
+  gap: var(--s4);
+}
+
+@media (min-width: 640px) {
+  .columns {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+/* Footer */
+.footer {
+  padding-bottom: var(--s10);
+  font-size: 16px;
+  color: var(--muted);
+}
+
+.docs {
+  display: grid;
+  gap: var(--s1) var(--s3);
+  margin-top: var(--s3);
+}
+
+@media (min-width: 640px) {
+  .docs {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.meta {
+  display: flex;
+  gap: var(--s3);
+  margin-top: var(--s4);
+  padding-top: var(--s3);
+  border-top: 1px solid var(--rule);
+}
+
+@media (max-width: 600px) {
+  body {
+    font-size: 17px;
+  }
+
+  .section {
+    padding: var(--s6) var(--s2);
+  }
+
+  .hero {
+    padding-top: var(--s6);
+  }
+
+  h1 {
+    font-size: 32px;
+  }
+
+  h2 {
+    font-size: 24px;
+  }
+
+  .lede {
+    font-size: 18px;
+  }
+
+  .install {
+    padding: var(--s1) var(--s1) var(--s1) var(--s2);
+  }
+
+  .install code {
+    font-size: 15px;
+    white-space: normal;
+  }
+
+  .shiki {
+    padding: var(--s2);
+  }
+}

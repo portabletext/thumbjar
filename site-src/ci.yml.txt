@@ -1,0 +1,14 @@
+steps:
+  - uses: actions/checkout@v7
+  - uses: actions/setup-node@v7
+    with:
+      node-version: 24
+  - run: npm ci
+  - run: npm run build
+  - run: npx thumbjar setup --with-kvm
+  - run: npx thumbjar run tests/ja-JP.test.ts
+  - if: always()
+    uses: actions/upload-artifact@v7
+    with:
+      name: thumbjar
+      path: out/

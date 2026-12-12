@@ -1,0 +1,5 @@
+test('kyou converts to 今日', async (context) => {
+  const run = await jar(context).thumb.keys('kyou').pick('今日').run()
+
+  expect(run.text).toEqual('今日')
+})
