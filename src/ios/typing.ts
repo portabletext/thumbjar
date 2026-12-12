@@ -49,7 +49,7 @@ import {iosSpaceTypes, typeIosText} from './key-map.ts'
 import {iosKeyMapDirectory, nativeKeyboard} from './keys.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
-type PageState = {text: string | null; events: PageEvent[]; state?: unknown}
+type PageState = {text: string | null; events: PageEvent[]; state?: Json}
 
 /** The page's serialized state, or `null` while it is not connected. */
 const STATE =

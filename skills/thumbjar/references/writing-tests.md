@@ -62,7 +62,7 @@ connectJar({
 
 - `field`: `textarea`, text `input` or `contenteditable`.
 - `getText`: returns `string | null` (read from your editor's model when it has one).
-- `getState` (optional): JSON-serializable state returned as `run.state`.
+- `getState` (optional): state as `Json`, returned as `run.state`. A value JSON cannot hold, such as a DOM `Selection`, is a compile error. Readonly values are fine; a value typed by an `interface` is not, so declare its shape with `type`.
 - `actions` (optional): named handlers awaited by `.page(name, args?)` (omitted `args` passes `null`).
 
 `connectJar` returns `disconnect`; return it from your component's mount effect so remounts reconnect cleanly (connecting twice without disconnecting throws). Leave `field` uncontrolled during typing so the page does not restart IME composition.

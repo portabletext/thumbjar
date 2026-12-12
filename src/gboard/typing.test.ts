@@ -16,7 +16,7 @@ import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, type Device} from '../device/u2.ts'
 import {connectJar} from '../page.ts'
-import type {PageEvent, ResolvedRunOptions} from '../steps.ts'
+import type {Json, PageEvent, ResolvedRunOptions} from '../steps.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {packageKeys, packageNodes} from './hierarchy.ts'
 import {
@@ -2315,7 +2315,7 @@ function loadGboardTextareaPage(
   text: string,
   keyboard: string,
   editDump: (xml: string) => string = (xml) => xml,
-  getState?: () => unknown,
+  getState?: () => Json,
   actions?: Parameters<typeof connectJar>[0]['actions'],
 ): void {
   const {window} = new JSDOM('<textarea></textarea>', {
@@ -2394,7 +2394,7 @@ function remountGboardField(): void {
 }
 
 /** A page and Gboard where each letter key adds its letter to the field, except the second `o` of a word. */
-function useGboardTextarea(getState?: () => unknown): void {
+function useGboardTextarea(getState?: () => Json): void {
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
   options.out = out
   runOptions.out = out

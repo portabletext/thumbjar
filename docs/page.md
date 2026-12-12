@@ -36,8 +36,10 @@ connectJar({
 
 - `field`: the element the keyboard types into (`textarea`, text `input` or `contenteditable`). Events are recorded on it.
 - `getText`: returns the text your test asserts on, as a string or `null`. Read it from your editor's model when it has one.
-- `getState` (optional): returns extra JSON-serializable state, such as your editor's document.
+- `getState` (optional): returns extra state as JSON, such as your editor's document. It is typed `Json`, so a value JSON cannot hold, such as a DOM `Selection`, is a compile error. Readonly arrays and objects are fine. A value typed by an `interface` is not, because TypeScript does not treat an interface as having an index signature; declare its shape with `type` instead.
 - `actions` (optional): maps names to handlers that page steps await. A step without `args` passes `null`. See [cases.md](cases.md#page-steps).
+
+`thumbjar/page` also exports the types `ConnectJarOptions`, for code that builds the options, and `Json`, for the value `getState` returns and the `args` an action takes.
 
 Exceptions thrown from `getText`, `getState` and actions fail the step that read or called them.
 
@@ -55,7 +57,7 @@ useEffect(
     connectJar({
       field: editorElement,
       getText: () => editorElement.textContent ?? '',
-      getState: () => ({selection: getSelection()}),
+      getState: () => ({caret: getSelection()?.focusOffset ?? null}),
       actions: {load: (text) => setContent(text)},
     }),
   [],

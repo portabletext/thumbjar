@@ -50,6 +50,7 @@ import {composes, regionalKeyboard} from '../keyboard.ts'
 import type {
   Commit,
   GraphemeSelection,
+  Json,
   PageEvent,
   ResolvedRunOptions,
   Run,
@@ -86,7 +87,7 @@ const CHROME = 'com.android.chrome'
 
 type Keys = Map<string, [number, number]>
 type PageState = {
-  state?: unknown
+  state?: Json
   text: string | null
   events: PageEvent[]
   [key: string]: unknown
@@ -206,7 +207,7 @@ export async function runInChrome(
             return
           }
           const {state, selection, focused} = boundary
-          if (Object.hasOwn(state, 'state')) {
+          if (state.state !== undefined) {
             failed.stateAfter = state.state
           }
           failed.textAfter = state.text
@@ -468,7 +469,7 @@ async function runSteps(
 ): Promise<{
   /** The text at the boundary after the field took focus, before the first step. */
   initialText: string | null
-  state?: unknown
+  state?: Json
   text: string | null
   selection: GraphemeSelection | null
   events: PageEvent[]

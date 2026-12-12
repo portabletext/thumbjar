@@ -678,12 +678,57 @@ test('exports connectJar and nothing else', () => {
   expect(Object.keys(page)).toEqual(['connectJar'])
 })
 
-test('keeps the bridge out of the built public types', () => {
+test('types getState as JSON, and passes a value JSON cannot hold through unchecked', () => {
+  document.body.innerHTML = '<textarea></textarea>'
+  const field = document.querySelector('textarea')!
+  connect({
+    field,
+    getText: () => field.value,
+    // @ts-expect-error a `Selection` is not JSON
+    getState: () => window.getSelection(),
+  })
+
+  expect(jar().state()).toEqual({
+    text: '',
+    events: [],
+    state: window.getSelection(),
+  })
+})
+
+test('types getState as JSON that may be readonly', () => {
+  document.body.innerHTML = '<textarea></textarea>'
+  const field = document.querySelector('textarea')!
+  const marks: readonly string[] = ['strong']
+  connect({
+    field,
+    getText: () => field.value,
+    getState: () => ({marks, caret: {offset: 1}}) as const,
+  })
+
+  expect(jar().state()).toEqual({
+    text: '',
+    events: [],
+    state: {marks: ['strong'], caret: {offset: 1}},
+  })
+})
+
+test('exports the option and JSON types from the built public types, and no bridge', () => {
   // Vitest runs from the package root, and jsdom gives this module no file URL.
   const types = readFileSync('dist/page.d.ts', 'utf8')
+  const exported = [...types.matchAll(/export \{([^}]*)\}/g)]
+    .flatMap(([, names]) => names!.split(','))
+    .map((name) => name.trim().replace(/^type /, ''))
+    .filter(Boolean)
+    .sort()
   expect({
     window: /\bWindow\b/.test(types),
     global: types.includes('declare global'),
     bridge: types.includes('__thumbjar'),
-  }).toEqual({window: false, global: false, bridge: false})
+    exported,
+  }).toEqual({
+    window: false,
+    global: false,
+    bridge: false,
+    exported: ['ConnectJarOptions', 'Json', 'connectJar'],
+  })
 })
