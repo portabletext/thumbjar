@@ -12,7 +12,10 @@ Rich text editors break on mobile keyboards in ways desktop tests never see. Rea
 
 ## How it works
 
-![A Vitest test on your machine starts a jar(context) chain. On Android, it taps Gboard keys through uiautomator2 and reads the page in Chrome over the Chrome DevTools Protocol. On iOS, it goes through an Appium XCUITest server on your machine, which taps the iOS keyboard through WebDriverAgent and reads the page in Safari over WebDriver.](assets/architecture.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/architecture-dark.svg">
+  <img src="assets/architecture.svg" alt="A Vitest test on your machine starts a jar(context) chain. On Android, it taps Gboard keys through uiautomator2 and reads the page in Chrome over the Chrome DevTools Protocol. On iOS, it goes through an Appium XCUITest server on your machine, which taps the iOS keyboard through WebDriverAgent and reads the page in Safari over WebDriver.">
+</picture>
 
 Your test, your page and `connectJar` are the same on both platforms. The Vitest project you add in [A first test](#a-first-test) picks the device and keyboard.
 

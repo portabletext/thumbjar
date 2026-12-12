@@ -19,7 +19,10 @@ npx thumbjar run tests/ios/ja-JP.test.ts --config vitest.config.ts --port 9000
 - `--config`: the Vitest config file (default `vitest.config.ts`).
 - `--port`: the HTTP port for the page server (default `8765`). `run` sets `THUMBJAR_PAGE_PORT` to this port for Vitest. On Android, it also forwards the port with `adb reverse` so Chrome on the device reaches `localhost`; on iOS, the simulator reaches the host's `localhost` directly.
 
-![thumbjar run stages: pick the device project from the Vitest config, empty out/, pick or boot the device, serve the page, prepare the browser and keyboard, run the file with Vitest, collect diagnostics and close any device it booted.](../assets/run.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/run-dark.svg">
+  <img src="../assets/run.svg" alt="thumbjar run stages: pick the device project from the Vitest config, empty out/, pick or boot the device, serve the page, prepare the browser and keyboard, run the file with Vitest, collect diagnostics and close any device it booted.">
+</picture>
 
 `run` resolves the Vitest config the same way `vitest run` does (`VITEST=true`, `TEST=true`, `NODE_ENV=test` unless set) and finds every `jarProject` whose files include `<file>`. Exactly one project must match. In that project it collects the file's tests without running global setup, hooks or tests, then closes Vitest. Collection imports the file and runs setup files and top-level code before the device or page is ready, so keep work that needs either in hooks such as `beforeAll`.
 
