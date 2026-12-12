@@ -13,6 +13,7 @@ test('exports only `jarProject`, no time budget helpers', async () => {
 describe(jarProject.name, () => {
   test('allows device hooks the same worst-case timeout as device tests', () => {
     const project = jarProject({
+      device: 'android',
       keyboard: 'en-US',
       page: 'editor.html',
       include: ['tests/*.test.ts'],
@@ -41,18 +42,27 @@ describe(jarProject.name, () => {
 
   test('names the project after its keyboard', () => {
     expect(
-      jarProject({keyboard: 'en-US', page: 'editor.html', include: []}).test
-        ?.name,
+      jarProject({
+        device: 'android',
+        keyboard: 'en-US',
+        page: 'editor.html',
+        include: [],
+      }).test?.name,
     ).toEqual('en-US')
     expect(
-      jarProject({keyboard: 'ja-JP', page: 'editor.html', include: []}).test
-        ?.name,
+      jarProject({
+        device: 'android',
+        keyboard: 'ja-JP',
+        page: 'editor.html',
+        include: [],
+      }).test?.name,
     ).toEqual('ja-JP')
   })
 
   test('adds the layout to the default name', () => {
     expect(
       jarProject({
+        device: 'android',
         keyboard: 'en-US',
         layout: 'dvorak',
         page: 'editor.html',
@@ -76,6 +86,7 @@ describe(jarProject.name, () => {
     expect(
       [
         jarProject({
+          device: 'android',
           name: 'en-plain',
           keyboard: 'en-US',
           page: 'plain.html',
@@ -90,6 +101,15 @@ describe(jarProject.name, () => {
         }),
       ].map((project) => project.test?.name),
     ).toEqual(['en-plain', 'safari-en'])
+  })
+
+  test('needs a device', () => {
+    // @ts-expect-error `device` says which platform the project types on
+    jarProject({
+      keyboard: 'en-US',
+      page: 'editor.html',
+      include: [],
+    })
   })
 
   test('takes layout on Android only', () => {
@@ -112,6 +132,7 @@ describe(jarProject.name, () => {
 
   test('takes more setup files through mergeConfig, after its own', () => {
     jarProject({
+      device: 'android',
       keyboard: 'en-US',
       page: 'editor.html',
       include: [],
@@ -119,7 +140,12 @@ describe(jarProject.name, () => {
       setupFiles: ['tests/setup.ts'],
     })
     const project = mergeConfig(
-      jarProject({keyboard: 'en-US', page: 'editor.html', include: []}),
+      jarProject({
+        device: 'android',
+        keyboard: 'en-US',
+        page: 'editor.html',
+        include: [],
+      }),
       {test: {setupFiles: ['tests/setup.ts']}},
     )
     expect(project.test?.setupFiles).toEqual([
@@ -130,6 +156,7 @@ describe(jarProject.name, () => {
 
   test('provides thumbjar metadata', () => {
     const project = jarProject({
+      device: 'android',
       keyboard: 'ja-JP',
       page: 'dist/index.html',
       include: [],
@@ -147,6 +174,7 @@ describe(jarProject.name, () => {
 
 test('canonicalizes a regional keyboard tag and carries its layout', () => {
   const project = jarProject({
+    device: 'android',
     keyboard: 'RU-ru',
     layout: 'Русский',
     page: 'editor.html',
@@ -163,13 +191,23 @@ test('canonicalizes a regional keyboard tag and carries its layout', () => {
 
 test('rejects an invalid keyboard tag', () => {
   expect(() =>
-    jarProject({keyboard: 'en_US', page: 'editor.html', include: []}),
+    jarProject({
+      device: 'android',
+      keyboard: 'en_US',
+      page: 'editor.html',
+      include: [],
+    }),
   ).toThrow(/BCP-47/)
 })
 
 test('suggests a regional form for a regionless keyboard tag', () => {
   expect(() =>
-    jarProject({keyboard: 'ru', page: 'editor.html', include: []}),
+    jarProject({
+      device: 'android',
+      keyboard: 'ru',
+      page: 'editor.html',
+      include: [],
+    }),
   ).toThrow(/ru-RU/)
 })
 
@@ -188,6 +226,7 @@ test.each(['QWERTY', 'qwerty'])(
   'uses the default Japanese path for %s',
   (layout) => {
     const project = jarProject({
+      device: 'android',
       keyboard: 'ja-JP',
       layout,
       page: 'editor.html',
@@ -202,6 +241,7 @@ test.each(['12 keys', 'Godan'])(
   (layout) => {
     expect(() =>
       jarProject({
+        device: 'android',
         keyboard: 'ja-JP',
         layout,
         page: 'editor.html',

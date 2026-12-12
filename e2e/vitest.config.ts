@@ -18,16 +18,19 @@ export default defineConfig({
         : ['default'],
     projects: [
       jarProject({
+        device: 'android',
         keyboard: 'en-US',
         page: 'page/editor.html',
         include: ['tests/en-US.test.ts'],
       }),
       jarProject({
+        device: 'android',
         keyboard: 'ja-JP',
         page: 'page/editor.html',
         include: ['tests/ja-JP.test.ts'],
       }),
       jarProject({
+        device: 'android',
         keyboard: 'ru-RU',
         page: 'page/editor.html',
         include: ['tests/ru-RU.test.ts'],

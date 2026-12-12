@@ -137,7 +137,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
       chmodSync(join(bin, 'adb'), 0o755)
       writeFileSync(
         join(directory, 'vitest.config.mjs'),
-        `export default {test:{projects:[${jarProject('en-US', 'foo.test.ts', {page: 'index.html'})}]}}\n`,
+        `export default {test:{projects:[${jarProject('android', 'en-US', 'foo.test.ts', {page: 'index.html'})}]}}\n`,
       )
       writeFileSync(join(directory, 'foo.test.ts'), '')
       writeFileSync(join(directory, 'index.html'), '')
@@ -305,8 +305,8 @@ describe('thumbjar run', () => {
         config: vitestConfig([
           // Not a device project, though it includes every file.
           `{test:{name:'unit',include:['**/*.test.ts']}}`,
-          jarProject('ja-JP', 'tests/ja.test.ts'),
-          jarProject('en-US', 'tests/en*.test.ts', {
+          jarProject('android', 'ja-JP', 'tests/ja.test.ts'),
+          jarProject('android', 'en-US', 'tests/en*.test.ts', {
             page: 'dist/app/my page#1.html',
           }),
         ]),
@@ -342,7 +342,7 @@ describe('thumbjar run', () => {
       tests: 0,
       getState: 'device',
       config: vitestConfig([
-        jarProject('en-US', '*.test.ts').replace(
+        jarProject('android', 'en-US', '*.test.ts').replace(
           '{test:{',
           `{root:fileURLToPath(new URL('android/tests/nested', import.meta.url)),test:{`,
         ),
@@ -374,7 +374,7 @@ test('${name}', () => appendFileSync(new URL('../../ran', import.meta.url), '${n
       tests: 0,
       getState: 'device',
       realVitest: true,
-      config: vitestConfig([jarProject('en-US', 'tests/en*.ts')]),
+      config: vitestConfig([jarProject('android', 'en-US', 'tests/en*.ts')]),
       files: {
         'android/tests/en.test.ts': ran('en.test.ts'),
         'android/tests/en.test.ts.extra.test.ts': ran(
@@ -403,7 +403,9 @@ test('${name}', () => appendFileSync(new URL('../../ran', import.meta.url), '${n
       prep: 0,
       tests: 0,
       getState: 'device',
-      config: vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
+      config: vitestConfig([
+        jarProject('android', 'en-US', 'tests/en.test.ts'),
+      ]),
       files: {
         'android/tests/en.test.ts': `import {describe, test} from 'vitest'
 test.for(['a', 'b', 'c'])('case %s', () => {})
@@ -415,7 +417,9 @@ test.for(['a', 'b', 'c'])('case %s', () => {})
       prep: 0,
       tests: 0,
       getState: 'device',
-      config: vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
+      config: vitestConfig([
+        jarProject('android', 'en-US', 'tests/en.test.ts'),
+      ]),
       files: {
         'android/tests/en.test.ts': `import {describe, test} from 'vitest'
 for (const name of ['a', 'b']) test(name, () => {})
@@ -468,7 +472,9 @@ test('passes', () => {})
       tests: 0,
       getState: 'device',
       realVitest: true,
-      config: vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
+      config: vitestConfig([
+        jarProject('android', 'en-US', 'tests/en.test.ts'),
+      ]),
       files: {
         'android/tests/en.test.ts': `import {expect, test} from 'vitest'
 test('fails', () => expect(1).toEqual(2))
@@ -501,13 +507,15 @@ test('fails', () => expect(1).toEqual(2))
       await failure(vitestConfig(), 'android/tests/missing.test.ts'),
       await failure(
         vitestConfig([
-          jarProject('en-US', 'tests/*.test.ts'),
-          jarProject('ja-JP', 'tests/en.test.ts'),
+          jarProject('android', 'en-US', 'tests/*.test.ts'),
+          jarProject('android', 'ja-JP', 'tests/en.test.ts'),
         ]),
       ),
       await failure(
         vitestConfig([
-          jarProject('en-US', 'tests/en.test.ts', {page: 'build/index.html'}),
+          jarProject('android', 'en-US', 'tests/en.test.ts', {
+            page: 'build/index.html',
+          }),
         ]),
       ),
     ]).toEqual(
@@ -558,7 +566,7 @@ test('fails', () => expect(1).toEqual(2))
       tests: 0,
       getState: 'device',
       config: `const cli = process.env.VITEST === 'true' && process.env.TEST === 'true' && process.env.NODE_ENV === 'test'
-${vitestConfig([jarProject('en-US', 'tests/en.test.ts', {page: 'dist/development.html'}).replace('"dist/development.html"', "cli ? 'dist/index.html' : 'dist/development.html'")])}`,
+${vitestConfig([jarProject('android', 'en-US', 'tests/en.test.ts', {page: 'dist/development.html'}).replace('"dist/development.html"', "cli ? 'dist/index.html' : 'dist/development.html'")])}`,
     })
     expect({
       status: result.status,
@@ -2004,9 +2012,7 @@ describe('thumbjar run on an iOS device project', () => {
       prep: 0,
       tests: 0,
       getState: 'device',
-      config: vitestConfig([
-        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
-      ]),
+      config: vitestConfig([jarProject('ios', 'en-US', 'tests/en.test.ts')]),
       device: fakeSimulator(),
       iosBackend: backend,
     })
@@ -2046,9 +2052,7 @@ describe('thumbjar run on an iOS device project', () => {
       prep: 0,
       tests: 1,
       getState: 'device',
-      config: vitestConfig([
-        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
-      ]),
+      config: vitestConfig([jarProject('ios', 'en-US', 'tests/en.test.ts')]),
       device: fakeSimulator(),
       iosBackend: backend,
       retry: {device: fakeSimulator(), prep: 0, iosBackend: retry},
@@ -2095,9 +2099,7 @@ describe('thumbjar run on an iOS device project', () => {
       prep: 0,
       tests: 1,
       getState: 'device',
-      config: vitestConfig([
-        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
-      ]),
+      config: vitestConfig([jarProject('ios', 'en-US', 'tests/en.test.ts')]),
       device: fakeSimulator(),
       iosBackend: backend,
     })
@@ -2118,9 +2120,7 @@ describe('thumbjar run on an iOS device project', () => {
       prep: 0,
       tests: 0,
       getState: 'device',
-      config: vitestConfig([
-        jarProject('en-US', 'tests/en.test.ts', {device: 'ios'}),
-      ]),
+      config: vitestConfig([jarProject('ios', 'en-US', 'tests/en.test.ts')]),
       device: fakeSimulator(),
       iosBackend: backend,
     })
@@ -2155,7 +2155,7 @@ describe('thumbjar run on an iOS device project', () => {
       tests: 0,
       getState: 'device',
       config: vitestConfig([
-        jarProject('en-US', 'tests/en-textarea.test.ts', {device: 'ios'}),
+        jarProject('ios', 'en-US', 'tests/en-textarea.test.ts'),
       ]),
       device: fakeSimulator(),
       iosBackend: backend,
@@ -3171,7 +3171,7 @@ describe('the test stage worker', () => {
   test('exits non-zero for a project the config does not have', () => {
     expect(
       testStage(
-        vitestConfig([jarProject('en-US', 'tests/en.test.ts')]),
+        vitestConfig([jarProject('android', 'en-US', 'tests/en.test.ts')]),
         'ja-JP',
       ),
     ).not.toEqual(0)
@@ -3181,7 +3181,7 @@ describe('the test stage worker', () => {
     expect(
       testStage(
         vitestConfig([
-          jarProject('en-US', 'tests/en.test.ts').replace(
+          jarProject('android', 'en-US', 'tests/en.test.ts').replace(
             "globalSetup:['../global-setup.mjs']",
             "globalSetup:['../missing-setup.mjs']",
           ),
@@ -3544,21 +3544,22 @@ const CLI_ENVIRONMENT = ['NODE_ENV', 'VITEST', 'TEST']
 
 /** A config whose plugin's `config` hook leaves `hanging`, then never settles and keeps its process alive. */
 const HANGING_CONFIG = `import {writeFileSync} from 'node:fs'
-export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[${jarProject('en-US', 'tests/en.test.ts')}]}}
+export default {plugins:[{name:'hangs',config(){writeFileSync(new URL('hanging', import.meta.url),'');setInterval(()=>{},1000);return new Promise(()=>{})}}],test:{projects:[${jarProject('android', 'en-US', 'tests/en.test.ts')}]}}
 `
 
 /** A project as `jarProject` returns it, here for files under `android/tests`, the Vitest root. */
 function jarProject(
+  device: 'android' | 'ios',
   keyboard: string,
   include: string,
-  {device = 'android', page = 'dist/index.html'} = {},
+  {page = 'dist/index.html'} = {},
 ) {
   return `{test:{name:${JSON.stringify(device === 'ios' ? `ios-${keyboard}` : keyboard)},include:[${JSON.stringify(include)}],globalSetup:['../global-setup.mjs'],provide:{thumbjar:{version:2,device:${JSON.stringify(device)},keyboard:${JSON.stringify(keyboard)},page:${JSON.stringify(page)}}}}}`
 }
 
 const DEVICE_PROJECTS = [
-  jarProject('en-US', 'tests/{en,empty}*.test.ts'),
-  jarProject('ja-JP', 'tests/ja.test.ts'),
+  jarProject('android', 'en-US', 'tests/{en,empty}*.test.ts'),
+  jarProject('android', 'ja-JP', 'tests/ja.test.ts'),
 ]
 
 /**

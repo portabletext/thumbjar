@@ -24,7 +24,7 @@ Full docs live in the thumbjar repo at that version's tag: `https://github.com/p
 ## Decision flow
 
 1. **Write or change the test.** See [references/writing-tests.md](references/writing-tests.md).
-2. **Check the project's platform** (`device` in `jarProject`: `'android'` by default, or `'ios'`).
+2. **Check the project's platform** (`device` in `jarProject`: `'android'` or `'ios'`).
 3. **Can this host run that platform?**
    - **Android:** run `npx thumbjar setup android` (supported on macOS arm64 and Linux x86_64; needs Java 17+, Android SDK command-line tools, `unzip` and `/dev/kvm` on Linux). If setup succeeds, run `npx thumbjar run <file>` locally (see [references/running.md](references/running.md)). If `/dev/kvm` or the Android SDK is unavailable (common in containers and sandboxes), use CI (step 4).
    - **iOS:** needs macOS with a full Xcode, an installed iOS runtime and `webdriverio`. On a Mac, run `npx thumbjar setup ios` then `npx thumbjar run <file>` (see [references/running.md](references/running.md)). On Linux or any non-macOS host, use CI (step 4).

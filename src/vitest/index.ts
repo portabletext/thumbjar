@@ -43,20 +43,20 @@ type CommonOptions = {
 }
 
 /**
- * Options of `jarProject`: Gboard on an Android device, the default, or the iOS Simulator's keyboard.
+ * Options of `jarProject`: Gboard on an Android device or the iOS Simulator's keyboard.
  *
  * @public
  */
 export type JarProjectOptions =
   | (CommonOptions & {
-      device?: 'android'
+      device: 'android'
       /** The layout name shown in Gboard settings. */
       layout?: string
     })
   | (CommonOptions & {device: 'ios'})
 
 /**
- * A Vitest project that types on one device (`android` by default, or the iOS Simulator): Node environment, one file at a
+ * A Vitest project that types on one device, Gboard on Android or the iOS Simulator's keyboard: Node environment, one file at a
  * time, no Vitest retry (on Android `jar(context).run()` retries eligible driver faults once; on iOS it makes one attempt), and a test timeout that
  * covers the driver's worst case.
  *
@@ -81,6 +81,7 @@ export type JarProjectOptions =
  *   test: {
  *     projects: [
  *       jarProject({
+ *         device: 'android',
  *         keyboard: 'ja-JP',
  *         page: 'dist/index.html',
  *         include: ['tests/*.test.ts'],
@@ -95,8 +96,7 @@ export type JarProjectOptions =
 export function jarProject(
   options: JarProjectOptions,
 ): TestProjectInlineConfiguration {
-  const {page, include} = options
-  const device = options.device ?? 'android'
+  const {page, include, device} = options
   const {keyboard, layout} =
     options.device === 'ios'
       ? {keyboard: regionalKeyboard(options.keyboard), layout: undefined}
