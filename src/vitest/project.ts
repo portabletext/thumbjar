@@ -2,6 +2,7 @@ import {existsSync, realpathSync, statSync} from 'node:fs'
 import {relative, resolve} from 'node:path'
 import {createVitest, type TestProject, type Vitest} from 'vitest/node'
 import {deviceTestFileSeconds, iosTestFileSeconds} from '../device/budget.ts'
+import type {} from './context.ts'
 
 // `thumbjar run` starts this as a child, `project.ts <cwd> <config> <file>`, in the environment Vitest's CLI
 // sets before it resolves the config, and caps it at `PAGE_URL_READ_SECONDS`. It works in `cwd`, the run's own,

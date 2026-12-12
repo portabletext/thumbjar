@@ -276,3 +276,18 @@ test('no module under src outside src/vitest imports Vitest', () => {
   )
   expect(offenders.sort()).toEqual([])
 })
+
+test('keeps the provided context out of the built public types', () => {
+  const offenders = globSync('dist/**/*.d.ts').flatMap((file) => {
+    const types = readFileSync(file, 'utf8')
+    return [
+      ...(/declare module ['"]vitest['"]/.test(types)
+        ? [`${file}: augmentation`]
+        : []),
+      ...(/\b(?:KeyMap|Key|Effect|ClassifiedKey|KeyPage)\b/.test(types)
+        ? [`${file}: key types`]
+        : []),
+    ]
+  })
+  expect(offenders).toEqual([])
+})
