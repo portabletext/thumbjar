@@ -8,37 +8,36 @@ Test rich text editors against a real Android or iOS keyboard.
 
 Write a Vitest test that types on a real phone keyboard into your page and get back what your editor ended up with. thumbjar taps Gboard keys in an Android emulator, or the iOS keyboard in the iOS Simulator, and returns the text, the selection and every input and composition event to your test.
 
-Rich text editors break on mobile keyboards in ways desktop tests never see. Gboard composes words, offers conversion candidates and reacts when the page changes the DOM in the middle of a composition. Synthetic events from Playwright or jsdom don't do any of that. thumbjar lets you catch those bugs in a test instead of by hand.
+Rich text editors break on mobile keyboards in ways desktop tests never see. Real phone keyboards compose words, offer conversion candidates, autocorrect and react when the page mutates the DOM mid-composition. Synthetic events from Playwright or jsdom skip all of that. thumbjar lets you catch those bugs in a test instead of by hand.
 
 ## How it works
 
 ![A Vitest test on your machine starts a jar(context) chain. On Android, it taps Gboard keys through uiautomator2 and reads the page in Chrome over the Chrome DevTools Protocol. On iOS, it goes through an Appium XCUITest server on your machine, which taps the iOS keyboard through WebDriverAgent and reads the page in Safari over WebDriver.](assets/architecture.svg)
 
-Your test, your page and `connectJar` are the same on both devices. The Vitest project you add in [A first test](#a-first-test) picks the device.
+Your test, your page and `connectJar` are the same on both platforms. The Vitest project you add in [A first test](#a-first-test) picks the device and keyboard.
 
 ## Install
+
+Requires Node 24 or later.
 
 ```sh
 npm install --save-dev thumbjar vitest
 ```
 
-You need Node 24 or later, and then the tools for the device you test on.
+Then prepare your machine once for each platform you test on:
 
-### Android
+| Platform                                | Prerequisites                                                                                       | One-time setup               |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------- | ---------------------------- |
+| **Android** (macOS arm64, Linux x86_64) | Java 17+, Android SDK command-line tools (`sdkmanager`, `avdmanager`), `unzip`, `/dev/kvm` on Linux | `npx thumbjar setup android` |
+| **iOS** (macOS)                         | Full Xcode, an iOS Simulator runtime, `npm install --save-dev webdriverio`                          | `npx thumbjar setup ios`     |
 
-You need the Android SDK with `adb` and `emulator`, and an API 36 Play Store emulator with Chrome and Gboard. On macOS arm64 or Linux x86_64, `npx thumbjar setup android` installs the emulator and image and creates `thumbjar`, the Android Virtual Device (AVD) that `thumbjar run` boots. See [docs/host.md](docs/host.md) for host setup.
-
-### iOS
-
-You need macOS with Xcode and a booted iOS Simulator, the optional `webdriverio` peer dependency and an Appium server with the XCUITest driver listening on `127.0.0.1:4723`. The Japanese example below also needs the [Japanese Romaji keyboard](docs/ios.md#requirements) enabled in the simulator. `npx thumbjar setup ios` creates the `thumbjar` simulator and installs Appium and the XCUITest driver. See [docs/ios.md](docs/ios.md#requirements).
-
-```sh
-npm install --save-dev webdriverio
-```
+`thumbjar setup android` installs `platform-tools`, the pinned emulator and API 36 Google Play image, and creates the `thumbjar` AVD. `thumbjar setup ios` creates the `thumbjar` simulator and installs pinned Appium and XCUITest into `~/.thumbjar/appium`. `thumbjar run` boots the device and, on iOS, starts Appium automatically (reusing a running device or Appium server on port 4723 when present). See [docs/host.md](docs/host.md).
 
 ## A first test
 
-In the page under test, connect the field to the jar. Bundle this into the page you serve.
+### 1. Connect your page
+
+Bundle `connectJar` from `thumbjar/page` into the page you serve.
 
 ```ts
 import {connectJar} from 'thumbjar/page'
@@ -48,7 +47,9 @@ const field = document.querySelector<HTMLElement>('[contenteditable]')!
 connectJar({field, getText: () => field.textContent})
 ```
 
-Add a device project to your Vitest config. This one types on Gboard in the Android emulator.
+### 2. Add device projects to Vitest
+
+Add one `jarProject` per platform and keyboard. Each test file belongs to one device project, so put Android and iOS tests in separate files or folders.
 
 ```ts
 import {jarProject} from 'thumbjar/vitest'
@@ -60,29 +61,27 @@ export default defineConfig({
       jarProject({
         keyboard: 'ja-JP',
         page: 'dist/editor.html',
-        include: ['tests/*.test.ts'],
+        include: ['tests/android/ja-JP.test.ts'],
+      }),
+      jarProject({
+        device: 'ios',
+        keyboard: 'ja-JP',
+        page: 'dist/editor.html',
+        include: ['tests/ios/ja-JP.test.ts'],
       }),
     ],
   },
 })
 ```
 
-### Choose a Gboard language
+- **Android** (default `device: 'android'`): any regional BCP-47 tag Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …), with an optional `layout` name from Gboard settings (Japanese uses romaji QWERTY only).
+- **iOS** (`device: 'ios'`): `en-US` or `ja-JP`. Project names default to `ios-<keyboard>`.
 
-Use any language Gboard offers by its regional BCP-47 tag. For example, set `keyboard: 'ru-RU'` and use `jar(context).thumb.type('Привет, мир! 123').run()` to type in Russian. To pick a specific layout, set `layout` to its name in Gboard settings, for example `layout: 'Русский'`. Japanese uses the romaji QWERTY layout, and other Japanese layouts are not supported.
+See [docs/vitest.md](docs/vitest.md) for all options.
 
-To type on the iOS keyboard in the iOS Simulator, add a second project with `device: 'ios'` next to the Android one. It is named `ios-ja-JP`. Each test file belongs to one device project, so iOS tests live in their own folder.
+### 3. Write a test
 
-```ts
-jarProject({
-  device: 'ios',
-  keyboard: 'ja-JP',
-  page: 'dist/editor.html',
-  include: ['tests/ios/*.test.ts'],
-})
-```
-
-Write a test in `tests/ja-JP.test.ts`, or `tests/ios/ja-JP.test.ts` for iOS.
+The same test runs on Android (`tests/android/ja-JP.test.ts`) and iOS (`tests/ios/ja-JP.test.ts`).
 
 ```ts
 import {jar} from 'thumbjar'
@@ -95,36 +94,42 @@ test('kyou converts to 今日', async (context) => {
 })
 ```
 
-Build the page into `dist`, then run the file.
+See [docs/cases.md](docs/cases.md#platform-differences) for steps, `.type(text)` and the few places where Android and iOS differ (such as uncommitted composition and driver retries).
 
-### Run on Android
+### 4. Build and run
 
-`thumbjar run` finds the device project in `vitest.config.ts` that includes the file, serves the directory of its page, here `dist`, prepares the device for its keyboard and runs the file. When no device is running it boots the `thumbjar` AVD and closes it afterwards. `npx thumbjar setup android` creates it, see [docs/host.md](docs/host.md).
-
-```sh
-npx thumbjar run tests/ja-JP.test.ts
-```
-
-In GitHub Actions, run the same commands as steps. See [docs/ci.md](docs/ci.md).
-
-```yaml
-- run: npx thumbjar setup android --with-kvm
-- run: npx thumbjar run tests/ja-JP.test.ts
-- if: always()
-  uses: actions/upload-artifact@v7
-  with: {name: thumbjar, path: out/}
-```
-
-### Run on iOS
-
-`thumbjar run` runs a file in an iOS project the same way: it enables the keyboard, boots the `thumbjar` simulator, starts Appium and runs the file. `npx thumbjar setup ios` creates the simulator and installs Appium, see [docs/ios.md](docs/ios.md).
+Build your page into `dist/`, then run a test file with `thumbjar run`.
 
 ```sh
-npx thumbjar setup ios
+# Android
+npx thumbjar run tests/android/ja-JP.test.ts
+
+# iOS
 npx thumbjar run tests/ios/ja-JP.test.ts
 ```
 
-On iOS, a test can tap lowercase letters, type any character the simulator's keyboard has a key for, pick a Japanese candidate, press Return or Delete and run page actions. A test that does anything else is skipped, and a call that fails is not retried. See [What it supports](docs/ios.md#what-it-supports).
+`thumbjar run` finds the project that includes the file, serves `dist/`, prepares and boots the `thumbjar` AVD or simulator (and starts Appium on iOS), runs Vitest, writes diagnostics and `verdict.json` to `out/`, and closes any device it booted. See [docs/running.md](docs/running.md).
+
+## CI on GitHub Actions
+
+Run the same commands as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS). See [docs/ci.md](docs/ci.md) for full workflows, timeouts and time budgets.
+
+```yaml
+# Android job (runs-on: ubuntu-latest)
+- run: npx thumbjar setup android --with-kvm
+- run: npx thumbjar run tests/android/ja-JP.test.ts
+- if: always()
+  uses: actions/upload-artifact@v7
+  with: {name: thumbjar-android, path: out/}
+
+# iOS job (runs-on: macos-15)
+- run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+- run: npx thumbjar setup ios
+- run: npx thumbjar run tests/ios/ja-JP.test.ts
+- if: always()
+  uses: actions/upload-artifact@v7
+  with: {name: thumbjar-ios, path: out/}
+```
 
 ## Agent skill
 
@@ -136,13 +141,13 @@ npx skills add portabletext/thumbjar
 
 ## Docs
 
-- [Setting up the page](docs/page.md): `connectJar`, the field and what gets recorded.
+- [Host setup](docs/host.md): `thumbjar setup <android|ios>`, KVM on Linux, pinned emulator and Appium install.
+- [Setting up the page](docs/page.md): `connectJar`, the field, starting text and recorded events.
 - [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file and testing that a test fails.
-- [Writing cases](docs/cases.md): `jar(context)`, steps, `Run`, retries.
-- [Running tests](docs/running.md): the `thumbjar` command and the artifacts it writes.
-- [CI on GitHub Actions](docs/ci.md): the setup, run and upload steps, KVM, the pinned emulator, the retry, time budgets and flakes.
-- [iOS Simulator](docs/ios.md): the Appium backend and what it supports.
-- [Host setup](docs/host.md): `thumbjar setup android`, KVM on Linux, macOS and the emulator image.
+- [Writing cases](docs/cases.md): `jar(context)`, steps, platform differences, keyboard maps, `Run` and retries.
+- [Running tests](docs/running.md): `thumbjar run`, `thumbjar serve`, device selection, whole-run retries and `out/` artifacts (`verdict.json`).
+- [iOS Simulator](docs/ios.md): iOS simulator tips, focus fallback and running Vitest directly without `thumbjar run`.
+- [CI on GitHub Actions](docs/ci.md): Android and iOS workflow jobs, step timeouts, time budgets and flakes.
 
 ## License
 

@@ -1,12 +1,12 @@
 # CI on GitHub Actions
 
-Device tests run on GitHub's `ubuntu-latest` runners with an x86_64 Android emulator. thumbjar's own [`.github/workflows/device.yml`](../.github/workflows/device.yml) is a working example.
+Run Android device tests on GitHub's `ubuntu-latest` runners and iOS device tests on `macos-15` runners. thumbjar's own [`.github/workflows/device.yml`](../.github/workflows/device.yml) runs both platforms side by side.
 
-## The steps
+## The workflow
 
-Run thumbjar as plain workflow steps: `thumbjar setup android --with-kvm` prepares the runner, `thumbjar run` runs one device test file, and `actions/upload-artifact` uploads what the run wrote. The steps run the `thumbjar` your lockfile installs, so the workflow and the package never disagree on a version.
+Run thumbjar as plain workflow steps (`thumbjar setup`, `thumbjar run`, then `actions/upload-artifact`). Running the CLI from your lockfile keeps the workflow and package version in sync.
 
-![thumbjar setup android installs the pinned emulator, then thumbjar run boots the emulator and runs the test file. If the run failed, thumbjar run reads timing.txt for the boot, the preparation and an adb check: when the device broke, it retries once on a fresh emulator; a test failing on a working device is not retried. The upload step then uploads what the run wrote to out/, verdict.json when the tests got that far, and the job fails if the tests failed. The job log has the full preparation output.](../assets/ci.svg)
+![thumbjar setup prepares the host, then thumbjar run boots the device and runs the test file. If the run failed due to infrastructure, thumbjar run retries once on a freshly booted device; a test failing on a reachable device is not retried. The upload step uploads out/, including verdict.json when tests ran.](../assets/ci.svg)
 
 ```yaml
 jobs:
@@ -19,11 +19,9 @@ jobs:
         keyboard: [ja-JP, en-US, ru-RU]
     steps:
       - uses: actions/checkout@v7
-
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-
       - run: npm ci
       - run: npm run build
 
@@ -38,79 +36,79 @@ jobs:
         with:
           name: thumbjar-android-${{ matrix.keyboard }}-${{ github.run_attempt }}
           path: out/
+
+  ios:
+    runs-on: macos-15
+    timeout-minutes: 343
+    strategy:
+      fail-fast: false
+      matrix:
+        keyboard: [en-US, ja-JP]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run build
+
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+
+      - run: npx thumbjar setup ios
+        timeout-minutes: 117
+
+      - run: npx thumbjar run tests/ios-${{ matrix.keyboard }}.test.ts
+        timeout-minutes: 200
+
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: thumbjar-ios-${{ matrix.keyboard }}-${{ github.run_attempt }}
+          path: out/
 ```
 
-Run setup after checkout, Node setup, the install that brings in `thumbjar` and the build that writes the device project's page. Swap `npm ci` and `npm run build` for your package manager and page build. When the package is in a subdirectory, give the setup and run steps its `working-directory` and upload `<directory>/out/`. `out/` is under the Vitest root, so a config that sets `root` moves it.
+Swap `npm ci` and `npm run build` for your package manager and page build. If the package lives in a subdirectory, pass `working-directory` to the setup and run steps and upload `<directory>/out/` (or the `out/` under your Vitest `root`).
 
-[`thumbjar setup android --with-kvm`](host.md#thumbjar-setup-android):
+One `thumbjar run` step runs one test file. Run multiple files as a matrix with distinct artifact names so uploads do not collide. Each file's summary table is appended automatically to `$GITHUB_STEP_SUMMARY` (see [vitest.md](vitest.md#the-setup-file)).
 
-- lets the runner's user open `/dev/kvm`, see [KVM](#kvm);
-- installs platform-tools with `sdkmanager` if missing;
-- installs the pinned emulator build after checking its archive's size and SHA-256, see [the pinned emulator](#the-pinned-emulator);
-- installs the pinned Play Store system image if needed, after checking its licence acceptance and verifying the archive’s size and SHA-256. The download is about 1.9 GB;
-- creates the `thumbjar` AVD;
-- checks the uiautomator2 server jar that thumbjar ships.
+## Platform differences in CI
 
-`thumbjar run` finds the device project in the Vitest config that includes the file and takes the keyboard and page from it, see [running.md](running.md#thumbjar-run). It boots the `thumbjar` AVD with `-no-window -gpu swiftshader_indirect`, since the hosted runner sets no `DISPLAY`, runs the file, closes the emulator, and retries once on a fresh one when the first fails as infrastructure, see [the retry](#the-retry). One run step runs one file. Run several files as a matrix, one job each, and give each artifact its own name: two uploads of the same name in one workflow run fail the second.
+| Topic           | Android (`ubuntu-latest`)                                                                                                                                                                                                                                                                                         | iOS (`macos-15`)                                                                                                                                                                                                                                                  |
+| --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Runner setup    | `npx thumbjar setup android --with-kvm` opens `/dev/kvm` via `sudo -n`, installs `platform-tools`, the pinned emulator and API 36 Google Play image, and creates the `thumbjar` AVD (see [host.md](host.md#android)). On a self-hosted runner, add the runner user to the `kvm` group once and omit `--with-kvm`. | Select a full Xcode with `sudo xcode-select -s ...`, then run `npx thumbjar setup ios` to create the `thumbjar` simulator and install pinned Appium + XCUITest into `~/.thumbjar/appium` (see [host.md](host.md#ios)). Remember `webdriverio` in devDependencies. |
+| Display / GUI   | Runs headless (`-no-window -gpu swiftshader_indirect`) when `DISPLAY` is unset.                                                                                                                                                                                                                                   | Disables hardware keyboard and launches `Simulator.app` for the selected Xcode.                                                                                                                                                                                   |
+| Whole-run retry | Retries once on a fresh emulator when boot failed, `adb` lost the device, or Gboard setup or Japanese dictionary load failed on a reachable device (see [running.md](running.md#the-retry)).                                                                                                                      | Retries once on a freshly booted simulator when boot failed, `simctl` lost it, or no Safari session opened on a reachable simulator (under the four conditions in [running.md](running.md#the-retry)).                                                            |
+| Step timeouts   | Setup `128` min, run `200` min, upload `5` min, job `354` min.                                                                                                                                                                                                                                                    | Setup `117` min, run `200` min, upload `5` min, job `343` min.                                                                                                                                                                                                    |
 
-The `google_apis_playstore` image comes with Chrome and Gboard. The job summary gets a table of each file's tests, since the setup file writes to `$GITHUB_STEP_SUMMARY`, see [vitest.md](vitest.md).
+## Workflow timeouts
 
-### KVM
+thumbjar bounds every stage internally and names the stage that hung when a cap expires. `timeout-minutes` on steps is an optional backstop; set it at or above the values below so GitHub Actions does not kill a step before thumbjar reports what hung.
 
-The emulator needs to open `/dev/kvm`. GitHub's hosted Ubuntu runners have it as `root:kvm` with mode `0660`, and the runner's user is not in the `kvm` group. With `--with-kvm`, when this user cannot read and write `/dev/kvm`, setup installs the udev rule GitHub documents for these runners with non-interactive `sudo -n`, which hosted runners allow without a password, and checks again:
-
-```sh
-echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo -n tee /etc/udev/rules.d/99-kvm4all.rules
-sudo -n udevadm control --reload-rules
-sudo -n udevadm trigger --name-match=kvm
-```
-
-The rule lets every user on the machine open `/dev/kvm`. Setup prints the commands before it runs them. When sudo asks for a password, is missing, or `/dev/kvm` is still not usable afterwards, setup fails with the commands to run yourself. Without `--with-kvm`, setup changes nothing on the host and fails on an unusable `/dev/kvm` with the same commands. On a self-hosted runner, prefer adding the runner's user to the `kvm` group once and leaving `--with-kvm` out.
-
-### The pinned emulator
-
-`thumbjar setup android` installs emulator 37.2.12, build `16428233`, since emulator 37.2.13 crashes during guest process cleanup. The build is fixed per thumbjar release.
-
-Unless the SDK already has that build, setup streams the archive to a private file, unpacks it only once its size and SHA-256 match the pin, and swaps it in for `$ANDROID_HOME/emulator`, keeping the old emulator until the new one is in place. A mismatch fails setup and leaves the SDK as it was.
-
-The install assumes one writer per SDK. If the job is killed during the swap, `$ANDROID_HOME/emulator` can be missing, with the old emulator left at `$ANDROID_HOME/.thumbjar-emulator-*/previous`: move it back to `$ANDROID_HOME/emulator`, or delete that `.thumbjar-emulator-*` directory and rerun the job to install the pin afresh.
-
-### The retry
-
-The retry is `thumbjar run`'s own, in the one run step, see [running.md](running.md#the-retry). When the first run fails, `thumbjar run` reads its `timing.txt` and runs once more on a freshly booted emulator only when one of these happened.
-
-- The emulator never booted.
-- adb lost the device after boot.
-- Gboard's Japanese keyboard setup failed, or its dictionary never loaded, on a device that was still reachable.
-
-A test failure on a reachable device is never retried, and a retry is never retried. The run step fails when the run, its retry included, failed, and the upload runs anyway with `if: always()`. `thumbjar run` empties `out/` before the first run only. Before the retry it moves the first run's files to `out/attempt-1/`, all but `timing.txt`, `phases.log` and `emulator.log`, which hold both runs, the first's lines above the retry's. The artifact so has the retry's files in `out/` and the first run's in `out/attempt-1/`.
-
-### Workflow timeouts
-
-thumbjar bounds every stage itself, and when one runs out of time it fails naming the stage that hung, see [time budgets](#time-budgets). `timeout-minutes` on the steps is an optional backstop. If you set it, use these values, so it never cuts a step off before thumbjar can say which stage hung.
-
-- Setup: 128 minutes, including time for work outside its timed stages.
-- The run step: 200 minutes for any test file, the retry included. `thumbjar run` stops itself after 195 minutes and closes the emulator it booted, so it always says why it ended before the step's timeout. Both runs share that time, so a retry late in a long run can be cut short, and `RUN TIMED OUT` then says why the first run failed.
-- The job: 354 minutes, the steps' timeouts plus 21 minutes for checkout, Node, the install and the build. GitHub stops any job on a hosted runner at 360 minutes.
+- **Setup:** `128` minutes on Android, `117` minutes on iOS (covers each platform's bounded setup stages plus 5 minutes of headroom).
+- **Run:** `200` minutes on both platforms for any test file, retry included. `thumbjar run` stops itself after `195` minutes, logs `RUN TIMED OUT` (naming the first run's failure if a retry was cut short) and closes any device it booted.
+- **Job:** `354` minutes on Android (`128 + 200 + 5 + 21` for checkout, Node, install and build) and `343` minutes on iOS (`117 + 200 + 5 + 21`), both under GitHub's 360-minute hosted job limit.
 
 ## Time budgets
 
-Every stage of thumbjar has a deadline. When it passes, thumbjar stops that stage and every process the stage started. They are caps, not expected durations.
+Every stage has a hard deadline (caps, not expected durations). When one expires, thumbjar stops the stage and its child processes.
 
-- One `jar(context).run()` takes at most 636 seconds. The device project's test timeout is 661 seconds. Time spent waiting for earlier runs counts against it.
-- Preparing the device takes at most 1,919 seconds for `ja-JP` and 1,252 seconds for non-composing keyboards such as `en-US` and `ru-RU`. That includes the text-layout walk on a fresh emulator, capped at 1,020 seconds for `ja-JP` and 420 seconds for non-composing keyboards, plus 10 seconds to stop. Rich-symbol discovery on demand counts toward the test's deadline.
-- `thumbjar run` finds the file's device project in the Vitest config and collects the file's tests in at most 67 seconds: 60, 5 to stop and 2 of kill grace.
-- The timed stages of `thumbjar setup android --with-kvm` total 7404 seconds (123 minutes and 24 seconds). Allow 37 seconds for `java -version`, 86 for the KVM rule, 1807 each for the two `sdkmanager` calls (installing platform-tools and accepting the system image licence), 510 for the pinned emulator, 3030 for the pinned system image (three 900-second downloads, two 15-second waits and a 300-second unzip) and 127 for `avdmanager create avd`. The Java and SDK tools' bounds include 5 seconds to stop and 2 seconds of kill grace. When `sdkmanager` or `avdmanager` runs out of time, setup stops it and reports the call and its bound. Filesystem work such as swapping in the verified image and writing the AVD config runs outside these timers.
-- `thumbjar run` waits up to 360 seconds for the emulator it booted to come online, finish booting and take the settings it gives it after boot.
+| Stage                                   | Android                                                                                                                                                                                                                                | iOS                                                                                                                                           |
+| --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Project lookup & test collection        | 67 s (60 s + 5 s stop + 2 s kill grace).                                                                                                                                                                                               | Same.                                                                                                                                         |
+| Host setup (timed stages total)         | 7404 s (~123 min): `java -version` (37 s), `--with-kvm` (86 s), two `sdkmanager` calls (1807 s each), pinned emulator (510 s), pinned system image (3030 s: three 900 s downloads, two 15 s waits, 300 s unzip), `avdmanager` (127 s). | 6686 s (~111 min): `xcode-select -p` (37 s), up to four `xcrun simctl` calls (307 s each), up to three `npm` / Appium installs (1807 s each). |
+| Device boot                             | 360 s (online, `sys.boot_completed`, wake screen, disable animations).                                                                                                                                                                 | 900 s for `simctl boot` and 900 s for `simctl bootstatus -b`; 60 s for `Simulator.app`; 120 s for Appium `/status`.                           |
+| Device preparation                      | Up to 1919 s for `ja-JP` (includes 360 s dictionary load wait and 1020 s key walk) and 1252 s for non-composing keyboards such as `en-US` and `ru-RU` (includes 180 s warm-up and 420 s key walk).                                     | Covered by boot, `simctl` / `defaults` (300 s per call), `Simulator.app` (60 s) and Appium start (120 s).                                     |
+| One `jar(context).run()` / test timeout | Worst case 636 s; Vitest test timeout 661 s. Rich-symbol search counts inside the 180 s attempt cap (up to 90 s).                                                                                                                      | Vitest test timeout 1500 s (900 s WDA launch + 300 s session setup + 300 s test work).                                                        |
+| Test file stage (`N` collected tests)   | `661 * N + 100` s (includes 30 s `adb` check + grace, 5 s page check, 60 s Vitest startup).                                                                                                                                            | `1500 * N + 70` s (includes two 5 s global-setup HTTP checks, 60 s Vitest startup).                                                           |
+| Whole `thumbjar run` (retry included)   | 195 minutes (11,700 s).                                                                                                                                                                                                                | 195 minutes (11,700 s).                                                                                                                       |
 
-These bounds assume adb processes exit after SIGKILL. When one does not, no later typing starts.
-
-`thumbjar run` asks Vitest which tests the file has, the way `vitest run` collects them, so `test.for` tables, tests made in a loop and tests inside `describe` all count. The test stage gets 661 seconds per test, plus 100 seconds for Vitest to start and check the device and page. The whole command, the retry included, stops after 195 minutes.
+Android bounds assume `adb` processes exit on `SIGKILL`; if one does not, no later typing starts and the setup file fails the test file.
 
 ## Failures and flakes
 
-Assertions never retry, and the device project sets `retry: 0`. The driver retries some faults on its own. See [cases.md](cases.md#retries).
+Assertions never retry (`retry: 0` in `jarProject`). For driver-level retries on Android, see [cases.md](cases.md#retries); for whole-run infrastructure retries on both platforms, see [running.md](running.md#the-retry).
 
-Known sources of flakes are slow emulator boots, dropped Chrome DevTools connections and partial Gboard accessibility dumps. Keep them apart from assertions about your page's text and state.
+- **Common Android flakes:** slow emulator boots, dropped Chrome DevTools connections, partial Gboard accessibility dumps.
+- **Common iOS flakes:** cold WebDriverAgent builds on a fresh runner, Safari webview attach failures, iOS rewriting `AppleKeyboards` on boot.
 
-When a job fails, download the artifact and start with `phases.log` and `timing.txt`. See [running.md](running.md#artifacts) for every file.
+Keep infrastructure flakes separate from page assertions. When a job fails, download the uploaded artifact and start with `verdict.json`, `phases.log` and `timing.txt` (see [running.md](running.md#artifacts)).

@@ -1,13 +1,18 @@
 # Writing cases
 
-A case is one `jar(context)` chain. It opens your page, runs its steps on the keyboard and returns what the page recorded.
+A case is a `jar(context)` chain. It opens your page, runs keyboard and page steps in order, and returns what the page recorded. The same test API runs on Android and iOS; where keyboard behaviour differs, both platforms are shown side by side below.
 
 ```ts
 import {jar} from 'thumbjar'
 import {expect, test} from 'vitest'
 
 test('compose and clear', async (context) => {
-  const run = await jar(context).thumb.keys('kyou').enter().page('clear').run()
+  const run = await jar(context)
+    .thumb.keys('kyou')
+    .pick('今日')
+    .enter()
+    .page('clear')
+    .run()
 
   expect(run.steps.map((step) => step.status)).toEqual(['done', 'done', 'done'])
   expect(run.text).toEqual('')
@@ -16,41 +21,61 @@ test('compose and clear', async (context) => {
 
 ## jar(context)
 
-`jar(context)` takes the Vitest context of the test that calls it and starts a chain for the device project the test file runs in. The project gives the keyboard and the page. The run counts against that test's timeout, skips that test when it cannot drive a step, and names its artifacts after that test. For parameterized tests use `test.for`, which passes the context. `test.each` does not.
+`jar(context)` takes Vitest's `TestContext` and starts a chain for the device project the test file belongs to. That project sets the platform, keyboard and page. The run counts against that test's timeout, skips the test when a step cannot be driven, and names its artifacts after that test. For parameterized tests, use `test.for` (it passes `context`; `test.each` does not).
 
 The chain has a page side and a finger side.
 
 - `.page(name, args?)` calls a page action.
 - `.thumb` switches to the finger side, which taps the keyboard.
-- `.steps(list)` appends steps given as plain data, see [steps as data](#steps-as-data).
-- `.run()` drives the steps once and returns a `Promise<Run>`.
+- `.steps(list)` appends steps as plain data; see [Steps as data](#steps-as-data).
+- `.run()` drives the steps once and returns `Promise<Run>`.
 
 On the finger side:
 
-- `.keys(letters)` taps one key per character. `letters` names keys by their lowercase letter `a` to `z`, on either layout. Gboard decides whether a key types a capital. On Japanese, pass romaji such as `kyou`.
-- `.pick(candidate)` directly after `.keys` taps that conversion candidate. The step fails if the keyboard does not offer it.
-- `.space()` directly after `.keys` taps Space. On Japanese iOS it taps Return after it when Space left the word composing, since that is what commits it there.
-- Without `.pick` or `.space`, the word stays open for the next step (Android only).
-- `.type(text)` taps the keys for `text`, case included, and adds no commit. For example, `.type('=€')` on English Gboard or `.type('€℃')` on Japanese Gboard. If a character is unavailable, the error names it. On Japanese Gboard, some full-width punctuation such as `！` and `「` has no key, so no step can type it.
-- `.enter()` taps the action key.
-- `.backspace(times = 1)` taps Delete.
-- `.page(name, args?)` calls a page action and switches back to the page side.
+- `.keys(letters)` taps one key per character using lowercase `a` to `z` (romaji on Japanese, such as `kyou`). The keyboard decides Shift state and capitalisation.
+- `.pick(candidate)` directly after `.keys` taps that conversion candidate on Japanese (`ja-JP`). The step fails if the keyboard does not offer it.
+- `.space()` directly after `.keys` taps Space. On Japanese iOS, Space converts without committing, so `.space()` then taps Return if the page still reports an open composition.
+- `.type(text)` taps the exact characters in `text`, case included. On Japanese, `.type` cannot take letters (pass romaji to `.keys`); on Japanese iOS a space commits an open composition with Return first (see [Platform differences](#platform-differences)).
+- `.enter()` taps the keyboard's action key on Android or Return on iOS, waits 1.5 seconds, and records the page.
+- `.backspace(times = 1)` taps Delete `times` times, waits 1.5 seconds, and records the page.
+- `.page(name, args?)` runs a page action and switches back to the page side.
 
-Every method returns the same chain, so a shared start cannot be reused for two cases: start each case with its own `jar(context)`. A chain the test never runs fails the test, and a chain runs once.
+Every method returns the same chain, so start each case with its own `jar(context)`. Each chain runs once; leaving a chain unrun or failing to await `.run()` fails the test.
 
-Runs drive the device one at a time, in the order they were started. Time spent waiting for earlier runs counts against the calling test's timeout.
+Runs drive the device one at a time in the order started. Time waiting behind earlier runs counts against the calling test's timeout.
 
-On the first `thumbjar run` for an emulator and Gboard version, thumbjar maps the text layouts. When `.type` needs an unmapped character, thumbjar searches Gboard’s rich-symbol tabs before typing. The search takes up to 90 seconds within the attempt and saves the keys found so far. If time runs out, the error names the missing character and the pages searched. Run thumbjar again to continue the search. If a key produces unexpected input, the step fails with “key map out of date.” Run thumbjar again to rebuild the map.
+## Platform differences
+
+| Step or behaviour                            | Android (Gboard in Chrome)                                                                                                                                        | iOS (iOS keyboard in Mobile Safari)                                                                                                                                                                                                               |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Keyboards                                    | Any regional BCP-47 tag Gboard offers (`layout` optional).                                                                                                        | `en-US` and `ja-JP`.                                                                                                                                                                                                                              |
+| `.keys(letters)` without `.pick` or `.space` | Supported; leaves the word open for the next step.                                                                                                                | Skips the test before opening Safari.                                                                                                                                                                                                             |
+| `.keys('')` on `ja-JP`                       | Supported.                                                                                                                                                        | Skips the test (Japanese words need letters).                                                                                                                                                                                                     |
+| `.pick(candidate)` on non-Japanese           | Skips the test.                                                                                                                                                   | Skips the test.                                                                                                                                                                                                                                   |
+| `.type(text)` characters                     | Any character on mapped text layouts, plus on-demand search of Gboard's rich-symbol tabs. Some full-width punctuation on `ja-JP` (such as `！`, `「`) has no key. | Any character on the simulator keyboard's mapped pages, checked before opening Safari. On `ja-JP`, space commits any open composition with Return first and types `' '` (`空白`) or `'\u3000'` (`全角空白`), switching back to letters if needed. |
+| Keyboard settings                            | Uses Gboard defaults on the Play Store image.                                                                                                                     | Enables autocorrect and predictive text on every session (fails if WebDriverAgent does not apply them).                                                                                                                                           |
+| Driver retries                               | Retries eligible faults and digit mistaps once (see [Retries](#retries)).                                                                                         | None; one attempt per `.run()`.                                                                                                                                                                                                                   |
+
+See [ios.md](ios.md) for iOS-specific notes on simulator tips, focus fallback and first-session WebDriverAgent builds.
+
+## Keyboard maps
+
+`.type(text)` follows a map of the keyboard's pages (letters, capitals, numbers and symbols) to type exact characters without guessing coordinates. Both platforms write the active map to `out/thumbjar-keys.json`.
+
+- **Android:** `thumbjar run` walks Gboard's text layouts during preparation on the first run for an emulator and Gboard version, and caches the map in the AVD directory (`ANDROID_AVD_HOME`). When `.type(text)` needs an unmapped symbol, the driver searches Gboard's rich-symbol tabs for up to 90 seconds within the attempt and saves what it finds. If time runs out, the error names the missing character and pages searched; run again to continue.
+- **iOS:** global setup walks the simulator's keyboard in Mobile Safari on a scratch page and caches the map in `~/.thumbjar` (one file per simulator runtime, keyboard and layout). Space is not stored because its label changes with keyboard state and is read live. If `.type(text)` asks for a character not in the map, the call fails before Safari opens with `The iOS keyboard has no key for "<char>" on any page thumbjar can see.`
+
+If a key types something unexpected or the keyboard shows an unmapped page, the step fails with `Key map out of date` (or `Gboard key map out of date, run thumbjar again.`) and deletes the cached map so the next run rebuilds it.
 
 ## Steps as data
 
-`.steps(list)` takes `Step` values, for tests generated from another format. Each one is what a chain method adds.
+`.steps(list)` takes `Step` objects for tests generated from data. Each variant matches a chain method.
 
-- `{type: 'compose', letters, commit}` is `.keys(letters)`, with `commit` `{candidate: '今日'}` for `.pick`, `'space'` for `.space()` or `'none'` for neither.
-- `{type: 'type', text}` is `.type(text)`.
-- `{type: 'enter'}` is `.enter()`.
-- `{type: 'backspace', times?}` is `.backspace(times)`.
-- `{type: 'page', name, args?}` is `.page(name, args)`.
+- `{type: 'compose', letters, commit}` matches `.keys(letters)`, with `commit` set to `{candidate: '今日'}`, `'space'` or `'none'`.
+- `{type: 'type', text}` matches `.type(text)`.
+- `{type: 'enter'}` matches `.enter()`.
+- `{type: 'backspace', times?}` matches `.backspace(times)`.
+- `{type: 'page', name, args?}` matches `.page(name, args)`.
 
 ```ts
 import {jar, type Step} from 'thumbjar'
@@ -68,17 +93,19 @@ test('from data', async (context) => {
 
 ## Unsupported steps
 
-Before touching the device, `.run()` checks that it can drive every step. If it cannot, it skips the test with a note naming each step and why, before any step runs. A step that fails while running ends the attempt, see [failed steps](#failed-steps).
+Before touching the device, `.run()` checks every step's shape and whether the platform's keyboard can drive it. On Android and iOS, malformed steps, non-lowercase `.keys`, `.pick` on non-Japanese, `.type` with control characters, and `.type` with letters on Japanese fail this check; iOS also rejects uncommitted `.keys` (`commit: 'none'`) and empty `ja-JP` `.keys`. When any step fails the check, `.run()` skips the whole test with a note naming each step and why.
+
+A step that fails while running ends the attempt; see [Failed steps](#failed-steps).
 
 ## Page steps
 
-A page step awaits the handler registered under `name` in `connectJar({actions})`. `args` must be JSON. A step without `args` passes `null`. The driver evaluates the action in Chrome over the DevTools protocol on Android, and in Safari over WebDriver on iOS, and waits up to 10 seconds for its promise. Resolve it once the editor has rendered: the driver reads the page, and the keyboard (Gboard on Android, the iOS keyboard on iOS) sees the DOM, as soon as it resolves.
+A page step awaits the handler registered under `name` in `connectJar({actions})`. `args` must be JSON; omitting `args` passes `null`. The driver evaluates the action in Chrome (Android) or Safari (iOS) and waits up to 10 seconds for its promise. Resolve the handler once your editor has rendered: the driver reads the page and the keyboard sees the DOM as soon as it settles.
 
-An unknown action fails with `Unknown page action: <name>`, and a handler that throws fails with its error. Either is a page exception. It is never retried, and the setup file fails the test file. An action may put any text in the field, so cases with page steps skip the mistap check for digits that no step typed, see [retries](#retries).
+An unknown action fails with `Unknown page action: <name>`, and a throwing handler fails with its error. Both are page exceptions: they are never retried, and the setup file fails the test file. On Android, cases containing a page step skip the unexpected-digit mistap check because an action can insert any text.
 
 ## Starting from existing content
 
-Type the starting text with the keyboard, create it in the page when it loads, or load it with a page step (see [page.md](page.md#starting-text)). A page with a `load` action:
+Type starting text on the keyboard, render it when the page loads, or load it with a page action (see [page.md](page.md#starting-text)).
 
 ```ts
 connectJar({
@@ -88,8 +115,8 @@ connectJar({
     load: async (text) => {
       field.textContent = String(text)
       // Put the caret after the text, where the keyboard types next.
-      getSelection().selectAllChildren(field)
-      getSelection().collapseToEnd()
+      getSelection()?.selectAllChildren(field)
+      getSelection()?.collapseToEnd()
       await rendered()
     },
   },
@@ -104,53 +131,47 @@ const run = await jar(context)
   .run()
 ```
 
-The driver taps the field before the first step, so the action runs after the field has focus, and the selection it sets is the one Gboard types at.
-
-Loaded text starts cold for Gboard: it has no word in progress, no suggestions and nothing learned, unlike text it typed. The check for unexpected digits allows any digit the field held before the first step.
+The driver focuses the field before the first step, so the action runs on a focused field and the selection it sets is where the keyboard types next. Loaded text starts cold for the keyboard: it has no word in progress or learned context. On iOS, the keyboard also starts with Shift on after loaded text, so `.keys('the')` types `The` (use `.type('the')` when exact case matters). On Android, the unexpected-digit check allows any digit already in the field before the first step.
 
 ## Run
 
 `.run()` returns a `Run`.
 
-- `text` is the page's text after the last step.
-- `selection` is the selection after the last step, or `null` outside the field.
-- `state` is the `getState` value after the last step, when the page passes `getState`.
-- `events` holds every event from the first step on.
-- `steps` holds one record per step.
+- `text`: the page's text after the last step (`string | null`).
+- `selection`: `{anchor, focus}` in grapheme clusters after the last step, or `null` when outside the field.
+- `state`: the `getState` value after the last step, when provided.
+- `events`: every recorded event from the first step on.
+- `steps`: one `StepRecord` per step.
 
 ## Step records
 
-Each record in `run.steps` has these fields.
+Each entry in `run.steps` has:
 
-- `type` is the step's type.
-- `status` is `'done'`, `'failed'` or `'skipped'`.
-- `reason` says why a step is not `'done'`.
-- `textAfter`, `selectionAfter` and `focusedAfter` describe the field after the step.
-- `stateAfter` is the `getState` value after the step.
-- `events` holds the events the page recorded during the step.
-- `keys` lists the keys the driver tapped, in order.
+- `type`: the step's type.
+- `status`: `'done'`, `'failed'` or `'skipped'`.
+- `reason`: why a step is not `'done'`.
+- `textAfter`, `selectionAfter`, `focusedAfter`: the field state after the step.
+- `stateAfter`: the `getState` value after the step, when provided.
+- `events`: events recorded during the step.
+- `keys`: keys tapped by the driver, in order.
 
 ## Boundaries
 
-The driver reads the page at boundaries. Each boundary reads the text, state, selection, focus and event count. The first boundary comes after the field is focused. Each later boundary comes after a step.
+The driver reads the page at boundaries (text, state, selection, focus and event count in one read). The first boundary is after focusing the field; each subsequent boundary is after a step. A step's `events` are those between the boundary before it and the boundary after it, so events from loading or focusing the page are in no step.
 
-A step's `events` are the events between the boundary before it and the boundary after it. Events from loading the page or focusing the field are in no step.
-
-Driver selections in `Run` and its step records count grapheme clusters. Event selections from `connectJar` count UTF-16 offsets.
+`Run` and step-record selections count grapheme clusters. Event selections from `connectJar` count UTF-16 offsets. Both Chrome and Safari can leave a trailing non-breaking space (`\u00a0`) in a plain `contenteditable`; normalise it in assertions when testing a plain element.
 
 ## Failed steps
 
-A step that throws ends the attempt. Later steps are `'skipped'`. The driver reads the page once more for the failed step's text, selection and focus. Values it cannot read stay `null`.
+A step that throws ends the attempt and marks later steps `'skipped'`. The driver reads the page once more for the failed step's `textAfter`, `selectionAfter` and `focusedAfter` (`null` if unreadable).
 
-When a step of the final attempt threw, `.run()` rejects with an error that lists each step's position, type, status, reason and `textAfter`. Its `cause` is the value the step threw.
+When a step throws on the final attempt, `.run()` rejects with an error listing every step's position, type, status, reason and `textAfter`, with the thrown error as its `cause`.
 
 ## Retries
 
-Assertions never retry. The driver retries in these cases.
+Assertions never retry on either platform.
 
-- A device fault before any keyboard input is retried once. The driver first stops Chrome and checks it restarted with a new process.
-- While tapping `.keys`, an unexpected digit from a long press is retried once. A second mistap ends the run as inconclusive.
+- **Android:** each attempt has a 180-second deadline. A device fault before any keyboard input is retried once after stopping Chrome and confirming it restarted with a new process. An unexpected digit during `.keys` (from a long press on a number hint) is also retried once; a second mistap ends the run as `inconclusive`. Faults after input are not retried because input may still arrive. An `adb` lost-device error ends the run as `device offline`. Missing letters and missing candidates are never retried. Retry artifacts carry a `-retry` suffix (see [running.md](running.md#artifacts)).
+- **iOS:** no driver or transport retries. A call makes one attempt; a fault before a typing tap ends as `driver fault`, and one after a typing tap ends as `inconclusive`.
 
-Any other fault after input is not retried, since that input may still arrive. Each attempt has a 180-second deadline. An adb error that means the device is gone ends the run as device offline. A missing letter is not a retry signal, and the driver never retries to get a preferred candidate.
-
-Artifacts of a retry carry a `-retry` suffix. See [running.md](running.md#artifacts).
+For whole-run infrastructure retries on a freshly booted device, see [running.md](running.md#the-retry).

@@ -1,30 +1,41 @@
 # thumbjar in CI
 
-## The workflow
+Full docs at the installed version's tag: `docs/ci.md` (complete workflows, KVM rule, pinned emulator, setup/job timeouts and time budgets).
 
-In GitHub Actions, thumbjar runs as plain steps on `ubuntu-latest`. There is no thumbjar action. The steps:
+## Workflow steps
+
+In GitHub Actions, run thumbjar as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS) after checkout, Node 24, dependency install and building the test page:
 
 ```yaml
+# Android (runs-on: ubuntu-latest)
 - run: npx thumbjar setup android --with-kvm
-- run: npx thumbjar run tests/ja-JP.test.ts
+  timeout-minutes: 128
+- run: npx thumbjar run tests/android/ja-JP.test.ts
+  timeout-minutes: 200
 - if: always()
   uses: actions/upload-artifact@v7
-  with: {name: thumbjar, path: out/}
+  with: {name: thumbjar-android, path: out/}
+
+# iOS (runs-on: macos-15)
+- run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+- run: npx thumbjar setup ios
+  timeout-minutes: 117
+- run: npx thumbjar run tests/ios/ja-JP.test.ts
+  timeout-minutes: 200
+- if: always()
+  uses: actions/upload-artifact@v7
+  with: {name: thumbjar-ios, path: out/}
 ```
 
-Before them: checkout, Node 24, the install that brings in `thumbjar`, and the build that writes the device project's page. One run step runs one file; run several files as a matrix with one artifact name each. When the package is in a subdirectory, give the setup and run steps its `working-directory` and upload `<directory>/out/`. `out/` is under the Vitest root, so a config that sets `root` moves it; upload that directory instead.
+One `thumbjar run` step runs one file; use a matrix with distinct artifact names for multiple files. If the package lives in a subdirectory, pass `working-directory` and upload `<directory>/out/` (or the `out/` under the Vitest `root`). `thumbjar run` enforces its own 195-minute ceiling so it exits cleanly before the 200-minute step timeout.
 
-If you set `timeout-minutes`, give the run step 200 for any test file, the retry included; `thumbjar run` stops itself after 195 minutes, so it says why it ended before the step's timeout. Both runs share that time, so a retry late in a long run can be cut short, and `RUN TIMED OUT` then says why the first run failed. For the full workflow, the KVM rule, the pinned emulator and the setup and job timeouts, follow `docs/ci.md` in the thumbjar repo at the installed version's tag.
+## Dispatching CI when this host cannot run the device
 
-When a job fails, download the artifact and read it as in [results.md](results.md).
+Containers and sandboxes typically lack `/dev/kvm` or the Android SDK (for Android), and non-macOS hosts cannot run the iOS Simulator (for iOS). Do not emulate without KVM and do not report untested changes as passing.
 
-## When this host can't run the emulator
-
-Agent sandboxes and containers usually have no `/dev/kvm` and no way to get one, and some hosts have no Android SDK route at all. Then the only place the test can run is the project's CI. Don't try to emulate without KVM, and don't report the test as passed or as "should pass".
-
-1. **Ask the user first.** Dispatching CI means pushing a branch to their remote and spending runner time. Say which branch you'd push and which workflow you'd dispatch. Don't push without a yes.
-2. **Find the workflow.** Look in `.github/workflows/` for one that runs `thumbjar run` and has `workflow_dispatch:` in its `on:`. If none has `workflow_dispatch`, ask the user whether to add it or whether a pushed branch (or a pull request) triggers it; don't edit workflows without asking.
-3. **Check `gh`.** `gh auth status` must succeed for the repo. If it doesn't, stop.
+1. **Ask the user first.** Pushing a branch and dispatching CI spends runner time; state the branch and workflow and wait for approval.
+2. **Find the workflow.** Look in `.github/workflows/` for a workflow running `thumbjar run` for the target platform with `workflow_dispatch:` in `on:`. If none has `workflow_dispatch`, ask the user before editing any workflow.
+3. **Check `gh`.** `gh auth status` must succeed for the repo; otherwise stop and report blocked.
 4. **Push and dispatch:**
 
    ```sh
@@ -36,32 +47,26 @@ Agent sandboxes and containers usually have no `/dev/kvm` and no way to get one,
      --json databaseId,headSha,event,createdAt,status
    ```
 
-   Take the run this lists: a `workflow_dispatch` run of the commit you pushed, created after you dispatched. An older dispatch or a push-triggered run of the same commit is not yours. A run may take a few seconds to appear; list again if it's empty.
+   Match the `workflow_dispatch` run for your pushed commit created at or after `$since` (retry listing after a few seconds if empty).
 
-5. **Follow it:**
+5. **Follow the run:**
 
    ```sh
    gh run watch <run-id> --exit-status
    gh run view <run-id> --log-failed
    ```
 
-   Runs take tens of minutes. Watch in the background, or poll `gh run view <run-id> --json status,conclusion`.
+   Runs take tens of minutes; watch in the background or poll `gh run view <run-id> --json status,conclusion`.
 
-6. **Download `out/`:**
+6. **Download and read `out/`:**
 
    ```sh
    gh run download <run-id> --dir /tmp/thumbjar-<run-id>
+   find /tmp/thumbjar-<run-id> -name verdict.json -not -path "*/attempt-1/*"
    ```
 
-   Find `verdict.json` under that directory (`find /tmp/thumbjar-<run-id> -name verdict.json -not -path "*/attempt-1/*"`); with several artifacts, each is in a directory named after it. The top-level one is the result; `attempt-1/verdict.json` is the first attempt before a retry, for diagnosis only. Read it, as in [results.md](results.md). The artifact is uploaded with `if: always()`, so a failed run still has one if the workflow has that step.
+   Read the top-level `verdict.json` per artifact (never `attempt-1/verdict.json`, which is diagnostic only) as in [results.md](results.md).
 
 ## Blocked, not passed
 
-Report the test as **blocked**, with the reason, when:
-
-- the user says no to pushing;
-- there is no workflow that runs `thumbjar run`, or none you can trigger for that commit;
-- `gh` is missing or not authenticated, or the dispatch fails;
-- the run finished without an artifact, or the artifact has no `verdict.json`, or `verdict.json` has no entry for the test.
-
-A green workflow run is not a pass either. The pass is the test's entry in the downloaded `verdict.json` with `"outcome": "passed"`.
+Report the test as **blocked**, with the reason, if the user declines pushing, no runnable workflow exists for that platform, `gh` is missing or unauthenticated, dispatch fails, or the downloaded artifact lacks `verdict.json` or an entry for the test. A green workflow run alone is never a pass.
