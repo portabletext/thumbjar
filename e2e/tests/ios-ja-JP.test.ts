@@ -66,3 +66,24 @@ test('Scenario: Typing digits', async (context) => {
 
   expect(run.text).toEqual('x12')
 })
+
+// Picking a candidate commits it, so the second word starts a composition of its own after the first.
+test('Scenario: Converting kyou to 今日 twice', async (context) => {
+  const run = await jar(context)
+    .thumb.keys('kyou')
+    .pick('今日')
+    .keys('kyou')
+    .pick('今日')
+    .run()
+
+  expect({
+    text: run.text,
+    composition: compositionPerStep(run),
+  }).toEqual({
+    text: '今日今日',
+    composition: [
+      ['compositionstart', 'compositionend'],
+      ['compositionstart', 'compositionend'],
+    ],
+  })
+})

@@ -1,6 +1,6 @@
 import {existsSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {jar} from 'thumbjar'
+import {jar, type Run} from 'thumbjar'
 import {expect, inject, test} from 'vitest'
 
 // "the" is a word the iOS keyboard's autocorrect leaves alone. The keyboard starts with Shift on even after
@@ -53,4 +53,30 @@ test('Scenario: Typing text with a digit and a symbol', async (context) => {
   const run = await jar(context).page('load', 'x').thumb.type('the 1?').run()
 
   expect(run.text?.replaceAll(' ', ' ')).toEqual('xthe 1?')
+})
+
+/** Every line break the run recorded, which Return on the field adds. */
+function lineBreaks(run: Run): unknown[] {
+  return run.events
+    .filter((event) => event.type === 'input')
+    .map((event) => event.inputType)
+    .filter(
+      (inputType) =>
+        inputType === 'insertParagraph' || inputType === 'insertLineBreak',
+    )
+}
+
+// Delete removes the last letter typed, and Return then adds one line break after what is left.
+test('Scenario: Deleting a letter, then pressing Return', async (context) => {
+  const run = await jar(context)
+    .page('load', 'x')
+    .thumb.type('ab')
+    .backspace()
+    .enter()
+    .run()
+
+  expect({
+    text: run.text?.replaceAll('\u00a0', ' '),
+    lineBreaks: lineBreaks(run).length,
+  }).toEqual({text: 'xa', lineBreaks: 1})
 })
