@@ -13,7 +13,7 @@ import {
   thrownFault,
 } from '../driver.ts'
 import {unsupportedNote} from '../gboard/support.ts'
-import {KeyUnavailableError, walkKeyboard, type KeyMap} from '../key-map.ts'
+import {walkKeyboard, type KeyMap} from '../key-map.ts'
 import {connectJar} from '../page.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
 import {runSteps} from '../vitest/run-steps.ts'
@@ -2894,15 +2894,12 @@ test('a type step on Romaji types U+3000 with the space key reading 全角空白
   expect(device.keys!.state.taps).toEqual(['全角空白'])
 })
 
-test('a type step on Romaji fails for U+0020 with the space key reading 全角空白, and taps nothing', async (context) => {
-  const error = await typeOnRomaji(context, ' ', 'romaji-uppercase', {
+test('a type step on Romaji types U+0020 from the capitals, whose space key reads 全角空白, on the letters', async (context) => {
+  const run = await typeOnRomaji(context, ' ', 'romaji-uppercase', {
     'romaji-uppercase': dumped['romaji-uppercase-fullwidth'],
-  }).catch((error: unknown) => error)
-  expect((error as Error).cause).toBeInstanceOf(KeyUnavailableError)
-  expect(((error as Error).cause as Error).message).toEqual(
-    'The iOS keyboard cannot type " " now: its space key reads "全角空白".',
-  )
-  expect(device.keys!.state.taps).toEqual([])
+  })
+  expect(run.text).toEqual(' ')
+  expect(device.keys!.state.taps).toEqual(['shift', '空白'])
 })
 
 test('a type step commits an open composition with Return before it taps the space key, and never taps 次候補', async (context) => {
