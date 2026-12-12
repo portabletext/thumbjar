@@ -42,6 +42,8 @@ On the finger side:
 
 Every method returns the same chain, so start each case with its own `jar(context)`. Each chain runs once; leaving a chain unrun or failing to await `.run()` fails the test.
 
+A helper that takes or returns part of a chain names its type: `jar(context)` returns a `Jar`, `.thumb` a `Thumb`, and `.keys(letters)` a `Keys`, all exported from `thumbjar`.
+
 Runs drive the device one at a time in the order started. Time waiting behind earlier runs counts against the calling test's timeout.
 
 ## Platform differences

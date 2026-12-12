@@ -10,9 +10,9 @@ import type {Json, Run, Step} from '../steps.ts'
 import {runSteps} from './run-steps.ts'
 
 /**
- * The page side of a `jar(context)` chain. Not exported: `jar` returns it.
+ * The page side of a `jar(context)` chain: what `jar(context)` returns, to name it in a test helper.
  *
- * @internal
+ * @public
  */
 export type Jar = {
   /** Call the action the page registered under `name`, with `args`. */
@@ -26,9 +26,10 @@ export type Jar = {
 }
 
 /**
- * The finger side of a `jar(context)` chain: taps on the keyboard. Not exported: `jar` returns it.
+ * The finger side of a `jar(context)` chain, which taps on the keyboard: what `.thumb` returns, to name it
+ * in a test helper.
  *
- * @internal
+ * @public
  */
 export type Thumb = {
   /**
@@ -49,11 +50,12 @@ export type Thumb = {
 }
 
 /**
- * The finger side right after `.keys`, where the word can be committed. Not exported: `jar` returns it.
+ * The finger side right after `.keys`, where the word can be committed: what `.keys` returns, to name it in
+ * a test helper.
  *
- * @internal
+ * @public
  */
-type Keys = Thumb & {
+export type Keys = Thumb & {
   /** Tap the conversion candidate `candidate`. The step fails when the keyboard does not offer it. */
   pick(candidate: string): Thumb
   /** Tap Space. On Japanese iOS it then taps Return if the word is still being composed, to commit it. */
