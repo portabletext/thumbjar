@@ -62,6 +62,7 @@ export default defineConfig({
   test: {
     projects: [
       jarProject({
+        device: 'android',
         keyboard: 'ja-JP',
         page: 'dist/editor.html',
         include: ['tests/android/ja-JP.test.ts'],
@@ -77,7 +78,7 @@ export default defineConfig({
 })
 ```
 
-- **Android** (default `device: 'android'`): any regional BCP-47 tag Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …), with an optional `layout` name from Gboard settings (Japanese uses romaji QWERTY only).
+- **Android** (`device: 'android'`): any regional BCP-47 tag Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …), with an optional `layout` name from Gboard settings (Japanese uses romaji QWERTY only).
 - **iOS** (`device: 'ios'`): `en-US` or `ja-JP`. Project names default to `ios-<keyboard>`.
 
 See [docs/vitest.md](docs/vitest.md) for all options.

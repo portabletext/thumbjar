@@ -10,6 +10,7 @@ export default defineConfig({
   test: {
     projects: [
       jarProject({
+        device: 'android',
         keyboard: 'ja-JP',
         page: 'dist/editor.html',
         include: ['tests/android/ja-JP.test.ts'],
@@ -29,7 +30,7 @@ Each test file belongs to one device project so `thumbjar run` knows which platf
 
 ## Options
 
-| Option     | Android (`device: 'android'`, default)                                           | iOS (`device: 'ios'`)         |
+| Option     | Android (`device: 'android'`)                                                    | iOS (`device: 'ios'`)         |
 | ---------- | -------------------------------------------------------------------------------- | ----------------------------- |
 | `keyboard` | Any regional BCP-47 tag Gboard offers (`ja-JP`, `en-US`, `ru-RU`, …).            | `en-US` or `ja-JP`.           |
 | `layout`   | Optional layout name shown in Gboard settings. Japanese uses romaji QWERTY only. | Not accepted.                 |
@@ -50,6 +51,7 @@ export default defineConfig({
     projects: [
       mergeConfig(
         jarProject({
+          device: 'android',
           keyboard: 'en-US',
           page: 'dist/editor.html',
           include: ['tests/*.test.ts'],

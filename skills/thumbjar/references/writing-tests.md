@@ -14,6 +14,7 @@ export default defineConfig({
   test: {
     projects: [
       jarProject({
+        device: 'android',
         keyboard: 'ja-JP',
         page: 'dist/editor.html',
         include: ['tests/android/ja-JP.test.ts'],
@@ -29,7 +30,7 @@ export default defineConfig({
 })
 ```
 
-- `device`: `'android'` (default) or `'ios'`. `thumbjar run` drives both.
+- `device`: `'android'` or `'ios'`. `thumbjar run` drives both.
 - `keyboard`: regional BCP-47 tag. Android accepts any language Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …) plus an optional Gboard `layout` (Japanese uses romaji QWERTY only). iOS accepts `en-US` or `ja-JP` and takes no `layout`.
 - `page`: built page file relative to the Vitest config's root. Build it before running.
 - `include`: globs for this project's test files.
