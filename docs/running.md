@@ -1,101 +1,74 @@
 # Running tests
 
-The `thumbjar` command prepares a device and runs device tests on it: the Android emulator, or the iOS Simulator for a project with `device: 'ios'`. `thumbjar run` picks or boots the device the project's platform calls for, see [the device](#the-device). In CI, run `thumbjar setup android --with-kvm` and `thumbjar run` as plain steps, see [ci.md](ci.md#the-steps); there is no iOS workflow.
+The `thumbjar` CLI sets up hosts, serves test pages, prepares an Android emulator or iOS Simulator, runs one test file and collects diagnostics in `out/`.
 
-`thumbjar setup <android|ios>` (see [host.md](host.md#thumbjar-setup-android) and [ios.md](ios.md#thumbjar-setup-ios)), `thumbjar run` and `thumbjar serve` are the commands for you. `thumbjar run` calls the others internally, and they may change in any release.
+- `thumbjar setup <android|ios>` prepares your host once per platform (see [host.md](host.md)).
+- `thumbjar run <file>` runs one device test file on Android or iOS.
+- `thumbjar serve <dir>` serves a built page directory over HTTP when running Vitest directly.
+
+In CI on GitHub Actions, run `thumbjar setup` and `thumbjar run` as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS); see [ci.md](ci.md).
 
 ## thumbjar run
 
 ```sh
 npx thumbjar run tests/ja-JP.test.ts
-npx thumbjar run tests/ja-JP.test.ts --config vitest.android.config.ts --port 9000
+npx thumbjar run tests/ios/ja-JP.test.ts --config vitest.config.ts --port 9000
 ```
 
-Finds the device project that includes the file, serves its page, prepares the device for its keyboard, runs the file and collects diagnostics. It is the usual way to run device tests.
+- `<file>`: one test file, relative to the working directory.
+- `--config`: the Vitest config file (default `vitest.config.ts`).
+- `--port`: the HTTP port for the page server (default `8765`). `run` sets `THUMBJAR_PAGE_PORT` to this port for Vitest. On Android, it also forwards the port with `adb reverse` so Chrome on the device reaches `localhost`; on iOS, the simulator reaches the host's `localhost` directly.
 
-![thumbjar run in seven stages: pick the device project from the Vitest config, empty out/, boot the thumbjar emulator unless it is already running or ANDROID_SERIAL picks a device, serve the page, prepare Chrome, Gboard and the keyboard, run the file with Vitest, then collect diagnostics and close the emulator it booted.](../assets/run.svg)
+![thumbjar run stages: pick the device project from the Vitest config, empty out/, pick or boot the device, serve the page, prepare the browser and keyboard, run the file with Vitest, collect diagnostics and close any device it booted.](../assets/run.svg)
 
-- `<file>` is the test file to run, relative to the working directory.
-- `--config` is the Vitest config file. It defaults to `vitest.config.ts`.
-- `--port` is the port to serve the page on. It defaults to `8765`. `run` uses it in the page URL, on Android forwards that port on the device to your machine with `adb reverse`, so Chrome on the device reaches the page at `localhost`, and sets `THUMBJAR_PAGE_PORT` for the tests. When you run Vitest yourself with `thumbjar serve --port N`, set `THUMBJAR_PAGE_PORT=N` so the tests reach the right URL.
+`run` resolves the Vitest config the same way `vitest run` does (`VITEST=true`, `TEST=true`, `NODE_ENV=test` unless set) and finds every `jarProject` whose files include `<file>`. Exactly one project must match. In that project it collects the file's tests without running global setup, hooks or tests, then closes Vitest. Collection imports the file and runs setup files and top-level code before the device or page is ready, so keep work that needs either in hooks such as `beforeAll`.
 
-`run` first loads the config the way `vitest run` does (`VITEST` and `TEST` set to `true`, and `NODE_ENV` to `test` unless set). It takes the projects made with `jarProject` whose test files, after their `include` and `exclude`, contain the file. Exactly one must match. In that project it collects the file's tests, importing the file as `vitest run` does but without running global setup, hooks or tests, and closes Vitest again. Collecting runs the project's setup files, the file's top-level code and the modules it imports before `run` prepares the device or serves the page, so put work that needs the device or the page in hooks such as `beforeAll`. The test stage gets 661 seconds for each test it collected on Android, and 1500 on iOS, each platform's own test timeout. It fails before it boots or prepares the device when no project matches, when more than one does, when the project's page does not exist, when Vitest cannot import the file or collects no test from it, or when all of this takes more than 60 seconds.
+The test stage gets 661 seconds per collected test on Android and 1500 seconds per test on iOS (each platform's test timeout), plus startup overhead (see [ci.md](ci.md#time-budgets)). `run` fails before touching any device if no project or more than one matches, if the project's `page` file does not exist, if Vitest cannot import the file or collects no tests, or if config resolution and collection exceed 60 seconds.
 
-The whole `run`, the retry included, stops after 195 minutes. It then stops the stage it is in, logs `RUN TIMED OUT`, closes the device it booted and exits with `1`.
+The entire `thumbjar run` invocation, including any retry, has a 195-minute ceiling. When it expires, `run` stops the active stage, logs `RUN TIMED OUT`, closes any device it booted and exits with `1`.
 
-The project's `page` is resolved against the Vitest root, the config's `root` or the working directory, even for a project with a `root` of its own. `run` serves the page's directory and opens the page by its file name. Everything `run` and the tests write goes to `out/` under the same root, which `run` empties before it writes anything, so `out/` holds that run's files only. An `out/` that is a symlink it leaves as it is, naming that in a phase line, rather than delete through the link.
+`page` and `out/` both resolve against the top-level Vitest `root` (or the working directory), even when a project sets a `root` of its own. `run` empties `out/` at the start of the first attempt so it contains only that run's files. If `out/` is a symlink, `run` leaves it untouched and notes that in `phases.log`.
 
-`run` uses the Vitest installed in the working directory's package and runs exactly the file you give, in that project, as `vitest run --config <config> --project <project>` would.
-
-If preparation fails, `run` exits with `1`. Otherwise it exits with the test stage's status, or `1` when it booted the device and could not close it. After a retry, see [the retry](#the-retry), it exits with the retry's status.
+`run` uses the Vitest installed in the working directory's package and executes only `<file>` in the matched project. It exits with `1` if preparation fails or if it could not close a device it booted; otherwise it exits with the test stage's exit code (or the retry's exit code after a retry).
 
 ### What you see
 
-In a terminal, `run` prints a line for each stage you wait on, the device it chose, the preparation and the test file, and then Vitest's own report. Preparation's output goes to `prepare.log` in `out/` instead of the terminal, and the `PHASE` lines go to `phases.log`. Only the `PHASE` lines that say a stage went as it should are kept back: every other one is printed, so no failure is lost. A failed preparation prints its reason and then everything it had written to `prepare.log`, and a run that fails ends by naming the `out/` directory holding the rest. Off a terminal, in CI and through a pipe, `run` prints every line, preparation's output included.
+In an interactive terminal, `run` prints one line per stage and then Vitest's reporter output. Preparation's raw output goes to `out/prepare.log` and every `PHASE` line goes to `out/phases.log`. Routine success `PHASE` lines are hidden on a terminal while failures are always shown. If preparation fails, `run` prints the reason followed by `prepare.log`, and any failed run ends by printing the `out/` path. Off a terminal (CI or piped output), `run` prints every line directly.
 
 ### The device
 
-#### Android
-
-`run` picks the device in this order:
-
-1. `ANDROID_SERIAL`, when set. `adb devices` must list it as `device`, or `run` fails before any device work.
-2. A running emulator of the `thumbjar` AVD. With more than one, the first `adb devices` lists, and `run` says so.
-3. Otherwise `run` boots the `thumbjar` AVD with `-no-snapshot -noaudio -no-boot-anim` and `-port` set to the first console port from 5554 that `adb devices` does not list. It adds `-gpu swiftshader_indirect` on Apple Silicon, and `-no-window -gpu swiftshader_indirect` on Linux when `DISPLAY` is not set, as on GitHub's hosted runners; otherwise the emulator opens a window. It waits up to 360 seconds for the emulator to come online, finish booting, wake the screen and turn off animations. It gives the emulator the directory `thumbjar setup android` created the AVD in as `ANDROID_AVD_HOME`: `ANDROID_AVD_HOME` itself, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. It appends its output to `emulator.log` in `out/`, and fails naming what is missing when `emulator` is in neither the Android SDK nor `PATH`, that directory does not exist, which would lead the emulator to look elsewhere, or the AVD is not in it. The 360 seconds cover all of it; a run that runs out of them says whether Android never finished booting or which command after boot had not returned.
-
-`run` uses the `adb` and `emulator` of the Android SDK at `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, and those on `PATH` only when the SDK has none. Every stage of the run, the preparation and the tests included, uses the same `adb`. Without `adb` in either place, `run` fails before any device work.
-
-`run` ignores every other device, and never closes a device it did not boot. It closes an emulator it booted when the run ends, whether the tests pass or fail, preparation fails, or you press Ctrl-C or send SIGTERM. If the emulator is still running after it tried to close it, `run` says so and exits with `1`.
-
-`BOOTED` in `timing.txt` and the 360-second wait for the Japanese dictionary count from when the emulator `run` booted came online, or from the start of the run on a device that was already running.
-
-#### iOS
-
-`run` picks the simulator `THUMBJAR_IOS_UDID` names, booted or not, else one named `thumbjar`, from `xcrun simctl list devices -j`. With several of that name it takes the newest runtime's and says so. Without either it fails before any device work, naming `thumbjar setup ios`.
-
-A booted simulator whose preferences already hold the project's keyboards is used as it is. Any other is shut down, given the keyboards and booted: the preferences daemon writes its own copy over the plists at shutdown, so a write made while the simulator runs would be undone. It waits up to 900 seconds for `simctl boot` and `simctl bootstatus -b`.
-
-`run` then turns the hardware keyboard off for that simulator, opens the Simulator.app of the Xcode `xcode-select -p` names on it, and leaves an Appium listening on port 4723: the one already answering there, else the one `thumbjar setup ios` installed under `~/.thumbjar/appium`, started with its log in `out/appium.log`. It installs nothing: with neither a server nor an install it says so and fails.
-
-It shuts down only a simulator it booted itself, and stops only an Appium it started. A simulator it found booted with the project's keyboards and an Appium that was already answering are left running.
-
-### The retry
-
-When `run` booted the device itself and closed it, and the run failed as infrastructure, `run` runs once more on a freshly booted device. It decides from `timing.txt`, logs a line saying why, appends `RETRY` to `timing.txt` and boots again.
-
-On Android:
-
-- The emulator never finished booting (`BOOT_RETRY`).
-- adb lost the device after boot (`DEVICE_LOST_RETRY`).
-- Gboard keyboard setup failed, or its Japanese dictionary never loaded, on a device that was still reachable (`GBOARD_SETUP_RETRY`, `DICTIONARY_RETRY`).
-
-On iOS:
-
-- The simulator never booted (`BOOT_RETRY`).
-- simctl no longer listed it as booted (`DEVICE_LOST_RETRY`).
-- No Safari session opened for any test on a simulator that was still reachable (`NO_SESSION_RETRY`), which is a WebDriverAgent or Safari attach that failed before any step ran.
-
-`out/` is not emptied for the retry: `timing.txt`, `phases.log` and `emulator.log` stay and hold both runs, the retry's after the first's, and every other file and directory the first run wrote moves to `out/attempt-1/` first, so the retry's `http.log`, `prepare.log`, `appium.log`, `boot-logcat.txt`, `logcat.txt`, final captures, verdict and driver files overwrite none of the first run's. A file that cannot be moved stays in `out/`, and `phases.log` names it.
-
-`run` never retries a test failure on a reachable device, a run on a device it did not boot, from `ANDROID_SERIAL`, a running emulator or a simulator it found booted and ready, a run it could not close the device of, or a run you stopped, and never retries a retry. This is the same in CI and on your machine.
+| Stage              | Android                                                                                                                                                                                                                                                                                                                                | iOS                                                                                                                                                                                                          |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Selection order    | 1) `ANDROID_SERIAL` (must appear as `device` in `adb devices`); 2) first running `thumbjar` AVD emulator; 3) boot the `thumbjar` AVD.                                                                                                                                                                                                  | `THUMBJAR_IOS_UDID` (booted or shut down), else a simulator named `thumbjar` (newest runtime if several exist).                                                                                              |
+| Reuse condition    | Any online `ANDROID_SERIAL` device or running `thumbjar` AVD is reused.                                                                                                                                                                                                                                                                | Reused only if already `Booted`, its `AppleKeyboards` are settled for the project's keyboard, and `keyboard-audio` is `false`. Otherwise shut down, seeded and booted.                                       |
+| Boot command & cap | Boots `thumbjar` AVD (`-no-snapshot -noaudio -no-boot-anim` on the first free console port from `5554`; `-gpu swiftshader_indirect` on Apple Silicon; `-no-window -gpu swiftshader_indirect` on Linux without `DISPLAY`). Up to 360 s to finish booting, wake the screen and disable animations. Output appends to `out/emulator.log`. | Seeds `.GlobalPreferences.plist`, `com.apple.Preferences.plist` and `com.apple.preferences.sounds.plist` while shut down, then runs `xcrun simctl boot` and `xcrun simctl bootstatus -b` (up to 900 s each). |
+| Tool lookup        | Uses `adb` and `emulator` from `ANDROID_HOME` / `ANDROID_SDK_ROOT` (`~/Library/Android/sdk` on macOS, `~/Android/Sdk` on Linux), falling back to `PATH`. AVD directory is `ANDROID_AVD_HOME`, else `ANDROID_USER_HOME/avd`, else `~/.android/avd`.                                                                                     | Uses `/usr/bin/xcrun`, `xcode-select -p` for `Simulator.app`, and Appium on `http://127.0.0.1:4723` (reusing a running server or starting `~/.thumbjar/appium/node_modules/.bin/appium`).                    |
+| Cleanup            | Closes only an emulator it booted (including on Ctrl-C / `SIGTERM`). Exits `1` if the emulator cannot be closed.                                                                                                                                                                                                                       | Shuts down only a simulator it booted and stops only an Appium it started. Leaves reused simulators and pre-started Appium servers running.                                                                  |
 
 ### Preparation
 
-#### Android
+- **Android:** waits up to 360 s for `sys.boot_completed=1`, attempts to disable Play Store updates, waits out post-boot system error dialogs, configures Chrome and Gboard for the project's `keyboard` and optional `layout` (romaji QWERTY for `ja-JP`, keeping `en-US` for the dictionary check), walks Gboard's text layouts if not yet cached, and verifies the page answers HTTP 200.
+  - For `ja-JP`, waits up to 360 s after `BOOTED` for Gboard's Japanese dictionary load (on a reused emulator where the boot log may be gone, restarts Gboard and waits for the restarted load), then checks that typing `kyou` offers conversion candidates. If Gboard logs `Failed to load data [Status::MMAP_FAILURE(4)]` and no load follows within 20 s, preparation fails immediately: clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin` and run again.
+  - For `en-US` with the default layout, runs up to three warm-up attempts typing `hello` + Space into your own page, with `?thumbjar=english-warmup` added to the URL so the page can tell. A page that saves what it is given keeps `Hello`. Preparation fails unless an attempt reads `Hello` back, ignoring case, and every attempt is a line in `out/en-warmup.jsonl`.
+- **iOS:** after the simulator boots with the seeded keyboards and silenced key clicks, reads `AppleKeyboards` back from `.GlobalPreferences.plist`, writes `out/sim.txt`, and fails preparation if iOS turned on multilingual typing or changed the keyboard list (other than adding `emoji`). Then disables `ConnectHardwareKeyboard`, opens `Simulator.app` for the active Xcode, and ensures an Appium server answers `http://127.0.0.1:4723/status` (starting the `~/.thumbjar/appium` install with its log in `out/appium.log` if nothing is already listening).
 
-Preparation first waits for the device to finish booting, until `getprop sys.boot_completed` prints `1`, and fails after 360 seconds without it. Nothing else touches the device before then. It then attempts to disable Play Store updates, waits out system error dialogs after boot, sets up Chrome and the soft keyboard and checks that the page answers.
+### The retry
 
-Preparation leaves the Android emulator on the project’s Gboard language and layout. Each run checks that selection before it types. If you omit `layout`, preparation uses Gboard’s default for that language. For `ja-JP`, it selects romaji QWERTY and keeps the default `en-US` layout for the dictionary check.
+When `thumbjar run` booted the device itself, closed it cleanly, and the first run failed due to infrastructure (read from `out/timing.txt`), `run` appends `RETRY` to `timing.txt`, moves the first run's files (except `timing.txt`, `phases.log` and `emulator.log`, which accumulate both runs) into `out/attempt-1/`, and runs once more on a freshly booted device.
 
-For `ja-JP`, preparation also waits for this boot's dictionary load, at most 360 seconds after the emulator came online. On a `thumbjar` emulator that `run` found running with the layout already added by an earlier run, the device log may no longer hold that load, so preparation force-stops Gboard, selects it again as the input method, raises it in Japanese on the page, and waits for the load Gboard logs after the restart instead. Either way it then switches Gboard to Japanese and checks that typing `kyou` offers conversion candidates, and that Gboard rebuilt its Japanese session on the loaded dictionary, after the switch or, after a restart, after the restarted Gboard's load.
+| Platform | Conditions that trigger one whole-run retry                                                                                                                                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Android  | Emulator never finished booting (`BOOT_RETRY`), `adb` lost the device after boot (`DEVICE_LOST_RETRY`), or Gboard setup or Japanese dictionary load failed on a reachable device (`GBOARD_SETUP_RETRY`, `DICTIONARY_RETRY`). |
+| iOS      | Simulator never finished booting (`BOOT_RETRY`), `simctl` no longer listed it as booted (`DEVICE_LOST_RETRY`), or no Safari session opened for any test on a reachable simulator (`NO_SESSION_RETRY`, see below).            |
 
-When Gboard logs `Failed to load data [Status::MMAP_FAILURE(4)]` for its dictionary file, the file it downloaded is broken and Gboard fails on it on every boot. When no load follows within 20 seconds, preparation fails then, without waiting out the 360 seconds. Clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin` and run again, so preparation adds the Japanese layout again and Gboard downloads the dictionary afresh.
+`NO_SESSION_RETRY` needs all four of these, so that the retry is spent on a WebDriverAgent that never came up rather than on a guess:
 
-For `en-US` with the default layout, it types `hello` and Space into the page so Chrome and Gboard are past their first use. The page URL gets `thumbjar=english-warmup` added, so your page can tell. A page that saves its input will save `Hello`. It tries up to three times and fails if no attempt gives `Hello`, ignoring case. Each attempt is a line in `en-warmup.jsonl` and, on GitHub Actions, in the step summary.
+- `run` started the Appium server itself, so `out/appium.log` is that server's own log. Against an Appium you started yourself, `run` has no log to read and does not retry.
+- That log holds no `POST /session` Appium answered with a 2xx. A run that had to walk the keyboard for its key map opens a Safari session of its own first, so a success there rules this out.
+- `verdict.json` lists at least one test. An empty list means Vitest failed before any test, which a fresh simulator would not fix.
+- Every test it lists ended on `driver fault`. On iOS that means a failure before the first step, so one `inconclusive` is enough to say a session did open.
 
-#### iOS
-
-The keyboards go in before the boot, see [the device](#the-device), so preparation after it only writes `sim.txt`, turns the hardware keyboard off, opens the Simulator.app and leaves an Appium listening. The tests themselves drive Safari through that server.
+`run` never retries a test failure on a reachable device, a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
 
 ## thumbjar serve
 
@@ -103,53 +76,58 @@ The keyboards go in before the boot, see [the device](#the-device), so preparati
 npx thumbjar serve dist --port 8765
 ```
 
-Serves a directory over HTTP and logs one line per request. `--port` defaults to `8765`. Use it when you run Vitest yourself on a device `thumbjar run` prepared earlier, or on the iOS Simulator.
+Serves a directory over HTTP (`127.0.0.1`, default port `8765`) with one log line per request. Use it when running Vitest directly against a prepared Android device or iOS Simulator. If you pass a port other than `8765`, set `THUMBJAR_PAGE_PORT` to the same port for Vitest.
 
 ## Artifacts
 
-Each `jar(context).run()` writes to a directory of its own under `{project root}/out`: `<project>/<test name>/<n>/`, where `<project>` is the Vitest project's name, `<test name>` is the test name in lowercase with dashes, and `<n>` counts the runs from 1. A leading `Scenario: ` is dropped. The files in it start with the test name, such as `ja-JP/kyou-converts-to/1/kyou-converts-to.json`, so two projects, two tests of the same name, or two runs in one test never write to the same file. Retry artifacts add `-retry`.
+Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n>/`, where `<test name>` is lowercased and dash-separated (dropping any leading `Scenario: `) and `<n>` starts at `1`. Only `thumbjar run` empties `out/` at start; a direct `vitest run` keeps earlier directories and increments `<n>`.
 
-Only `thumbjar run` empties `out/`, at the start of the run. A plain `vitest run` keeps the directories an earlier run left and numbers its own calls after them. `verdict.json` lists the files of this run.
+### Per-call files (`out/<project>/<test name>/<n>/`)
 
-- `<test name>.json` holds the options, step records and result.
-- `<test name>-keyboard.xml` and a screenshot capture the keyboard after loading.
-- `<test name>-fail.xml` and a screenshot capture the screen after a failed attempt.
+| File                                | Android                                                 | iOS                                                                  |
+| ----------------------------------- | ------------------------------------------------------- | -------------------------------------------------------------------- |
+| `<test name>.json`                  | Options, step records and result.                       | Same (plus `firstTap` focus info).                                   |
+| `<test name>-keyboard.xml` / `.png` | Keyboard hierarchy and screenshot after loading.        | —                                                                    |
+| `<test name>-fail.xml` / `.png`     | Screen hierarchy and screenshot after a failed attempt. | —                                                                    |
+| `<test name>*-retry*`               | Artifacts of a driver retry inside `.run()`.            | —                                                                    |
+| `<test name>.xml` / `.png`          | —                                                       | Native view hierarchy and screenshot captured when the session ends. |
 
-- `verdict.json` is the run's verdict, one file for every test file. See [below](#verdictjson).
+### Run-level files (`out/`)
 
-`thumbjar run` also writes these to `out/` under the Vitest root, on both platforms.
+**Both platforms:**
 
-- `timing.txt` and `phases.log` time each stage.
-- `http.log` logs the page server's requests.
-- `vitest.log` holds the test output.
-- `final.png` is a screenshot taken after the test stage.
-- `prepare.log` holds preparation's own output, written only in a terminal, where it does not go to the screen.
+- `verdict.json`: every test's outcome, reason, first diverging step, tap counts and artifact paths; see [verdict.json](#verdictjson).
+- `thumbjar-keys.json`: active keyboard map used by `.type(text)`.
+- `timing.txt` and `phases.log`: stage timestamps, device check verdicts and retry markers.
+- `http.log`, `vitest.log`, `final.png`: page server log, Vitest output and post-test screenshot.
+- `prepare.log`: preparation output (written in interactive terminals; printed to stdout off a terminal).
+- `attempt-1/`: first attempt's files when `thumbjar run` retried on a fresh device.
 
-On Android it adds these.
+**Android only:**
 
-- `logcat.txt` holds the device log from the start of the test stage, and `logcat-crash.txt` and `chrome-exit-info.txt` are collected after it.
-- `diagnose.txt` is written by preparation. Japanese preparation adds `ja-setup.log` and `ja-dictionary.log`. The default US English warm-up adds `en-warmup.log` and `en-warmup.jsonl`. Other Gboard setup, including US English with an explicit layout, writes `gboard-setup.log`.
-- `emulator.log` holds the emulator's own output, for an emulator `run` booted.
+- `emulator.log`: emulator output when `run` booted the AVD.
+- `logcat.txt`, `boot-logcat.txt`, `logcat-crash.txt`, `chrome-exit-info.txt`: device logs and Chrome exit info.
+- `diagnose.txt`, `gboard-setup.log`, `ja-setup.log`, `ja-dictionary.log`, `en-warmup.log`, `en-warmup.jsonl`: preparation diagnostics.
 
-On iOS it adds these.
+**iOS only:**
 
-- `sim.txt` names the simulator, its iOS version and the keyboards it came up with.
-- `appium.log` and `appium-stdio.log` hold the server's log, for an Appium `run` started.
-
-After failed preparation or failed tests, `run` checks the device and records the result in `timing.txt`.
+- `sim.txt`: simulator UDID, iOS version, requested keyboards, `AppleKeyboards` after boot and whether they settled (`settled yes|no`).
+- `appium.log`, `appium-stdio.log`: Appium server logs when `run` started Appium.
 
 ### verdict.json
 
-Start here after downloading the artifact. thumbjar's setup file writes `verdict.json` to `{project root}/out` after each test file and merges every test file of the run into it. Each entry names the Vitest project and the platform, so two device projects keep their entries apart. A test file that runs again in the same project replaces its entries. Entries of test files that no longer exist under the project's root are dropped. Each project prunes only its own entries. Global setup removes the verdict an earlier run left. `counts` counts the entries of `tests` by outcome. Writers take turns through `verdict.json.lock` beside it.
+Start here when inspecting a run. thumbjar's setup file merges each test file's entries into `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by Vitest project and test file, with the platform recorded on each entry. Re-running a file in the same project replaces its entries, and entries for deleted files in that project are pruned. Global setup deletes any prior `verdict.json` at the start of a run.
 
-Each test has the outcome the job summary counts it by and, for a test that did not pass, the `reason`. For `inconclusive`, `device offline` and `driver fault` it is the driver's own reason, or else the message of the error the test's last driver call threw. For a test that timed out before that call settled, that message is the test's timeout. It is never the test's own error, which can be an unrelated assertion after the test caught the call's error. For `failed` it is the page's exception or else the assertion's message. The entry also holds the first step of the last attempt that did not end `done`, the keys and events counted per step, and the files every driver call of the test wrote in this run.
+Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step) and `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`). A test that did not run has no `outcome`.
 
-`artifacts` is read once the test file's tests have ended. A test cut off by its timeout lists only the files written before then. Files the driver's cleanup writes after that are missing, such as the iOS page source, screenshot and step JSON, though they are still in the run's directory. A test that did not run has no `outcome`.
+For `inconclusive`, `device offline` and `driver fault`, `reason` is the driver's own reason (or the thrown driver error / timeout abort reason), never a secondary error from the test body. For `failed`, `reason` is the page exception or the first assertion error.
+
+An example from a 2.0.0 run of one file with a passed and an inconclusive test:
 
 ```json
 {
   "version": 1,
-  "thumbjar": "1.2.0",
+  "thumbjar": "2.0.0",
   "counts": {
     "passed": 1,
     "failed": 0,
@@ -160,21 +138,21 @@ Each test has the outcome the job summary counts it by and, for a test that did 
   },
   "tests": [
     {
-      "project": "device",
+      "project": "en-US",
       "platform": "android",
-      "file": "tests/enter.test.ts",
+      "file": "tests/en-US.test.ts",
       "name": "Scenario: Typing foo",
       "outcome": "passed",
       "taps": [{"keys": 3, "events": 3}],
       "artifacts": [
-        "device/typing-foo/1/typing-foo-keyboard.xml",
-        "device/typing-foo/1/typing-foo.json"
+        "en-US/typing-foo/1/typing-foo-keyboard.xml",
+        "en-US/typing-foo/1/typing-foo.json"
       ]
     },
     {
-      "project": "device",
+      "project": "en-US",
       "platform": "android",
-      "file": "tests/enter.test.ts",
+      "file": "tests/en-US.test.ts",
       "name": "Scenario: Enter after foo",
       "outcome": "inconclusive",
       "reason": "the driver faulted after it sent input, so it was not retried",
@@ -189,9 +167,9 @@ Each test has the outcome the job summary counts it by and, for a test that did 
       },
       "taps": [{"keys": 1, "events": 0}],
       "artifacts": [
-        "device/enter-after-foo/1/enter-after-foo-fail.xml",
-        "device/enter-after-foo/1/enter-after-foo-keyboard.xml",
-        "device/enter-after-foo/1/enter-after-foo.json"
+        "en-US/enter-after-foo/1/enter-after-foo-fail.xml",
+        "en-US/enter-after-foo/1/enter-after-foo-keyboard.xml",
+        "en-US/enter-after-foo/1/enter-after-foo.json"
       ]
     }
   ]

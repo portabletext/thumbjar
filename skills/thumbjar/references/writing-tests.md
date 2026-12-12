@@ -1,10 +1,10 @@
 # Writing thumbjar tests
 
-A thumbjar test has three parts: a page that calls `connectJar`, a device project in the Vitest config, and a test file whose tests run a `jar(context)` chain. Full docs: `docs/page.md`, `docs/vitest.md` and `docs/cases.md` in the thumbjar repo at the installed version's tag.
+A thumbjar test has three parts: a page calling `connectJar`, a `jarProject` in Vitest config, and a test running a `jar(context)` chain. Full docs at the installed version's tag: `docs/page.md`, `docs/vitest.md`, `docs/cases.md` and `docs/ios.md`.
 
-## The device project
+## Device project (`thumbjar/vitest`)
 
-`jarProject` from `thumbjar/vitest` returns a Vitest project. Add it to `test.projects`.
+Add one `jarProject` per platform and keyboard in `test.projects`. Each test file must match exactly one device project so `thumbjar run` knows how to drive it.
 
 ```ts
 import {jarProject} from 'thumbjar/vitest'
@@ -16,26 +16,30 @@ export default defineConfig({
       jarProject({
         keyboard: 'ja-JP',
         page: 'dist/editor.html',
-        include: ['tests/ja-JP.test.ts'],
+        include: ['tests/android/ja-JP.test.ts'],
+      }),
+      jarProject({
+        device: 'ios',
+        keyboard: 'ja-JP',
+        page: 'dist/editor.html',
+        include: ['tests/ios/ja-JP.test.ts'],
       }),
     ],
   },
 })
 ```
 
-- `keyboard`: a regional BCP-47 tag such as `ja-JP`, `en-US` or `ru-RU`. Set `layout` to a layout name shown in Gboard settings if needed. Japanese uses the romaji QWERTY layout, and other Japanese layouts are not supported.
-- `page`: the built page file, relative to the config's root. Build it before you run.
-- `include`: the device test files. `thumbjar run` needs exactly one device project to include the file it runs.
-- `device`: `'android'` (default) or `'ios'`. `thumbjar run` only runs Android projects.
-- `name`: the project name. The default is the keyboard tag, such as `en-US`. On Android, a layout name adds a suffix, as in `en-US-Dvorak`. Japanese Android projects use the keyboard tag alone. On iOS, the default has an `ios-` prefix, as in `ios-ja-JP`.
+- `device`: `'android'` (default) or `'ios'`. `thumbjar run` drives both.
+- `keyboard`: regional BCP-47 tag. Android accepts any language Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …) plus an optional Gboard `layout` (Japanese uses romaji QWERTY only). iOS accepts `en-US` or `ja-JP` and takes no `layout`.
+- `page`: built page file relative to the Vitest config's root. Build it before running.
+- `include`: globs for this project's test files.
+- `name`: defaults to `<keyboard>` (or `<keyboard>-<layout>`) on Android, `ios-<keyboard>` on iOS.
 
-Add your own setup files with Vitest's `mergeConfig(jarProject({…}), {test: {setupFiles: ['tests/setup.ts']}})`. They run after thumbjar's.
+Merge custom setup files with `mergeConfig(jarProject({...}), {test: {setupFiles: ['tests/setup.ts']}})`. Never add `retry`: `jarProject` sets `retry: 0`, `fileParallelism: false`, and test/hook timeouts of 661 s on Android and 1500 s on iOS.
 
-The project sets `retry: 0`, runs one file at a time, and gives tests a 661-second timeout on Android. Don't add `retry`: a failed assertion is a result about the page. Each driver call writes its artifacts to `out/<project name>/<test name>/<n>/` under the project root.
+## Page (`thumbjar/page`)
 
-## The page
-
-The page under test connects its field with `connectJar` from `thumbjar/page`. Bundle it into the page you serve.
+Bundle `connectJar` into the page under test:
 
 ```ts
 import {connectJar} from 'thumbjar/page'
@@ -55,16 +59,14 @@ connectJar({
 })
 ```
 
-- `field` is the element to type into: a `textarea`, a text `input` or a `contenteditable` element.
-- `getText` returns the text tests assert on, a string or `null`. Read it from the editor's model when it has one.
-- `getState` (optional) returns more JSON-serializable state, such as the editor's document. It shows up as `run.state`.
-- `actions` (optional) maps names to handlers that `page` steps await. A step without `args` passes `null`. `load` above is just a name.
+- `field`: `textarea`, text `input` or `contenteditable`.
+- `getText`: returns `string | null` (read from your editor's model when it has one).
+- `getState` (optional): JSON-serializable state returned as `run.state`.
+- `actions` (optional): named handlers awaited by `.page(name, args?)` (omitted `args` passes `null`).
 
-`connectJar` returns `disconnect`. In a component, return it from the effect that mounts the editor. Connecting again before `disconnect` throws `this page is already connected to the jar`.
+`connectJar` returns `disconnect`; return it from your component's mount effect so remounts reconnect cleanly (connecting twice without disconnecting throws). Leave `field` uncontrolled during typing so the page does not restart IME composition.
 
-Set up the field, then leave it to the keyboard. A page that writes the field's value back from its own state on every input, as a React `value` prop does, restarts Gboard's composition.
-
-## jar(context)
+## Test chain (`thumbjar`)
 
 ```ts
 import {jar} from 'thumbjar'
@@ -77,39 +79,28 @@ test('kyou converts to 今日', async (context) => {
 })
 ```
 
-Pass the test's Vitest `context`. For parameterized tests use `test.for`, which passes it; `test.each` does not. End every chain with `.run()` and await it: a chain the test never runs fails the test. Each method returns the same chain, so start each case with its own `jar(context)`.
+- Pass Vitest's `context`. Use `test.for` for parameterized tests (`test.each` does not pass `context`).
+- Start each case with its own `jar(context)` and await `.run()`. Unrun or unawaited chains fail the test.
+- Page side: `.page(name, args?)`, `.thumb`, `.steps(list)`, `.run()`.
+- Finger side (after `.thumb`):
+  - `.keys(letters)`: lowercase `a`–`z` (romaji on `ja-JP`); keyboard controls Shift/capitalisation.
+  - `.pick(candidate)` / `.space()`: directly after `.keys` to commit. On `ja-JP` iOS, `.space()` taps Return if composition stays open. Leaving `.keys` uncommitted is Android-only (skips on iOS).
+  - `.type(text)`: exact text and case via keyboard maps. No letters on `ja-JP` (use `.keys`); on `ja-JP` iOS a space commits an open composition with Return first (see `docs/cases.md#platform-differences`).
+  - `.enter()`, `.backspace(times = 1)`, `.page(name, args?)`.
+- `.steps(list)` accepts plain `Step` objects (`compose`, `type`, `enter`, `backspace`, `page`).
 
-### Steps
+Before touching the device, `.run()` validates every step and skips the test with a note if the platform cannot drive one (on iOS, uncommitted `.keys` and empty `ja-JP` `.keys` also skip). Treat a skip as not run, never as a pass.
 
-Page side: `.page(name, args?)`, `.thumb`, `.steps(list)`, `.run()`. Finger side (after `.thumb`):
+To start from existing content, type it on the keyboard, render it on load, or load it with a page action such as `.page('load', text)`.
 
-- `.keys(letters)` taps letter keys named by lowercase `a`–`z`. On `ja`, pass romaji such as `kyou`. Gboard decides capitals.
-- `.pick(candidate)` directly after `.keys` taps that conversion candidate; the step fails if the keyboard doesn't offer it. `.space()` directly after `.keys` taps Space. Without either, the word stays open (Android only).
-- `.type(text)` types text in the case given, with no commit. On `en`: letters, digits, space and the symbols on Gboard's symbol page. On `ja`: no letters, but digits, space and the symbols of the number pad and the 記号 panel. Check `docs/cases.md` for the exact character sets.
-- `.enter()` taps the action key.
-- `.backspace(times = 1)` taps Delete.
-- `.page(name, args?)` awaits a page action and goes back to the page side. `args` must be JSON. Unknown actions and handlers that throw fail the test file; they are page exceptions, never retried.
+## Assertions and `test.fails`
 
-`.steps(list)` appends `Step` data: `{type: 'compose', letters, commit}` with `commit` `{candidate}`, `'space'` or `'none'`, `{type: 'type', text}`, `{type: 'enter'}`, `{type: 'backspace', times?}` and `{type: 'page', name, args?}`.
+`.run()` returns `{text, selection, state, events, steps}` (`selection` in grapheme clusters; event selections in UTF-16 offsets). Both Chrome and Safari may leave a trailing non-breaking space (`\u00a0`) in a plain `contenteditable`; normalise `\u00a0` rather than loosening the assertion.
 
-Before touching the device, `.run()` checks it can drive every step. If it cannot, it skips the test with a note naming each step and why. Read that note; don't treat a skip as a pass.
+Page exceptions (unknown action or throwing handler) fail the test file and never retry. Assertions never retry on either platform (see `docs/cases.md#retries` for Android driver retries).
 
-There is no starting-text option. Type the text, create it in the page when it loads, or load it with `.page('load', text)`. A load step is `run.steps[0]`; the typing starts at `run.steps[1]`.
+For known-bug tests using `test.fails`, thumbjar's setup file fails the whole file if the test left an open `jar(context)` chain, made no driver call, or ended on infrastructure (`inconclusive`, `device offline`, `driver fault` or incomplete).
 
-## Assertions
+## Collection and file budgets
 
-`.run()` returns a `Run`:
-
-- `text`, `selection` (grapheme clusters, or `null` outside the field) and `state` after the last step.
-- `events`: every recorded `beforeinput`, `input` and composition event from the first step on.
-- `steps`: one record per step, with `type`, `status` (`'done'`, `'failed'`, `'skipped'`), `reason`, `textAfter`, `selectionAfter`, `focusedAfter`, `stateAfter`, `events` and `keys`.
-
-Assert on what the editor ended with: `run.text`, `run.state`, a step's `textAfter`, or its `events`. Chrome may end a plain `contenteditable` with a non-breaking space; normalise it or use `toBeOneOf` rather than loosening the check further.
-
-When a step of the final attempt threw, `.run()` rejects with an error listing every step's status, reason and `textAfter`. Assertions are never retried; the driver retries only some of its own faults (see `docs/cases.md`, "Retries").
-
-To assert that a page bug is caught, use `test.fails`. thumbjar's setup file fails the file if such a test made no driver call or its run ended on a driver fault, inconclusive or device offline, so infrastructure can't pass as the expected failure.
-
-## Tests per file
-
-`thumbjar run` asks Vitest which tests the file has and gives the test stage 661 seconds for each, so `test.for` tables, loops and `describe` blocks need nothing extra. Collecting imports the file, running its setup files and top-level code before thumbjar prepares the device or serves the page, so put work that needs the device or the page in hooks such as `beforeAll`. A file Vitest collects no test from, or cannot import, fails `thumbjar run` before it boots or prepares the device with `PREP FAILED: find the device project of <file> in <config>:` and Vitest's reason.
+`thumbjar run` collects tests via Vitest before preparing the device or serving the page (running top-level code and setup files), so put work requiring the device or page in hooks such as `beforeAll`. Each collected test adds 661 s (Android) or 1500 s (iOS) to the test stage cap.

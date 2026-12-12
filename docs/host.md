@@ -1,76 +1,100 @@
 # Host setup
 
-thumbjar runs on Linux and macOS.
+Set up your machine once per platform with `thumbjar setup <android|ios>`. Both platforms require Node 24 or later.
 
-## What to install
+| Requirement                   | Android (`thumbjar setup android`)                                                                                                               | iOS (`thumbjar setup ios`)                                                                                       |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Supported hosts               | macOS arm64 (Apple Silicon), Linux x86_64                                                                                                        | macOS                                                                                                            |
+| Tools you install first       | Java 17+, Android SDK command-line tools (`sdkmanager`, `avdmanager`), `unzip`, `/dev/kvm` on Linux                                              | Full Xcode (not Command Line Tools), an iOS Simulator runtime, `webdriverio` peer dependency, `npm`              |
+| What `setup` installs/creates | `platform-tools`, pinned emulator 37.2.12 (build `16428233`), pinned API 36 Google Play system image, `thumbjar` AVD, verifies packaged `u2.jar` | `thumbjar` iPhone simulator on the newest runtime, pinned Appium 4.0.0 + XCUITest 13.1.3 in `~/.thumbjar/appium` |
 
-- Node 24 or later.
-- The Android SDK, with its `platform-tools` (`adb`) and `emulator` packages. `thumbjar run` finds them in the SDK at `ANDROID_HOME` or `ANDROID_SDK_ROOT`, by default `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, else on your `PATH`. Tests you run with Vitest yourself call `adb` from your `PATH`.
-- An API 36 Play Store system image. Play Store images come with Chrome and Gboard.
+Items already in place print `✓` and are left untouched, so re-running setup is safe.
 
-`thumbjar run` uses the device `ANDROID_SERIAL` names, else a running `thumbjar` AVD, else boots the `thumbjar` AVD and closes it when the run ends. On macOS arm64 and Linux x86_64, [`thumbjar setup android`](#thumbjar-setup-android) installs the emulator and image and creates the AVD. On another host, create it once yourself from the API 36 Play Store image, for example:
+## Android
+
+```sh
+npx thumbjar setup android
+npx thumbjar setup android --with-kvm   # Linux only: install udev rule for /dev/kvm via sudo -n
+```
+
+### What setup checks first
+
+Setup lists every missing prerequisite with its install command before stopping:
+
+- **Java 17 or later**, needed by `sdkmanager` and `avdmanager` (uses `JAVA_HOME`, else `java` on `PATH`).
+- **Android SDK command-line tools** (`sdkmanager`, `avdmanager`) in `cmdline-tools/latest/bin` inside the SDK, or on `PATH` when they belong to that SDK. `avdmanager` finds system images only in its own SDK; for Homebrew's `android-commandlinetools`, set `ANDROID_HOME` to `$(brew --prefix)/share/android-commandlinetools`.
+- **`unzip`**, when installing the pinned emulator or system image.
+- **On Linux, `/dev/kvm`** readable and writable by your user. See [KVM on Linux](#kvm-on-linux). On macOS, the emulator uses Hypervisor.framework and `--with-kvm` only prints a note.
+
+### What setup installs
+
+The SDK directory is `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux. Setup installs in order:
+
+1. **`platform-tools`** via `sdkmanager` (30-minute limit, including licence prompts).
+2. **Pinned emulator 37.2.12 (build `16428233`)**, replacing any other emulator build in the SDK. See [The pinned emulator](#the-pinned-emulator).
+3. **Pinned API 36 Google Play system image** (`google_apis_playstore`, revision 7; about 1.9 GB download, needs ~4.4 GB free while installing). If the licence is missing, setup runs `sdkmanager --licenses` (30-minute limit) before downloading. Verifies size and SHA-256 and replaces any other revision. A later `sdkmanager --update` can overwrite it; re-run setup to restore the pin.
+4. **`thumbjar` AVD**: `pixel_6` profile, 4096 MB RAM, 4 cores, 512 MB VM heap, created in `ANDROID_AVD_HOME`, else `ANDROID_USER_HOME/avd`, else `~/.android/avd` (2-minute limit for `avdmanager`). Setup creates that directory and passes it as `ANDROID_AVD_HOME` so `XDG_CONFIG_HOME` does not redirect `avdmanager`. Note that this directory takes precedence over other AVD roots (`ANDROID_PREFS_ROOT`, `ANDROID_SDK_HOME`). An existing `thumbjar` AVD on another image or revision stops setup with the `avdmanager delete avd` command to remove it.
+5. **Packaged `uiautomator2` server jar**, verified by SHA-256 against the pin (checked again before each install onto a device).
+
+On a host outside macOS arm64 / Linux x86_64, install the Android SDK and an API 36 Play Store system image for your CPU (`arm64-v8a` or `x86_64`) and create the AVD manually:
 
 ```sh
 avdmanager create avd --name thumbjar --package "system-images;android-36;google_apis_playstore;x86_64" --device pixel_6
 ```
 
-Use the image for your CPU, `arm64-v8a` or `x86_64`. See [running.md](running.md#the-device).
+### The pinned emulator
 
-## thumbjar setup android
+`thumbjar setup android` pins emulator 37.2.12, build `16428233` (emulator 37.2.13 crashes during guest process cleanup). Unless the SDK already has that build, setup streams the archive to a private file, verifies its size and SHA-256, unpacks it, swaps it into `$ANDROID_HOME/emulator` while holding the previous directory until the swap finishes, and registers it so `avdmanager` sees it. A later `sdkmanager --install emulator` can overwrite it; re-run setup to restore the pin.
 
-```sh
-npx thumbjar setup android
-npx thumbjar setup android --with-kvm
-```
+The swap assumes one writer per SDK. If a job is killed mid-swap and `$ANDROID_HOME/emulator` is missing, restore `$ANDROID_HOME/.thumbjar-emulator-*/previous` to `$ANDROID_HOME/emulator`, or delete `.thumbjar-emulator-*` and re-run setup.
 
-On macOS on Apple Silicon (arm64) and Linux x86_64, `thumbjar setup android` installs what the emulator needs into the Android SDK and creates the `thumbjar` AVD. It fails on any other host.
+### KVM on Linux
 
-First it checks for what it does not install, and lists everything missing with the command that installs it:
-
-- Java 17 or later, which `sdkmanager` and `avdmanager` need. It runs the Java in `JAVA_HOME`, or else `java` on your `PATH`.
-- The Android SDK command-line tools, `sdkmanager` and `avdmanager`, from `cmdline-tools/latest/bin` in the SDK, or else from your `PATH` when they belong to that SDK. `avdmanager` finds system images only in its own SDK, so setup fails when the ones on your `PATH` belong to another. Homebrew's `android-commandlinetools` keeps its SDK in `$(brew --prefix)/share/android-commandlinetools`: to use it, set `ANDROID_HOME` to that directory.
-- `unzip`, which setup uses when it needs to install the pinned emulator or system image.
-- On Linux, a `/dev/kvm` this user can read and write, which the emulator needs. When it exists but this user cannot open it, setup prints the commands that let every user open it with a udev rule, or run setup with `--with-kvm` to have it run them with `sudo -n`, see [KVM](#kvm). On macOS the emulator uses Hypervisor.framework, so setup checks nothing, and `--with-kvm` only prints a note.
-
-The SDK is `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux. Then it installs, in this order:
-
-1. Platform-tools via `sdkmanager`, which can prompt for license acceptance. Setup gives this step 30 minutes, including license prompts.
-2. Emulator 37.2.12, build `16428233`, the build this thumbjar release [pins](ci.md#the-pinned-emulator), once its archive's size and SHA-256 match the pin, and setup then checks the SDK's emulator names that build. It replaces any other emulator build in the SDK, and setup registers it with the SDK as `emulator` 37.2.12 so `avdmanager` can create AVDs on it. A later `sdkmanager --install emulator` sees a newer emulator and replaces it; run setup again to put the pinned build back.
-3. The pinned API 36 Google Play system image for your host. If the image licence is missing from the SDK, setup runs `sdkmanager --licenses` and gives you 30 minutes to respond. Setup starts the download only after the licence has been accepted. The image download is about 1.9 GB. Setup checks the archive’s size and SHA-256, then replaces any other revision of that image. Setup needs about 4.4 GB of free space on the SDK volume while it installs the image. A later `sdkmanager --update` can replace the pinned image. Run setup again to put the pinned image back.
-4. The `thumbjar` AVD: the `pixel_6` profile on that image, with 4096 MB of RAM, 4 cores and a 512 MB heap. It goes where thumbjar puts it: `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. Setup creates that directory and gives it to `avdmanager` as `ANDROID_AVD_HOME`, and `thumbjar run` gives the emulator the same, so a `XDG_CONFIG_HOME`, which leads some `avdmanager` builds to `$XDG_CONFIG_HOME/.android/avd`, changes nothing. This is thumbjar's rule, not the emulator's: the emulator passes over an `ANDROID_AVD_HOME` that is not an existing directory and looks in other folders, such as under `ANDROID_PREFS_ROOT` or `ANDROID_SDK_HOME`, so once setup has created the directory, an AVD the emulator found in one of those before is no longer the one `thumbjar run` boots. Setup gives `avdmanager` 2 minutes to create the AVD. If it runs out of time, setup stops it and every process it started.
-
-5. The uiautomator2 server jar, which the driver installs on the device. thumbjar ships it in its package, so setup only checks that its SHA-256 matches the pin. The driver checks it again before installing it, so a run on a device you set up yourself still works.
-
-Each item already in place prints `✓` and is left as it is, so running it again changes nothing. An existing `thumbjar` AVD on another image is not changed: setup fails and tells you to delete it with `ANDROID_AVD_HOME=<that directory> avdmanager delete avd --name thumbjar` and run setup again.
-
-## Linux
-
-On Linux x86_64, use an x86_64 emulator image. The emulator needs KVM: `/dev/kvm` must exist and be readable and writable by your user.
-
-### KVM
-
-When `/dev/kvm` is missing, turn on hardware virtualization, nested virtualization on a VM, and load the `kvm` kernel module. When it exists but your user cannot open it, either add your user to the `kvm` group and log in again, or let every user open it, as GitHub's hosted runners need, with:
+When `/dev/kvm` is missing, enable hardware virtualization (nested virtualization on a VM) and load the `kvm` kernel module. When `/dev/kvm` exists but your user cannot open it, add your user to the `kvm` group and log in again, or on ephemeral machines such as GitHub's hosted Linux runners pass `--with-kvm`:
 
 ```sh
 npx thumbjar setup android --with-kvm
 ```
 
-That installs this udev rule with non-interactive `sudo -n`, reloads udev's rules, triggers the rule for `/dev/kvm` and checks again, printing the commands before it runs them:
+`--with-kvm` prints and runs these commands with non-interactive `sudo -n`, allowing every user on the machine to open `/dev/kvm`:
 
 ```sh
-echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-sudo udevadm control --reload-rules
-sudo udevadm trigger --name-match=kvm
+echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo -n tee /etc/udev/rules.d/99-kvm4all.rules
+sudo -n udevadm control --reload-rules
+sudo -n udevadm trigger --name-match=kvm
 ```
 
-When sudo needs a password or is missing, or `/dev/kvm` is still not usable 5 seconds later, setup fails and prints the commands to run yourself. Without `--with-kvm`, setup never runs sudo. See [ci.md](ci.md#kvm) for CI.
+Without `--with-kvm`, setup never runs `sudo`. If `sudo` needs a password or is missing, or `/dev/kvm` is still unusable 5 seconds later, setup fails and prints the commands to run yourself.
 
-## macOS
+### macOS notes for Android
 
-On Apple Silicon, use an ARM64 image. `thumbjar run` starts the emulator with `-gpu swiftshader_indirect` there; pass it yourself when you start one.
+On Apple Silicon, `thumbjar run` starts the emulator with `-gpu swiftshader_indirect` (pass it yourself when starting an emulator manually). Gboard's language download may need a proxy for QUIC on some networks.
 
-Gboard's language download may need a proxy for QUIC on macOS.
+## iOS
+
+```sh
+npm install --save-dev webdriverio
+npx thumbjar setup ios
+```
+
+`thumbjar setup ios` runs on macOS only (and does not accept `--with-kvm`).
+
+### What setup checks first
+
+Setup lists every missing prerequisite with its install command before stopping:
+
+- **Full Xcode** (`xcode-select -p` must point to an install containing `Simulator.app`, not Command Line Tools). Select it with `sudo xcode-select -s /Applications/Xcode.app`.
+- **An installed iOS Simulator runtime** via `xcrun simctl list runtimes available -j`. Install one with `xcodebuild -downloadPlatform iOS`.
+- **`webdriverio`** (optional peer dependency), resolvable from your project (`npm install --save-dev webdriverio`).
+- **`npm`** on `PATH`, when Appium or the XCUITest driver needs installing.
+
+### What setup installs
+
+1. **`thumbjar` simulator**: created on the newest plain iPhone device type supported by the newest installed iOS runtime. An existing usable `thumbjar` simulator is kept as it is. A `thumbjar` simulator whose runtime is missing or that is not an iPhone stops setup with its UDID and the `xcrun simctl delete <udid>` command to remove it; setup never deletes simulators itself.
+2. **Appium 4.0.0 and XCUITest driver 13.1.3** installed under `~/.thumbjar/appium` (with `APPIUM_HOME=~/.thumbjar/appium/home`), leaving your own `~/.appium` untouched.
+
+Setup boots no simulator and enables no keyboard. `thumbjar run` handles both and starts that Appium server automatically when nothing answers on port 4723 (see [running.md](running.md#the-device)).
 
 ## Keyboards
 
-Set `keyboard` in `jarProject` to a regional tag such as `ja-JP` or `en-US`. `thumbjar run` enables the Gboard language for you.
+Set `keyboard` in `jarProject` to a regional BCP-47 tag (`en-US`, `ja-JP`, `ru-RU`, … on Android; `en-US` or `ja-JP` on iOS). `thumbjar run` enables the project's keyboard automatically on both platforms (Gboard language/layout on Android; simulator preferences on iOS).
