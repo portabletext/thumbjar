@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="50 40 1820 840" width="1820" height="840" role="img">
+  <title>How thumbjar setup android and thumbjar run run a test file on GitHub Actions</title>
+  <defs>
+    <marker id="ink" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#e6edf3"/>
+    </marker>
+    <marker id="acc" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,0 L12,6 L0,12 z" fill="#15803d"/>
+    </marker>
+  </defs>
+
+  <rect x="50" y="40" width="1820" height="840" fill="#0d1117"/>
+
+  <text x="100" y="140" font-size="64" font-weight="700" letter-spacing="-1.5" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">The same run, on CI.</text>
+
+  <rect x="100" y="230" width="1720" height="520" rx="16" fill="none" stroke="#3d444d" stroke-width="2"/>
+  <text x="140" y="292" font-size="30" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">GitHub Actions</text>
+
+  <rect x="150" y="330" width="330" height="200" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
+  <text x="315" y="412" font-size="34" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">set up a pinned</text>
+  <text x="315" y="452" font-size="34" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">emulator</text>
+  <text x="315" y="498" font-size="21" text-anchor="middle" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif"><tspan font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace">thumbjar setup android</tspan></text>
+
+  <line x1="480" y1="430" x2="536" y2="430" marker-end="url(#ink)" stroke="#e6edf3" stroke-width="3" fill="none"/>
+
+  <rect x="540" y="330" width="330" height="200" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
+  <text x="705" y="412" font-size="34" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">boot it, run</text>
+  <text x="705" y="452" font-size="34" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">the tests</text>
+  <text x="705" y="498" font-size="25" text-anchor="middle" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif"><tspan font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace">thumbjar run</tspan></text>
+
+  <line x1="870" y1="430" x2="926" y2="430" marker-end="url(#ink)" stroke="#e6edf3" stroke-width="3" fill="none"/>
+
+  <rect x="930" y="330" width="330" height="200" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
+  <text x="1095" y="372" font-size="25" text-anchor="middle" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">if it failed:</text>
+  <text x="1095" y="414" font-size="34" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">was it the</text>
+  <text x="1095" y="454" font-size="34" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">device?</text>
+  <text x="1095" y="498" font-size="25" text-anchor="middle" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">from timing.txt</text>
+
+  <line x1="1260" y1="430" x2="1316" y2="430" marker-end="url(#ink)" stroke="#e6edf3" stroke-width="3" fill="none"/>
+
+  <rect x="1320" y="330" width="440" height="200" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
+  <text x="1540" y="412" font-size="34" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">upload</text>
+  <text x="1540" y="452" font-size="34" font-weight="700" text-anchor="middle" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#e6edf3">out/</text>
+  <text x="1540" y="498" font-size="25" text-anchor="middle" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">the logs the run wrote</text>
+
+  <!-- retry loop -->
+  <path d="M1095 530 L1095 596 L705 596 L705 544" marker-end="url(#acc)" stroke="#15803d" stroke-width="4" fill="none"/>
+  <circle cx="315" cy="660" r="26" fill="#15803d"/>
+  <text x="315" y="671" font-size="30" text-anchor="middle" fill="#ffffff" font-weight="700" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">!</text>
+  <text x="358" y="652" font-size="31" font-weight="700" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">the device broke: <tspan font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace">thumbjar run</tspan> retries once, on a fresh emulator</text>
+  <text x="358" y="694" font-size="27" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">a test failing on a working device is not retried</text>
+
+  <text x="100" y="830" font-size="34" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">A failing test fails the job once out/ is uploaded. A broken device gets one more try.</text>
+</svg>

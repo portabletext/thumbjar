@@ -6,7 +6,10 @@ Run Android device tests on GitHub's `ubuntu-latest` runners and iOS device test
 
 Run thumbjar as plain workflow steps (`thumbjar setup`, `thumbjar run`, then `actions/upload-artifact`). Running the CLI from your lockfile keeps the workflow and package version in sync.
 
-![thumbjar setup prepares the host, then thumbjar run boots the device and runs the test file. If the run failed due to infrastructure, thumbjar run retries once on a freshly booted device; a test failing on a reachable device is not retried. The upload step uploads out/, including verdict.json when tests ran.](../assets/ci.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/ci-dark.svg">
+  <img src="../assets/ci.svg" alt="thumbjar setup prepares the host, then thumbjar run boots the device and runs the test file. If the run failed due to infrastructure, thumbjar run retries once on a freshly booted device; a test failing on a reachable device is not retried. The upload step uploads out/, including verdict.json when tests ran.">
+</picture>
 
 ```yaml
 jobs:

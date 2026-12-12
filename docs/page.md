@@ -2,7 +2,10 @@
 
 thumbjar types into a page you build and serve. Connect the page's field with `connectJar` from `thumbjar/page`, bundled alongside your editor. The driver then reads the page's text, selection and events (from Chrome over the Chrome DevTools Protocol on Android, and from Safari over WebDriver on iOS) and calls the page's actions.
 
-![Your page, in Chrome on Android or Safari on iOS, calls connectJar from thumbjar/page with its field. connectJar records beforeinput, input and composition events on the field and answers the driver on your machine, which reads the page and calls its actions over the Chrome DevTools Protocol or, on iOS, WebDriver.](../assets/page.svg)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/page-dark.svg">
+  <img src="../assets/page.svg" alt="Your page, in Chrome on Android or Safari on iOS, calls connectJar from thumbjar/page with its field. connectJar records beforeinput, input and composition events on the field and answers the driver on your machine, which reads the page and calls its actions over the Chrome DevTools Protocol or, on iOS, WebDriver.">
+</picture>
 
 ## connectJar
 
