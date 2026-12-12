@@ -17,7 +17,7 @@ export type GraphemeSelection = {anchor: number; focus: number}
 export type Commit = {candidate: string} | 'space' | 'none'
 
 /**
- * A JSON value passed to a page action.
+ * A JSON value: what a page action takes, and what `getState` returns.
  *
  * @public
  */
@@ -26,8 +26,8 @@ export type Json =
   | boolean
   | number
   | string
-  | Json[]
-  | {[key: string]: Json}
+  | readonly Json[]
+  | {readonly [key: string]: Json}
 
 /**
  * One keyboard operation or named page action, as plain data for `jar(context).steps(list)`.
@@ -74,7 +74,7 @@ type StepStatus = 'done' | 'failed' | 'skipped'
  */
 export type StepRecord = {
   /** The optional page state at this boundary, absent when no state could be read. */
-  stateAfter?: unknown
+  stateAfter?: Json
   type: Step['type']
   status: StepStatus
   /** Why the step is not `done`. */
@@ -129,7 +129,7 @@ export type ResolvedRunOptions = {
  */
 export type Run = {
   /** The optional page state at the last boundary. */
-  state?: unknown
+  state?: Json
   steps: StepRecord[]
   /** The text at the last boundary. */
   text: string | null

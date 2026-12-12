@@ -2568,7 +2568,7 @@ async function useConnectedPage(
   actions: (
     page: ConnectedPage,
   ) => NonNullable<Parameters<typeof connectJar>[0]['actions']> = () => ({}),
-  getState?: () => unknown,
+  getState?: () => Json,
 ) {
   const dom = new JSDOM('<textarea></textarea>', {
     url: 'http://localhost:8765/editor.html',

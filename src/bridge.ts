@@ -7,7 +7,7 @@ import type {Json} from './steps.ts'
  */
 export type Bridge = {
   /** The page's text, recorded events and optional state. */
-  state: () => {text: string | null; events: unknown[]; state?: unknown}
+  state: () => {text: string | null; events: unknown[]; state?: Json}
   /** Await the page's action `name`; a missing `args` arrives as `null`. */
   action: (name: string, args?: Json) => Promise<void>
   /** The field the keyboard types into. */

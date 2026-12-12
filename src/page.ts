@@ -1,6 +1,25 @@
 import type {Bridge} from './bridge.ts'
 import type {Json} from './steps.ts'
 
+export type {Json} from './steps.ts'
+
+/**
+ * What `connectJar` takes: the field the keyboard types into, how to read the page's text and optional
+ * state, and the actions a test calls.
+ *
+ * @public
+ */
+export type ConnectJarOptions = {
+  /** The field the keyboard types into: a `textarea`, a text `input` or a `contenteditable` element. */
+  field: HTMLElement
+  /** The page's text, read at each step. For an editor with its own model, its text, not the DOM's. */
+  getText: () => string | null
+  /** Optional JSON state read at each step. Its exceptions fail the step. */
+  getState?: () => Json
+  /** Named handlers a test calls on the page, each awaited. A call without args passes `null`. */
+  actions?: Record<string, (args: Json) => void | Promise<void>>
+}
+
 const EVENT_TYPES = [
   'beforeinput',
   'input',
@@ -62,16 +81,7 @@ export function connectJar({
   getText,
   getState,
   actions = {},
-}: {
-  /** The field the keyboard types into: a `textarea`, a text `input` or a `contenteditable` element. */
-  field: HTMLElement
-  /** The page's text, read at each step. For an editor with its own model, its text, not the DOM's. */
-  getText: () => string | null
-  /** Optional JSON state read at each step. Its exceptions fail the step. */
-  getState?: () => unknown
-  /** Named handlers a test calls on the page, each awaited. A call without args passes `null`. */
-  actions?: Record<string, (args: Json) => void | Promise<void>>
-}): () => void {
+}: ConnectJarOptions): () => void {
   const host = window as {__thumbjar?: Bridge}
   if (host.__thumbjar !== undefined) {
     throw new Error('this page is already connected to the jar')
