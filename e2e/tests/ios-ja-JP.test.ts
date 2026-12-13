@@ -1,17 +1,11 @@
 import {jar, type Run} from 'thumbjar'
 import {expect, test} from 'vitest'
-
-/** Where each step opened and closed a composition, in order, which says where a word was committed. */
-function compositionPerStep(run: Run): string[][] {
-  return run.steps.map((step) =>
-    step.events
-      .filter(
-        (event) =>
-          event.type === 'compositionstart' || event.type === 'compositionend',
-      )
-      .map((event) => event.type),
-  )
-}
+import {
+  compositionstartPerStep,
+  nestedCompositions,
+  openComposition,
+  stepsLeftComposing,
+} from './composition.ts'
 
 /** Every line break the run recorded, which a Return tapped on a committed field would add. */
 function lineBreaks(run: Run): unknown[] {
@@ -39,7 +33,10 @@ test('Scenario: Composing ka twice, each committed with Space', async (context) 
 
   const [first, second] = run.steps
   expect({
-    composition: compositionPerStep(run),
+    compositionstartPerStep: compositionstartPerStep(run),
+    stepsLeftComposing: stepsLeftComposing(run),
+    nested: nestedCompositions(run),
+    openComposition: openComposition(run),
     lineBreaks: lineBreaks(run),
     // What the keyboard converts か to is its own choice, so the test reads the field against the word it
     // committed first rather than naming a conversion.
@@ -48,10 +45,10 @@ test('Scenario: Composing ka twice, each committed with Space', async (context) 
     ),
     newlineInTheField: run.text?.includes('\n'),
   }).toEqual({
-    composition: [
-      ['compositionstart', 'compositionend'],
-      ['compositionstart', 'compositionend'],
-    ],
+    compositionstartPerStep: [1, 1],
+    stepsLeftComposing: [],
+    nested: 0,
+    openComposition: false,
     lineBreaks: [],
     extendsTheFirstWord: true,
     newlineInTheField: false,
@@ -78,12 +75,15 @@ test('Scenario: Converting kyou to 今日 twice', async (context) => {
 
   expect({
     text: run.text,
-    composition: compositionPerStep(run),
+    compositionstartPerStep: compositionstartPerStep(run),
+    stepsLeftComposing: stepsLeftComposing(run),
+    nested: nestedCompositions(run),
+    openComposition: openComposition(run),
   }).toEqual({
     text: '今日今日',
-    composition: [
-      ['compositionstart', 'compositionend'],
-      ['compositionstart', 'compositionend'],
-    ],
+    compositionstartPerStep: [1, 1],
+    stepsLeftComposing: [],
+    nested: 0,
+    openComposition: false,
   })
 })

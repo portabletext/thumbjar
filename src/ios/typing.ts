@@ -1,6 +1,6 @@
 import {join} from 'node:path'
 import {remote} from 'webdriverio'
-import {composing} from '../composition.ts'
+import {composing, trailingEnds} from '../composition.ts'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {
@@ -254,6 +254,48 @@ export async function runOnSimulator(
     }
   }
   /**
+   * Where a step's own events start in `events`, the page's log: `previousEvents`, the length the log had
+   * at the boundary before the step, moved past any {@link trailingEnds} the step before it is still
+   * closing. iOS closes a composition twice when a candidate commits a word into an empty field, and the
+   * second end can reach the page after the boundary was read, so the length alone would put the rest of
+   * one composition at the head of the next step. The condition is read off the events themselves, so a
+   * step waits no longer for one.
+   */
+  function stepStart(events: PageEvent[], previousEvents: number) {
+    return previousEvents + trailingEnds(events, previousEvents)
+  }
+  /**
+   * Give the events the log has gained at `previousEvents` back to the step that is still closing a
+   * composition with them, the {@link trailingEnds} of the one that closed just before the cut, and answer
+   * where the step's own events start: past them, or at `previousEvents` when no record holds the end they
+   * close, as for a composition the page closed before the run's first boundary.
+   *
+   * The record that holds them is the last one that holds an event, which is where the rest of their
+   * composition is. It is not always the record before this step's: a step the page recorded nothing for,
+   * a page step that only reads, pushes a record with no events at all, and a late end that crosses it
+   * still belongs to the composition two steps back.
+   */
+  function closeTrailingEnds(events: PageEvent[], previousEvents: number) {
+    const start = stepStart(events, previousEvents)
+    const composed = records.findLast((record) => record.events.length > 0)
+    if (start === previousEvents || !composed) {
+      return previousEvents
+    }
+    composed.events = [
+      ...composed.events,
+      ...events.slice(previousEvents, start),
+    ]
+    return start
+  }
+  /**
+   * The step's own events in `events`, the page's log, for the record the step is about to push: what the
+   * log holds from the cut {@link closeTrailingEnds} moves to. The page is read once per step after the
+   * taps, so this runs once per step and each event reaches exactly one record.
+   */
+  function recordedEvents(events: PageEvent[], previousEvents: number) {
+    return events.slice(closeTrailingEnds(events, previousEvents))
+  }
+  /**
    * Whether the step still holds a composition open: the page recorded a `compositionstart` since
    * `stepEvents`, its boundary before the step, with no `compositionend` after it. The iOS keyboard writes
    * a Japanese word into a composition, so this is what says whether the word is half-typed, and the page's
@@ -266,9 +308,11 @@ export async function runOnSimulator(
    * first, as an enter or a backspace step does, and this reads once after it. A Space whose events have
    * not arrived by then leaves a composition open here, which is what Space does on this keyboard anyway.
    */
-  async function stillComposing(stepEvents: number) {
+  async function stillComposing(previousEvents: number) {
     const state = await connectedState()
-    return composing(state.events.slice(stepEvents))
+    return composing(
+      state.events.slice(stepStart(state.events, previousEvents)),
+    )
   }
   /** The page's boundary, waiting for a page that is not connected, unless `wait` is false. */
   async function boundary(wait = true) {
@@ -397,10 +441,14 @@ export async function runOnSimulator(
    * Reading the page switches to the webview, where a query for a key, a candidate or a tip searches the
    * page and finds nothing, so this leaves the session native again. Every caller is on a native path.
    */
-  async function sawNoInput(text: string | null, events: number) {
+  async function sawNoInput(text: string | null, previousEvents: number) {
     const now = await stateNow().catch(() => null)
     await native()
-    return now !== null && now.text === text && now.events.length === events
+    return (
+      now !== null &&
+      now.text === text &&
+      now.events.length === stepStart(now.events, previousEvents)
+    )
   }
   /**
    * The fault of a step the page saw nothing of. It says what was read, not what caused it: a tap that
@@ -637,7 +685,9 @@ export async function runOnSimulator(
             }
           }
           const committed = (state: PageState) => {
-            const events = state.events.slice(previousEvents)
+            const events = state.events.slice(
+              stepStart(state.events, previousEvents),
+            )
             return options.keyboard === 'ja-JP'
               ? events.some((event) => event.type === 'compositionend')
               : events.filter(
@@ -669,7 +719,7 @@ export async function runOnSimulator(
           ...(Object.hasOwn(last.state, 'state')
             ? {stateAfter: last.state.state}
             : {}),
-          events: last.state.events.slice(previousEvents),
+          events: recordedEvents(last.state.events, previousEvents),
           keys: [...keys],
         })
       } catch (error) {
@@ -691,17 +741,35 @@ export async function runOnSimulator(
           ...(after && Object.hasOwn(after.state, 'state')
             ? {stateAfter: after.state.state}
             : {}),
-          events: after?.state.events.slice(previousEvents) ?? [],
+          events: after
+            ? recordedEvents(after.state.events, previousEvents)
+            : [],
         })
         records.push(...failed)
         throw withStepRecords(error, records)
       }
     }
+    // The last step's composition can still be closing when it reads its boundary, and no step after it
+    // reads the page. One read of the events after the last step catches an end that landed behind that
+    // boundary and gives it to the step whose composition it closes. The read is not waited for and does
+    // not fail the run: a page that is gone or not connected answers nothing and leaves the run as read.
+    // The test's abort during the read still ends the run with its reason.
+    // An end that reaches the page after this read is outside the run, since nothing reads the page again.
+    let trailing: PageEvent[] = []
+    const recorded = last.state.events.length
+    const after = await stateNow().catch(() => null)
+    context.signal.throwIfAborted()
+    if (after !== null && after.events.length > recorded) {
+      trailing = after.events.slice(
+        recorded,
+        closeTrailingEnds(after.events, recorded),
+      )
+    }
     const run: Run = {
       steps: records,
       text: last.state.text,
       selection: last.selection,
-      events: last.state.events.slice(firstEvent),
+      events: [...last.state.events.slice(firstEvent), ...trailing],
       ...(Object.hasOwn(last.state, 'state') ? {state: last.state.state} : {}),
     }
     result.run = run
