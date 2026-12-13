@@ -77,9 +77,9 @@ export default defineConfig({
 `jarProject` wires `thumbjar/vitest/global-setup` as the project's global setup. Before any test runs, it:
 
 1. Removes any `out/verdict.json` left by an earlier run and provides the `out/` path to test workers.
-2. Checks device readiness: on Android, reads `out/thumbjar-keys.json` if present and checks that `adb get-state` returns `device`; on iOS, checks that the optional `webdriverio` peer dependency resolves and an Appium server answers `http://127.0.0.1:4723/status`.
-3. Fetches the project's `page` URL and checks for HTTP 200.
-4. On iOS, loads the cached keyboard map from `~/.thumbjar` or walks the simulator's keyboard in Mobile Safari, writes `out/thumbjar-keys.json` and provides the map to the tests. See [cases.md](cases.md#keyboard-maps).
+2. Reads `out/thumbjar-keys.json`, the keyboard map `thumbjar run` prepared, if present, and provides it to the tests. See [cases.md](cases.md#keyboard-maps).
+3. Checks device readiness: on Android, that `adb get-state` returns `device`; on iOS, that the optional `webdriverio` peer dependency resolves and an Appium server answers `http://127.0.0.1:4723/status`.
+4. Fetches the project's `page` URL and checks for HTTP 200.
 
 If any check fails, the run fails before any test starts.
 

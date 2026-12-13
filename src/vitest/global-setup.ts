@@ -13,8 +13,8 @@ import type {} from './context.ts'
 
 /**
  * Remove the `verdict.json` an earlier run left in the out directory, then fail before any test
- * when there is no device to type on or no page to open. On iOS, map the simulator's keyboard first,
- * from its cache or by walking it, and provide the map to the tests.
+ * when there is no device to type on or no page to open, and provide the tests the keyboard map
+ * `thumbjar run` prepared in the out directory, on either platform.
  *
  * @public
  */
@@ -43,6 +43,11 @@ export default async function setup(
       'The global setup needs `thumbjar` in the provided context; define the project with `jarProject`.',
     )
   }
+  // Both platforms type through the map `thumbjar run`'s preparation walked into the out directory.
+  const keys = readKeyMap(join(outDir, 'thumbjar-keys.json'))
+  if (keys) {
+    project.provide?.('thumbjarKeys', keys)
+  }
   if (thumbjar.device === 'ios') {
     try {
       createRequire(import.meta.url).resolve('webdriverio')
@@ -58,10 +63,6 @@ export default async function setup(
       )
     }
   } else {
-    const keys = readKeyMap(join(outDir, 'thumbjar-keys.json'))
-    if (keys) {
-      project.provide?.('thumbjarKeys', keys)
-    }
     const state = await adb(['get-state'], GLOBAL_SETUP_ADB_SECONDS).then(
       (stdout) => stdout.trim(),
       (error: NodeJS.ErrnoException) =>
@@ -77,12 +78,4 @@ export default async function setup(
     pageUrl(thumbjar.page, pagePort()),
     `Build the page and serve ${dirname(thumbjar.page)} with \`thumbjar serve\`.`,
   )
-  if (thumbjar.device === 'ios') {
-    // In a Safari session of its own on a page of its own, before any test opens the page under test.
-    const {iosKeyMap} = await import('../ios/keys.ts')
-    project.provide?.(
-      'thumbjarKeys',
-      await iosKeyMap(thumbjar.keyboard, outDir),
-    )
-  }
 }

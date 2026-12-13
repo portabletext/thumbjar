@@ -733,7 +733,7 @@ export async function runOnSimulator(
 
 /**
  * Why the simulator cannot drive the case, naming each step it cannot drive, or `undefined` when it can drive
- * every step. A `type` step needs the key map the global setup provides, `mapped`.
+ * every step. A `type` step needs the key map `thumbjar run` prepares into the out directory, `mapped`.
  */
 export function simulatorUnsupportedNote(
   options: ResolvedRunOptions,
@@ -749,7 +749,7 @@ export function simulatorUnsupportedNote(
     }
     return step.type === 'type'
       ? !mapped
-        ? 'iOS simulator types `text` through the key map the global setup provides, and it provided none'
+        ? 'iOS simulator types `text` through the key map `thumbjar run` prepares, and this run has none'
         : // The same rules as Android for which text a keyboard can type, with every character mapped.
           unsupportedReason(step, options.keyboard, true)
       : !/^[a-z]*$/.test(step.letters)

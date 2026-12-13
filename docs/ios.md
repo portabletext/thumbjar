@@ -31,7 +31,7 @@ npx thumbjar run tests/ios/ja-JP.test.ts
 When you want to run `npx vitest run --project ios-ja-JP` yourself instead of `thumbjar run`:
 
 1. Set up the simulator's keyboards and boot it (or reuse a simulator already booted and prepared by `thumbjar run`). Note that iOS overwrites preference plists on shutdown, so manual plist writes must happen while the simulator is shut down; for `ja-JP`, add Japanese > Romaji in Settings > General > Keyboard > Keyboards > Add New Keyboard (or let `thumbjar run` seed it once).
-2. Set `THUMBJAR_IOS_UDID` to the booted simulator's UDID from `xcrun simctl list devices booted` (and optionally `THUMBJAR_IOS_VERSION` to its iOS version). Global setup reads the simulator's runtime and enabled keyboards from `~/Library/Developer/CoreSimulator/Devices/$THUMBJAR_IOS_UDID`.
+2. Set `THUMBJAR_IOS_UDID` to the booted simulator's UDID from `xcrun simctl list devices booted` (and optionally `THUMBJAR_IOS_VERSION` to its iOS version).
 3. Start Appium on `127.0.0.1:4723`, pointing `APPIUM_HOME` at the driver `thumbjar setup ios` installed (or run your own Appium XCUITest server on port 4723):
 
 ```sh
@@ -39,3 +39,6 @@ APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
 ```
 
 4. Serve your page directory with `npx thumbjar serve dist` (the simulator reaches the host's `localhost` directly; no port forwarding is needed) and run `npx vitest run --project ios-ja-JP`.
+
+`.type(text)` needs `out/thumbjar-keys.json` to hold a map for the keyboard you are running, which a `thumbjar run` on that simulator for that keyboard writes while it prepares it. Global setup reads that one file and nothing else: a run for another keyboard replaces it, and clearing `out/` removes it, so the `~/.thumbjar` cache a past run filled is not read here and does not stand in for it.
+Without a matching map, a test whose chain holds a `.type` step is skipped whole, before any of its steps drive the device; tests whose chains hold no `.type` step run as usual.

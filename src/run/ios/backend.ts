@@ -66,6 +66,8 @@ export function iosBackend(waits: Waits = {}): Backend {
         noHardwareKeyboard,
         (context: StageContext) => openSimulatorApp(context, waits),
         (context: StageContext) => startAppium(context, waits),
+        // Last, since it drives Safari through the Appium the stage above left listening.
+        mapKeyboard,
       ]) {
         const failure = await stage(context)
         if (failure !== undefined) {
@@ -328,6 +330,68 @@ async function startAppium(
   return running.exited
     ? `the Appium server exited with status ${server.exitCode ?? server.signalCode} before it answered ${APPIUM_URL}/status, see ${log}`
     : `the Appium server did not answer ${APPIUM_URL}/status, see ${log}`
+}
+
+/**
+ * Writes `out/thumbjar-keys.json`, the map of the simulator's keyboard that `.type(text)` follows, before any test
+ * runs. The map comes from the cache in `~/.thumbjar` for this simulator runtime, or is walked in a Safari session
+ * of its own through the Appium the stage before this one left listening.
+ *
+ * The walk itself takes no signal: it drives Appium over HTTP, whose own session timeouts bound it, so the run's
+ * stop reaches it only between stages. The stop is read here before the walk starts, so a run already stopped
+ * opens no session.
+ */
+async function mapKeyboard(context: StageContext): Promise<string | undefined> {
+  context.signal.throwIfAborted()
+  await context.log('device: mapping the simulator keyboard for its key map', {
+    quiet: true,
+  })
+  // Where the map came from, cache or walk, as its own line in `phases.log` beside the stage's. They are
+  // written on the way out either way, so a map the walk found but could not publish still says where from.
+  const notes: string[] = []
+  const flush = async () => {
+    for (const note of notes.splice(0)) {
+      await context.log(`device: ${note}`, {quiet: true})
+    }
+  }
+  try {
+    const iosKeyMap = await keyMapper()
+    const map = await iosKeyMap(
+      context.keyboard,
+      context.out,
+      context.env,
+      (message) => notes.push(message),
+    )
+    await flush()
+    await context.log(`device: the iOS key map holds ${map.pages.length} pages`)
+  } catch (error) {
+    return `the simulator's keyboard could not be mapped: ${reason(error)}`
+  } finally {
+    await flush()
+  }
+  return undefined
+}
+
+/**
+ * The key map walk, loaded here rather than at the top of this file: it imports the optional `webdriverio`
+ * peer, which a consumer driving an Appium of their own need not have installed, and the stage this is
+ * loaded in turns that into the preparation failure it is instead of a rejected `prepare()`.
+ */
+async function keyMapper(): Promise<
+  (typeof import('../../ios/keys.ts'))['iosKeyMap']
+> {
+  try {
+    return (await import('../../ios/keys.ts')).iosKeyMap
+  } catch (error) {
+    throw new Error(
+      `thumbjar needs the optional \`webdriverio\` peer dependency to drive Safari, see the thumbjar README: ${reason(error)}`,
+    )
+  }
+}
+
+/** `error`'s message, the reason a preparation failure names. */
+function reason(error: unknown): string {
+  return error instanceof Error ? error.message : String(error)
 }
 
 function udidOf(context: StageContext): string {

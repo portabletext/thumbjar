@@ -13,6 +13,16 @@ import {
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, onTestFinished, test, vi} from 'vitest'
+import {typeIosText, type IosTypingSession} from '../../ios/key-map.ts'
+import {iosKeyMapDirectory} from '../../ios/keys.ts'
+import {simulator, xml, type Page} from '../../ios/simulator.test-support.ts'
+import {
+  invalidateKeyMap,
+  readKeyMap,
+  StaleKeyMapError,
+  writeKeyMap,
+  type KeyMap,
+} from '../../key-map.ts'
 import type {execute} from '../../process.ts'
 import type {StageContext} from '../backend.ts'
 import {iosBackend} from './backend.ts'
@@ -20,6 +30,9 @@ import {iosBackend} from './backend.ts'
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
 }))
+
+const {remote} = vi.hoisted(() => ({remote: vi.fn()}))
+vi.mock('webdriverio', () => ({remote}))
 
 const UDID = 'BBBB2222-0000-0000-0000-000000000003'
 
@@ -38,6 +51,19 @@ const SESSION = `2026-12-08 23:17:53:938 [HTTP] --> POST /session {"capabilities
 
 const DEVELOPER = '/Applications/Xcode_16.4.app/Contents/Developer'
 const SIMULATOR_APP = `${DEVELOPER}/Applications/Simulator.app`
+
+/** The simulator runtime the fixture's plutil reports, which keys the cached key map. */
+const RUNTIME = 'iOS-26-2'
+
+/** A `ja-JP` fixture, whose simulator holds the keyboards a Japanese run sets up. */
+const JAPANESE = {
+  keyboard: 'ja-JP',
+  keyboards: [
+    'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
+    'ja_JP-Kana@sw=Kana;hw=Automatic',
+    'en_JP@hw=Automatic;sw=QWERTY',
+  ],
+} as const
 
 describe('the iOS prepare stage', () => {
   test('turns the hardware keyboard off, opens the selected Xcode’s Simulator.app on the device, and leaves the Appium that already answers alone', async () => {
@@ -207,6 +233,324 @@ describe('the iOS prepare stage', () => {
   })
 })
 
+describe('the iOS key map stage', () => {
+  test('maps the simulator keyboard into the out directory, so the tests never walk it', async () => {
+    const host = fixture({appiumAnswers: true})
+
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+    const cacheFile = host.cacheFile(RUNTIME, 'en-US', 'english')
+    const map = readKeyMap(join(host.out, 'thumbjar-keys.json'))
+    expect({
+      keyboard: map?.keyboard,
+      layout: map?.layout,
+      cacheFile: map?.cacheFile,
+      pages: map?.pages.map(({name}) => name).sort(),
+      sessions: host.remote.mock.calls.length,
+      closed: host.safari.deleteSession.mock.calls.length,
+      phases: host.phases.filter((line) => line.includes('key map')),
+    }).toEqual({
+      keyboard: 'en-US',
+      layout: 'english',
+      cacheFile,
+      pages: [
+        'english letters',
+        'english numbers',
+        'english symbols',
+        'english uppercase',
+      ],
+      sessions: 1,
+      closed: 1,
+      phases: [
+        'device: mapping the simulator keyboard for its key map',
+        'device: iOS key map walked 4 pages',
+        'device: the iOS key map holds 4 pages',
+      ],
+    })
+    // The cache keeps the same map, less the path to itself, so the next run for this runtime reads it back.
+    const {cacheFile: _written, ...cached} = map!
+    expect(readKeyMap(cacheFile)).toEqual(cached)
+    // Walked on a scratch page of its own, served from the host, not on the page under test.
+    expect(host.safari.url.mock.calls[0]?.[0]).toMatch(
+      /^http:\/\/127\.0\.0\.1:\d+\/$/,
+    )
+  })
+
+  test('maps the keyboard the project types on, reached with the globe', async () => {
+    const host = fixture({appiumAnswers: true, ...JAPANESE})
+
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+    const map = readKeyMap(join(host.out, 'thumbjar-keys.json'))
+    expect({
+      keyboard: map?.keyboard,
+      layout: map?.layout,
+      pages: map?.pages.map(({name}) => name).sort(),
+      // The globe went from English to Romaji before the walk, which ends on the letters with the field empty.
+      firstTap: host.safari.state.taps[0],
+      left: [host.safari.state.page, host.safari.state.text],
+    }).toEqual({
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      pages: [
+        'romaji letters',
+        'romaji numbers',
+        'romaji symbols',
+        'romaji uppercase',
+      ],
+      firstTap: 'globe',
+      left: ['romaji-letters', ''],
+    })
+  })
+
+  test('fails the preparation, naming the reason, when the keyboard cannot be mapped', async () => {
+    const host = fixture({appiumAnswers: true})
+    host.remote.mockRejectedValue(new Error('no Safari session'))
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    const failure =
+      "PREP FAILED: the simulator's keyboard could not be mapped: no Safari session"
+    expect({
+      prepared,
+      written: existsSync(join(host.out, 'thumbjar-keys.json')),
+    }).toEqual({
+      prepared: {status: 1, failure, timing: [failure]},
+      written: false,
+    })
+  })
+
+  test('writes the cached map without opening a session', async () => {
+    const host = fixture({appiumAnswers: true, ...JAPANESE})
+    const cacheFile = host.cacheFile(RUNTIME, 'ja-JP', 'romaji')
+    const map = {
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      pages: [{id: 'letters', name: 'romaji letters', keys: []}],
+    }
+    writeKeyMap(cacheFile, map)
+
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+    expect({
+      written: readKeyMap(join(host.out, 'thumbjar-keys.json')),
+      sessions: host.remote.mock.calls.length,
+      phases: host.phases.filter((line) => line.includes('key map')),
+    }).toEqual({
+      written: {...map, cacheFile},
+      sessions: 0,
+      phases: [
+        'device: mapping the simulator keyboard for its key map',
+        'device: iOS key map loaded from cache',
+        'device: the iOS key map holds 1 pages',
+      ],
+    })
+  })
+
+  test('walks again when the cached map is for another simulator runtime', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      ...JAPANESE,
+      pages: ['romaji-letters'],
+    })
+    writeKeyMap(host.cacheFile('iOS-17-5', 'ja-JP', 'romaji'), {
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      pages: [{id: 'letters', name: 'romaji letters', keys: []}],
+    })
+
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+    const written = readKeyMap(join(host.out, 'thumbjar-keys.json'))
+    expect({
+      cacheFile: written?.cacheFile,
+      pages: written?.pages.length,
+      sessions: host.remote.mock.calls.length,
+    }).toEqual({
+      cacheFile: host.cacheFile(RUNTIME, 'ja-JP', 'romaji'),
+      pages: 4,
+      sessions: 1,
+    })
+  })
+
+  test('walks again over a map cached before the space key left the page identity', async () => {
+    // A map cached before then holds iOS's space key on every page, so its pages never match the keyboard on screen.
+    const host = fixture({
+      appiumAnswers: true,
+      ...JAPANESE,
+      pages: ['romaji-letters'],
+    })
+    const old = join(
+      host.home,
+      '.thumbjar',
+      `${RUNTIME}.thumbjar-keys-v1-ja-JP-romaji.json`,
+    )
+    writeKeyMap(old, {
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      pages: [{id: 'letters', name: 'romaji letters', keys: []}],
+    })
+
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+    const written = readKeyMap(join(host.out, 'thumbjar-keys.json'))
+    expect({
+      cacheFile: written?.cacheFile,
+      pages: written?.pages.length,
+      sessions: host.remote.mock.calls.length,
+    }).toEqual({
+      cacheFile: host.cacheFile(RUNTIME, 'ja-JP', 'romaji'),
+      pages: 4,
+      sessions: 1,
+    })
+  })
+
+  test('counts the enabled keyboards when the preferences also hold data values', async () => {
+    // Real plutil refuses `-extract <key> json` on the whole file once it holds any <data> value, which iOS writes
+    // into the global preferences after boot. The key's own XML still extracts, and converts on its own.
+    const host = fixture({appiumAnswers: true, ...JAPANESE})
+    host.fakePlutil(
+      [
+        'if [ "$1" = -convert ]; then cat > /dev/null; echo \'["ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic","en_US@sw=QWERTY;hw=Automatic"]\'; exit 0; fi',
+        'case "$2:$3" in',
+        `  runtime:raw) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
+        '  AppleKeyboards:json) echo "invalid object in plist for destination format" >&2; exit 1 ;;',
+        '  AppleKeyboards:xml1) echo "<plist><array><string>ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic</string><string>en_US@sw=QWERTY;hw=Automatic</string></array></plist>" ;;',
+        '  *) exit 1 ;;',
+        'esac',
+      ].join('\n'),
+    )
+
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+    expect(readKeyMap(join(host.out, 'thumbjar-keys.json'))?.layout).toBe(
+      'romaji',
+    )
+  })
+
+  test("names the simulator's preferences file when it cannot count the enabled keyboards", async () => {
+    const host = fixture({appiumAnswers: true})
+    host.fakePlutil(
+      [
+        'case "$2" in',
+        `  runtime) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
+        '  *) echo "file does not exist" >&2; exit 1 ;;',
+        'esac',
+      ].join('\n'),
+    )
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    expect({
+      failure: prepared.failure,
+      sessions: host.remote.mock.calls.length,
+    }).toEqual({
+      failure: `PREP FAILED: the simulator's keyboard could not be mapped: Could not read AppleKeyboards from ${host.preferences}: file does not exist.`,
+      sessions: 0,
+    })
+  })
+
+  test('fails the preparation when the optional webdriverio peer the walk needs is not installed', async () => {
+    const host = fixture({appiumAnswers: true})
+    // The key map module imports `webdriverio` itself, so a consumer without the optional peer meets the
+    // module's own load failure where the stage reaches for it.
+    vi.doMock('../../ios/keys.ts', () => {
+      throw new Error("Cannot find package 'webdriverio'")
+    })
+    vi.resetModules()
+    onTestFinished(() => {
+      vi.doUnmock('../../ios/keys.ts')
+      vi.resetModules()
+    })
+    const {iosBackend: withoutPeer} = await import('./backend.ts')
+
+    const prepared = await withoutPeer(WAITS).prepare(host.context)
+
+    // The load error itself is the module loader's, so only the reason thumbjar puts in front of it is pinned.
+    const named =
+      "PREP FAILED: the simulator's keyboard could not be mapped: thumbjar needs the optional `webdriverio` peer dependency to drive Safari, see the thumbjar README: "
+    expect({
+      status: prepared.status,
+      named: prepared.failure?.startsWith(named),
+      timing: prepared.timing,
+    }).toEqual({status: 1, named: true, timing: [prepared.failure]})
+  })
+
+  test('says where the map came from even when it cannot be written to the out directory', async () => {
+    const host = fixture({appiumAnswers: true, ...JAPANESE})
+    writeKeyMap(host.cacheFile(RUNTIME, 'ja-JP', 'romaji'), {
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      pages: [{id: 'letters', name: 'romaji letters', keys: []}],
+    })
+    // A directory where the map file goes, so writing it fails after the stage read the cache.
+    mkdirSync(join(host.out, 'thumbjar-keys.json'))
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    expect({
+      status: prepared.status,
+      phases: host.phases.filter((line) => line.includes('key map')),
+    }).toEqual({
+      status: 1,
+      phases: [
+        'device: mapping the simulator keyboard for its key map',
+        'device: iOS key map loaded from cache',
+      ],
+    })
+  })
+
+  test('walks the keyboard again after a step found the keyboard on screen is not a page of the map', async () => {
+    const host = fixture({appiumAnswers: true, ...JAPANESE})
+
+    expect(
+      await walksAgainAfter(
+        host,
+        liveKeyboard('changed', {
+          changed: xml['romaji-letters'].replaceAll('"q"', '"ä"'),
+        }),
+      ),
+    ).toEqual({
+      cached: true,
+      stale: true,
+      deleted: true,
+      sessions: 1,
+      pages: 4,
+      rebuilt: true,
+    })
+  })
+
+  test('walks the keyboard again after a key the map says types something typed nothing', async () => {
+    const host = fixture({appiumAnswers: true, ...JAPANESE})
+
+    expect(
+      await walksAgainAfter(
+        host,
+        liveKeyboard('romaji-letters', {}, () => Promise.resolve()),
+      ),
+    ).toEqual({
+      cached: true,
+      stale: true,
+      deleted: true,
+      sessions: 1,
+      pages: 4,
+      rebuilt: true,
+    })
+  })
+
+  test('maps nothing when an earlier stage failed, so no session opens without Appium', async () => {
+    const host = fixture({appiumAnswers: false, appiumInstalled: false})
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    expect({
+      status: prepared.status,
+      sessions: host.remote.mock.calls.length,
+      written: existsSync(join(host.out, 'thumbjar-keys.json')),
+    }).toEqual({status: 1, sessions: 0, written: false})
+  })
+})
+
 describe('the iOS device check', () => {
   test('finds a simulator simctl still lists as booted, and writes its verdict to timing.txt', async () => {
     const host = fixture({booted: true})
@@ -297,13 +641,73 @@ describe('the iOS diagnostics', () => {
   })
 })
 
+/** A keyboard on `start` whose taps go through `tapAt`, with the field's text as its input, as a step sees it. */
+function liveKeyboard(
+  start: string,
+  extra: Record<string, string> = {},
+  tapAt?: IosTypingSession['tapAt'],
+): IosTypingSession {
+  const {session} = simulator(start, {extra})
+  return {
+    source: () => session.source(),
+    tapAt: tapAt ?? ((x, y) => session.tapAt(x, y)),
+    input: async () => ({text: await session.fieldValue(), events: []}),
+    composing: () => session.composing(),
+  }
+}
+
+/**
+ * A prepare that walks and caches the map, a `.type` step typing through it on the keyboard `live` shows, and
+ * the prepare after that one: what the step made of the map, whether the cache it invalidated went, and whether
+ * the next prepare walked the keyboard again and left a map of its four pages behind.
+ */
+async function walksAgainAfter(
+  host: ReturnType<typeof fixture>,
+  live: IosTypingSession,
+) {
+  expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+  const map = readKeyMap(join(host.out, 'thumbjar-keys.json'))!
+  const cached = existsSync(map.cacheFile!)
+  const stale = await typeIosText(
+    live,
+    map,
+    'q',
+    () => {},
+    // How a step on the simulator invalidates a map it found stale, from src/ios/typing.ts.
+    () => {
+      invalidateKeyMap(map.cacheFile, iosKeyMapDirectory())
+    },
+  ).then(
+    () => false,
+    (error: unknown) => error instanceof StaleKeyMapError,
+  )
+  const deleted = !existsSync(map.cacheFile!)
+  host.remote.mockClear()
+  host.onPages(['romaji-letters'])
+
+  expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+  const walked: KeyMap | undefined = readKeyMap(
+    join(host.out, 'thumbjar-keys.json'),
+  )
+  return {
+    cached,
+    stale,
+    deleted,
+    sessions: host.remote.mock.calls.length,
+    pages: walked?.pages.length,
+    // The walk filled the cache the run after this one reads back, so only the one walk pays for it.
+    rebuilt: existsSync(map.cacheFile!),
+  }
+}
+
 type Fixture = {
   keyboard?: string
   /**
    * What the simulator's `AppleKeyboards` holds, the English keyboard unless given. `null` is a plutil that
    * cannot read it, as it cannot on a device whose plist has no such key.
    */
-  keyboards?: string[] | null
+  keyboards?: readonly string[] | null
   appiumAnswers?: boolean
   appiumInstalled?: boolean
   /** Whether the installed Appium can be run at all: `false` makes it a file with no execute bit. */
@@ -312,6 +716,8 @@ type Fixture = {
   booted?: boolean
   listStatus?: number
   screenshotStatus?: number
+  /** The keyboard pages the simulated Safari session shows, the globe moving through them. */
+  pages?: Page[]
 }
 
 /**
@@ -333,8 +739,32 @@ function fixture(given: Fixture = {}) {
     chmodSync(appium, given.appiumRuns === false ? 0o644 : 0o755)
   }
   vi.stubEnv('HOME', home)
+  // The key map stage reads the simulator's runtime and keyboards with plutil on PATH, and walks its keyboard
+  // in a Safari session, so both are the fixture's own and no test reaches a real simulator.
+  const fakePlutil = (body: string) => {
+    writeFileSync(join(directory, 'plutil'), `#!/bin/sh\n${body}\n`)
+    chmodSync(join(directory, 'plutil'), 0o755)
+  }
+  const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
+  fakePlutil(
+    [
+      'if [ "$1" = -convert ]; then cat; exit 0; fi',
+      'case "$2" in',
+      `  runtime) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
+      `  AppleKeyboards) echo '${JSON.stringify(keyboards)}' ;;`,
+      '  *) exit 1 ;;',
+      'esac',
+    ].join('\n'),
+  )
+  vi.stubEnv('PATH', `${directory}:${process.env.PATH}`)
+  const defaultPages: Page[] =
+    given.keyboard === 'ja-JP'
+      ? ['english-letters', 'romaji-letters']
+      : ['english-letters']
+  let safari = fakeSafari(given.pages ?? defaultPages)
   onTestFinished(() => {
     vi.unstubAllEnvs()
+    remote.mockReset()
   })
   // The server answers only when the fixture says it does, so no test reaches a real port 4723. One the stage
   // started answers from then on, as a real Appium does once it is listening.
@@ -480,6 +910,31 @@ function fixture(given: Fixture = {}) {
     kept,
     phases,
     context,
+    remote,
+    fakePlutil,
+    /** The Safari session the key map stage walks in, replaced by a test that needs another keyboard. */
+    get safari() {
+      return safari
+    },
+    /** A Safari session over `pages`, in place of the fixture's own. */
+    onPages: (pages: Page[]) => {
+      safari = fakeSafari(pages)
+      return safari
+    },
+    /** Where a walked map is cached, by simulator runtime, keyboard and layout. */
+    cacheFile: (runtime: string, keyboard: string, layout: string) =>
+      join(
+        home,
+        '.thumbjar',
+        `${runtime}.thumbjar-keys-v2-${keyboard}-${layout}.json`,
+      ),
+    /** The simulator's global preferences, which the key count is read from. */
+    preferences: join(
+      home,
+      'Library/Developer/CoreSimulator/Devices',
+      UDID,
+      'data/Library/Preferences/.GlobalPreferences.plist',
+    ),
     timing: () =>
       existsSync(join(out, 'timing.txt'))
         ? readFileSync(join(out, 'timing.txt'), 'utf8')
@@ -495,4 +950,40 @@ function fixture(given: Fixture = {}) {
     /** The log an Appium this run started leaves; a run that starts none leaves the file absent. */
     appiumLog: (text: string) => writeFileSync(join(out, 'appium.log'), text),
   }
+}
+
+/**
+ * An Appium session in Mobile Safari whose keyboard is the simulated iPhone, starting on the first page of
+ * `cycle`, with the globe moving through the rest.
+ */
+function fakeSafari(cycle: Page[]) {
+  const {session, state} = simulator(cycle[0]!, {
+    cycle,
+    // As on a device: 顔文字 types ^_^ as its first candidate.
+    candidates: {顔文字: ['^_^', '^ ^']},
+  })
+  const deleteSession = vi.fn(() => Promise.resolve())
+  const url = vi.fn()
+  remote.mockResolvedValue({
+    getContexts: () => Promise.resolve(['NATIVE_APP', 'WEBVIEW_1']),
+    switchContext: () => Promise.resolve(),
+    url,
+    $: () => ({
+      waitForExist: () => Promise.resolve(true),
+      isExisting: () => Promise.resolve(false),
+      click: () => Promise.resolve(),
+    }),
+    execute: (script: string, args?: {x: number; y: number}) =>
+      script === 'mobile: source'
+        ? session.source()
+        : script === 'mobile: tap'
+          ? session.tapAt(args!.x, args!.y)
+          : script.includes('execCommand')
+            ? session.clearField()
+            : script.includes('__thumbjarComposition')
+              ? Promise.resolve(state.events)
+              : session.fieldValue(),
+    deleteSession,
+  })
+  return {state, url, deleteSession}
 }

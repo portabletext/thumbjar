@@ -1,10 +1,17 @@
-import {readFileSync} from 'node:fs'
-import {describe, expect, test} from 'vitest'
+import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {afterEach, beforeEach, describe, expect, test} from 'vitest'
 import {
+  invalidateKeyMap,
+  KeyUnavailableError,
   pageIdentity,
   routeToCharacter,
+  StaleKeyMapError,
   walkKeyboard,
+  writeKeyMap,
   type ClassifiedKey,
+  type KeyMap,
 } from '../key-map.ts'
 import {
   iosKeyboardGrid,
@@ -12,8 +19,10 @@ import {
   iosLayout,
   iosWalkableKeys,
   selectIosLayout,
+  typeIosText,
   walkIosKeyboard,
   type IosKeyboardSession,
+  type IosTypingSession,
 } from './key-map.ts'
 import {
   composing,
@@ -209,6 +218,100 @@ describe(walkIosKeyboard.name, () => {
     await expect(walkIosKeyboard(session)).rejects.toThrow(
       'iOS typed nothing and stayed on english letters for the "q" key',
     )
+  })
+})
+
+describe(typeIosText.name, () => {
+  let directory: string
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), 'thumbjar-ios-type-'))
+  })
+
+  afterEach(() => {
+    rmSync(directory, {recursive: true, force: true})
+  })
+
+  /** A map of the Romaji keyboard, cached in `directory` as a run's key map stage caches it. */
+  async function cachedMap(): Promise<KeyMap> {
+    const {session} = simulator('romaji-letters', {
+      // As on a device: 顔文字 types ^_^ as its first candidate.
+      candidates: {顔文字: ['^_^', '^ ^']},
+    })
+    const walked = await walkIosKeyboard(session)
+    const cacheFile = join(
+      directory,
+      'iOS-26-2.thumbjar-keys-v2-ja-JP-romaji.json',
+    )
+    const map = {...walked, keyboard: 'ja-JP', layout: 'romaji', cacheFile}
+    writeKeyMap(cacheFile, map)
+    return map
+  }
+
+  /** `map` typing `text` into the keyboard `live` shows, as a `type` step does. */
+  function typeThrough(
+    live: IosTypingSession,
+    map: KeyMap,
+    text: string,
+  ): Promise<unknown> {
+    return typeIosText(
+      live,
+      map,
+      text,
+      () => {},
+      () => {
+        invalidateKeyMap(map.cacheFile, directory)
+      },
+    ).catch((error: unknown) => error)
+  }
+
+  /** A keyboard on `start` whose taps go through `tapAt`, with the field's text as its input. */
+  function liveKeyboard(
+    start: string,
+    extra: Record<string, string> = {},
+    tapAt?: IosTypingSession['tapAt'],
+  ): IosTypingSession {
+    const {session} = simulator(start, {extra})
+    return {
+      source: () => session.source(),
+      tapAt: tapAt ?? ((x, y) => session.tapAt(x, y)),
+      input: async () => ({text: await session.fieldValue(), events: []}),
+      composing: () => session.composing(),
+    }
+  }
+
+  test('removes the cached map when the keyboard on screen is not a page of the map', async () => {
+    const map = await cachedMap()
+    const error = await typeThrough(
+      liveKeyboard('changed', {
+        changed: xml['romaji-letters'].replaceAll('"q"', '"ä"'),
+      }),
+      map,
+      'q',
+    )
+    expect(error).toBeInstanceOf(StaleKeyMapError)
+    expect((error as Error).message).not.toContain('Gboard')
+    expect(existsSync(map.cacheFile!)).toBe(false)
+  })
+
+  test('removes the cached map when a key the map says types something types nothing', async () => {
+    const map = await cachedMap()
+    const error = await typeThrough(
+      liveKeyboard('romaji-letters', {}, () => Promise.resolve()),
+      map,
+      'q',
+    )
+    expect(error).toBeInstanceOf(StaleKeyMapError)
+    expect((error as Error).message).not.toContain('Gboard')
+    expect(existsSync(map.cacheFile!)).toBe(false)
+  })
+
+  test('keeps the cached map when it has no key for a character and fits the keyboard on screen', async () => {
+    const map = await cachedMap()
+    const error = await typeThrough(liveKeyboard('romaji-letters'), map, '😀')
+    expect(error).toBeInstanceOf(KeyUnavailableError)
+    expect(error).not.toBeInstanceOf(StaleKeyMapError)
+    expect(existsSync(map.cacheFile!)).toBe(true)
   })
 })
 
