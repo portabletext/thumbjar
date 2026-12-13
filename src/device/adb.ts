@@ -7,6 +7,7 @@ import {runChildProcess} from '../process-child.ts'
 import {KILL_GRACE_SECONDS} from './budget.ts'
 import {
   currentInspection,
+  currentSerial,
   currentSignal,
   isInstance,
   throwIfAborted,
@@ -111,11 +112,17 @@ async function runChild(
   output: 'pipe' | 'inherit',
 ): Promise<{code: number | null; stdout: string; stderr: string}> {
   const signal = currentSignal()
+  // A call drives the device its session named, so adb gets that serial rather than whatever the process
+  // this worker runs in was started with. Outside a call there is none, and adb picks its own device.
+  const serial = currentSerial()
   const result = await runChildProcess(file, args, {
     seconds: timeout,
     killAfter: KILL_GRACE_SECONDS,
     killWait: KILL_GRACE_SECONDS,
     ...(signal === undefined ? {} : {signal}),
+    ...(serial === undefined
+      ? {}
+      : {env: {...process.env, ANDROID_SERIAL: serial}}),
     output,
     reject: (result) => {
       if (result.unstopped) {
@@ -267,7 +274,9 @@ export class AdbConnection {
   ): Promise<AdbConnection> {
     const connection = await AdbConnection.open(timeout)
     try {
-      const serial = process.env.ANDROID_SERIAL
+      // The device of the call this connection belongs to, which the session named; outside a call, the
+      // one the process's own environment names, as adb's CLI reads it.
+      const serial = currentSerial() ?? process.env.ANDROID_SERIAL
       await connection.command(
         serial ? `host:transport:${serial}` : 'host:transport-any',
       )

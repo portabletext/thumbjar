@@ -1,27 +1,28 @@
 import {existsSync, unlinkSync} from 'node:fs'
-import {join} from 'node:path'
-import {beforeEach, expect, inject, test, vi} from 'vitest'
+import {beforeEach, expect, test, vi} from 'vitest'
 import {Device} from '../../device/u2.ts'
 import {driverRuns} from '../../driver.ts'
 import {androidKeyboardWalk} from '../../gboard/key-map.ts'
 import {readKeyMap, writeKeyMap} from '../../key-map.ts'
 import {composes} from '../../keyboard.ts'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
+import {suiteSession} from './session.ts'
+
+// The map the preparation walked, as the driver is handed it: read once, before any test empties the copy
+// in the out directory.
+const provided = sessionKeyMap()
 
 beforeEach(() => {
   gboardDevice.reset()
-  gboardDevice.keyboard = inject('thumbjar')?.keyboard ?? 'en-US'
+  gboardDevice.keyboard = suiteSession().keyboard
   gboardDevice.recordEvents = true
-  const map = inject('thumbjarKeys')
-  if (map?.cacheFile && map.keyboard === gboardDevice.keyboard) {
-    writeKeyMap(map.cacheFile, map)
+  if (provided?.cacheFile && provided.keyboard === gboardDevice.keyboard) {
+    writeKeyMap(provided.cacheFile, provided)
   }
   vi.useFakeTimers()
 })
 
-const provided = inject('thumbjarKeys')
-
-if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
+if (!provided || provided.keyboard !== suiteSession().keyboard) {
   test('discovers a literal symbol with no matching map', async (context) => {
     const run = runSteps(context, [{type: 'type', text: '#'}])
     void run.catch(() => {})
@@ -30,12 +31,10 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
     expect(
       gboardDevice.calls.filter((call) => call === 'probe field'),
     ).toHaveLength(1)
-    const artifact = readKeyMap(
-      join(inject('thumbjarOutDir')!, 'thumbjar-keys.json'),
-    )
+    const artifact = readKeyMap(suiteSession().keyMapFile)
     expect([artifact?.keyboard, artifact?.layout]).toEqual(['en-US', 'default'])
   })
-} else if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+} else if (composes(suiteSession().keyboard)) {
   test('discovery reset uses Gboard switches instead of Android Back', async () => {
     gboardDevice.layout = 'richSymbols'
     const device = await Device.connect()
@@ -208,7 +207,7 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
   })
 
   test('a mismatched key fails once and removes its cached map', async (context) => {
-    const map = inject('thumbjarKeys')!
+    const map = provided!
     gboardDevice.typedByLabel = [{Dash: '_'}]
     const run = runSteps(context, [{type: 'type', text: '-'}]).catch(
       (error: Error) => error.message,
@@ -221,7 +220,7 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
   })
 
   test('a mapped tap that produces no input fails once and leaves the cached map alone', async (context) => {
-    const cacheFile = inject('thumbjarKeys')!.cacheFile!
+    const cacheFile = provided!.cacheFile!
     gboardDevice.typedByLabel = [{Dash: ''}]
     const run = runSteps(context, [{type: 'type', text: '-'}]).catch(
       (error: Error) => error.message,
@@ -241,4 +240,9 @@ if (!provided || provided.keyboard !== inject('thumbjar')?.keyboard) {
     await vi.runAllTimersAsync()
     expect((await run).text).toBe('_')
   })
+}
+
+/** The key map `thumbjar run`'s preparation walked into the out directory, which the driver types from. */
+function sessionKeyMap() {
+  return readKeyMap(suiteSession().keyMapFile)
 }

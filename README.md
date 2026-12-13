@@ -150,7 +150,7 @@ npx skills add portabletext/thumbjar
 - [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file and testing that a test fails.
 - [Writing cases](docs/cases.md): `jar(context)`, steps, platform differences, keyboard maps, `Run` and retries.
 - [Running tests](docs/running.md): `thumbjar run`, `thumbjar serve`, device selection, whole-run retries and `out/` artifacts (`verdict.json`).
-- [iOS Simulator](docs/ios.md): iOS simulator tips, focus fallback and running Vitest directly without `thumbjar run`.
+- [iOS Simulator](docs/ios.md): iOS simulator tips, focus fallback and the device session tests read.
 - [CI on GitHub Actions](docs/ci.md): Android and iOS workflow jobs, step timeouts, time budgets and flakes.
 
 ## License

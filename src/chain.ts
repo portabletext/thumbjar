@@ -96,7 +96,7 @@ export function createChain(drive: (steps: Step[]) => Promise<Run>): {
   const open = () => {
     if (state.ran) {
       throw new Error(
-        'This `jar(context)` chain already ran. Start another one with `jar(context)`.',
+        'This thumbjar chain already ran. Start another one to type again.',
       )
     }
   }

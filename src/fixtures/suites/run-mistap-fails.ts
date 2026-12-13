@@ -1,5 +1,5 @@
 import {test, vi} from 'vitest'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
 
 test.fails('Scenario: inconclusive 7 cannot be an expected failure', async (context) => {
   vi.useFakeTimers()

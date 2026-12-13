@@ -1,9 +1,10 @@
-import {beforeEach, expect, inject, test, vi} from 'vitest'
+import {beforeEach, expect, test, vi} from 'vitest'
 import {driverRuns} from '../../driver.ts'
 import * as typing from '../../gboard/typing.ts'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
+import {suiteSession} from './session.ts'
 
-const contextKeyboard = () => inject('thumbjar')?.keyboard ?? 'en-US'
+const contextKeyboard = () => suiteSession().keyboard
 beforeEach(() => {
   gboardDevice.reset()
   gboardDevice.keyboard = contextKeyboard()

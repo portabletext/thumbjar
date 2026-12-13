@@ -1,8 +1,12 @@
-import {expect, test, vi} from 'vitest'
+import {mkdtempSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {beforeEach, expect, test, vi} from 'vitest'
 import {ATTEMPT_SECONDS, JOIN_GRACE_SECONDS} from './device/budget.ts'
 import {lastDriverRun} from './driver.ts'
 import type {StepTaps} from './gboard/typing.ts'
-import {runSteps} from './vitest/run-steps.ts'
+import {runSteps} from './run-steps.test-support.ts'
+import {writeSuiteSession} from './suite.test-support.ts'
 
 const control = vi.hoisted(() => ({
   attempts: 0,
@@ -44,6 +48,14 @@ vi.mock('./gboard/typing.ts', async (importOriginal) => {
     stopChromeForRetry: () => Promise.resolve(['100']),
     dumpFailure: () => Promise.resolve(),
   }
+})
+
+beforeEach(() => {
+  // The device `thumbjar run` prepared, which `openJar` reads.
+  vi.stubEnv(
+    'THUMBJAR_SESSION',
+    writeSuiteSession({out: mkdtempSync(join(tmpdir(), 'thumbjar-late-'))}),
+  )
 })
 
 test(`a run keeps the taps of the retry when the first attempt reports after it was given up on`, async (context) => {

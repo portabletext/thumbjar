@@ -1,20 +1,14 @@
-import {mkdtempSync, writeFileSync} from 'node:fs'
-import {tmpdir} from 'node:os'
+import {writeFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {inject} from 'vitest'
 import {composes} from '../../keyboard.ts'
+import {suiteSession} from './session.ts'
 
 export function writePreparedGboard() {
-  const project = inject('thumbjar')
-  if (project?.device !== 'android') {
+  const session = suiteSession()
+  if (session.device !== 'android') {
     return
   }
-  const out =
-    inject('thumbjarOutDir') ??
-    (process.env.THUMBJAR_OUT_DIR ??= mkdtempSync(
-      join(tmpdir(), 'thumbjar-device-'),
-    ))
-  const {keyboard, layout} = project
+  const {keyboard, layout, out} = session
   const hash = composes(keyboard) ? '2' : '1'
   writeFileSync(
     join(out, 'gboard-layout.json'),

@@ -19,6 +19,23 @@ export function runAbortable<T>(
   return attemptSignal.run(signal, run)
 }
 
+// The Android device of the call the current work belongs to, which the session named.
+const callSerial = new AsyncLocalStorage<string>()
+
+/**
+ * Run `run` so every adb call in it talks to the device `serial` names, rather than to the one adb picks
+ * from its own environment. `thumbjar run` writes the device it prepared into the session, and a call
+ * reaches that one whatever `ANDROID_SERIAL` the process holding it was started with.
+ */
+export function runOnSerial<T>(serial: string | undefined, run: () => T): T {
+  return serial === undefined ? run() : callSerial.run(serial, run)
+}
+
+/** The Android device of the call the current work belongs to, `undefined` outside one. */
+export function currentSerial(): string | undefined {
+  return callSerial.getStore()
+}
+
 // Where the `jar(context).run()` call the current work belongs to records each artifact it wrote.
 const artifactSink = new AsyncLocalStorage<(path: string) => void>()
 

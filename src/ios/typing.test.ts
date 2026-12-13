@@ -15,8 +15,8 @@ import {
 import {unsupportedNote} from '../gboard/support.ts'
 import {walkKeyboard, type KeyMap} from '../key-map.ts'
 import {connectJar} from '../page.ts'
+import {runSteps} from '../run-steps.test-support.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
-import {runSteps} from '../vitest/run-steps.ts'
 import {summaryLines, testOutcome} from '../vitest/summary.ts'
 import {verdictTest} from '../vitest/verdict.ts'
 import {iosKeyboardWalk} from './key-map.ts'
@@ -100,24 +100,45 @@ const device = vi.hoisted(() => ({
   options: {} as Parameters<typeof simulator>[1],
   /** The map the global setup provides. */
   keyMap: undefined as KeyMap | undefined,
+  /** Counts the session reads, so each gets an id of its own. */
+  session: 1,
+  /** The simulator the session names, which the call opens on. */
+  udid: undefined as string | undefined,
+  iosVersion: undefined as string | undefined,
+  /** Where the Appium the session names listens. */
+  appiumUrl: undefined as string | undefined,
 }))
 
-vi.mock('vitest', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('vitest')>()),
-  inject: (key: string) =>
-    key === 'thumbjar'
-      ? {
-          version: 2,
-          device: 'ios',
-          keyboard: device.keyboard,
-          page: 'editor.html',
-        }
-      : key === 'thumbjarOutDir'
-        ? device.out
-        : key === 'thumbjarKeys'
-          ? device.keyMap
-          : undefined,
+// The simulator `thumbjar run` prepared, as `openJar` reads it. Built when the call reads it, so a test
+// that sets the keyboard or the key map after `beforeEach` types on the one it named.
+vi.mock('../session.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../session.ts')>()),
+  readSession: () => ({
+    version: 1,
+    // A new id per read, so the key map the fixture holds is read for every call rather than cached
+    // across tests that each name their own.
+    id: String(device.session++),
+    device: 'ios',
+    keyboard: device.keyboard,
+    pageUrl: 'http://localhost:8765/editor.html',
+    out: device.out,
+    keyMapFile: device.out,
+    ...(device.udid === undefined ? {} : {udid: device.udid}),
+    ...(device.iosVersion === undefined ? {} : {iosVersion: device.iosVersion}),
+    ...(device.appiumUrl === undefined ? {} : {appiumUrl: device.appiumUrl}),
+  }),
 }))
+
+// The map the preparation walked, which the session names. The fixture holds it in memory rather than on
+// disk, so the read of that one path answers it and every other path reads the real file.
+vi.mock('../key-map.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof import('../key-map.ts')>()
+  return {
+    ...original,
+    readKeyMap: (file: string) =>
+      file === device.out ? device.keyMap : original.readKeyMap(file),
+  }
+})
 
 vi.mock('./keys.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./keys.ts')>()),
@@ -194,6 +215,7 @@ function tipOfSelector(selector: unknown): 'safari' | 'keyboard' | undefined {
 }
 beforeEach(() => {
   device.out = mkdtempSync(join(tmpdir(), 'thumbjar-ios-'))
+  vi.stubEnv('THUMBJAR_SESSION', join(device.out, 'thumbjar-session.json'))
   // Writes the file, as WebDriver does.
   device.saveScreenshot.mockReset().mockImplementation((path: string) => {
     writeFileSync(path, 'png')
@@ -218,6 +240,10 @@ beforeEach(() => {
   device.onKey = undefined
   device.noSelection = false
   device.keyboard = 'ja-JP'
+  // The session names no simulator and no Appium unless the test does, so a call goes to the defaults.
+  device.udid = undefined
+  device.iosVersion = undefined
+  device.appiumUrl = undefined
   device.globe = 'Next keyboard'
   device.layout = undefined
   device.tipOnGlobe = false
@@ -1263,15 +1289,17 @@ test('an iOS session turns off transport retries', async (context) => {
   expect(options.connectionRetryCount).toEqual(0)
 })
 
-test('an iOS session opens on the simulator THUMBJAR_IOS_UDID and THUMBJAR_IOS_VERSION select, and ignores UDID and IOS_VERSION', async (context) => {
+test("an iOS session opens on the simulator the session names, not the one this process's environment does", async (context) => {
   device.keyboard = 'en-US'
-  vi.stubEnv('THUMBJAR_IOS_UDID', 'udid-a')
-  vi.stubEnv('THUMBJAR_IOS_VERSION', '26.1')
-  vi.stubEnv('UDID', 'udid-b')
-  vi.stubEnv('IOS_VERSION', '18.0')
+  // The simulator a `thumbjar run` of its own prepared, which this process was started with.
+  vi.stubEnv('THUMBJAR_IOS_UDID', 'udid-from-the-environment')
+  vi.stubEnv('THUMBJAR_IOS_VERSION', '18.0')
+  // The one this call is for.
+  device.udid = 'udid-from-the-session'
+  device.iosVersion = '26.1'
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
-  vi.stubEnv('THUMBJAR_IOS_UDID', undefined)
-  vi.stubEnv('THUMBJAR_IOS_VERSION', undefined)
+  device.udid = undefined
+  device.iosVersion = undefined
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   expect(
     device.remote.mock.calls.map(([options]) => [
@@ -1279,8 +1307,27 @@ test('an iOS session opens on the simulator THUMBJAR_IOS_UDID and THUMBJAR_IOS_V
       options.capabilities['appium:platformVersion'],
     ]),
   ).toEqual([
-    ['udid-a', '26.1'],
+    ['udid-from-the-session', '26.1'],
     [undefined, undefined],
+  ])
+})
+
+test('an iOS session opens through the Appium the session names, and 127.0.0.1:4723 without one', async (context) => {
+  device.keyboard = 'en-US'
+  device.appiumUrl = 'http://127.0.0.1:4799'
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  device.appiumUrl = undefined
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  expect(
+    device.remote.mock.calls.map(([options]) => [
+      options.protocol,
+      options.hostname,
+      options.port,
+      options.path,
+    ]),
+  ).toEqual([
+    ['http', '127.0.0.1', 4799, '/'],
+    ['http', '127.0.0.1', 4723, '/'],
   ])
 })
 

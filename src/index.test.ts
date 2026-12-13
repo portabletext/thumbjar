@@ -45,9 +45,12 @@ test('exports the chain types from the built public types', () => {
     'type Jar',
     'type Json',
     'type Keys',
+    'type OpenJarOptions',
     'type Run',
     'type Step',
     'type Thumb',
+    'UnsupportedStepsError',
     'jar',
+    'openJar',
   ])
 })

@@ -7,7 +7,7 @@ import {composing} from '../composition.ts'
 import {phase} from '../device/util.ts'
 import {readKeyMap, writeKeyMap, type KeyMap} from '../key-map.ts'
 import {SESSION_START_MS} from './budget.ts'
-import {safariCapabilities} from './capabilities.ts'
+import {safariCapabilities, simulatorOf} from './capabilities.ts'
 import {
   iosKeyboard,
   walkIosKeyboard,
@@ -110,7 +110,7 @@ export async function iosKeyMap(
       logLevel: 'warn',
       connectionRetryTimeout: SESSION_START_MS,
       connectionRetryCount: 0,
-      capabilities: safariCapabilities(env),
+      capabilities: safariCapabilities(simulatorOf(env)),
     })
     const contexts = (await browser.getContexts()) as Array<
       string | {id: string}

@@ -1,7 +1,7 @@
 import {ChildProcess} from 'node:child_process'
 import * as childProcesses from 'node:child_process'
 import {EventEmitter} from 'node:events'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {chmodSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import net from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -18,6 +18,7 @@ import {
   GUARDED_INSPECTION,
   runAbortable,
   runInspecting,
+  runOnSerial,
   UNPRINTABLE_ERROR,
 } from './util.ts'
 
@@ -281,5 +282,85 @@ describe(adbLostDevice.name, () => {
       adbLostDevice(new CommandError('error: closed')),
       adbLostDevice(new CommandError("device 'x' not found")),
     ]).toEqual([{adbError: 'error: closed'}, undefined])
+  })
+})
+
+describe('the device a call talks to', () => {
+  /**
+   * An adb server on a port of its own that answers `OKAY` to every request and remembers each one, so a
+   * test reads which device a connection asked for without an adb or a device anywhere.
+   */
+  async function fakeAdbServer() {
+    const requests: string[] = []
+    const sockets = new Set<net.Socket>()
+    const server = net.createServer((socket) => {
+      sockets.add(socket)
+      socket.on('error', () => {})
+      socket.on('data', (chunk: Buffer) => {
+        // `0004host` and the rest: the four hex length digits, then the request.
+        requests.push(chunk.toString('utf8').slice(4))
+        socket.write('OKAY')
+      })
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const {port} = server.address() as net.AddressInfo
+    vi.stubEnv('ANDROID_ADB_SERVER_PORT', String(port))
+    return {
+      requests,
+      close: () =>
+        new Promise<void>((resolve) => {
+          server.close(() => resolve())
+          for (const socket of sockets) {
+            socket.destroy()
+          }
+        }),
+    }
+  }
+
+  test('asks the adb server for the device the call names, not the one the environment names', async () => {
+    const adbServer = await fakeAdbServer()
+    // The device a `thumbjar run` of its own prepared, which this process was started with.
+    vi.stubEnv('ANDROID_SERIAL', 'emulator-from-the-environment')
+    try {
+      // A call for the device its session named.
+      const named = runOnSerial('emulator-from-the-session', () =>
+        AdbConnection.service('shell:true', 10),
+      )
+      ;(await named).close()
+      // A call whose session named none leaves the device to adb, as the CLI reads it.
+      const unnamed = await AdbConnection.service('shell:true', 10)
+      unnamed.close()
+    } finally {
+      vi.unstubAllEnvs()
+      await adbServer.close()
+    }
+
+    expect(
+      adbServer.requests.filter((request) => request.startsWith('host:')),
+    ).toEqual([
+      'host:transport:emulator-from-the-session',
+      'host:transport:emulator-from-the-environment',
+    ])
+  })
+
+  test('runs adb for the device the call names, whatever ANDROID_SERIAL this process holds', async () => {
+    // An `adb` that prints the serial it was given, so the test reads the device the call asked for.
+    const adb = join(directory, 'adb')
+    writeFileSync(adb, '#!/bin/sh\nprintf %s "${ANDROID_SERIAL-unset}"\n')
+    chmodSync(adb, 0o755)
+    vi.stubEnv('ANDROID_SERIAL', 'emulator-from-the-environment')
+    try {
+      const named = await runOnSerial('emulator-from-the-session', () =>
+        run(adb, ['get-state'], 10),
+      )
+      const unnamed = await run(adb, ['get-state'], 10)
+
+      expect([named, unnamed]).toEqual([
+        'emulator-from-the-session',
+        'emulator-from-the-environment',
+      ])
+    } finally {
+      vi.unstubAllEnvs()
+    }
   })
 })

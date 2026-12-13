@@ -1,8 +1,9 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {beforeEach, expect, inject, test, vi} from 'vitest'
+import {beforeEach, expect, test, vi} from 'vitest'
 import {driverRuns, slug} from '../../driver.ts'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
+import {suiteSession} from './session.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -80,7 +81,7 @@ test('Scenario: A page transport fault in step five after input in step two is i
   const records = JSON.parse(
     readFileSync(
       join(
-        inject('thumbjarOutDir')!,
+        suiteSession().out,
         'en-US',
         slug(context.task.name),
         '1',

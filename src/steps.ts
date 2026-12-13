@@ -110,6 +110,16 @@ export type ResolvedRunOptions = {
   layout?: string
   steps: Step[]
   out: string
+  /**
+   * The Android device every adb call of this call talks to, as the session names it. Without one, adb
+   * uses its own default device.
+   */
+  serial?: string
+  /** The simulator an iOS session opens on, and its iOS version, as the session names them. */
+  udid?: string
+  iosVersion?: string
+  /** Where the Appium XCUITest server an iOS session opens through listens, as the session names it. */
+  appiumUrl?: string
 }
 
 /**

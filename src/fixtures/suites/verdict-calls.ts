@@ -1,7 +1,8 @@
-import {expect, inject, test, vi} from 'vitest'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {expect, test, vi} from 'vitest'
+import {runSteps} from '../../run-steps.test-support.ts'
+import {suiteSession} from './session.ts'
 
-const keyboard = () => inject('thumbjar')?.keyboard ?? 'en-US'
+const keyboard = () => suiteSession().keyboard
 
 test('Scenario: Two calls', async (context) => {
   vi.useFakeTimers()

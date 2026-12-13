@@ -47,4 +47,4 @@ A test failure on a reachable device is never retried, and a retry is never retr
 npx thumbjar serve dist --port 8765
 ```
 
-Serves a page directory over HTTP when running `vitest run` directly against an already-prepared device or simulator. If using a port other than `8765`, set `THUMBJAR_PAGE_PORT` for Vitest. See `docs/ios.md` for running Vitest directly on iOS.
+Serves a page directory over HTTP, to open the page in a browser yourself. `thumbjar run` serves the page itself, and tests need the device session it writes, so Vitest is always started by `thumbjar run`.

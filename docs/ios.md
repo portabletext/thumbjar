@@ -26,19 +26,8 @@ npx thumbjar run tests/ios/ja-JP.test.ts
 - **Keyboard list check:** after boot, `thumbjar run` reads `AppleKeyboards` from the simulator's `.GlobalPreferences.plist` via `plutil` and records it in `out/sim.txt`. If iOS turned on multilingual typing or changed the enabled keyboards (other than adding `emoji`), preparation fails naming the list found instead of typing on the wrong keyboard.
 - **First WebDriverAgent build:** the first session on a machine builds and installs WebDriverAgent with Xcode, which can take several minutes. The 1500-second iOS test timeout covers a 900-second WDA launch, 300 seconds of session setup and 300 seconds of test work.
 
-## Running Vitest directly without `thumbjar run`
+## Running Vitest yourself
 
-When you want to run `npx vitest run --project ios-ja-JP` yourself instead of `thumbjar run`:
+Vitest needs the device `thumbjar run` prepares. It writes the simulator it prepared to `out/thumbjar-session.json`, and a case reads that file for the simulator, the keyboard, the page, the key map and the Appium server it opens Safari through, so it drives the simulator the run prepared whatever the environment names (see [running.md](running.md#the-device-session)). A `vitest run` started without it fails every chain with a message saying to start the command with `thumbjar run`.
 
-1. Set up the simulator's keyboards and boot it (or reuse a simulator already booted and prepared by `thumbjar run`). Note that iOS overwrites preference plists on shutdown, so manual plist writes must happen while the simulator is shut down; for `ja-JP`, add Japanese > Romaji in Settings > General > Keyboard > Keyboards > Add New Keyboard (or let `thumbjar run` seed it once).
-2. Set `THUMBJAR_IOS_UDID` to the booted simulator's UDID from `xcrun simctl list devices booted` (and optionally `THUMBJAR_IOS_VERSION` to its iOS version).
-3. Start Appium on `127.0.0.1:4723`, pointing `APPIUM_HOME` at the driver `thumbjar setup ios` installed (or run your own Appium XCUITest server on port 4723):
-
-```sh
-APPIUM_HOME=~/.thumbjar/appium/home ~/.thumbjar/appium/node_modules/.bin/appium
-```
-
-4. Serve your page directory with `npx thumbjar serve dist` (the simulator reaches the host's `localhost` directly; no port forwarding is needed) and run `npx vitest run --project ios-ja-JP`.
-
-`.type(text)` needs `out/thumbjar-keys.json` to hold a map for the keyboard you are running, which a `thumbjar run` on that simulator for that keyboard writes while it prepares it. Global setup reads that one file and nothing else: a run for another keyboard replaces it, and clearing `out/` removes it, so the `~/.thumbjar` cache a past run filled is not read here and does not stand in for it.
-Without a matching map, a test whose chain holds a `.type` step is skipped whole, before any of its steps drive the device; tests whose chains hold no `.type` step run as usual.
+`.type(text)` needs a key map for the keyboard you are running, which `thumbjar run` walks into `out/thumbjar-keys.json` while it prepares the simulator. Without a matching map, a test whose chain holds a `.type` step is skipped whole, before any of its steps drive the device; tests whose chains hold no `.type` step run as usual.

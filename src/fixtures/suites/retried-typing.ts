@@ -1,7 +1,7 @@
 import {expect, test, vi} from 'vitest'
 import {driverRuns} from '../../driver.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
 import {jar} from '../../vitest/jar.ts'
-import {runSteps} from '../../vitest/run-steps.ts'
 
 test('Scenario: A call with its steps in place of the context throws before the device', () => {
   const steps = [

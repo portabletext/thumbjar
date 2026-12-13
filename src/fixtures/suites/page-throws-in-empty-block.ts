@@ -1,5 +1,5 @@
 import {expect, test, vi} from 'vitest'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
 
 test.fails('Scenario: The editor throws while kyou is typed into an empty block', async (context) => {
   vi.useFakeTimers()

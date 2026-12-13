@@ -1,11 +1,12 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {beforeEach, expect, inject, test, vi} from 'vitest'
+import {beforeEach, expect, test, vi} from 'vitest'
 import {AdbError, CommandError, DeviceLost} from '../../device/adb.ts'
 import {HTTPError} from '../../device/u2.ts'
 import {driverRuns} from '../../driver.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
 import type {Step} from '../../steps.ts'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {suiteSession} from './session.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
@@ -828,7 +829,7 @@ test("Scenario: A step whose adb call adb's CLI lost the device on fails with th
     record: JSON.parse(
       readFileSync(
         join(
-          inject('thumbjarOutDir')!,
+          suiteSession().out,
           'en-US/a-step-whose-adb-call-adb-s-cli-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it/1/a-step-whose-adb-call-adb-s-cli-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it.json',
         ),
         'utf8',
@@ -871,7 +872,7 @@ test("Scenario: A step whose adb call the adb server's `FAIL` lost the device on
     record: JSON.parse(
       readFileSync(
         join(
-          inject('thumbjarOutDir')!,
+          suiteSession().out,
           'en-US/a-step-whose-adb-call-the-adb-server-s-fail-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it/1/a-step-whose-adb-call-the-adb-server-s-fail-lost-the-device-on-fails-with-that-error-as-its-cause-and-in-its-record-not-the-driver-s-own-recognition-of-it.json',
         ),
         'utf8',

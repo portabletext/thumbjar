@@ -1,5 +1,5 @@
 import {describe, expect, test, vi} from 'vitest'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
 
 describe('outer', () => {
   describe('inner', () => {
