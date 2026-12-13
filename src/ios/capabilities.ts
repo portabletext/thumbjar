@@ -9,19 +9,6 @@ export const keyboardSettings = {
   keyboardPrediction: true,
 } as const
 
-/**
- * Safari's one-time tips, off before Safari starts. TipKit reads `com.apple.TipKit.HideAllTips` out of the
- * app's own defaults as the app launches, and a launch argument named after a default is such a value, which
- * is how Apple's own "make sure that no tips show" switch is given (WWDC23 session 10229). Written into the
- * defaults instead it would reach Safari only on the next launch, and Appium launches Safari itself.
- *
- * The XCUITest driver appends Safari's own preference arguments to these rather than replacing them
- * (`applySafariStartupArgs` in `lib/device/real-device-management.ts`), and passes the list to
- * WebDriverAgent as the session's `arguments`, which it sets as `XCUIApplication.launchArguments` right
- * before it launches Safari (`FBSessionCommands.m`).
- */
-const TIPS_OFF = ['-com.apple.TipKit.HideAllTips', '1']
-
 /** The simulator a session opens on: its UDID and the iOS it runs. */
 export type Simulator = {
   udid?: string | undefined
@@ -32,6 +19,15 @@ export type Simulator = {
  * The capabilities a session on `simulator` opens with. A call takes the simulator from the session
  * `thumbjar run` wrote, so it opens the one the run prepared whatever the process's own environment names;
  * a stage of the run itself passes what the run chose.
+ *
+ * No `appium:processArguments`: Safari's tips are off because `thumbjar run` wrote TipKit's switch into the
+ * simulator before Appium was there to launch Safari (`src/run/ios/backend.ts`), not because the session
+ * asks for launch arguments.
+ *
+ * The XCUITest driver hands WebDriverAgent the arguments a session asks for as `XCUIApplication.launchArguments`
+ * and relaunches Safari with them. Sessions carrying a non-default list lost the remote debugger's web
+ * application in 7 of 66 warm sessions, against 0 of 250 without, and `POST /session` then answers 500 with
+ * "the remote debugger did not report any active web applications".
  */
 export function safariCapabilities(simulator: Simulator) {
   return {
@@ -46,7 +42,6 @@ export function safariCapabilities(simulator: Simulator) {
     'appium:newCommandTimeout': 300,
     'appium:webviewConnectTimeout': 30_000,
     'appium:safariIgnoreFraudWarning': true,
-    'appium:processArguments': {args: [...TIPS_OFF]},
   } as WebdriverIO.Capabilities
 }
 
