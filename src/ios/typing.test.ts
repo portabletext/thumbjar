@@ -84,6 +84,8 @@ const device = vi.hoisted(() => ({
   saveScreenshot: vi.fn(),
   /** The page's `window`, against which the driver's functions run. */
   window: {} as Record<string, unknown>,
+  /** Called after each read of the page's state answered, where the page records what landed since it. */
+  onRead: undefined as (() => void) | undefined,
   /** When each poll of a page action's outcome ran, by `Date.now()`. */
   outcomePolls: [] as number[],
   onOutcomePoll: undefined as (() => void) | undefined,
@@ -255,6 +257,7 @@ beforeEach(() => {
   device.dismissed = []
   device.context = 'NATIVE_APP'
   device.window = {__thumbjar: {state: () => ({}), field: () => ({})}}
+  device.onRead = undefined
   device.outcomePolls = []
   device.onOutcomePoll = undefined
   device.deleteSession.mockReset()
@@ -427,25 +430,7 @@ beforeEach(() => {
             : typeof script === 'string' && script.includes('__thumbjarAction')
               ? pageScript(script, args)
               : typeof script === 'string'
-                ? JSON.stringify(
-                    script.includes('focused:')
-                      ? {
-                          state: {
-                            text: device.text,
-                            events: device.events,
-                            state: {foo: 'bar'},
-                          },
-                          selection: device.noSelection
-                            ? null
-                            : {
-                                text: device.text,
-                                anchor: device.text.length,
-                                focus: device.text.length,
-                              },
-                          focused: true,
-                        }
-                      : {text: device.text, events: device.events},
-                  )
+                ? readPage(script)
                 : true,
     $: element,
     $$: (selector: unknown) => ({
@@ -536,6 +521,35 @@ async function walkedMap(
     iosKeyboardWalk(simulator(start, {extra}).session),
   )
   return {...walked, keyboard, layout}
+}
+
+/**
+ * The page's answer to a read of its state or boundary, serialized as Safari returns it, and then what
+ * the page records in the moment after the answer went out: an event the keyboard dispatches while the
+ * answer is in flight reaches the page's log too late for this read and in time for the next one.
+ */
+function readPage(script: string): string {
+  const serialized = JSON.stringify(
+    script.includes('focused:')
+      ? {
+          state: {
+            text: device.text,
+            events: device.events,
+            state: {foo: 'bar'},
+          },
+          selection: device.noSelection
+            ? null
+            : {
+                text: device.text,
+                anchor: device.text.length,
+                focus: device.text.length,
+              },
+          focused: true,
+        }
+      : {text: device.text, events: device.events},
+  )
+  device.onRead?.()
+  return serialized
 }
 
 /** Run a page action's script against the stubbed page `window`, noting each poll of its outcome. */
@@ -750,6 +764,193 @@ test('stops waiting for a required Japanese candidate when the signal aborts', a
   expect.soft(device.candidate.mock.calls).toEqual([[]])
   expect.soft(device.taps).toEqual(['k', 'y', 'o', 'u'])
 })
+
+test('a Japanese compose step records both ends of a composition iOS closed twice', async (context) => {
+  // A candidate picked into an empty field commits the word with a `compositionend` and then closes the
+  // composition a second time, with an end that carries no data and leaves the field's text as the first
+  // left it. That second end reaches the page while the read of the step's boundary is in flight, so the
+  // step that composed the word has already fixed its events when it lands. Both ends close that step's
+  // composition; the step after it, picking into a field that now holds a word, ends once.
+  device.candidate.mockReturnValue(true)
+  // The step waits for the commit, which is one read, and then reads its boundary. The second end lands
+  // behind that boundary's answer, too late for the step whose composition it closes to see it.
+  pickingKeyboard({afterReads: 2})
+
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+    ],
+    out: device.out,
+  })
+
+  expect(
+    run.steps.map((step) =>
+      step.events.filter((event) => event.type === 'compositionend'),
+    ),
+  ).toEqual([
+    [
+      {type: 'compositionend', data: '今日', text: 'kyou今日'},
+      {type: 'compositionend', data: '', text: 'kyou今日'},
+    ],
+    [{type: 'compositionend', data: '今日', text: 'kyou今日kyou今日'}],
+  ])
+})
+
+test('a Japanese compose step records an end iOS fired behind the last boundary of the run', async (context) => {
+  // The second end lands after the last step read its boundary, which is the last read the run used to
+  // take. No step after it reads the page, so nothing but the run itself can hand that end back.
+  device.candidate.mockReturnValue(true)
+  pickingKeyboard({afterReads: 2})
+
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+    out: device.out,
+  })
+
+  const ends = (events: PageEvent[]) =>
+    events.filter((event) => event.type === 'compositionend')
+  expect({
+    step: run.steps.map((step) => ends(step.events)),
+    run: ends(run.events),
+  }).toEqual({
+    step: [
+      [
+        {type: 'compositionend', data: '今日', text: 'kyou今日'},
+        {type: 'compositionend', data: '', text: 'kyou今日'},
+      ],
+    ],
+    run: [
+      {type: 'compositionend', data: '今日', text: 'kyou今日'},
+      {type: 'compositionend', data: '', text: 'kyou今日'},
+    ],
+  })
+})
+
+test('a late end goes to the step that composed the word, across a step that recorded nothing', async (context) => {
+  // The second end lands behind the boundary of a page step that recorded nothing of its own, so the step
+  // after it is the first to read it. The composition it closes is the pick's, two steps back.
+  device.candidate.mockReturnValue(true)
+  pickingKeyboard({afterReads: 3})
+  pageActions({idle: () => {}})
+
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+      {type: 'page', name: 'idle'},
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+    ],
+    out: device.out,
+  })
+
+  expect(
+    run.steps.map((step) =>
+      step.events.filter((event) => event.type === 'compositionend'),
+    ),
+  ).toEqual([
+    [
+      {type: 'compositionend', data: '今日', text: 'kyou今日'},
+      {type: 'compositionend', data: '', text: 'kyou今日'},
+    ],
+    [],
+    [{type: 'compositionend', data: '今日', text: 'kyou今日kyou今日'}],
+  ])
+})
+
+test("an abort during the run's last read of the page ends the run with the abort reason", async (context) => {
+  // After the last step, the run reads the page once more for an end that landed behind that step's
+  // boundary. A page that answers nothing leaves the run as read, but the test's abort is not a page
+  // that answers nothing: the run ends with its reason instead of returning as complete.
+  const controller = new AbortController()
+  const reason = new Error('aborted during the last read')
+  device.candidate.mockReturnValue(true)
+  let picked = false
+  let reads = 0
+  device.onKey = (name) => {
+    device.text += name
+    if (name === '今日') {
+      picked = true
+      device.events.push({
+        type: 'compositionend',
+        data: name,
+        text: device.text,
+      })
+    }
+  }
+  device.onRead = () => {
+    if (!picked) {
+      return
+    }
+    reads += 1
+    // The step waits for the commit, then reads its boundary; the third read is the run's own.
+    if (reads === 3) {
+      controller.abort(reason)
+    }
+  }
+
+  await expect(
+    runOnSimulator(
+      {...context, signal: controller.signal},
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'ja-JP',
+        steps: [
+          {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+        ],
+        out: device.out,
+      },
+    ),
+  ).rejects.toBe(reason)
+  expect(reads).toBe(3)
+})
+/**
+ * Make the fake keyboard pick a candidate the way the iOS Romaji keyboard does when the word goes into an
+ * empty field: the pick commits the word with a `compositionend`, and the composition then closes a second
+ * time, `afterReads` reads of the page later, with an end that carries no data and leaves the field's text
+ * where the commit left it. That second end is in flight while the reads around it answer, so which read
+ * first sees it is what `afterReads` says. Only the first pick ends twice, since only it picks into an
+ * empty field. A letter key opens the composition or extends the open one.
+ */
+function pickingKeyboard({afterReads}: {afterReads: number}) {
+  let open = false
+  let picks = 0
+  let reads: number | undefined
+  device.onKey = (name) => {
+    if (name !== '今日') {
+      if (!open) {
+        open = true
+        device.events.push({type: 'compositionstart'})
+      }
+      device.text += name
+      device.events.push({type: 'input', inputType: 'insertCompositionText'})
+      return
+    }
+    open = false
+    picks += 1
+    device.text += name
+    device.events.push({type: 'compositionend', data: name, text: device.text})
+    if (picks === 1) {
+      reads = 0
+    }
+  }
+  device.onRead = () => {
+    if (reads === undefined) {
+      return
+    }
+    reads += 1
+    if (reads < afterReads) {
+      return
+    }
+    reads = undefined
+    device.events.push({type: 'compositionend', data: '', text: device.text})
+  }
+}
 
 /**
  * Make the fake keyboard compose the way the iOS Romaji keyboard does: a letter key opens a composition or
