@@ -21,10 +21,10 @@ test('Scenario: Running a chain twice', async (context) => {
   await chain.run()
 
   expect(() => chain.run()).toThrow(
-    'This `jar(context)` chain already ran. Start another one with `jar(context)`.',
+    'This thumbjar chain already ran. Start another one to type again.',
   )
   expect(() => chain.enter()).toThrow(
-    'This `jar(context)` chain already ran. Start another one with `jar(context)`.',
+    'This thumbjar chain already ran. Start another one to type again.',
   )
 })
 

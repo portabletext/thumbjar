@@ -77,11 +77,12 @@ export default defineConfig({
 `jarProject` wires `thumbjar/vitest/global-setup` as the project's global setup. Before any test runs, it:
 
 1. Removes any `out/verdict.json` left by an earlier run and provides the `out/` path to test workers.
-2. Reads `out/thumbjar-keys.json`, the keyboard map `thumbjar run` prepared, if present, and provides it to the tests. See [cases.md](cases.md#keyboard-maps).
-3. Checks device readiness: on Android, that `adb get-state` returns `device`; on iOS, that the optional `webdriverio` peer dependency resolves and an Appium server answers `http://127.0.0.1:4723/status`.
-4. Fetches the project's `page` URL and checks for HTTP 200.
+2. Checks device readiness: on Android, that `adb get-state` returns `device`; on iOS, that the optional `webdriverio` peer dependency resolves and an Appium server answers `http://127.0.0.1:4723/status`.
+3. Fetches the project's `page` URL and checks for HTTP 200.
 
 If any check fails, the run fails before any test starts.
+
+The device a chain types on does not come from here. `thumbjar run` writes the device it prepared to `out/thumbjar-session.json` and names it to the command it starts, and `jar(context)` reads that file for the device, the keyboard, the page and the keyboard map (see [cases.md](cases.md#keyboard-maps) and [running.md](running.md#the-device-session)). Vitest started without `thumbjar run` has no session, and every chain fails saying so.
 
 ## The setup file
 

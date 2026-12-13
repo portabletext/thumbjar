@@ -4,20 +4,31 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test, vi} from 'vitest'
 import type {Step} from '../steps.ts'
-import {runSuite} from '../suite.test-support.ts'
+import {runSuite, writeSuiteSession} from '../suite.test-support.ts'
 import {jar} from './jar.ts'
 
 const submitted = vi.hoisted(() => ({steps: [] as unknown[]}))
 
-// Each `.run()` hands its steps to `runSteps`; this records them in place of driving, so a test reads
-// what the chain submits. The fixture suites run in their own Vitest, where this mock does not apply.
-vi.mock(import('./run-steps.ts'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  runSteps: (_context, steps) => {
-    submitted.steps = structuredClone(steps)
-    return Promise.resolve({steps: [], text: '', selection: null, events: []})
-  },
-}))
+// Each `.run()` drives the steps through the core's chain; this records them in place of driving, so a
+// test reads what the chain submits. The fixture suites run in their own Vitest, where this mock does not
+// apply.
+vi.mock(import('../chain.ts'), async (importOriginal) => {
+  const {createChain} = await importOriginal()
+  return {
+    ...(await importOriginal()),
+    createChain: (drive: (steps: Step[]) => Promise<unknown>) =>
+      createChain((steps) => {
+        submitted.steps = structuredClone(steps)
+        void drive
+        return Promise.resolve({
+          steps: [],
+          text: '',
+          selection: null,
+          events: [],
+        })
+      }),
+  }
+})
 
 /** The steps the chain's `.run()` submits. */
 async function submittedSteps(chain: {run(): Promise<unknown>}) {
@@ -28,15 +39,12 @@ async function submittedSteps(chain: {run(): Promise<unknown>}) {
 
 const root = fileURLToPath(new URL('../..', import.meta.url))
 
-const EN_CONTEXT = {
-  thumbjar: {
-    version: 2,
-    device: 'android',
-    keyboard: 'en-US',
-    page: 'editor.html',
-  },
-  thumbjarOutDir: mkdtempSync(join(tmpdir(), 'thumbjar-jar-')),
-} as const
+// The device `thumbjar run` prepared for these suites, which `openJar` reads.
+const EN_SESSION = writeSuiteSession({
+  device: 'android',
+  keyboard: 'en-US',
+  out: mkdtempSync(join(tmpdir(), 'thumbjar-jar-')),
+})
 
 /** A context the chain can hold without a test to report to. */
 function fakeContext() {
@@ -151,7 +159,7 @@ describe(jar.name, () => {
         root,
         file: 'src/fixtures/suites/jar-chain.ts',
         setupFiles: ['src/fixtures/suites/run-faults-once.ts'],
-        provide: EN_CONTEXT,
+        session: EN_SESSION,
       }),
     ).toEqual({
       file: 'failed',
@@ -183,7 +191,7 @@ describe(jar.name, () => {
           'src/fixtures/suites/run-faults-once.ts',
           'src/vitest/setup.ts',
         ],
-        provide: EN_CONTEXT,
+        session: EN_SESSION,
       }),
     ).toEqual({
       file: 'failed',
@@ -224,7 +232,7 @@ describe(jar.name, () => {
           'src/fixtures/suites/run-faults-twice.ts',
           'src/vitest/setup.ts',
         ],
-        provide: EN_CONTEXT,
+        session: EN_SESSION,
       }),
     ).toEqual({
       file: 'failed',
@@ -277,7 +285,7 @@ describe(jar.name, () => {
           'src/fixtures/suites/typing-hangs.ts',
           'src/vitest/setup.ts',
         ],
-        provide: EN_CONTEXT,
+        session: EN_SESSION,
       }),
     ).toEqual({
       file: 'failed',
@@ -309,7 +317,7 @@ describe(jar.name, () => {
     })
   }, 30_000)
 
-  test('writes artifacts only to the out directory global setup provides, never to THUMBJAR_OUT_DIR', async () => {
+  test('without a session, says to use `thumbjar run` and writes nothing to THUMBJAR_OUT_DIR', async () => {
     const environmentOut = mkdtempSync(join(tmpdir(), 'thumbjar-env-'))
     vi.stubEnv('THUMBJAR_OUT_DIR', environmentOut)
     let result: Awaited<ReturnType<typeof runSuite>>
@@ -318,7 +326,6 @@ describe(jar.name, () => {
         root,
         file: 'src/fixtures/suites/jar-out-dir.ts',
         setupFiles: [],
-        provide: {thumbjar: EN_CONTEXT.thumbjar},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -330,7 +337,7 @@ describe(jar.name, () => {
         errors: [],
         tests: [
           {
-            name: 'Scenario: A run without the out directory global setup provides',
+            name: 'Scenario: A run without the device session thumbjar run prepares',
             state: 'passed',
           },
         ],
@@ -338,4 +345,53 @@ describe(jar.name, () => {
       written: [],
     })
   })
+})
+
+describe('a case the keyboard cannot drive', () => {
+  // `jar(context)` catches the core's `UnsupportedStepsError` and skips the test with its note, where the
+  // core alone rejects with it. The note, the records, the device turn and the artifacts are the same
+  // either way: the core refuses the case at the driver's step check, before it takes the device's turn.
+  test.each([
+    {
+      device: 'android' as const,
+      note: "Gboard cannot drive step 1 (compose): committing with a candidate needs a Japanese keyboard such as 'ja-JP'",
+    },
+    {
+      device: 'ios' as const,
+      note: 'The iOS keyboard cannot drive step 1 (compose): iOS backend does not pick English candidates',
+    },
+  ])(
+    "skips the test with the $device keyboard's own note, and nothing else happens",
+    async ({device, note}) => {
+      expect(
+        await runSuite({
+          root,
+          file: 'src/fixtures/suites/unsupported-skip.ts',
+          setupFiles: [],
+          // The iOS core loads `webdriverio` to reach its step check, and a cold import of it is slow.
+          testTimeout: 20_000,
+          session: writeSuiteSession({
+            device,
+            keyboard: 'en-US',
+            out: mkdtempSync(join(tmpdir(), 'thumbjar-skip-')),
+          }),
+        }),
+      ).toEqual({
+        file: 'passed',
+        errors: [],
+        tests: [
+          {
+            name: 'Scenario: A case the keyboard cannot drive skips the test',
+            state: 'skipped',
+            note,
+          },
+          {
+            name: 'Scenario: The skipped case recorded no call and wrote no artifact',
+            state: 'passed',
+          },
+        ],
+      })
+    },
+    30_000,
+  )
 })

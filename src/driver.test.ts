@@ -19,43 +19,38 @@ import {
   fixtureKeyMap,
 } from './fixtures/suites/key-map-fixture.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
-import {runSuite as runSuiteIn} from './suite.test-support.ts'
-import {runSteps} from './vitest/run-steps.ts'
+import {writeKeyMap, type KeyMap} from './key-map.ts'
+import {runSteps} from './run-steps.test-support.ts'
+import {
+  runSuite as runSuiteIn,
+  writeSuiteSession,
+  type SuiteSession,
+} from './suite.test-support.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
 const EVERY_OUTCOME = 'src/fixtures/suites/every-outcome.ts'
 
-const EN_CONTEXT = {
-  thumbjar: {
-    version: 2,
-    device: 'android',
-    keyboard: 'en-US',
-    page: 'editor.html',
-  },
-} as const
-const JA_CONTEXT = {
-  thumbjar: {
-    version: 2,
-    device: 'android',
-    keyboard: 'ja-JP',
-    page: 'editor.html',
-  },
-} as const
+const EN_CONTEXT = {device: 'android', keyboard: 'en-US'} as const
+const JA_CONTEXT = {device: 'android', keyboard: 'ja-JP'} as const
 
 /**
- * Run a fixture suite with a new out directory, as global setup provides one to a device project, unless
- * the test names its own to read the artifacts.
+ * Run a fixture suite on a device `thumbjar run` prepared, with a new out directory unless the test names
+ * its own to read the artifacts, and the key map the preparation walked where the test gives one.
  */
 function runSuite(
-  options: Parameters<typeof runSuiteIn>[0],
+  options: Omit<Parameters<typeof runSuiteIn>[0], 'session'> & {
+    /** The device the suite types on, `en-US` Gboard on Android unless given. */
+    session?: SuiteSession & {keys?: KeyMap}
+  },
 ): ReturnType<typeof runSuiteIn> {
-  return runSuiteIn({
-    ...options,
-    provide: {
-      thumbjarOutDir: mkdtempSync(join(tmpdir(), 'thumbjar-device-')),
-      ...options.provide,
-    },
-  })
+  const {keys, ...session}: SuiteSession & {keys?: KeyMap} =
+    options.session ?? EN_CONTEXT
+  const out = session.out ?? mkdtempSync(join(tmpdir(), 'thumbjar-device-'))
+  const file = writeSuiteSession({...EN_CONTEXT, ...session, out})
+  if (keys !== undefined) {
+    writeKeyMap(join(out, 'thumbjar-keys.json'), keys)
+  }
+  return runSuiteIn({...options, session: file})
 }
 
 /** Vitest's error for a test that ran past its timeout of `ms`. */
@@ -80,7 +75,7 @@ describe(runSteps.name, () => {
         file: 'src/fixtures/suites/retried-typing.ts',
         setupFiles: ['src/fixtures/suites/dump-hangs.ts'],
         testTimeout: 15_000,
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -104,7 +99,7 @@ describe(runSteps.name, () => {
           'src/fixtures/suites/typing-loses-first-character.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -136,7 +131,7 @@ describe(runSteps.name, () => {
           'src/fixtures/suites/typing-loses-first-character.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -160,7 +155,7 @@ describe('an exception in the page', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -187,7 +182,7 @@ describe('an adb process that outlives SIGKILL', () => {
           'src/fixtures/suites/adb-outlives-sigkill-once.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -212,7 +207,7 @@ describe('an adb process that outlives SIGKILL', () => {
           'src/fixtures/suites/adb-outlives-sigkill-once.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -243,7 +238,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 1_000,
-        provide: {...JA_CONTEXT, thumbjarOutDir: out},
+        session: {...JA_CONTEXT, out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -282,7 +277,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 1_000,
-        provide: {...JA_CONTEXT, thumbjarOutDir: out},
+        session: {...JA_CONTEXT, out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -320,7 +315,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/chrome-stop-finishes-late.ts',
           'src/vitest/setup.ts',
         ],
-        provide: {...JA_CONTEXT, thumbjarOutDir: out},
+        session: {...JA_CONTEXT, out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -367,7 +362,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/typing-faults-twice.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -389,7 +384,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/typing-faults-once.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -409,7 +404,7 @@ describe('a test.fails device test with the device setup file', () => {
           'src/fixtures/suites/typing-loses-first-character.ts',
           'src/vitest/setup.ts',
         ],
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -429,7 +424,7 @@ describe(runSteps.name, () => {
         root,
         file: 'src/fixtures/suites/retried-run.ts',
         setupFiles: ['src/fixtures/suites/run-faults-once.ts'],
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -484,7 +479,7 @@ describe(runSteps.name, () => {
           'src/fixtures/suites/run-faults-once.ts',
           'src/vitest/setup.ts',
         ],
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -509,7 +504,7 @@ describe(runSteps.name, () => {
         file: 'src/fixtures/suites/failing-steps.ts',
         setupFiles: ['src/fixtures/suites/run-step-faults.ts'],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -601,7 +596,7 @@ describe(runSteps.name, () => {
         root,
         file: 'src/fixtures/suites/concurrent-unsupported.ts',
         setupFiles: ['src/vitest/setup.ts'],
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -629,7 +624,7 @@ describe(runSteps.name, () => {
           'src/fixtures/suites/run-records-attempts.ts',
           'src/vitest/setup.ts',
         ],
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -657,7 +652,7 @@ describe(runSteps.name, () => {
         root,
         file: 'src/fixtures/suites/late-unsupported.ts',
         setupFiles: ['src/vitest/setup.ts'],
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -686,7 +681,7 @@ describe(runSteps.name, () => {
           'src/fixtures/suites/run-records-attempts.ts',
           'src/vitest/setup.ts',
         ],
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -715,7 +710,7 @@ describe(runSteps.name, () => {
           'src/fixtures/suites/run-faults-twice.ts',
           'src/vitest/setup.ts',
         ],
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -737,7 +732,7 @@ describe('the retry of a `jar(context).run()` call', () => {
         file: 'src/fixtures/suites/run-retry-policy.ts',
         setupFiles: ['src/fixtures/suites/gboard-device.ts'],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -901,7 +896,7 @@ describe('the step records of a `jar(context).run()` call', () => {
         file: 'src/fixtures/suites/run-step-records.ts',
         setupFiles: ['src/fixtures/suites/gboard-device.ts'],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -1076,7 +1071,7 @@ describe('the step records of a `jar(context).run()` call', () => {
         file: 'src/fixtures/suites/run-step-records.ts',
         setupFiles: ['src/fixtures/suites/gboard-device.ts'],
         testTimeout: 15_000,
-        provide: JA_CONTEXT,
+        session: JA_CONTEXT,
       }),
     ).toEqual({
       file: 'passed',
@@ -1318,11 +1313,7 @@ describe('a page exception in the read of a failed step', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: {
-          ...EN_CONTEXT,
-          thumbjarKeys: fixtureKeyMap,
-          thumbjarOutDir: out,
-        },
+        session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1449,7 +1440,7 @@ describe('a test.fails device test with the device setup file, run through `jar(
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       }),
     ).toEqual({
       file: 'failed',
@@ -1483,7 +1474,7 @@ describe('the job summary', () => {
           'src/fixtures/suites/summary-durations.ts',
         ],
         testTimeout: 15_000,
-        provide: {...EN_CONTEXT, thumbjarOutDir: out},
+        session: {...EN_CONTEXT, out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1828,7 +1819,7 @@ describe('the job summary', () => {
           'src/fixtures/suites/summary-durations.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1888,7 +1879,7 @@ describe('the job summary', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1920,7 +1911,7 @@ describe('the taps a failed test prints', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: EN_CONTEXT,
+        session: EN_CONTEXT,
       })
     } finally {
       vi.unstubAllEnvs()
@@ -1952,7 +1943,7 @@ test('An English run reports when Gboard is still on Japanese', async () => {
       file: 'src/fixtures/suites/english-after-japanese.ts',
       setupFiles: ['src/fixtures/suites/gboard-device.ts'],
       testTimeout: 15_000,
-      provide: EN_CONTEXT,
+      session: EN_CONTEXT,
     }),
   ).toEqual({
     file: 'passed',
@@ -1974,7 +1965,7 @@ test.each([EN_CONTEXT, JA_CONTEXT])(
       file: 'src/fixtures/suites/run-mistaps.ts',
       setupFiles: ['src/fixtures/suites/gboard-device.ts'],
       testTimeout: 15_000,
-      provide: provided,
+      session: provided,
     })
     expect({file: result.file, errors: result.errors}).toEqual({
       file: 'passed',
@@ -2016,7 +2007,7 @@ test.each([
         file: 'src/fixtures/suites/mapped-input.ts',
         setupFiles: ['src/fixtures/suites/gboard-device.ts'],
         testTimeout: 15_000,
-        provide: {...context, ...(map && {thumbjarKeys: {...map, cacheFile}})},
+        session: {...context, ...(map && {keys: {...map, cacheFile}})},
       })
       expect(result.errors).toEqual([])
       expect(result.tests.length).toBeGreaterThan(0)
@@ -2036,7 +2027,7 @@ test('test.fails cannot hide repeated mistaps', async () => {
     file: 'src/fixtures/suites/run-mistap-fails.ts',
     setupFiles: ['src/fixtures/suites/gboard-device.ts', 'src/vitest/setup.ts'],
     testTimeout: 15_000,
-    provide: EN_CONTEXT,
+    session: EN_CONTEXT,
   })
   expect(result.file).toEqual('failed')
   expect(result.tests).toEqual([
@@ -2057,7 +2048,7 @@ test('page actions share whole-case retry and input boundaries', async () => {
       file: 'src/fixtures/suites/page-actions.ts',
       setupFiles: ['src/fixtures/suites/gboard-device.ts'],
       testTimeout: 15_000,
-      provide: EN_CONTEXT,
+      session: EN_CONTEXT,
     }),
   ).toEqual({
     file: 'passed',
@@ -2197,7 +2188,7 @@ describe('verdict.json', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: {...EN_CONTEXT, thumbjarOutDir: out},
+        env: {THUMBJAR_SESSION: writeSuiteSession({...EN_CONTEXT, out})},
       },
     })
     const vitest = await startVitest('test', [], {
@@ -2256,7 +2247,7 @@ describe('verdict.json', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: {...EN_CONTEXT, thumbjarOutDir: out},
+        session: {...EN_CONTEXT, out},
       })
     } finally {
       vi.unstubAllEnvs()
@@ -2340,7 +2331,7 @@ describe('verdict.json', () => {
           'src/vitest/setup.ts',
         ],
         testTimeout: 15_000,
-        provide: {...JA_CONTEXT, thumbjarOutDir: out},
+        session: {...JA_CONTEXT, out},
       })
     } finally {
       vi.unstubAllEnvs()

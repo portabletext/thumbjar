@@ -38,7 +38,7 @@ npx thumbjar setup android             # check host; install pinned emulator, AP
 npx thumbjar setup android --with-kvm  # Linux CI only: open /dev/kvm via sudo -n udev rule
 npx thumbjar setup ios                 # macOS: create thumbjar simulator, install pinned Appium + XCUITest
 npx thumbjar run <file> [--config vitest.config.ts] [--port 8765]
-npx thumbjar serve <dir> [--port 8765] # serve a built page directory when running Vitest directly
+npx thumbjar serve <dir> [--port 8765] # serve a built page directory, to open the page yourself
 ```
 
 ## Rules

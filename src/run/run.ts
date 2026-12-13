@@ -28,6 +28,8 @@ import {
   termination,
   within,
 } from '../process.ts'
+import {SESSION_FILE, writeSession} from '../session.ts'
+import {serveTurns, type TurnServer} from '../turn.ts'
 import {withAdb} from './adb-path.ts'
 import {android} from './android.ts'
 import {
@@ -37,6 +39,7 @@ import {
   type StageContext,
 } from './backend.ts'
 import {background, stopBackground, type Background} from './child.ts'
+import {APPIUM_URL} from './ios/appium.ts'
 import {ios} from './ios/backend.ts'
 import {androidTool} from './sdk.ts'
 import {
@@ -470,6 +473,9 @@ async function stages(
   let server: Promise<unknown> | undefined
   const kept: Background[] = []
   let removeAdb = () => {}
+  // The device's turn among the worker processes of the command, served from the test stage's start to its
+  // end. Only this run hands it out, so the turn ends with the command whatever a worker does with it.
+  let turns: TurnServer | undefined
   try {
     const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
     // The read runs the project's setup files and the file's own imports, which call adb by name, so it gets the
@@ -655,6 +661,32 @@ async function stages(
       return 1
     }
     backend.record?.(context, Number(seconds))
+    // One device, one driver: the workers of the command take turns here, and the run arbitrates because it
+    // outlives every one of them. A worker that dies closes its connection and the turn passes on.
+    turns = await serveTurns()
+    // The device is ready to type, so the command the run starts can open it. Every stage after this one
+    // runs with `THUMBJAR_SESSION` naming the file, which `openJar` reads in place of a runner's config.
+    const sessionFile = join(out, SESSION_FILE)
+    writeSession(sessionFile, {
+      device: found.device,
+      keyboard: found.keyboard,
+      ...(found.layout === undefined ? {} : {layout: found.layout}),
+      pageUrl,
+      out,
+      keyMapFile: join(out, 'thumbjar-keys.json'),
+      turnAddress: turns.address,
+      ...(env.ANDROID_SERIAL === undefined ? {} : {serial: env.ANDROID_SERIAL}),
+      ...(env.THUMBJAR_IOS_UDID === undefined
+        ? {}
+        : {
+            udid: env.THUMBJAR_IOS_UDID,
+            ...(env.THUMBJAR_IOS_VERSION === undefined
+              ? {}
+              : {iosVersion: env.THUMBJAR_IOS_VERSION}),
+            appiumUrl: APPIUM_URL,
+          }),
+    })
+    env.THUMBJAR_SESSION = sessionFile
     // Appended under the line that announced the stage, never over it: the run owns no row it has written,
     // and anything else that printed while the prep ran stays where the reader saw it.
     say(
@@ -699,6 +731,12 @@ async function stages(
           `Unable to start Vitest: ${error instanceof Error ? error.message : String(error)}\n`,
         ),
       )
+    } finally {
+      // The stage that types has ended, so the turn goes with it: a process that outlived the command has
+      // nothing left to take it from, and the diagnostics after this stage drive the device themselves.
+      const serving = turns
+      turns = undefined
+      await serving?.close()
     }
     if (tests.status !== 0) {
       opened.failure = testFailure(
@@ -755,6 +793,8 @@ async function stages(
     throw error
   } finally {
     serverStop.abort()
+    // The command has ended, so nothing is left to hand the device to.
+    await turns?.close()
     await Promise.all([server, ...kept.map(stopBackground)])
     removeAdb()
   }

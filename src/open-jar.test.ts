@@ -1,0 +1,343 @@
+import {execFile} from 'node:child_process'
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {promisify} from 'node:util'
+import {expect, onTestFinished, test, vi} from 'vitest'
+import {writeKeyMap} from './key-map.ts'
+import {
+  openJar,
+  UnsupportedStepsError,
+  type OpenJarOptions,
+} from './open-jar.ts'
+import {
+  SESSION_VERSION,
+  writeSession,
+  type Session,
+  type SessionFields,
+} from './session.ts'
+
+const run = promisify(execFile)
+
+// Each read of the key map a session names, and the map each call was handed, so a test can see which
+// preparation's map a call would type from without a device to type on.
+const observed = vi.hoisted(() => ({
+  reads: [] as string[],
+  watching: false,
+  handed: [] as Array<{map: unknown; resolved: unknown}>,
+}))
+vi.mock(import('./key-map.ts'), async (importOriginal) => {
+  const original = await importOriginal()
+  return {
+    ...original,
+    readKeyMap: (file: string) => {
+      observed.reads.push(file)
+      return original.readKeyMap(file)
+    },
+  }
+})
+// A call stops at the driver while `observed.handed` is watching, so a test reads what the core resolved
+// from the session without a device to drive it on. Every other test drives the real one.
+vi.mock(import('./driver.ts'), async (importOriginal) => {
+  const original = await importOriginal()
+  return {
+    ...original,
+    driveSteps: (
+      ...args: Parameters<typeof original.driveSteps>
+    ): ReturnType<typeof original.driveSteps> => {
+      if (observed.watching) {
+        observed.handed.push({map: args[3], resolved: args[2]})
+        return Promise.reject(new Error('the call stopped at the driver'))
+      }
+      return original.driveSteps(...args)
+    },
+  }
+})
+
+function workspace() {
+  const directory = mkdtempSync(join(tmpdir(), 'thumbjar-open-'))
+  onTestFinished(() => rmSync(directory, {recursive: true, force: true}))
+  return directory
+}
+
+/** A session file as `thumbjar run` writes one, with `fields` written over it. */
+function session(
+  directory: string,
+  fields: Partial<SessionFields> = {},
+): string {
+  const file = join(directory, 'thumbjar-session.json')
+  writeSession(file, {
+    device: 'android',
+    keyboard: 'en-US',
+    pageUrl: 'http://localhost:8765/editor.html',
+    out: directory,
+    keyMapFile: join(directory, 'thumbjar-keys.json'),
+    ...fields,
+  })
+  return file
+}
+
+/** The session in `file`, as it was written. */
+function sessionIn(file: string): Session {
+  return JSON.parse(readFileSync(file, 'utf8')) as Session
+}
+
+const STARTED_BY_RUN =
+  'Start the command with `thumbjar run`, which prepares the device and names its session in THUMBJAR_SESSION.'
+
+test('without THUMBJAR_SESSION it says to start the command with thumbjar run', async () => {
+  vi.stubEnv('THUMBJAR_SESSION', undefined)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  await expect(openJar().thumb.enter().run()).rejects.toThrow(STARTED_BY_RUN)
+})
+
+test('says the same for a session file that is not there', async () => {
+  const directory = workspace()
+  vi.stubEnv('THUMBJAR_SESSION', join(directory, 'thumbjar-session.json'))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  await expect(openJar().thumb.enter().run()).rejects.toThrow(STARTED_BY_RUN)
+})
+
+test('refuses a session file whose version it does not know', async () => {
+  const directory = workspace()
+  const file = session(directory)
+  writeFileSync(file, JSON.stringify({version: SESSION_VERSION + 1}))
+  vi.stubEnv('THUMBJAR_SESSION', file)
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  await expect(openJar().thumb.enter().run()).rejects.toThrow(STARTED_BY_RUN)
+})
+
+test('rejects a step the keyboard cannot drive with the note Vitest skips on', async () => {
+  const directory = workspace()
+  vi.stubEnv('THUMBJAR_SESSION', session(directory))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  const failure = await openJar()
+    .thumb.keys('kyou')
+    .pick('今日')
+    .run()
+    .then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+
+  expect({
+    unsupported: failure instanceof UnsupportedStepsError,
+    note: (failure as UnsupportedStepsError).note,
+  }).toEqual({
+    unsupported: true,
+    note: "Gboard cannot drive step 1 (compose): committing with a candidate needs a Japanese keyboard such as 'ja-JP'",
+  })
+})
+
+test('aborts the call with the reason the signal carries, before it touches the device', async () => {
+  const directory = workspace()
+  vi.stubEnv('THUMBJAR_SESSION', session(directory))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  const give = new AbortController()
+  give.abort(new Error('the test timed out'))
+
+  await expect(
+    openJar({signal: give.signal}).thumb.enter().run(),
+  ).rejects.toThrow('the test timed out')
+})
+
+test('imports no test runner anywhere in its module graph, so the core runs under any of them', async () => {
+  const directory = workspace()
+  // Refuses to resolve Vitest, so any `vitest` import under `openJar`, however deep, fails the load and
+  // names itself. Node alone loads the module, with no Vitest and no runner of any kind around it.
+  const hooks = join(directory, 'hooks.mjs')
+  writeFileSync(
+    hooks,
+    `import {registerHooks} from 'node:module'
+registerHooks({
+  resolve(specifier, context, next) {
+    if (specifier === 'vitest' || specifier.startsWith('vitest/')) {
+      throw new Error('imported ' + specifier + ' from ' + context.parentURL)
+    }
+    return next(specifier, context)
+  },
+})
+`,
+  )
+  const entry = join(directory, 'entry.mjs')
+  writeFileSync(
+    entry,
+    `import {openJar, UnsupportedStepsError} from ${JSON.stringify(fileURLToPath(new URL('./open-jar.ts', import.meta.url)))}
+process.stdout.write([typeof openJar, typeof UnsupportedStepsError].join(' '))
+`,
+  )
+
+  const {stdout} = await run(process.execPath, ['--import', hooks, entry])
+
+  expect(stdout).toEqual('function function')
+}, 30_000)
+
+test('reads the key map again when a new session replaces the old one at the same paths', async () => {
+  const directory = workspace()
+  const file = session(directory)
+  const keyMapFile = join(directory, 'thumbjar-keys.json')
+  vi.stubEnv('THUMBJAR_SESSION', file)
+  observed.reads.length = 0
+  observed.handed.length = 0
+  observed.watching = true
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+    observed.reads.length = 0
+    observed.handed.length = 0
+    observed.watching = false
+  })
+  const named = (page: string) =>
+    writeKeyMap(keyMapFile, {
+      keyboard: 'en-US',
+      layout: 'default',
+      pages: [{id: page, name: page, keys: []}],
+    })
+  const typed = () =>
+    openJar()
+      .thumb.enter()
+      .run()
+      .catch(() => undefined)
+  named('the first preparation')
+  await typed()
+  const firstReads = observed.reads.length
+  // The same session: the map the preparation walked stands, and the file is not read again.
+  named('a map the driver emptied')
+  await typed()
+  const cachedReads = observed.reads.length
+  // A new `thumbjar run` over the same out directory: another preparation, whose map this reads.
+  session(directory)
+  named('the second preparation')
+
+  await typed()
+
+  expect({
+    firstReads,
+    cachedReads,
+    reads: observed.reads.length,
+    pages: observed.handed.map(
+      ({map}) => (map as {pages: Array<{id: string}>}).pages[0]?.id,
+    ),
+  }).toEqual({
+    firstReads: 1,
+    cachedReads: 1,
+    reads: 2,
+    pages: [
+      'the first preparation',
+      'the first preparation',
+      'the second preparation',
+    ],
+  })
+})
+
+test('takes only a signal and a name, so nothing of a runner reaches the device through it', () => {
+  const options: OpenJarOptions = {
+    signal: new AbortController().signal,
+    name: 'a test',
+  }
+
+  expect(Object.keys(options).sort()).toEqual(['name', 'signal'])
+  // @ts-expect-error the runner's own test object is not a consumer's to pass
+  expect(() => openJar({task: {name: 'a test'}})).not.toThrow()
+  // @ts-expect-error a runner's skip replaces the error the chain rejects with, which no consumer does
+  expect(() => openJar({skip: () => undefined})).not.toThrow()
+})
+
+test('refuses a session whose device identity is written empty, rather than driving another device', async () => {
+  const directory = workspace()
+  const file = session(directory)
+  const written = sessionIn(file)
+  for (const empty of [
+    {serial: ''},
+    {udid: ''},
+    {iosVersion: ''},
+    {appiumUrl: ''},
+    {turnAddress: ''},
+    {keyboard: ''},
+    {out: ''},
+  ]) {
+    writeFileSync(file, JSON.stringify({...written, ...empty}))
+    vi.stubEnv('THUMBJAR_SESSION', file)
+
+    await expect(openJar().thumb.enter().run()).rejects.toThrow(STARTED_BY_RUN)
+  }
+  vi.unstubAllEnvs()
+})
+
+test("drives the device the session names, not the one this process's environment names", async () => {
+  const directory = workspace()
+  // Environment A: the device a `thumbjar run` of its own prepared, which this process was started with.
+  vi.stubEnv('ANDROID_SERIAL', 'emulator-A')
+  vi.stubEnv('THUMBJAR_IOS_UDID', 'SIM-A')
+  vi.stubEnv('THUMBJAR_IOS_VERSION', '18.0')
+  observed.handed.length = 0
+  observed.watching = true
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+    observed.handed.length = 0
+    observed.watching = false
+  })
+  // Session B: another device entirely, which is the one this call is for.
+  vi.stubEnv(
+    'THUMBJAR_SESSION',
+    session(directory, {
+      serial: 'emulator-B',
+      udid: 'SIM-B',
+      iosVersion: '26.2',
+      appiumUrl: 'http://127.0.0.1:9999',
+    }),
+  )
+
+  await openJar()
+    .thumb.enter()
+    .run()
+    .catch(() => undefined)
+
+  expect(observed.handed.map(({resolved}) => resolved)).toEqual([
+    {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en-US',
+      steps: [{type: 'enter'}],
+      out: directory,
+      serial: 'emulator-B',
+      udid: 'SIM-B',
+      iosVersion: '26.2',
+      appiumUrl: 'http://127.0.0.1:9999',
+    },
+  ])
+})
+
+test('leaves the device to the transports when the session names none', async () => {
+  const directory = workspace()
+  vi.stubEnv('THUMBJAR_SESSION', session(directory))
+  observed.handed.length = 0
+  observed.watching = true
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+    observed.handed.length = 0
+    observed.watching = false
+  })
+
+  await openJar()
+    .thumb.enter()
+    .run()
+    .catch(() => undefined)
+
+  expect(
+    observed.handed.map(({resolved}) => Object.keys(resolved as object).sort()),
+  ).toEqual([['keyboard', 'out', 'steps', 'url']])
+})

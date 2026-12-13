@@ -1,6 +1,6 @@
 import {appendFileSync} from 'node:fs'
 import {createRequire} from 'node:module'
-import {afterAll, inject, type RunnerTask, type RunnerTestCase} from 'vitest'
+import {afterAll, type RunnerTask, type RunnerTestCase} from 'vitest'
 import {unstoppedProcesses} from '../device/adb.ts'
 import {
   driverRuns,
@@ -10,7 +10,7 @@ import {
   testArtifacts,
   thrownFault,
 } from '../driver.ts'
-import type {} from './context.ts'
+import {readSession} from '../session.ts'
 import {summaryLines, tapsBlock, testOutcome} from './summary.ts'
 import {verdictTest, writeVerdict} from './verdict.ts'
 
@@ -43,14 +43,19 @@ afterAll(({}, file) => {
   }))
   // The verdict is a diagnostic, so failing to write it never fails the file.
   try {
-    const platform = inject('thumbjar')?.device === 'ios' ? 'ios' : 'android'
+    // The device `thumbjar run` prepared, which the calls of this file typed on.
+    const session =
+      process.env.THUMBJAR_SESSION === undefined
+        ? undefined
+        : readSession(process.env.THUMBJAR_SESSION)
+    const platform = session?.device === 'ios' ? 'ios' : 'android'
     // The hook of a setup file runs for the test file itself.
     const {projectName, filepath} = file.file
     const project = projectName ?? ''
-    const outDir = inject('thumbjarOutDir')
+    const outDir = session?.out
     if (outDir === undefined) {
       throw new Error(
-        "the out directory thumbjar's global setup provides is missing",
+        'the out directory of the device session `thumbjar run` writes is missing',
       )
     }
     writeVerdict({

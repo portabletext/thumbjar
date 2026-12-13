@@ -8,13 +8,12 @@ import {
   GLOBAL_SETUP_PAGE_SECONDS,
 } from '../device/budget.ts'
 import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
-import {readKeyMap} from '../key-map.ts'
 import type {} from './context.ts'
 
 /**
  * Remove the `verdict.json` an earlier run left in the out directory, then fail before any test
- * when there is no device to type on or no page to open, and provide the tests the keyboard map
- * `thumbjar run` prepared in the out directory, on either platform.
+ * when there is no device to type on or no page to open. The device itself, its keyboard and the key map
+ * reach the tests through the session `thumbjar run` writes, not through here.
  *
  * @public
  */
@@ -42,11 +41,6 @@ export default async function setup(
     throw new Error(
       'The global setup needs `thumbjar` in the provided context; define the project with `jarProject`.',
     )
-  }
-  // Both platforms type through the map `thumbjar run`'s preparation walked into the out directory.
-  const keys = readKeyMap(join(outDir, 'thumbjar-keys.json'))
-  if (keys) {
-    project.provide?.('thumbjarKeys', keys)
   }
   if (thumbjar.device === 'ios') {
     try {

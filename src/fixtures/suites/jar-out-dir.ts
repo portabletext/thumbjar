@@ -1,8 +1,8 @@
 import {expect, test} from 'vitest'
 import {jar} from '../../vitest/jar.ts'
 
-test('Scenario: A run without the out directory global setup provides', async (context) => {
+test('Scenario: A run without the device session thumbjar run prepares', async (context) => {
   await expect(jar(context).thumb.enter().run()).rejects.toThrow(
-    "`jar(context).run()` needs the out directory thumbjar's global setup provides; define the project with `jarProject`.",
+    'Start the command with `thumbjar run`, which prepares the device and names its session in THUMBJAR_SESSION.',
   )
 })

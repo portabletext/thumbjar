@@ -38,6 +38,7 @@ import {
   resetPhaseClock,
   runAbortable,
   runInspecting,
+  runOnSerial,
   watchdog,
   withDeadline,
   type Inspection,
@@ -77,6 +78,12 @@ export type DeviceTest = {
     file?: {projectName?: string | undefined} | undefined
   }
 }
+
+/**
+ * The device's turn beyond this process: it runs `work` once nothing else is driving the device, and
+ * releases it however `work` ends. Without one a call waits only for the calls of its own process.
+ */
+export type Turn = <T>(work: () => Promise<T>) => Promise<T>
 
 /** One `jar(context).run()` call and how it ended. */
 export type DriverRun = {
@@ -279,12 +286,19 @@ let previousRun: Promise<void> = Promise.resolve()
  * line per step of that attempt: its position, type, status, reason and `textAfter`. Its `cause` is the
  * value the step threw. Any other failure rejects with its error unchanged. Each call writes its artifacts
  * to a directory of its own, `<outDir>/<project>/<test name>/<n>/`, numbered from 1.
+ *
+ * `turn` is the device's turn beyond this process, which `openJar` takes from the server `thumbjar run`
+ * serves so the workers of one command type one at a time. It is taken once the call is recorded and its
+ * steps are known to be drivable, so a test skipped for an unsupported case and a call recorded against a
+ * test that already ended neither wait for the device nor hold it. Without one a call waits only for the
+ * calls of its own process.
  */
 export async function driveSteps(
   context: DeviceTest,
   device: 'android' | 'ios',
   resolved: ResolvedRunOptions,
   providedMap: KeyMap | undefined,
+  turn: Turn = (work) => work(),
 ): Promise<Run> {
   if (device === 'ios') {
     const [{simulatorUnsupportedNote, runOnSimulator}, {iosKeyboard}] =
@@ -308,25 +322,27 @@ export async function driveSteps(
     const pending = previousRun.then(async () => {
       try {
         context.signal.throwIfAborted()
-        const result = await collectInto(details, resolved.out, () =>
-          runOnSimulator(
-            context,
-            resolved,
-            (taps, records) => {
-              run.taps = taps
-              if (records.some((record) => record.status !== 'done')) {
-                details.records = records
-              }
-            },
-            // Recorded the moment the step failed, so an abort during the failure's diagnostics and
-            // cleanup cannot turn it into one, as on Android. An abort before the failure still wins.
-            (thrownInPage) => {
-              if (run.state === 'driving' && !context.signal.aborted) {
-                run.state = 'page-exception'
-                run.pageException = GUARDED_INSPECTION.message(thrownInPage)
-              }
-            },
-            keyMap,
+        const result = await turn(() =>
+          collectInto(details, resolved.out, () =>
+            runOnSimulator(
+              context,
+              resolved,
+              (taps, records) => {
+                run.taps = taps
+                if (records.some((record) => record.status !== 'done')) {
+                  details.records = records
+                }
+              },
+              // Recorded the moment the step failed, so an abort during the failure's diagnostics and
+              // cleanup cannot turn it into one, as on Android. An abort before the failure still wins.
+              (thrownInPage) => {
+                if (run.state === 'driving' && !context.signal.aborted) {
+                  run.state = 'page-exception'
+                  run.pageException = GUARDED_INSPECTION.message(thrownInPage)
+                }
+              },
+              keyMap,
+            ),
           ),
         )
         run.state = 'complete'
@@ -402,6 +418,7 @@ export async function driveSteps(
     return await drive(
       resolved.keyboard,
       resolved.out,
+      resolved.serial,
       {
         name: context.task.name,
         fails: Boolean(context.task.fails),
@@ -433,6 +450,7 @@ export async function driveSteps(
           throw error
         })
       },
+      turn,
     )
   } catch (error) {
     // `Object.is`, so a step that threw `NaN` is recognised.
@@ -460,6 +478,7 @@ export async function driveSteps(
 async function drive<T>(
   keyboard: ResolvedRunOptions['keyboard'],
   out: string,
+  serial: string | undefined,
   test: {
     name: string
     fails: boolean
@@ -467,6 +486,7 @@ async function drive<T>(
     task: DeviceTest['task']
   },
   attempt: (run: DriverRun) => Attempt<T>,
+  turn: Turn,
 ): Promise<T> {
   const run: DriverRun = {
     test: test.name,
@@ -480,16 +500,23 @@ async function drive<T>(
   // instance, so it sets the call's own inspection and leaves any strict scope before it starts.
   const running = previousRun
     .then(() =>
-      collectInto(details, out, () =>
-        runNotStrict(() =>
-          runInspecting(GUARDED_INSPECTION, () =>
-            driveAfterPrevious(
-              GUARDED_INSPECTION,
-              run,
-              name,
-              out,
-              test.signal,
-              attempt(run),
+      // The call is recorded and its artifact directory claimed above, so a call that never gets its turn
+      // is still this test's call, with the outcome a test that ended first leaves it.
+      turn(() =>
+        collectInto(details, out, () =>
+          // Every adb call of this one, its cleanup included, talks to the device the session named.
+          runOnSerial(serial, () =>
+            runNotStrict(() =>
+              runInspecting(GUARDED_INSPECTION, () =>
+                driveAfterPrevious(
+                  GUARDED_INSPECTION,
+                  run,
+                  name,
+                  out,
+                  test.signal,
+                  attempt(run),
+                ),
+              ),
             ),
           ),
         ),

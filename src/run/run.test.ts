@@ -14,6 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import {createRequire, Module} from 'node:module'
+import {createConnection} from 'node:net'
 import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -1556,6 +1557,56 @@ describe('thumbjar run on the device it chooses', () => {
     })
   })
 
+  test('writes the session file for the prepared device and names it to the test stage in THUMBJAR_SESSION', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      session: true,
+    })
+
+    expect({
+      status: result.status,
+      sessionFile: result.sessionFile,
+      session: result.session,
+    }).toEqual({
+      status: 0,
+      sessionFile: 'thumbjar-session.json',
+      session: {
+        version: 1,
+        id: '<id>',
+        device: 'android',
+        keyboard: 'en-US',
+        pageUrl: 'http://localhost:8765/index.html',
+        out: '<out>',
+        keyMapFile: '<out>/thumbjar-keys.json',
+        turnAddress: '<turn>',
+        serial: 'emulator-5556',
+      },
+    })
+  })
+
+  test('serves the device turn while the test stage runs, and stops serving it when the stage ends', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      session: true,
+    })
+    const [host, port] = (result.turnAddress ?? '').split(':')
+
+    expect({
+      host,
+      port: Number(port) > 0,
+      // The run has ended, so nothing is left to hand the device to and nothing answers there.
+      servingAfterTheRun: await answers(result.turnAddress),
+    }).toEqual({host: '127.0.0.1', port: true, servingAfterTheRun: false})
+  })
+
   test('closes the emulator it booted after a test failure, keeping the test stage status', async () => {
     const device = fakeDevice()
     const result = await controlledRun({
@@ -2092,6 +2143,39 @@ describe('thumbjar run on an iOS device project', () => {
     })
   })
 
+  test('writes the session file naming the simulator and the Appium the tests drive Safari through', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      config: vitestConfig([jarProject('ios', 'en-US', 'tests/en.test.ts')]),
+      device: fakeSimulator(),
+      iosBackend: fakeIosBackend(),
+      session: true,
+    })
+
+    expect({
+      sessionFile: result.sessionFile,
+      session: result.session,
+    }).toEqual({
+      sessionFile: 'thumbjar-session.json',
+      session: {
+        version: 1,
+        id: '<id>',
+        device: 'ios',
+        keyboard: 'en-US',
+        pageUrl: 'http://localhost:8765/index.html',
+        out: '<out>',
+        keyMapFile: '<out>/thumbjar-keys.json',
+        turnAddress: '<turn>',
+        udid: 'SIM-1',
+        iosVersion: '26.2',
+        appiumUrl: 'http://127.0.0.1:4723',
+      },
+    })
+  })
+
   test('never retries a test failure on a simulator the check found reachable', async () => {
     const backend = fakeIosBackend({check: 'device'})
     const result = await controlledRun({
@@ -2332,6 +2416,9 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
         'http.log': 'file',
         'logcat-crash.txt': 'file',
         'phases.log': 'file',
+        // The retry's own session, which the tests it starts read. The first attempt's prep failed, so
+        // that attempt never wrote one to move.
+        'thumbjar-session.json': 'file',
         'timing.txt': 'file',
         'vitest.log': 'file',
       },
@@ -3836,6 +3923,8 @@ async function controlledRun(
     prepFiles?: boolean
     /** Start the real logcat recorder, with the `adb` PATH finds, instead of a stub, and answer its pid. */
     realRecorder?: boolean
+    /** Answer the session file the test stage was given, as `THUMBJAR_SESSION` named it, and its contents. */
+    session?: boolean
   },
   interruption?: {
     /** `retry tests` holds the retry's test stage only, after a first run that went through to its end. */
@@ -3879,6 +3968,11 @@ async function controlledRun(
   let recorder: number | undefined
   // Each signal sent to the recorder's group, and whether the held stage had been stopped when it was sent.
   const recorderSignals: string[] = []
+  // The session file the test stage was given and what it held while that stage ran.
+  let sessionFile: string | undefined
+  let session: unknown
+  // Where the run served the device's turn while the test stage ran, which the session named.
+  let turnAddress: string | undefined
   const argv = process.argv
   const exitCode = process.exitCode
   // What the run wrote to each stream, with the `isTTY` the run reads stubbed to the test's. Assigned rather than
@@ -4169,6 +4263,31 @@ async function controlledRun(
                 : ` THUMBJAR_IOS_UDID=${settings.env.THUMBJAR_IOS_UDID} THUMBJAR_IOS_VERSION=${settings.env.THUMBJAR_IOS_VERSION}`
             }`,
           )
+          if (options.session) {
+            // Read while the test stage runs, as a worker reads it, not after the run cleaned up. The out
+            // directory it names is this run's temporary one, so it reads as `<out>`.
+            sessionFile = settings.env?.THUMBJAR_SESSION
+            session =
+              sessionFile !== undefined && existsSync(sessionFile)
+                ? (JSON.parse(
+                    readFileSync(sessionFile, 'utf8').replaceAll(
+                      realpathSync(out),
+                      '<out>',
+                    ),
+                  ) as unknown)
+                : undefined
+            if (session !== null && typeof session === 'object') {
+              // Both are a run's own: a value per writing of the file and a port the kernel picked.
+              const written = session as {id?: string; turnAddress?: string}
+              turnAddress = written.turnAddress
+              if (written.id !== undefined) {
+                written.id = '<id>'
+              }
+              if (written.turnAddress !== undefined) {
+                written.turnAddress = '<turn>'
+              }
+            }
+          }
           if (options.testsOutput?.stdout !== undefined) {
             settings.stdout?.(Buffer.from(options.testsOutput.stdout))
           }
@@ -4343,6 +4462,17 @@ async function controlledRun(
     return {
       status,
       ...(options.realRecorder ? {recorder, recorderSignals} : {}),
+      ...(options.session
+        ? {
+            // Relative to out, so the answer says where in the out directory the run put it.
+            sessionFile:
+              sessionFile === undefined
+                ? undefined
+                : relative(out, sessionFile),
+            session,
+            turnAddress,
+          }
+        : {}),
       ...(options.earlierFiles === undefined
         ? {}
         : {
@@ -4488,4 +4618,26 @@ async function controlledRun(
     rmSync(directory, {recursive: true, force: true})
     rmSync(real, {recursive: true, force: true})
   }
+}
+
+/** Whether something is listening at `address`, as a worker reaching for the device's turn would find. */
+async function answers(address: string | undefined): Promise<boolean> {
+  if (address === undefined) {
+    return false
+  }
+  const separator = address.lastIndexOf(':')
+  return await new Promise<boolean>((resolve) => {
+    const socket = createConnection({
+      host: address.slice(0, separator),
+      port: Number(address.slice(separator + 1)),
+    })
+    socket.once('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.once('error', () => {
+      socket.destroy()
+      resolve(false)
+    })
+  })
 }

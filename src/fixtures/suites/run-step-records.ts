@@ -1,19 +1,20 @@
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {beforeEach, expect, inject, test, vi} from 'vitest'
+import {beforeEach, expect, test, vi} from 'vitest'
 import {AdbError, CommandError} from '../../device/adb.ts'
 import {driverRuns} from '../../driver.ts'
 import {composes} from '../../keyboard.ts'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
+import {suiteSession} from './session.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
-  globalThis.gboardDevice.keyboard = inject('thumbjar')?.keyboard ?? 'en-US'
+  globalThis.gboardDevice.keyboard = suiteSession().keyboard
   vi.useFakeTimers()
 })
 
 test("Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection", async (context) => {
-  const ja = composes(inject('thumbjar')?.keyboard ?? 'en-US')
+  const ja = composes(suiteSession().keyboard)
   globalThis.gboardDevice.blurringTaps = [3]
   const running = runSteps(context, [
     {type: 'page', name: 'load', args: 'foo'},
@@ -68,7 +69,7 @@ test("Scenario: Each step's record holds whether the field has focus, read in th
 })
 
 test("Scenario: After a step fails, the page's text, selection and focus are read into its record, and the error is the step's", async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.rejectedTaps = [3]
@@ -143,7 +144,7 @@ test("Scenario: After a step fails, the page's text, selection and focus are rea
 })
 
 test("Scenario: The page is read into the failed step's record after the attempt timed out, on a clock of its own", async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.hungTaps = [2]
@@ -192,7 +193,7 @@ test("Scenario: The page is read into the failed step's record after the attempt
 })
 
 test("Scenario: A read after the failed step that does not answer leaves its text, selection and focus unread, and the error is the step's", async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.rejectedTaps = [2]
@@ -254,7 +255,7 @@ test("Scenario: A read after the failed step that does not answer leaves its tex
 })
 
 test("Scenario: A failed step read back before the test's deadline ends the call inconclusive", async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   const deadline = new AbortController()
@@ -310,7 +311,7 @@ test("Scenario: A failed step read back before the test's deadline ends the call
 })
 
 test("Scenario: A failed step whose read back is still running at the test's deadline ends the call inconclusive, and the read is stopped", async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   const deadline = new AbortController()
@@ -1025,7 +1026,7 @@ test("Scenario: A rejected tap before any input, with the failure dump still run
 })
 
 test("Scenario: A retry that refuses a Chrome that did not restart still ends the call on the first attempt's step records", async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.rejectedDumpsFrom = [4]
@@ -1264,7 +1265,7 @@ test('Scenario: No diagnostic read sits between two inputs', async (context) => 
 })
 
 test('Scenario: A candidate Gboard offers is tapped', async (context) => {
-  if (!composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (!composes(suiteSession().keyboard)) {
     return context.skip('needs ja')
   }
   globalThis.gboardDevice.keyboard = 'ja-JP'
@@ -1287,7 +1288,7 @@ test('Scenario: A candidate Gboard offers is tapped', async (context) => {
 })
 
 test('Scenario: A candidate Gboard does not offer fails the step instead of committing with Space', async (context) => {
-  if (!composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (!composes(suiteSession().keyboard)) {
     return context.skip('needs ja')
   }
   globalThis.gboardDevice.keyboard = 'ja-JP'
@@ -1349,7 +1350,7 @@ test.for([
 ])(
   'Scenario: $text in English text types each capital after a tap on Shift, which Gboard releases after the letter',
   async ({text, taps}, context) => {
-    if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+    if (composes(suiteSession().keyboard)) {
       return context.skip('needs en')
     }
     const running = runSteps(context, [{type: 'type', text}])
@@ -1366,7 +1367,7 @@ test.for([
 )
 
 test("Scenario: 'Hello World' in English text where Gboard capitalises by itself taps Shift for no letter it already shows as a capital", async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.autoCapitalize = true
@@ -1383,7 +1384,7 @@ test("Scenario: 'Hello World' in English text where Gboard capitalises by itself
 })
 
 test('Scenario: A dump that still shows the case from before the last tap does not draw a second Shift tap', async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.autoCapitalize = true
@@ -1413,7 +1414,7 @@ test('Scenario: A dump that still shows the case from before the last tap does n
 })
 
 test('Scenario: A dump that still shows capitals after a capital does not type the next capital without Shift', async (context) => {
-  if (composes(inject('thumbjar')?.keyboard ?? 'en-US')) {
+  if (composes(suiteSession().keyboard)) {
     return context.skip('needs en')
   }
   globalThis.gboardDevice.laggingShiftDump = true
@@ -1442,6 +1443,6 @@ test('Scenario: A dump that still shows capitals after a capital does not type t
 
 function artifactRecords(name: string): unknown {
   return JSON.parse(
-    readFileSync(join(inject('thumbjarOutDir')!, `${name}.json`), 'utf8'),
+    readFileSync(join(suiteSession().out, `${name}.json`), 'utf8'),
   ).records
 }

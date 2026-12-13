@@ -12,9 +12,9 @@ import {
   APPIUM_START_SECONDS,
   APPIUM_STATUS_SECONDS,
 } from '../../device/budget.ts'
+import {APPIUM_URL} from '../../ios/capabilities.ts'
 
-/** Where the server listens, which `safariCapabilities` and the global setup also use. */
-export const APPIUM_URL = 'http://127.0.0.1:4723'
+export {APPIUM_URL}
 
 /** Where `thumbjar setup ios` installs Appium and its XCUITest driver. */
 export function appiumBinary(): string {

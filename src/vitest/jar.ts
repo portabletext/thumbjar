@@ -1,11 +1,12 @@
-// The Vitest adapter over the chain builder: `jar(context)` builds the chain and drives it through
-// `runSteps`, and adds what only the runner knows. A chain the test left open fails it.
+// The Vitest adapter over the core: `jar(context)` opens a chain against the session `thumbjar run`
+// prepared, and adds what only the runner knows. A step the keyboard cannot drive skips the test with the
+// note the core carries, and a chain the test left open fails it.
 
 import type {TestContext} from 'vitest'
-import {createChain, type Jar} from '../chain.ts'
+import type {Jar} from '../chain.ts'
 import {GUARDED_INSPECTION} from '../device/util.ts'
 import {recordOpenChain} from '../driver.ts'
-import {runSteps} from './run-steps.ts'
+import {driveChain, UnsupportedStepsError} from '../open-jar.ts'
 
 export type {Jar, Keys, Thumb} from '../chain.ts'
 
@@ -32,7 +33,21 @@ export function jar(context: TestContext): Jar {
       '`jar` takes the context Vitest passes to the test: `test(name, async (context) => { await jar(context)…run() })`',
     )
   }
-  const {chain, state} = createChain((steps) => runSteps(context, steps))
+  // The core's own chain, which the test's signal aborts and whose calls the driver reads back by Vitest's
+  // test object. The core rejects a case the keyboard cannot drive with the note it carries; only the
+  // runner can end a test as skipped, which is what `context.skip` does with it. Every other error is the
+  // test's own and reaches it unchanged.
+  const {chain, state} = driveChain({
+    signal: context.signal,
+    name: context.task.name,
+    task: context.task,
+    ended: (error: unknown) => {
+      if (error instanceof UnsupportedStepsError) {
+        context.skip(error.note)
+      }
+      throw error
+    },
+  })
   // `test.fails` takes this error as its expected failure; the setup file fails the file for that test.
   context.onTestFinished(() => {
     if (state.ran && state.awaited && state.settled) {
@@ -66,7 +81,7 @@ export function jar(context: TestContext): Jar {
 }
 
 /**
- * Checks the public parts of `TestContext` that `jar` and `runSteps` use, so a chain started with anything
+ * Checks the public parts of `TestContext` that `jar` and the core use, so a chain started with anything
  * else fails before it can skip or record anything.
  */
 function isTestContext(value: unknown): value is TestContext {

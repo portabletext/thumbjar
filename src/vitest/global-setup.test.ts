@@ -193,10 +193,8 @@ describe('the global setup', () => {
       getProvidedContext: () => ({thumbjar}),
       provide,
     })
-    expect(provide.mock.calls).toEqual([
-      ['thumbjarOutDir', out],
-      ['thumbjarKeys', map],
-    ])
+    // The key map goes to the calls through the session `thumbjar run` writes, not the provided context.
+    expect(provide.mock.calls).toEqual([['thumbjarOutDir', out]])
   })
 
   test('keeps out under the Vitest root when the project has its own root', async () => {
@@ -281,10 +279,7 @@ describe('the global setup', () => {
       provide,
     })
 
-    expect(provide.mock.calls).toEqual([
-      ['thumbjarOutDir', out],
-      ['thumbjarKeys', map],
-    ])
+    expect(provide.mock.calls).toEqual([['thumbjarOutDir', out]])
     // The keyboard is walked by `thumbjar run`'s preparation, never here.
     expect(remote.mock.calls).toEqual([])
   })

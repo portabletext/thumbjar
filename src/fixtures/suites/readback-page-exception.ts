@@ -1,6 +1,6 @@
 import {beforeEach, expect, test, vi} from 'vitest'
 import {driverRuns} from '../../driver.ts'
-import {runSteps} from '../../vitest/run-steps.ts'
+import {runSteps} from '../../run-steps.test-support.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()

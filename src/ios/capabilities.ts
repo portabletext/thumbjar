@@ -22,17 +22,24 @@ export const keyboardSettings = {
  */
 const TIPS_OFF = ['-com.apple.TipKit.HideAllTips', '1']
 
+/** The simulator a session opens on: its UDID and the iOS it runs. */
+export type Simulator = {
+  udid?: string | undefined
+  iosVersion?: string | undefined
+}
+
 /**
- * `env` names the simulator the session opens on. A test worker reads its own environment, which `thumbjar run`
- * gave it; a stage of the run reads the run's, which the test worker's comes from.
+ * The capabilities a session on `simulator` opens with. A call takes the simulator from the session
+ * `thumbjar run` wrote, so it opens the one the run prepared whatever the process's own environment names;
+ * a stage of the run itself passes what the run chose.
  */
-export function safariCapabilities(env: NodeJS.ProcessEnv = process.env) {
+export function safariCapabilities(simulator: Simulator) {
   return {
     'platformName': 'iOS',
     'browserName': 'Safari',
     'appium:automationName': 'XCUITest',
-    'appium:udid': env.THUMBJAR_IOS_UDID,
-    'appium:platformVersion': env.THUMBJAR_IOS_VERSION,
+    'appium:udid': simulator.udid,
+    'appium:platformVersion': simulator.iosVersion,
     'appium:nativeWebTap': true,
     'appium:connectHardwareKeyboard': false,
     'appium:wdaLaunchTimeout': WDA_LAUNCH_MS,
@@ -41,4 +48,41 @@ export function safariCapabilities(env: NodeJS.ProcessEnv = process.env) {
     'appium:safariIgnoreFraudWarning': true,
     'appium:processArguments': {args: [...TIPS_OFF]},
   } as WebdriverIO.Capabilities
+}
+
+/** The simulator `env` names, as `thumbjar run` passes it to the stages that share its environment. */
+export function simulatorOf(env: NodeJS.ProcessEnv): Simulator {
+  return {udid: env.THUMBJAR_IOS_UDID, iosVersion: env.THUMBJAR_IOS_VERSION}
+}
+
+/** Where an Appium server listens, as WebdriverIO's `remote` takes it. */
+export type AppiumEndpoint = {
+  protocol: string
+  hostname: string
+  port: number
+  path: string
+}
+
+/** Where `thumbjar setup ios` installs Appium, and where `thumbjar run` looks for one already running. */
+export const APPIUM_URL = 'http://127.0.0.1:4723'
+
+/**
+ * `url` split into what `remote` takes, or the default Appium endpoint when it is absent. A session opens
+ * on the server `thumbjar run` found or started, which the session names, rather than on a fixed port.
+ */
+export function appiumEndpoint(url = APPIUM_URL): AppiumEndpoint {
+  let parsed: URL
+  try {
+    parsed = new URL(url)
+  } catch {
+    throw new Error(
+      `thumbjar cannot read the Appium address ${url} from the device session.`,
+    )
+  }
+  return {
+    protocol: parsed.protocol.replace(/:$/, ''),
+    hostname: parsed.hostname,
+    port: Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80),
+    path: parsed.pathname === '/' ? '/' : parsed.pathname.replace(/\/$/, ''),
+  }
 }

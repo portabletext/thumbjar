@@ -4,7 +4,7 @@ The `thumbjar` CLI sets up hosts, serves test pages, prepares an Android emulato
 
 - `thumbjar setup <android|ios>` prepares your host once per platform (see [host.md](host.md)).
 - `thumbjar run <file>` runs one device test file on Android or iOS.
-- `thumbjar serve <dir>` serves a built page directory over HTTP when running Vitest directly.
+- `thumbjar serve <dir>` serves a built page directory over HTTP, to open it in a browser yourself.
 
 In CI on GitHub Actions, run `thumbjar setup` and `thumbjar run` as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS); see [ci.md](ci.md).
 
@@ -79,11 +79,11 @@ When `thumbjar run` booted the device itself, closed it cleanly, and the first r
 npx thumbjar serve dist --port 8765
 ```
 
-Serves a directory over HTTP (`127.0.0.1`, default port `8765`) with one log line per request. Use it when running Vitest directly against a prepared Android device or iOS Simulator. If you pass a port other than `8765`, set `THUMBJAR_PAGE_PORT` to the same port for Vitest.
+Serves a directory over HTTP (`127.0.0.1`, default port `8765`) with one log line per request. `thumbjar run` serves your page itself, so this is for serving the page on its own, to open it in a browser for instance.
 
 ## Artifacts
 
-Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n>/`, where `<test name>` is lowercased and dash-separated (dropping any leading `Scenario: `) and `<n>` starts at `1`. Only `thumbjar run` empties `out/` at start; a direct `vitest run` keeps earlier directories and increments `<n>`.
+Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n>/`, where `<test name>` is lowercased and dash-separated (dropping any leading `Scenario: `) and `<n>` starts at `1`. `thumbjar run` empties `out/` at start, so it holds that run's files only.
 
 ### Per-call files (`out/<project>/<test name>/<n>/`)
 
@@ -101,6 +101,7 @@ Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n
 
 - `verdict.json`: every test's outcome, reason, first diverging step, tap counts and artifact paths; see [verdict.json](#verdictjson).
 - `thumbjar-keys.json`: active keyboard map used by `.type(text)`.
+- `thumbjar-session.json`: the device the run prepared, which every case types on; see [the device session](#the-device-session).
 - `timing.txt` and `phases.log`: stage timestamps, device check verdicts and retry markers.
 - `http.log`, `vitest.log`, `final.png`: page server log, Vitest output and post-test screenshot.
 - `prepare.log`: preparation output (written in interactive terminals; printed to stdout off a terminal).
@@ -116,6 +117,12 @@ Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n
 
 - `sim.txt`: simulator UDID, iOS version, requested keyboards, `AppleKeyboards` after boot and whether they settled (`settled yes|no`).
 - `appium.log`, `appium-stdio.log`: Appium server logs when `run` started Appium.
+
+### The device session
+
+`thumbjar run` writes `out/thumbjar-session.json` once the device is ready to type and names it to the command it starts in `THUMBJAR_SESSION`. Every case reads it for the device, the keyboard, the page, the key map and the out directory, so a case types on the device the command around it prepared and not on whatever the environment points at. A command started without `thumbjar run` has no session, and every chain fails saying so.
+
+A command that runs several test workers has them take turns on the device, in the order they ask for it, so two of them never type at once. `thumbjar run` hands the turn out for as long as your command runs.
 
 ### verdict.json
 
