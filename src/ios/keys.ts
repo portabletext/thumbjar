@@ -64,13 +64,17 @@ export function nativeKeyboard(
 /**
  * The map of the simulator's keyboard for `keyboard`, from the cache in `~/.thumbjar` when it holds one for this
  * simulator runtime, else walked in Mobile Safari on a page of its own and cached. Either way it is written to
- * `out/thumbjar-keys.json`.
+ * `out/thumbjar-keys.json`, which the tests then read. `env` names the simulator, as `THUMBJAR_IOS_UDID` and
+ * `THUMBJAR_IOS_VERSION`; `thumbjar run` passes the environment its own stages share. `note` says where the map
+ * came from, as a PHASE line unless the caller logs it itself.
  */
 export async function iosKeyMap(
   keyboard: string,
   out: string,
+  env: NodeJS.ProcessEnv = process.env,
+  note: (message: string) => void = phase,
 ): Promise<KeyMap> {
-  const runtime = plist(join(simulator(), 'device.plist'), 'runtime', 'raw')
+  const runtime = plist(join(simulator(env), 'device.plist'), 'runtime', 'raw')
     .trim()
     .replace(/^com\.apple\.CoreSimulator\.SimRuntime\./, '')
   const {tag, layout} = iosKeyboard(keyboard)
@@ -81,10 +85,10 @@ export async function iosKeyMap(
   )
   const cached = readKeyMap(cacheFile)
   if (cached?.keyboard === tag && cached.layout === layout) {
-    phase('iOS key map loaded from cache')
+    note('iOS key map loaded from cache')
     return provided({...cached, cacheFile}, out)
   }
-  const enabled = enabledKeyboards()
+  const enabled = enabledKeyboards(env)
   const server = createServer((_request, response) => {
     response.writeHead(200, {'content-type': 'text/html'})
     response.end(FIELD)
@@ -106,7 +110,7 @@ export async function iosKeyMap(
       logLevel: 'warn',
       connectionRetryTimeout: SESSION_START_MS,
       connectionRetryCount: 0,
-      capabilities: safariCapabilities(),
+      capabilities: safariCapabilities(env),
     })
     const contexts = (await browser.getContexts()) as Array<
       string | {id: string}
@@ -168,7 +172,7 @@ export async function iosKeyMap(
     const walked = await walkIosKeyboard(session)
     const map = {...walked, keyboard: tag, layout}
     writeKeyMap(cacheFile, map)
-    phase(`iOS key map walked ${map.pages.length} pages`)
+    note(`iOS key map walked ${map.pages.length} pages`)
     return provided({...map, cacheFile}, out)
   } finally {
     server.close()
@@ -181,9 +185,9 @@ export function iosKeyMapDirectory(): string {
   return join(homedir(), '.thumbjar')
 }
 
-/** The simulator's data directory, from the `THUMBJAR_IOS_UDID` that selects the simulator. */
-function simulator(): string {
-  const udid = process.env.THUMBJAR_IOS_UDID
+/** The simulator's data directory, from the `THUMBJAR_IOS_UDID` in `env` that selects the simulator. */
+function simulator(env: NodeJS.ProcessEnv): string {
+  const udid = env.THUMBJAR_IOS_UDID
   if (!udid) {
     throw new Error(
       'Set THUMBJAR_IOS_UDID to the simulator to type on, see the thumbjar README.',
@@ -200,9 +204,9 @@ function simulator(): string {
 }
 
 /** The number of keyboards enabled in the simulator, the length of `AppleKeyboards` in its global preferences. */
-function enabledKeyboards(): number {
+function enabledKeyboards(env: NodeJS.ProcessEnv): number {
   const preferences = join(
-    simulator(),
+    simulator(env),
     'data',
     'Library',
     'Preferences',

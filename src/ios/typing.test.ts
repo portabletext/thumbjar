@@ -2769,7 +2769,7 @@ test('runs type steps when the key map is provided, and skips them without one',
   }
   expect(simulatorUnsupportedNote(options, true)).toEqual(undefined)
   expect(simulatorUnsupportedNote(options, false)).toEqual(
-    'The iOS keyboard cannot drive step 1 (type): iOS simulator types `text` through the key map the global setup provides, and it provided none',
+    'The iOS keyboard cannot drive step 1 (type): iOS simulator types `text` through the key map `thumbjar run` prepares, and this run has none',
   )
 })
 

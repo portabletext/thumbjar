@@ -22,13 +22,17 @@ export const keyboardSettings = {
  */
 const TIPS_OFF = ['-com.apple.TipKit.HideAllTips', '1']
 
-export function safariCapabilities() {
+/**
+ * `env` names the simulator the session opens on. A test worker reads its own environment, which `thumbjar run`
+ * gave it; a stage of the run reads the run's, which the test worker's comes from.
+ */
+export function safariCapabilities(env: NodeJS.ProcessEnv = process.env) {
   return {
     'platformName': 'iOS',
     'browserName': 'Safari',
     'appium:automationName': 'XCUITest',
-    'appium:udid': process.env.THUMBJAR_IOS_UDID,
-    'appium:platformVersion': process.env.THUMBJAR_IOS_VERSION,
+    'appium:udid': env.THUMBJAR_IOS_UDID,
+    'appium:platformVersion': env.THUMBJAR_IOS_VERSION,
     'appium:nativeWebTap': true,
     'appium:connectHardwareKeyboard': false,
     'appium:wdaLaunchTimeout': WDA_LAUNCH_MS,
