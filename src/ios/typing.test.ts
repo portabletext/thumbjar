@@ -1201,14 +1201,14 @@ test('an iOS session gives POST /session at least as long as Appium may launch W
   )
 })
 
-test('an iOS session starts Safari with its one-time tips off', async (context) => {
+test('an iOS session asks for no launch arguments of its own', async (context) => {
   device.keyboard = 'en-US'
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   const [options] = device.remote.mock.calls.at(-1)!
-  // Safari's tip reads as a popover over the page and takes the session's first tap on the field.
-  expect(options.capabilities['appium:processArguments']).toEqual({
-    args: ['-com.apple.TipKit.HideAllTips', '1'],
-  })
+  // A session carrying `processArguments` has the driver relaunch Safari with an argument list of its own,
+  // and the remote debugger then reports no web application to attach to for about one session in ten.
+  // Safari's tips are off because the run wrote TipKit's switch into the simulator before this launch.
+  expect(options.capabilities).not.toHaveProperty('appium:processArguments')
 })
 
 test('an iOS session records that the first tap focused the field, with no Safari tip on screen', async (context) => {

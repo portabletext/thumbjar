@@ -34,6 +34,10 @@ import {retryAfter} from './retry.ts'
 import {noSessionOpened} from './session.ts'
 import {simulatorPreferences, XCRUN} from './simctl.ts'
 
+/** Safari's bundle identifier, the defaults domain TipKit reads its switch out of as Safari launches. */
+const SAFARI = 'com.apple.mobilesafari'
+const HIDE_ALL_TIPS = 'com.apple.TipKit.HideAllTips'
+
 /** What the iOS stages wait for, which only their tests shorten. */
 export type Waits = {
   /** How long the Simulator.app gets to appear in the process list, and how often that is read. */
@@ -64,6 +68,7 @@ export function iosBackend(waits: Waits = {}): Backend {
       }
       for (const stage of [
         noHardwareKeyboard,
+        noSafariTips,
         (context: StageContext) => openSimulatorApp(context, waits),
         (context: StageContext) => startAppium(context, waits),
         // Last, since it drives Safari through the Appium the stage above left listening.
@@ -213,6 +218,43 @@ async function noHardwareKeyboard(
     }
   }
   return undefined
+}
+
+/**
+ * Takes Safari's one-time tips away, before the stages below bring up anything that launches Safari. A fresh
+ * simulator's Safari shows its "View Bookmarks, Share Menu, and Open Tabs" tip as a popover over the page, and the
+ * popover's dismiss region takes the session's first tap on the field: the field never focuses and the keyboard
+ * never comes up.
+ *
+ * `com.apple.TipKit.HideAllTips` is TipKit's own "make sure that no tips show" switch, the defaults key its
+ * `-com.apple.TipKit.HideAllTips 1` launch argument stands for (WWDC23 session 10229). TipKit reads it as the app
+ * launches, out of the app's own defaults, so the domain is Safari's bundle identifier and the write only counts
+ * when it is in before the launch. Appium launches Safari itself, so before Appium is the moment there is.
+ */
+async function noSafariTips(
+  context: StageContext,
+): Promise<string | undefined> {
+  const args = [
+    'simctl',
+    'spawn',
+    udidOf(context),
+    'defaults',
+    'write',
+    SAFARI,
+    HIDE_ALL_TIPS,
+    '-bool',
+    'true',
+  ]
+  const written = await context.execute(XCRUN, args, {
+    seconds: SIMCTL_SECONDS,
+    killAfter: COMMAND_KILL_SECONDS,
+    signal: context.signal,
+  })
+  return written.status === 0
+    ? undefined
+    : `\`xcrun simctl spawn <udid> defaults write ${SAFARI} ${HIDE_ALL_TIPS} -bool true\` exited with status ${written.status}${
+        written.stderr.trim() ? `: ${written.stderr.trim()}` : ''
+      }`
 }
 
 /**

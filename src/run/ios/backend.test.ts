@@ -75,11 +75,36 @@ describe('the iOS prepare stage', () => {
         'plutil -convert json -o - -',
         'defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false',
         `defaults write com.apple.iphonesimulator DevicePreferences ${UDID} -dict-add`,
+        `xcrun simctl spawn ${UDID} defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true`,
         'xcode-select -p',
         `open -a ${SIMULATOR_APP} --args -CurrentDeviceUDID ${UDID}`,
         `pgrep -f ${SIMULATOR_APP}`,
       ],
       started: [],
+    })
+  })
+
+  test('takes Safari’s one-time tips away before Appium is there to launch Safari', async () => {
+    const host = fixture({appiumAnswers: false, appiumInstalled: true})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    // TipKit reads the switch as Safari launches, and Appium's first session launches Safari, so a write made
+    // after Appium was up would reach Safari one launch too late and the tip would still take the first tap.
+    expect(host.calledBeforeAppium()).toContain(
+      `xcrun simctl spawn ${UDID} defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true`,
+    )
+  })
+
+  test('fails naming the write when Safari’s tips cannot be taken away, rather than typing into a tip', async () => {
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+    const failure =
+      'PREP FAILED: `xcrun simctl spawn <udid> defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true` exited with status 1: the domain/default pair does not exist'
+    expect({
+      prepared,
+      rest: host.calls.filter((call) => call.startsWith('xcode-select')),
+    }).toEqual({
+      prepared: {status: 1, failure, timing: [failure]},
+      rest: [],
     })
   })
 
@@ -713,6 +738,8 @@ type Fixture = {
   /** Whether the installed Appium can be run at all: `false` makes it a file with no execute bit. */
   appiumRuns?: boolean
   simulatorApp?: boolean
+  /** What `simctl spawn defaults write` of Safari's TipKit switch exits with, `0` unless given. */
+  tipsStatus?: number
   booted?: boolean
   listStatus?: number
   screenshotStatus?: number
@@ -782,6 +809,8 @@ function fixture(given: Fixture = {}) {
   const startedHomes: (string | undefined)[] = []
   const kept: ChildProcess[] = []
   const phases: string[] = []
+  /** Every command the stages had run by the time the first child was spawned, which is Appium's. */
+  let beforeAppium: string[] | undefined
   // An Appium that never runs: the test only reads how it was started and that the run was handed it to stop.
   const realSpawn = childProcesses.spawn
   vi.spyOn(childProcesses, 'spawn').mockImplementation(((
@@ -791,6 +820,7 @@ function fixture(given: Fixture = {}) {
   ) => {
     started.push([command, ...args].join(' '))
     startedHomes.push(options?.env?.APPIUM_HOME)
+    beforeAppium ??= [...calls]
     // A binary with no execute bit is spawned for real, so the stage meets the `error` event Node emits for it.
     if (given.appiumRuns === false) {
       return realSpawn(command, [...args], {stdio: 'ignore', detached: true})
@@ -869,6 +899,16 @@ function fixture(given: Fixture = {}) {
           : {status: given.listStatus, stdout: '', stderr: ''},
       )
     }
+    if (args[3] === 'defaults') {
+      return Promise.resolve({
+        status: given.tipsStatus ?? 0,
+        stdout: '',
+        stderr:
+          given.tipsStatus === undefined
+            ? ''
+            : 'the domain/default pair does not exist',
+      })
+    }
     if (args[1] === 'io') {
       return Promise.resolve({
         status: given.screenshotStatus ?? 0,
@@ -935,6 +975,7 @@ function fixture(given: Fixture = {}) {
       UDID,
       'data/Library/Preferences/.GlobalPreferences.plist',
     ),
+    calledBeforeAppium: () => beforeAppium ?? [],
     timing: () =>
       existsSync(join(out, 'timing.txt'))
         ? readFileSync(join(out, 'timing.txt'), 'utf8')
