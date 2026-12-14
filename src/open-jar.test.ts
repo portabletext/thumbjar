@@ -11,15 +11,16 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {expect, onTestFinished, test, vi} from 'vitest'
-import {callId, driverRuns} from './driver.ts'
+import {driverRuns, taskCallIds} from './driver.ts'
 import {writeKeyMap} from './key-map.ts'
 import {
+  driveChain,
   flushCalls,
   openJar,
   UnsupportedStepsError,
   type OpenJarOptions,
 } from './open-jar.ts'
-import {readCalls, TESTS_FILE} from './records.ts'
+import {appendTest, readCalls, RECORD_VERSION, TESTS_FILE} from './records.ts'
 import {writeReport} from './run/report.ts'
 import {
   SESSION_VERSION,
@@ -279,7 +280,7 @@ test('reports the call of a run whose tests file holds no record a worker finish
   })
 })
 
-test('writes the line of a call the driver tracked under the id the driver gave it', async () => {
+test('writes one line for a call the driver tracked, under the id its test claimed it by', async () => {
   const directory = workspace()
   // A file where the project's artifact directory goes, so claiming the call's own directory throws.
   writeFileSync(join(directory, 'en-US'), '')
@@ -287,29 +288,99 @@ test('writes the line of a call the driver tracked under the id the driver gave 
   onTestFinished(() => {
     vi.unstubAllEnvs()
   })
+  const task = {name: 'a call whose claim failed'}
   const tracked = driverRuns.length
 
-  await expect(
-    openJar({name: 'a call whose claim failed'}).thumb.enter().run(),
-  ).rejects.toThrow()
+  await expect(driveChain({task}).chain.thumb.enter().run()).rejects.toThrow()
 
-  const run = driverRuns[tracked]
-  const driverId = run === undefined ? undefined : callId(run)
   const [record] = readCalls(directory)
   expect({
-    tracked: driverId !== undefined,
+    tracked: driverRuns.length - tracked,
     lines: readCalls(directory).length,
-    id: record?.id === driverId,
+    claimed: taskCallIds(task),
+    id: record?.id,
     name: record?.name,
     outcome: record?.outcome,
   }).toEqual({
-    tracked: true,
+    tracked: 1,
     lines: 1,
-    id: true,
+    claimed: [record?.id],
+    id: record?.id,
     name: 'a call whose claim failed',
     outcome: 'driver fault',
   })
 })
+
+test('claims every call its test made, so the call that ended the test decides its verdict', async () => {
+  const directory = workspace()
+  // A file where the project's artifact directory goes, so the first call fails claiming its own, after
+  // the driver recorded it.
+  writeFileSync(join(directory, 'en-US'), '')
+  // iOS checks the signal between its own imports and the driver's record, so the second call ends
+  // without a `DriverRun` of its own.
+  vi.stubEnv('THUMBJAR_SESSION', session(directory, {device: 'ios'}))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  // The runner's own test object, which both calls are made for, as two chains of one test are.
+  const task = {name: 'a test with two calls'}
+  const timedOut = new AbortController()
+
+  await expect(driveChain({task}).chain.thumb.enter().run()).rejects.toThrow(
+    'ENOTDIR',
+  )
+  timedOut.abort(new Error('the test timed out'))
+  await expect(
+    driveChain({task, signal: timedOut.signal}).chain.thumb.enter().run(),
+  ).rejects.toThrow('the test timed out')
+  // The record a runner's adapter writes once the test's file ended, naming the calls of the test.
+  appendTest(directory, {
+    version: RECORD_VERSION,
+    project: '',
+    platform: 'ios',
+    file: 'editor.test.ts',
+    root: directory,
+    name: task.name,
+    state: 'failed',
+    errorMessage: 'the test timed out',
+    calls: taskCallIds(task),
+  })
+  writeReport({out: directory, status: 1})
+
+  const calls = readCalls(directory)
+  expect({
+    calls: calls.map(({state, note}) => ({
+      state,
+      // Without the path of this test's own out directory.
+      note: note?.split(',')[0],
+    })),
+    // Every call of the test, in the order they were made, and none of another test's.
+    claimed: taskCallIds(task).map((id) =>
+      calls.findIndex((call) => call.id === id),
+    ),
+    // What `thumbjar run` then makes of the test: the ending its last call came to, not an earlier one's.
+    reported: (
+      JSON.parse(readFileSync(join(directory, 'verdict.json'), 'utf8')) as {
+        tests: Array<{outcome?: string; reason?: string}>
+      }
+    ).tests[0],
+  }).toEqual({
+    calls: [
+      {state: 'faulted', note: 'Error: ENOTDIR: not a directory'},
+      {state: 'aborted', note: 'the test timed out'},
+    ],
+    claimed: [0, 1],
+    reported: {
+      project: '',
+      platform: 'ios',
+      file: 'editor.test.ts',
+      name: 'a test with two calls',
+      outcome: 'driver fault',
+      reason: 'the test timed out',
+      artifacts: [],
+    },
+  })
+}, 30_000)
 
 test('imports no test runner anywhere in its module graph, so the core runs under any of them', async () => {
   const directory = workspace()
