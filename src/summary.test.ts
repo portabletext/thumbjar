@@ -119,14 +119,9 @@ describe(summaryLines.name, () => {
         'a.test.ts',
         [],
         [
-          {test: 'symbol', fails: false, state: 'complete', mistapRetries: 1},
-          {
-            test: 'digit',
-            fails: false,
-            state: 'inconclusive',
-            mistapRetries: 1,
-          },
-          {test: 'symbol', fails: false, state: 'complete', mistapRetries: 1},
+          {name: 'symbol', mistapRetries: 1},
+          {name: 'digit', mistapRetries: 1},
+          {name: 'symbol', mistapRetries: 1},
         ],
       ),
     ).toEqual(

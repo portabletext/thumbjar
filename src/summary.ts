@@ -1,8 +1,8 @@
-// A device test file's lines in the job summary, which the setup file `jarProject` adds writes to
-// its `summaryFile`, or `GITHUB_STEP_SUMMARY`, after the file's tests.
+// A device test file's lines in the job summary, which go to `GITHUB_STEP_SUMMARY` when a run has one.
+// Nothing here is Vitest's: the caller hands it a test's name, duration, outcome and why.
 
 import {stripVTControlCharacters} from 'node:util'
-import type {DriverRun} from './driver.ts'
+import type {CallRecord, CallState, CallTaps} from './records.ts'
 
 export const OUTCOMES = [
   'passed',
@@ -14,6 +14,12 @@ export const OUTCOMES = [
 ] as const
 
 export type Outcome = (typeof OUTCOMES)[number]
+
+/** What the notes under a file's table read from every call of the run, named as `calls.jsonl` names them. */
+export type SummaryCall = Pick<
+  CallRecord,
+  'name' | 'mistapRetries' | 'deviceAnswered' | 'deviceUnconfirmed'
+>
 
 /**
  * The line under a file's summary line when a failure was not counted as device offline because the one
@@ -37,28 +43,25 @@ const DEVICE_UNCONFIRMED_NOTE =
 export function testOutcome({
   passed,
   fails,
-  run,
+  state,
 }: {
   passed: boolean
   /** Whether the test is marked `test.fails`. */
   fails: boolean
-  run: DriverRun | undefined
+  /** The state of the test's last driver call, the call that ended it. */
+  state: CallState | undefined
 }): Outcome {
-  if (run?.state === 'inconclusive') {
+  if (state === 'inconclusive') {
     return 'inconclusive'
   }
-  if (run?.state === 'device-offline') {
+  if (state === 'device-offline') {
     return 'device offline'
   }
-  if (
-    run?.state === 'faulted' ||
-    run?.state === 'aborted' ||
-    run?.state === 'driving'
-  ) {
+  if (state === 'faulted' || state === 'aborted' || state === 'driving') {
     // A call that timed out or never cleaned up failed no assertion either.
     return 'driver fault'
   }
-  if (!passed || run?.state === 'page-exception') {
+  if (!passed || state === 'page-exception') {
     return 'failed'
   }
   return fails ? 'expected failure' : 'passed'
@@ -68,10 +71,7 @@ export function testOutcome({
  * The keys the driver sent and the events the page recorded, one pair of lines per step, for a failed
  * test, so a key that never reached the page shows beside the events that did.
  */
-export function tapsBlock(
-  testName: string,
-  taps: NonNullable<DriverRun['taps']>,
-): string {
+export function tapsBlock(testName: string, taps: CallTaps): string {
   const steps = taps.flatMap((step, index) => {
     const label = `step ${index + 1}: `
     const events = step.events.map((event) =>
@@ -95,7 +95,7 @@ export function tapsBlock(
 
 /**
  * How many tests of `file` ended in each outcome, a table row per test, then each note whose condition
- * one of `runs` meets, the mistap retries among them, and the taps of each failed test.
+ * one of `calls` meets, the mistap retries among them, and the taps of each failed test.
  * A test that did not run has no `outcome`.
  */
 export function summaryLines(
@@ -112,11 +112,11 @@ export function summaryLines(
     reason?: string | undefined
     outcome: Outcome | undefined
     /** The taps of a failed test, printed after the table and notes. */
-    taps?: DriverRun['taps']
+    taps?: CallTaps | undefined
     /** The name that heads the taps block, the test's own name without its suites. `name` when not given. */
     tapsName?: string
   }>,
-  runs: DriverRun[],
+  calls: SummaryCall[],
 ): string {
   const counts = OUTCOMES.map(
     (outcome) =>
@@ -149,9 +149,9 @@ export function summaryLines(
     }),
   ].join('\n')
   const mistaps = new Map<string, number>()
-  for (const run of runs) {
-    if (run.mistapRetries) {
-      mistaps.set(run.test, (mistaps.get(run.test) ?? 0) + run.mistapRetries)
+  for (const call of calls) {
+    if (call.mistapRetries) {
+      mistaps.set(call.name, (mistaps.get(call.name) ?? 0) + call.mistapRetries)
     }
   }
   const retryCount = [...mistaps.values()].reduce(
@@ -164,8 +164,10 @@ export function summaryLines(
           `${retryCount} mistap retries (${[...mistaps].map(([name, count]) => `"${name}": ${count}`).join(', ')})`,
         ]
       : []),
-    ...(runs.some((run) => run.deviceAnswered) ? [DEVICE_ANSWERED_NOTE] : []),
-    ...(runs.some((run) => run.deviceUnconfirmed)
+    ...(calls.some((call) => call.deviceAnswered)
+      ? [DEVICE_ANSWERED_NOTE]
+      : []),
+    ...(calls.some((call) => call.deviceUnconfirmed)
       ? [DEVICE_UNCONFIRMED_NOTE]
       : []),
   ]

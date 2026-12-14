@@ -1,5 +1,6 @@
-// `verdict.json` in the out directory: every test of the run, its outcome and why, in one file. The setup
-// file `jarProject` adds merges each test file's entries into it after the file's tests.
+// `verdict.json` in the out directory: every test of the run, its outcome and why, in one file. Its shape
+// is a released one, so it stays where a reader of an earlier thumbjar's out directory expects it. Nothing
+// here is Vitest's: the writer hands it entries, whoever built them.
 
 import {randomBytes} from 'node:crypto'
 import {
@@ -15,7 +16,7 @@ import {
 } from 'node:fs'
 import {isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {stripVTControlCharacters} from 'node:util'
-import type {DriverRun} from './driver.ts'
+import type {CallRecord} from './records.ts'
 import type {PageEvent, StepRecord} from './steps.ts'
 import {OUTCOMES, type Outcome} from './summary.ts'
 
@@ -79,6 +80,15 @@ export type Verdict = {
 
 type VerdictTest = Verdict['tests'][number]
 
+/**
+ * What a verdict entry takes from the call that ended its test: the facts `calls.jsonl` holds, so an entry
+ * is built the same way from a call this process made and from one a worker wrote a line for.
+ */
+export type EndingCall = Pick<
+  CallRecord,
+  'state' | 'reason' | 'pageException' | 'fault' | 'taps' | 'firstDivergingStep'
+>
+
 /** A test's entry from its final result, the last driver call it made and the artifacts of all its calls. */
 export function verdictTest({
   project,
@@ -87,9 +97,7 @@ export function verdictTest({
   name,
   outcome,
   errorMessage,
-  run,
-  fault,
-  records,
+  call,
   artifacts,
 }: {
   project: string
@@ -99,16 +107,10 @@ export function verdictTest({
   outcome: Outcome | undefined
   errorMessage: string | undefined
   /** The test's last driver call, which ended it. */
-  run: DriverRun | undefined
-  /** The message of the error `run` threw, absent when it returned. */
-  fault?: string | undefined
-  /** The step records of the last attempt of `run`, when one of its steps failed. */
-  records?: StepRecord[] | undefined
+  call: EndingCall | undefined
   artifacts: string[]
 }): VerdictTest {
-  const reason = reasonFor(outcome, errorMessage, run, fault)
-  const index = records?.findIndex((record) => record.status !== 'done') ?? -1
-  const diverging = records?.[index]
+  const reason = reasonFor(outcome, errorMessage, call)
   return {
     project,
     platform,
@@ -118,31 +120,42 @@ export function verdictTest({
     ...(reason === undefined || reason === ''
       ? {}
       : {reason: stripVTControlCharacters(reason)}),
-    ...(diverging === undefined
+    ...(call?.firstDivergingStep === undefined
+      ? {}
+      : {firstDivergingStep: call.firstDivergingStep}),
+    ...(call?.taps === undefined
       ? {}
       : {
-          firstDivergingStep: {
-            index,
-            type: diverging.type,
-            status: diverging.status,
-            ...(diverging.reason === undefined
-              ? {}
-              : {reason: diverging.reason}),
-            keys: diverging.keys,
-            events: diverging.events,
-            textAfter: diverging.textAfter,
-          },
-        }),
-    ...(run?.taps === undefined
-      ? {}
-      : {
-          taps: run.taps.map((step) => ({
+          taps: call.taps.map((step) => ({
             keys: step.keys.length,
             events: step.events.length,
           })),
         }),
     artifacts,
   }
+}
+
+/**
+ * The first step of `records` that did not end `done`, for the call whose attempt they are, in the shape a
+ * verdict entry carries it. The writer of a call record works it out once, so every reader of the record
+ * has it.
+ */
+export function divergingStep(
+  records: StepRecord[] | undefined,
+): CallRecord['firstDivergingStep'] {
+  const index = records?.findIndex((record) => record.status !== 'done') ?? -1
+  const diverging = records?.[index]
+  return diverging === undefined
+    ? undefined
+    : {
+        index,
+        type: diverging.type,
+        status: diverging.status,
+        ...(diverging.reason === undefined ? {} : {reason: diverging.reason}),
+        keys: diverging.keys,
+        events: diverging.events,
+        textAfter: diverging.textAfter,
+      }
 }
 
 // The reason from the same source as the outcome, so it never contradicts it: an outcome the driver's call
@@ -152,17 +165,16 @@ export function verdictTest({
 function reasonFor(
   outcome: Outcome | undefined,
   errorMessage: string | undefined,
-  run: DriverRun | undefined,
-  fault: string | undefined,
+  call: EndingCall | undefined,
 ): string | undefined {
   switch (outcome) {
     case 'inconclusive':
     case 'device offline':
     case 'driver fault':
-      return run?.reason ?? fault
+      return call?.reason ?? call?.fault
     case 'failed':
-      return run?.state === 'page-exception'
-        ? (run.pageException ?? errorMessage)
+      return call?.state === 'page-exception'
+        ? (call.pageException ?? errorMessage)
         : errorMessage
     default:
       return undefined
