@@ -37,6 +37,7 @@ import {
 import {chooseDevice} from './device.ts'
 import {keyboardsChanged, keyboardsFor} from './keyboards.ts'
 import {plistStrings, readPlistKey, readPlistString} from './plist.ts'
+import {prepDiagnostics} from './prep-diagnostics.ts'
 import {retryAfter} from './retry.ts'
 import {noSessionOpened} from './session.ts'
 import {
@@ -67,12 +68,30 @@ export function iosBackend(waits: Waits = {}): Backend {
       chooseDevice(execute, {boot, signal, keyboard}),
 
     prepare: async (context) => {
+      // Marked before anything runs, so the simulator log a failure reads back covers the whole preparation:
+      // `log stream` dies on a GitHub runner, and `log show --start` needs the window named after the fact.
+      const started = Date.now()
       const found = await readKeyboards(context)
       const changed = settledKeyboards(context, found)
       writeSimulatorFacts(context, found, changed)
       const fail = async (failure: string) => {
         const line = `PREP FAILED: ${failure}`
         await context.log(line)
+        // After the reason and before the run shuts this simulator down, since nothing later in the run drives
+        // it. They say nothing about why the preparation failed, so they never replace the reason it gives:
+        // their own notes are in `prep-diagnostics.txt` too, and a stop that cuts the logging of them short
+        // leaves the failure the stage already has rather than becoming a rejected preparation.
+        try {
+          for (const note of await prepDiagnostics(
+            context,
+            udidOf(context),
+            started,
+          )) {
+            await context.log(`device: prep diagnostics, ${note}`, {
+              quiet: true,
+            })
+          }
+        } catch {}
         return {status: 1, failure: line, timing: [line]}
       }
       // Before the stages below: a simulator whose keyboards iOS rewrote is one no later stage can put right.
