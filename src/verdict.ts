@@ -15,8 +15,8 @@ import {
 } from 'node:fs'
 import {isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {stripVTControlCharacters} from 'node:util'
-import type {DriverRun} from '../driver.ts'
-import type {PageEvent, StepRecord} from '../steps.ts'
+import type {DriverRun} from './driver.ts'
+import type {PageEvent, StepRecord} from './steps.ts'
 import {OUTCOMES, type Outcome} from './summary.ts'
 
 /**

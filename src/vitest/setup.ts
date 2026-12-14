@@ -11,8 +11,8 @@ import {
   thrownFault,
 } from '../driver.ts'
 import {readSession} from '../session.ts'
-import {summaryLines, tapsBlock, testOutcome} from './summary.ts'
-import {verdictTest, writeVerdict} from './verdict.ts'
+import {summaryLines, tapsBlock, testOutcome} from '../summary.ts'
+import {verdictTest, writeVerdict} from '../verdict.ts'
 
 // Resolved by the package's own name, so it is found from `src` and from `dist` alike.
 const {version} = createRequire(import.meta.url)('thumbjar/package.json') as {
