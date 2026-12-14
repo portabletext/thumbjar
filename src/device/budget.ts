@@ -246,7 +246,8 @@ export const CAPTURE_KILL_WAIT_SECONDS = 1
 export const HTTP_ATTEMPTS = 6
 export const HTTP_ATTEMPT_SECONDS = 5
 export const HTTP_RETRY_SECONDS = 1
-export const RUN_TEST_KILL_SECONDS = 10
+/** How long the child `thumbjar run` started gets to stop once the run's own deadline or a signal ends it. */
+export const RUN_COMMAND_KILL_SECONDS = 10
 export const RUN_SERVER_KILL_SECONDS = 0
 
 /**
@@ -297,7 +298,7 @@ export function runAttemptWorstSeconds(
     (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +
     prepWorstSeconds(keyboard) +
     deviceTestFileSeconds(testCount) +
-    RUN_TEST_KILL_SECONDS +
+    RUN_COMMAND_KILL_SECONDS +
     (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS) +
     (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS)
   )
@@ -363,7 +364,7 @@ export function iosAttemptWorstSeconds(testCount: number): number {
     4 * KILL_GRACE_SECONDS +
     (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +
     iosTestFileSeconds(testCount) +
-    RUN_TEST_KILL_SECONDS +
+    RUN_COMMAND_KILL_SECONDS +
     (SIMCTL_SECONDS + COMMAND_KILL_SECONDS) +
     (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS)
   )

@@ -15,7 +15,7 @@ import {stripVTControlCharacters} from 'node:util'
 import {
   COMMAND_KILL_SECONDS,
   PAGE_URL_READ_SECONDS,
-  RUN_TEST_KILL_SECONDS,
+  RUN_COMMAND_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
   RUN_SERVER_KILL_SECONDS,
   RUN_DEADLINE_SECONDS,
@@ -754,7 +754,7 @@ async function stages(
         ],
         {
           seconds: Number(seconds),
-          killAfter: RUN_TEST_KILL_SECONDS,
+          killAfter: RUN_COMMAND_KILL_SECONDS,
           signal: stop.signal,
           stdout: testOutput,
           stderr: testOutput,

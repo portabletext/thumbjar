@@ -9,7 +9,7 @@ import {
   COMMAND_READ_SECONDS,
   DIAGNOSTICS_SECONDS,
   PREP_KILL_SECONDS,
-  RUN_TEST_KILL_SECONDS,
+  RUN_COMMAND_KILL_SECONDS,
 } from '../device/budget.ts'
 import {entry} from '../process.ts'
 import type {Backend} from './backend.ts'
@@ -79,7 +79,7 @@ export const android: Backend = {
         entry('run/logcat'),
         String(
           seconds +
-            RUN_TEST_KILL_SECONDS +
+            RUN_COMMAND_KILL_SECONDS +
             COMMAND_READ_SECONDS +
             COMMAND_KILL_SECONDS +
             DIAGNOSTICS_SECONDS +

@@ -23,7 +23,7 @@ import packageJson from '../../package.json' with {type: 'json'}
 import {
   deviceTestFileSeconds,
   iosTestFileSeconds,
-  RUN_TEST_KILL_SECONDS,
+  RUN_COMMAND_KILL_SECONDS,
   COMMAND_READ_SECONDS,
   COMMAND_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
@@ -59,7 +59,7 @@ const FROZEN_CLOCK = 1700000000
 const orphanTestCap = 1
 const orphanRecorderBound =
   orphanTestCap +
-  RUN_TEST_KILL_SECONDS +
+  RUN_COMMAND_KILL_SECONDS +
   COMMAND_READ_SECONDS +
   COMMAND_KILL_SECONDS +
   DIAGNOSTICS_SECONDS +
@@ -195,7 +195,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
       const serve = started.find(([name]) => name === 'serve')!
       await vi.waitFor(
         () => expect(processAlive(Number(serve[1]))).toEqual(false),
-        {timeout: remaining(RUN_TEST_KILL_SECONDS)},
+        {timeout: remaining(RUN_COMMAND_KILL_SECONDS)},
       )
       const stagePids = started
         .filter(
@@ -205,7 +205,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
         .map(([, pid]) => Number(pid))
       await vi.waitFor(
         () => expect(stagePids.filter((pid) => processAlive(pid))).toEqual([]),
-        {timeout: remaining(cap + RUN_TEST_KILL_SECONDS)},
+        {timeout: remaining(cap + RUN_COMMAND_KILL_SECONDS)},
       )
       const recorder = started.find(([name]) => name === 'logcat')!
       expect(processAlive(Number(recorder[2]))).toEqual(true)
