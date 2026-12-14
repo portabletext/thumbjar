@@ -2,7 +2,7 @@
 // its `summaryFile`, or `GITHUB_STEP_SUMMARY`, after the file's tests.
 
 import {stripVTControlCharacters} from 'node:util'
-import type {DriverRun} from '../driver.ts'
+import type {DriverRun} from './driver.ts'
 
 export const OUTCOMES = [
   'passed',
