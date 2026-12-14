@@ -84,13 +84,15 @@ test('kyou converts to 今日', async (context) => {
 - Start each case with its own `jar(context)` and await `.run()`. Unrun or unawaited chains fail the test.
 - Page side: `.page(name, args?)`, `.thumb`, `.steps(list)`, `.run()`.
 - Finger side (after `.thumb`):
-  - `.keys(letters)`: lowercase `a`–`z` (romaji on `ja-JP`); keyboard controls Shift/capitalisation.
+  - `.keys(letters)`: lowercase `a`–`z` only (romaji on `ja-JP`); keyboard controls Shift/capitalisation. Any other character, such as `.keys('Hello')`, fails the test as a malformed step: pass that text to `.type(text)`.
   - `.pick(candidate)` / `.space()`: directly after `.keys` to commit. On `ja-JP` iOS, `.space()` taps Return if composition stays open. Leaving `.keys` uncommitted is Android-only (skips on iOS).
   - `.type(text)`: exact text and case via keyboard maps. No letters on `ja-JP` (use `.keys`); on `ja-JP` iOS a space commits an open composition with Return first (see `docs/cases.md#platform-differences`).
   - `.enter()`, `.backspace(times = 1)`, `.page(name, args?)`.
 - `.steps(list)` accepts plain `Step` objects (`compose`, `type`, `enter`, `backspace`, `page`).
 
-Before touching the device, `.run()` validates every step and skips the test with a note if the platform cannot drive one (on iOS, uncommitted `.keys` and empty `ja-JP` `.keys` also skip). Treat a skip as not run, never as a pass.
+Before touching the device, `.run()` checks every step. A step that is not a step fails the test with `Malformed step <n> (<type>): <why>`, on both platforms: a bad `type`, `letters` outside `a`–`z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string.
+
+A well-formed step the platform's keyboard cannot drive skips the test with a note instead: `.pick` on a non-Japanese keyboard, `.type` with control characters or with letters on `ja-JP`, and on iOS uncommitted `.keys` and empty `ja-JP` `.keys`. Treat a skip as not run, never as a pass.
 
 To start from existing content, type it on the keyboard, render it on load, or load it with a page action such as `.page('load', text)`.
 

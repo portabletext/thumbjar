@@ -605,7 +605,6 @@ test('skips the whole case before opening a session when a later step is unsuppo
   for (const step of [
     {type: 'type', text: 'foo'},
     {type: 'compose', letters: 'foo', commit: 'none'},
-    {type: 'compose', letters: 'F', commit: 'space'},
     {type: 'compose', letters: 'foo', commit: {candidate: 'bar'}},
   ] satisfies Step[]) {
     const skip = vi.fn((reason?: string | boolean) => {
@@ -622,23 +621,26 @@ test('skips the whole case before opening a session when a later step is unsuppo
   expect(device.remote.mock.calls).toEqual([])
 })
 
-test('rejects a malformed step after a valid one before opening a session, with the shape check Android uses', async (context) => {
+test('fails a case with a malformed step after a valid one before opening a session, with the shape check Android uses', async (context) => {
   device.keyboard = 'ja-JP'
   const malformed = [
     {type: 'compose', letters: 'kyou'},
     {type: 'page', action: 'load'},
+    {type: 'page', name: ''},
     {type: 'compose', text: 'foo', commit: 'space'},
     {type: 'compose', letters: 'kyou', commit: 'enter'},
+    {type: 'compose', letters: 'Hello', commit: 'space'},
     {type: 'type', text: null},
+    {type: 'backspace', times: 0},
     null,
     {type: 'moveCaret'},
   ]
-  const notes: string[] = []
+  const failures: string[] = []
+  const skip = vi.fn((reason?: string | boolean) => {
+    throw new Error(String(reason))
+  })
   for (const step of malformed) {
-    const skip = vi.fn((reason?: string | boolean) => {
-      throw new Error(String(reason))
-    })
-    notes.push(
+    failures.push(
       await runSteps({...context, skip}, [
         {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
         step as never,
@@ -649,19 +651,24 @@ test('rejects a malformed step after a valid one before opening a session, with 
     )
   }
   expect({
-    notes,
+    failures,
+    skips: skip.mock.calls.length,
     sessions: device.remote.mock.calls,
     taps: device.taps,
   }).toEqual({
-    notes: [
-      "The iOS keyboard cannot drive step 2 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'",
-      'The iOS keyboard cannot drive step 2 (page): a `page` step needs a nonempty action `name`',
-      'The iOS keyboard cannot drive step 2 (compose): a `compose` step taps `letters`, and a `type` step types `text`',
-      "The iOS keyboard cannot drive step 2 (compose): unknown commit 'enter'",
-      'The iOS keyboard cannot drive step 2 (type): `text` is None, not a string',
-      'The iOS keyboard cannot drive step 2: None is not a step',
-      "The iOS keyboard cannot drive step 2: unknown step type 'moveCaret'",
+    failures: [
+      "Malformed step 2 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'",
+      'Malformed step 2 (page): a `page` step needs a nonempty action `name`',
+      'Malformed step 2 (page): a `page` step needs a nonempty action `name`',
+      'Malformed step 2 (compose): a `compose` step taps `letters`, and a `type` step types `text`',
+      "Malformed step 2 (compose): unknown commit 'enter'",
+      "Malformed step 2 (compose): `letters` names keys by their lowercase letter a to z, and 'H' is not one, so pass that text to `.type(text)`",
+      'Malformed step 2 (type): `text` is None, not a string',
+      'Malformed step 2 (backspace): `times` is 0, not a positive integer',
+      'Malformed step 2: None is not a step',
+      "Malformed step 2: unknown step type 'moveCaret'",
     ],
+    skips: 0,
     sessions: [],
     taps: [],
   })
@@ -2069,11 +2076,11 @@ test('an abort before the page step fails still ends the call aborted', async (c
 })
 
 test('skips a case with the same note as Android, apart from the keyboard name', () => {
-  const steps = new Array<Step>(5)
-  steps[1] = null as never
-  steps[2] = {type: 'compose', letters: 'kyou'} as never
-  steps[3] = {type: 'moveCaret'} as never
-  steps[4] = {type: 'enter'}
+  const steps: Step[] = [
+    {type: 'enter'},
+    {type: 'type', text: 'kyou'},
+    {type: 'type', text: '1\n2'},
+  ]
   const ios = simulatorUnsupportedNote(
     {
       url: 'http://localhost:8765/editor.html',
@@ -2081,20 +2088,23 @@ test('skips a case with the same note as Android, apart from the keyboard name',
       steps,
       out: device.out,
     },
-    false,
+    true,
   )
   expect(ios).toEqual(
-    unsupportedNote(steps, 'ja-JP')?.replace('Gboard', 'The iOS keyboard'),
+    unsupportedNote(steps, 'ja-JP', true)?.replace(
+      'Gboard',
+      'The iOS keyboard',
+    ),
   )
   expect(ios).toEqual(
-    "The iOS keyboard cannot drive step 1: None is not a step; step 2: None is not a step; step 3 (compose): a `compose` step needs a `commit`: {candidate}, 'space' or 'none'; step 4: unknown step type 'moveCaret'",
+    "The iOS keyboard cannot drive step 2 (type): Japanese QWERTY composes kana from romaji, so `text` drives no letter on it, pass the romaji as `letters`; step 3 (type): '\\n' is a control character, which no Gboard key types",
   )
 })
 
-test('names a step only one keyboard cannot drive in the same sentence, with its own reason', () => {
+test('names a step only the iOS keyboard cannot drive, with its own reason', () => {
   const steps: Step[] = [
     {type: 'enter'},
-    {type: 'compose', letters: 'F', commit: 'space'},
+    {type: 'compose', letters: 'foo', commit: 'none'},
   ]
   expect({
     ios: simulatorUnsupportedNote(
@@ -2108,9 +2118,8 @@ test('names a step only one keyboard cannot drive in the same sentence, with its
     ),
     android: unsupportedNote(steps, 'en-US'),
   }).toEqual({
-    ios: 'The iOS keyboard cannot drive step 2 (compose): iOS simulator supports lowercase a-z letter keys only',
-    android:
-      "Gboard cannot drive step 2 (compose): `letters` names keys by their lowercase letter, and 'F' depends on Gboard's Shift state, so use 'f'",
+    ios: 'The iOS keyboard cannot drive step 2 (compose): iOS simulator does not support uncommitted composition',
+    android: undefined,
   })
 })
 
@@ -2364,25 +2373,6 @@ test('runs cases with enter and backspace steps on the simulator', () => {
     ]),
     backspace: note([{type: 'enter'}, {type: 'backspace'}]),
   }).toEqual({enter: undefined, backspace: undefined})
-})
-
-test('skips a backspace step whose times is not a positive integer, as on Android', () => {
-  const note = (times: number) =>
-    simulatorUnsupportedNote(
-      {
-        url: 'http://localhost:8765/editor.html',
-        keyboard: 'en-US',
-        steps: [{type: 'backspace', times}],
-        out: device.out,
-      },
-      false,
-    )
-  expect([0, -1, 1.5, Infinity].map(note)).toEqual([
-    'The iOS keyboard cannot drive step 1 (backspace): `times` is 0, not a positive integer',
-    'The iOS keyboard cannot drive step 1 (backspace): `times` is -1, not a positive integer',
-    'The iOS keyboard cannot drive step 1 (backspace): `times` is 1.5, not a positive integer',
-    'The iOS keyboard cannot drive step 1 (backspace): `times` is Infinity, not a positive integer',
-  ])
 })
 
 test('a backspace step with no times taps Delete once and records the removed character', async (context) => {

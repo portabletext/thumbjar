@@ -4,8 +4,73 @@
 import {pyRepr} from './device/util.ts'
 import type {Step} from './steps.ts'
 
+/**
+ * The rejection of a case whose steps are not all well-formed `Step`s, which `.run()` throws before it
+ * touches the device. A reader of the case sees an ordinary `Error` with the message naming each
+ * malformed step; the class is thumbjar's own, so the writer of a call's line can tell a mistake in the
+ * case apart from a fault of the driver's, which is what the two look like at that point: a call the
+ * driver never recorded.
+ *
+ * Not exported from the package. A consumer catches it as the `Error` it is, by its message.
+ */
+export class MalformedStepsError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'MalformedStepsError'
+  }
+}
+
+/**
+ * Fail the case when any step is not a well-formed `Step`, naming every one by its position, its type when
+ * it has a known one, and why. A malformed step is a mistake in the case, not something the device could
+ * answer, so it ends the test before either backend opens a session.
+ */
+export function assertStepsWellFormed(steps: Step[]): void {
+  const malformed = namedSteps(steps, stepShapeReason)
+  if (malformed !== undefined) {
+    throw new MalformedStepsError(`Malformed ${malformed}`)
+  }
+}
+
+/**
+ * The note that skips a case `keyboard` cannot drive, naming each step it cannot drive by its position, its
+ * type when it has a known one, and why, or `undefined` when it can drive every step. Every step has passed
+ * `assertStepsWellFormed` before `reason` sees it, so `reason` answers only for a well-formed step.
+ */
+export function cannotDriveNote(
+  keyboard: 'Gboard' | 'The iOS keyboard',
+  steps: Step[],
+  reason: (step: Step) => string | undefined,
+): string | undefined {
+  const unsupported = namedSteps(steps, reason)
+  return unsupported === undefined
+    ? undefined
+    : `${keyboard} cannot drive ${unsupported}`
+}
+
+/**
+ * Every step `why` names, as `step 1 (compose): …; step 3: …`, or `undefined` when it names none. A step
+ * whose type is unknown is named by its position alone.
+ */
+function namedSteps(
+  steps: Step[],
+  why: (step: Step) => string | undefined,
+): string | undefined {
+  // `Array.from` visits an empty slot as `undefined`, where `map` and `every` skip it and would let it
+  // reach the device.
+  const named = Array.from(steps, (step, index) => {
+    const reason = why(step)
+    if (reason === undefined) {
+      return undefined
+    }
+    const type = stepType(step)
+    return `step ${index + 1}${type === undefined ? '' : ` (${type})`}: ${reason}`
+  }).filter((entry) => entry !== undefined)
+  return named.length === 0 ? undefined : named.join('; ')
+}
+
 /** Why `step` is not a well-formed `Step`, or `undefined` when it is. */
-export function stepShapeReason(step: Step): string | undefined {
+function stepShapeReason(step: Step): string | undefined {
   if (typeof step !== 'object' || step === null) {
     return `${pyRepr(step)} is not a step`
   }
@@ -57,6 +122,12 @@ function composeShapeReason(
   if (typeof letters !== 'string') {
     return `\`letters\` is ${pyRepr(letters)}, not a string`
   }
+  // Both keyboards name a letter key by its lowercase letter, which finds the same key whether the
+  // keyboard shows capitals or not. Any other character is text the keyboard types, not a key to tap.
+  const keyless = [...letters].find((character) => !/^[a-z]$/.test(character))
+  if (keyless !== undefined) {
+    return `\`letters\` names keys by their lowercase letter a to z, and ${pyRepr(keyless)} is not one, so pass that text to \`.type(text)\``
+  }
   if (commit === undefined) {
     return "a `compose` step needs a `commit`: {candidate}, 'space' or 'none'"
   }
@@ -71,29 +142,4 @@ function composeShapeReason(
     return `unknown commit ${pyRepr(commit)}`
   }
   return undefined
-}
-
-/**
- * The note that skips a case `keyboard` cannot drive, naming each step it cannot drive by its position, its
- * type when it has a known one, and why, or `undefined` when it can drive every step. Every step passes the
- * shape check before `reason` sees it, so Android and iOS reject a malformed step with the same words.
- */
-export function cannotDriveNote(
-  keyboard: 'Gboard' | 'The iOS keyboard',
-  steps: Step[],
-  reason: (step: Step) => string | undefined,
-): string | undefined {
-  // `Array.from` visits an empty slot as `undefined`, where `map` and `every` skip it and would let it
-  // reach the device.
-  const unsupported = Array.from(steps, (step, index) => {
-    const why = stepShapeReason(step) ?? reason(step)
-    if (why === undefined) {
-      return undefined
-    }
-    const type = stepType(step)
-    return `step ${index + 1}${type === undefined ? '' : ` (${type})`}: ${why}`
-  }).filter((entry) => entry !== undefined)
-  return unsupported.length === 0
-    ? undefined
-    : `${keyboard} cannot drive ${unsupported.join('; ')}`
 }

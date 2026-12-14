@@ -60,7 +60,7 @@ import {
 import {KeyUnavailableError, StaleKeyMapError, type KeyMap} from './key-map.ts'
 import {composes} from './keyboard.ts'
 import type {CallState} from './records.ts'
-import {stepShapeReason} from './step-shape.ts'
+import {assertStepsWellFormed} from './step-shape.ts'
 import type {ResolvedRunOptions, Run, StepRecord} from './steps.ts'
 
 const WATCHDOG_SECONDS = ATTEMPT_SECONDS - 15
@@ -304,11 +304,12 @@ let previousRun: Promise<void> = Promise.resolve()
  * the device one at a time, in the order they were made, and a call's wait for the calls before it counts
  * against its own test's timeout. `providedMap` is the key map `thumbjar prepare` read, if any.
  *
- * Before it touches the device it checks that the backend can drive every step on `keyboard`. When it cannot,
- * it skips the test with a note that names each step it cannot drive, its position, its type and why, so
- * a case never runs halfway. A call made after its test timed out or was cancelled is recorded `aborted`
- * against that test and rejects with the signal's reason, before it checks the steps or touches the
- * device.
+ * Before it touches the device it checks every step's shape. A step that is not a `Step` is a mistake in
+ * the case, so the call rejects with an error naming each malformed step, its position, its type and why.
+ * It then checks that the backend can drive every well-formed step on `keyboard`, and when it cannot, it
+ * skips the test with a note in the same shape, so a case never runs halfway. A call made after its test
+ * timed out or was cancelled is recorded `aborted` against that test and rejects with the signal's reason,
+ * before it checks the steps or touches the device.
  *
  * A step that throws is a driver fault. After it, the page's text, selection and focus are read into the
  * step's record, on a clock of their own once the attempt stopped. A fault that came before the attempt
@@ -339,6 +340,7 @@ export async function driveSteps(
     const [{simulatorUnsupportedNote, runOnSimulator}, {iosKeyboard}] =
       await Promise.all([import('./ios/typing.ts'), import('./ios/key-map.ts')])
     context.signal.throwIfAborted()
+    assertStepsWellFormed(resolved.steps)
     const {tag, layout} = iosKeyboard(resolved.keyboard)
     const keyMap =
       providedMap?.keyboard === tag && providedMap.layout === layout
@@ -419,6 +421,7 @@ export async function driveSteps(
       throw error
     }
   }
+  assertStepsWellFormed(resolved.steps)
   const keyboard = resolved.keyboard
   const layout =
     resolved.layout ?? (composes(keyboard) ? 'romaji-qwerty' : 'default')
@@ -426,10 +429,7 @@ export async function driveSteps(
     providedMap?.keyboard === keyboard && providedMap?.layout === layout
       ? {...providedMap}
       : resolved.steps.some(
-            (step) =>
-              stepShapeReason(step) === undefined &&
-              step.type === 'type' &&
-              /[^a-zA-Z ]/u.test(step.text),
+            (step) => step.type === 'type' && /[^a-zA-Z ]/u.test(step.text),
           )
         ? {keyboard, layout, pages: []}
         : undefined

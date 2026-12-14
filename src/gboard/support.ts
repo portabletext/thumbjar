@@ -3,7 +3,7 @@
 
 import {pyRepr} from '../device/util.ts'
 import {composes} from '../keyboard.ts'
-import {cannotDriveNote, stepShapeReason} from '../step-shape.ts'
+import {cannotDriveNote} from '../step-shape.ts'
 import type {ResolvedRunOptions, Step} from '../steps.ts'
 
 /**
@@ -14,19 +14,17 @@ import type {ResolvedRunOptions, Step} from '../steps.ts'
  */
 export const LETTERS = [...'abcdefghijklmnopqrstuvwxyz']
 
-/** Why Gboard cannot drive `step` on `keyboard`, or `undefined` when it can. */
+/** Why Gboard cannot drive the well-formed `step` on `keyboard`, or `undefined` when it can. */
 export function unsupportedReason(
   step: Step,
   keyboard: ResolvedRunOptions['keyboard'],
   mapped = false,
 ): string | undefined {
-  const shape = stepShapeReason(step)
-  if (shape !== undefined) {
-    return shape
-  }
   switch (step.type) {
     case 'compose':
-      return unsupportedCompose(step, keyboard)
+      return typeof step.commit === 'object' && !composes(keyboard)
+        ? "committing with a candidate needs a Japanese keyboard such as 'ja-JP'"
+        : undefined
     case 'type':
       return unsupportedText(step, keyboard, mapped)
     default:
@@ -46,27 +44,6 @@ export function unsupportedNote(
   return cannotDriveNote('Gboard', steps, (step) =>
     unsupportedReason(step, keyboard, mapped),
   )
-}
-
-/** Why Gboard cannot drive a well-formed `compose` step on `keyboard`. */
-function unsupportedCompose(
-  step: Extract<Step, {type: 'compose'}>,
-  keyboard: ResolvedRunOptions['keyboard'],
-): string | undefined {
-  const {letters, commit} = step
-  const keyless = [...letters].find((character) => !LETTERS.includes(character))
-  if (keyless !== undefined && LETTERS.includes(keyless.toLowerCase())) {
-    // `tapKey` finds a capital only while Gboard shows capitals, which follows its Shift state, and the
-    // lowercase letter finds the same key in either state.
-    return `\`letters\` names keys by their lowercase letter, and ${pyRepr(keyless)} depends on Gboard's Shift state, so use ${pyRepr(keyless.toLowerCase())}`
-  }
-  if (keyless !== undefined) {
-    return `${pyRepr(keyless)} has no key on Gboard's letter page, which only maps a to z`
-  }
-  if (typeof commit === 'object' && !composes(keyboard)) {
-    return "committing with a candidate needs a Japanese keyboard such as 'ja-JP'"
-  }
-  return undefined
 }
 
 function unsupportedText(

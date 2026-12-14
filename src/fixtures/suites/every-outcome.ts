@@ -133,6 +133,6 @@ describe('A group that runs nothing', () => {
   test.todo('Scenario: Todo')
 
   test('Scenario: A case Gboard cannot drive', async (context) => {
-    await runSteps(context, [{type: 'compose', letters: '💥', commit: 'space'}])
+    await runSteps(context, [{type: 'type', text: 'a\nb'}])
   })
 })

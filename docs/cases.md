@@ -21,7 +21,7 @@ test('compose and clear', async (context) => {
 
 ## jar(context)
 
-`jar(context)` takes Vitest's `TestContext` and starts a chain for the device project the test file belongs to. That project sets the platform, keyboard and page. The run counts against that test's timeout, skips the test when a step cannot be driven, and names its artifacts after that test. For parameterized tests, use `test.for` (it passes `context`; `test.each` does not).
+`jar(context)` takes Vitest's `TestContext` and starts a chain for the device project the test file belongs to. That project sets the platform, keyboard and page. The run counts against that test's timeout, fails the test for a malformed step and skips it when the keyboard cannot drive a step, and names its artifacts after that test. For parameterized tests, use `test.for` (it passes `context`; `test.each` does not).
 
 The chain has a page side and a finger side.
 
@@ -32,7 +32,7 @@ The chain has a page side and a finger side.
 
 On the finger side:
 
-- `.keys(letters)` taps one key per character using lowercase `a` to `z` (romaji on Japanese, such as `kyou`). The keyboard decides Shift state and capitalisation.
+- `.keys(letters)` taps one key per character using lowercase `a` to `z` (romaji on Japanese, such as `kyou`). The keyboard decides Shift state and capitalisation. Any other character is a malformed step: pass that text to `.type(text)`.
 - `.pick(candidate)` directly after `.keys` taps that conversion candidate on Japanese (`ja-JP`). The step fails if the keyboard does not offer it.
 - `.space()` directly after `.keys` taps Space. On Japanese iOS, Space converts without committing, so `.space()` then taps Return if the page still reports an open composition.
 - `.type(text)` taps the exact characters in `text`, case included. On Japanese, `.type` cannot take letters (pass romaji to `.keys`); on Japanese iOS a space commits an open composition with Return first (see [Platform differences](#platform-differences)).
@@ -51,6 +51,7 @@ Runs drive the device one at a time in the order started. Time waiting behind ea
 | Step or behaviour                            | Android (Gboard in Chrome)                                                                                                                                        | iOS (iOS keyboard in Mobile Safari)                                                                                                                                                                                                               |
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Keyboards                                    | Any regional BCP-47 tag Gboard offers (`layout` optional).                                                                                                        | `en-US` and `ja-JP`.                                                                                                                                                                                                                              |
+| `.keys(letters)` outside lowercase a-z       | Fails the test as a malformed step.                                                                                                                               | Fails the test as a malformed step.                                                                                                                                                                                                               |
 | `.keys(letters)` without `.pick` or `.space` | Supported; leaves the word open for the next step.                                                                                                                | Skips the test before opening Safari.                                                                                                                                                                                                             |
 | `.keys('')` on `ja-JP`                       | Supported.                                                                                                                                                        | Skips the test (Japanese words need letters).                                                                                                                                                                                                     |
 | `.pick(candidate)` on non-Japanese           | Skips the test.                                                                                                                                                   | Skips the test.                                                                                                                                                                                                                                   |
@@ -93,9 +94,21 @@ test('from data', async (context) => {
 })
 ```
 
+## Malformed steps
+
+Before touching the device, `.run()` checks that every step is a step. A step that is not fails the test, on Android and iOS alike, with an error naming every malformed step by its position and type.
+
+```
+Malformed step 2 (backspace): `times` is 0, not a positive integer
+```
+
+A step is malformed when it is not an object, when its `type` is not one of the five, or when a field it needs is missing or has the wrong value: `letters` outside lowercase `a` to `z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string.
+
+`.keys(letters)` names keys by their lowercase letter, so `.keys('Hello')` is malformed. To type text with its case, use `.type(text)`.
+
 ## Unsupported steps
 
-Before touching the device, `.run()` checks every step's shape and whether the platform's keyboard can drive it. On Android and iOS, malformed steps, non-lowercase `.keys`, `.pick` on non-Japanese, `.type` with control characters, and `.type` with letters on Japanese fail this check; iOS also rejects uncommitted `.keys` (`commit: 'none'`) and empty `ja-JP` `.keys`. When any step fails the check, `.run()` skips the whole test with a note naming each step and why.
+`.run()` then checks whether the platform's keyboard can drive each step. `.pick` on a non-Japanese keyboard, `.type` with control characters, and `.type` with letters on Japanese cannot be driven on either platform; iOS also cannot drive uncommitted `.keys` (`commit: 'none'`) or empty `ja-JP` `.keys`. When a step cannot be driven, `.run()` skips the whole test with a note naming each such step and why.
 
 A step that fails while running ends the attempt; see [Failed steps](#failed-steps).
 

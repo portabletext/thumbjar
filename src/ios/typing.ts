@@ -824,14 +824,12 @@ export function simulatorUnsupportedNote(
         ? 'iOS simulator types `text` through the key map `thumbjar run` prepares, and this run has none'
         : // The same rules as Android for which text a keyboard can type, with every character mapped.
           unsupportedReason(step, options.keyboard, true)
-      : !/^[a-z]*$/.test(step.letters)
-        ? 'iOS simulator supports lowercase a-z letter keys only'
-        : step.commit === 'none'
-          ? 'iOS simulator does not support uncommitted composition'
-          : composes(options.keyboard) && step.letters === ''
-            ? 'iOS simulator: Japanese words need letters'
-            : !composes(options.keyboard) && typeof step.commit === 'object'
-              ? 'iOS backend does not pick English candidates'
-              : undefined
+      : step.commit === 'none'
+        ? 'iOS simulator does not support uncommitted composition'
+        : composes(options.keyboard) && step.letters === ''
+          ? 'iOS simulator: Japanese words need letters'
+          : !composes(options.keyboard) && typeof step.commit === 'object'
+            ? 'iOS backend does not pick English candidates'
+            : undefined
   })
 }

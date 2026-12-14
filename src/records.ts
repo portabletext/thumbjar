@@ -27,8 +27,9 @@ export const CALLS_FILE = 'calls.jsonl'
 export const TESTS_FILE = 'tests.jsonl'
 
 /**
- * How a device call settled. `src/driver.ts` says when the driver reaches each; a call that never reached
- * the driver, because the keyboard cannot drive one of its steps, has no state and is `unsupported`.
+ * How a device call settled. `src/driver.ts` says when the driver reaches each. A call that never reached
+ * the driver has no state: a case the keyboard cannot drive, which is `unsupported`, and a case with a
+ * malformed step, which `failed` on its own mistake.
  */
 export type CallState =
   | 'driving'
@@ -78,13 +79,17 @@ export type CallRecord = {
   layout?: string
   /**
    * How the call ended, in one word: `passed` for a call that returned what the page recorded, `failed`
-   * when the page threw while the driver typed, `unsupported` for a case the keyboard cannot drive, which
-   * never touched the device, and `driver fault` for everything else, which says nothing about the page.
+   * when the page threw while the driver typed or when a step of the case was not a well-formed step,
+   * `unsupported` for a case the keyboard cannot drive, which never touched the device, and `driver
+   * fault` for everything else, which says nothing about the page.
    */
   outcome: 'passed' | 'failed' | 'unsupported' | 'driver fault'
   /** Why it ended so, for an outcome other than `passed`: the note, the page's exception or the reason. */
   note?: string
-  /** The driver's own state, absent for an `unsupported` call, which never reached the driver. */
+  /**
+   * The driver's own state, absent for a call that never reached the driver: an `unsupported` one, and a
+   * `failed` one whose case holds a malformed step.
+   */
   state?: CallState
   /** Whether the test the call was made for is marked `test.fails`. */
   fails?: true

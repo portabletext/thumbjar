@@ -13,7 +13,7 @@ const callFinished = new Promise<void>((resolve) => {
 test.fails('Scenario: An unsupported case reached after the test timed out', async (context) => {
   await nextTestStarted
   try {
-    await runSteps(context, [{type: 'compose', letters: '💥', commit: 'space'}])
+    await runSteps(context, [{type: 'type', text: 'a\nb'}])
   } finally {
     finishCall()
   }

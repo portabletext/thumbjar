@@ -470,22 +470,61 @@ describe(runSteps.name, () => {
           note: "Gboard cannot drive step 1 (compose): committing with a candidate needs a Japanese keyboard such as 'ja-JP'",
         },
         {
-          name: 'Scenario: Letters without a key, after a step Gboard drives, are unsupported and never reach the device',
+          name: 'Scenario: Text without a key, after a step Gboard drives, is unsupported and never reaches the device',
           state: 'skipped',
-          note: "Gboard cannot drive step 2 (compose): '💥' has no key on Gboard's letter page, which only maps a to z",
-        },
-        {
-          name: 'Scenario: An empty slot before a step Gboard drives is unsupported and never reaches the device',
-          state: 'skipped',
-          note: 'Gboard cannot drive step 1: None is not a step',
-        },
-        {
-          name: 'Scenario: A null step before a step Gboard drives is unsupported and never reaches the device',
-          state: 'skipped',
-          note: 'Gboard cannot drive step 1: None is not a step',
+          note: "Gboard cannot drive step 2 (type): '\\n' is a control character, which no Gboard key types",
         },
         {
           name: 'Scenario: The device saw only the case Gboard can drive',
+          state: 'passed',
+        },
+      ],
+    })
+  }, 30_000)
+
+  test('fails a case with a malformed step before the device, and still skips one only Gboard cannot drive', async () => {
+    expect(
+      await runSuite({
+        root,
+        file: 'src/fixtures/suites/malformed-steps.ts',
+        setupFiles: ['src/fixtures/suites/run-faults-once.ts'],
+        provide: EN_CONTEXT,
+      }),
+    ).toEqual({
+      file: 'passed',
+      errors: [],
+      tests: [
+        {
+          name: 'Scenario: A null step fails the case before the device',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A backspace of no taps fails the case before the device',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A page step with no action name fails the case before the device',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A compose step that types `text` fails the case before the device',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Keys outside a to z fail the case before the device',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: Every malformed step is named, before the step only Gboard cannot drive',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A candidate on the English keyboard is still skipped, not failed',
+          state: 'skipped',
+          note: "Gboard cannot drive step 1 (compose): committing with a candidate needs a Japanese keyboard such as 'ja-JP'",
+        },
+        {
+          name: 'Scenario: The device saw none of the malformed cases',
           state: 'passed',
         },
       ],
@@ -627,7 +666,7 @@ describe(runSteps.name, () => {
         {
           name: 'Scenario: An unsupported case in a concurrent test skips that test',
           state: 'skipped',
-          note: "Gboard cannot drive step 1 (compose): '💥' has no key on Gboard's letter page, which only maps a to z",
+          note: "Gboard cannot drive step 1 (type): '\\n' is a control character, which no Gboard key types",
         },
         {
           name: 'Scenario: A concurrent test fails its own assertion',
@@ -1542,7 +1581,7 @@ describe('the job summary', () => {
           {
             name: 'Scenario: A case Gboard cannot drive',
             state: 'skipped',
-            note: "Gboard cannot drive step 1 (compose): '💥' has no key on Gboard's letter page, which only maps a to z",
+            note: "Gboard cannot drive step 1 (type): '\\n' is a control character, which no Gboard key types",
           },
         ],
       },
@@ -2292,7 +2331,7 @@ describe('calls.jsonl', () => {
         name: 'Scenario: A case Gboard cannot drive',
         outcome: 'unsupported',
         state: undefined,
-        note: "Gboard cannot drive step 1 (compose): '\u{1f4a5}' has no key on Gboard's letter page, which only maps a to z",
+        note: "Gboard cannot drive step 1 (type): '\\n' is a control character, which no Gboard key types",
       },
     ])
   }, 60_000)

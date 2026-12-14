@@ -13,7 +13,7 @@ const callFinished = new Promise<void>((resolve) => {
 test.concurrent('Scenario: An unsupported case in a concurrent test skips that test', async (context) => {
   await siblingStarted
   try {
-    await runSteps(context, [{type: 'compose', letters: '💥', commit: 'space'}])
+    await runSteps(context, [{type: 'type', text: 'a\nb'}])
   } finally {
     finishCall()
   }

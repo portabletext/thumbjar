@@ -31,6 +31,7 @@ There are no video recordings; use the screenshots and XML dumps.
 ## Classifying failures
 
 - **Test failure (page bug):** `verdict.json` lists `"outcome": "failed"`. `reason` is the page exception or assertion message; `firstDivergingStep` (when present) shows the first step not `'done'`. Inspect `<project>/<test>/<n>/<test>.json` for each step's `keys`, `events` and `textAfter`. Report as a page or test failure; never rerun to mask it.
+- **Case failure (mistake in the test):** `reason` starts `Malformed step`, which names a step that is not a step by its position and type. Fix that step and run again; it says nothing about the page.
 - **Infrastructure failure (says nothing about the page):**
   - `verdict.json` lists `"outcome": "inconclusive"` (e.g., fault after input or repeated Android mistap), `"device offline"` (Android only: `adb` itself reported the device lost) or `"driver fault"` (fault before input, timeout/abort or incomplete call); or
   - a lost simulator: iOS never writes `"device offline"`, so a lost simulator shows as `driver fault` or `inconclusive` entries plus `CHECKED lost` in `timing.txt`, which `run` writes after a failed stage when `simctl` no longer lists the simulator as booted. Read `timing.txt` alongside the verdict before blaming the page; or

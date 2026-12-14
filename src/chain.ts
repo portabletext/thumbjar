@@ -32,7 +32,8 @@ export type Jar = {
 export type Thumb = {
   /**
    * Tap one key per character of `letters`, named by its lowercase letter `a` to `z` (romaji on
-   * Japanese). `.pick` or `.space` directly after it commits the word; without either it stays open.
+   * Japanese). Any other character fails the test as a malformed step: pass that text to `.type(text)`.
+   * `.pick` or `.space` directly after it commits the word; without either it stays open.
    */
   keys(letters: string): Keys
   /** Tap the keys for `text`, case included, with no commit. */
