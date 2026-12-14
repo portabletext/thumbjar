@@ -150,6 +150,7 @@ Each `jar(context).run()` writes to `out/<project>/<test name>/<n>/` under the w
 
 - `sim.txt`: simulator UDID, iOS version, requested keyboards, `AppleKeyboards` after boot and whether they settled (`settled yes|no`).
 - `appium.log`, `appium-stdio.log`: Appium server logs when `run` started Appium.
+- `prep-failure.png`, `prep-processes.txt`, `prep-log.ndjson`, `prep-diagnostics.txt`: written only when the iOS simulator's preparation failed, before `run` shuts the simulator down; a page server that fails to start is reported in `http.log` instead — the screen, the simulator's `launchctl list`, and its own log for the preparation window filtered to `MobileSafari`, `com.apple.WebKit.WebContent` and `webinspectord`. All three are taken after the failure, so they describe the simulator the failure left rather than the attach itself, and they may help tell a Safari that never launched from one that never registered with the inspector rather than settle it. Each capture is best effort; `prep-diagnostics.txt` says how each one ended, and a failed capture never replaces the `PREP FAILED` reason.
 
 ### The device session
 

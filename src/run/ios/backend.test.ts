@@ -92,6 +92,9 @@ const STATUS = {
   },
 }
 
+/** The three reads a failed preparation takes of the simulator, which every such failure now leaves behind. */
+const DIAGNOSTIC = /simctl io \S+ screenshot|launchctl list|log show /
+
 const DEVELOPER = '/Applications/Xcode_16.4.app/Contents/Developer'
 const SIMULATOR_APP = `${DEVELOPER}/Applications/Simulator.app`
 
@@ -203,8 +206,11 @@ describe('the iOS prepare stage', () => {
       'PREP FAILED: iOS turned multilingual typing on. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic;ml=1, da_DK@ml=1], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic]. A test typing on those keyboards would not be typing on the ones this run set up.'
     expect({
       prepared,
-      // The stages after the check never ran, so nothing was opened or started on a simulator the run fails on.
-      rest: host.calls.filter((call) => !call.startsWith('plutil')),
+      // The stages after the check never ran, so nothing was written to or started on a simulator the run
+      // fails on. The failure's own diagnostics only read the simulator, and are pinned on their own below.
+      rest: host.calls.filter(
+        (call) => !call.startsWith('plutil') && !DIAGNOSTIC.test(call),
+      ),
       // Still written, so a reader of the artifacts sees the list the run failed on.
       sim: readFileSync(join(host.out, 'sim.txt'), 'utf8')
         .split('\n')
@@ -751,6 +757,233 @@ describe('the iOS key map stage', () => {
   })
 })
 
+describe('the diagnostics a failed iOS preparation leaves', () => {
+  test('takes a screenshot, the simulator’s process list and its Safari and inspector log, so a failed attach can be read from the artifacts', async () => {
+    // The Dec 14 prep failures left no picture of the simulator and nothing of its own log, so "the remote
+    // debugger did not return any connected web applications" had nothing to read it by. These three give the
+    // artifacts something to tell Safari never launching from Safari never registering with webinspectord by.
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    expect({
+      failure: prepared.failure,
+      // The `--start` the next test pins; here it reads as `<start>` so a capture taken over a second boundary
+      // does not fail the shape this one is about.
+      captures: host.calls
+        .filter(
+          (call) =>
+            call.includes('simctl io') ||
+            call.includes('launchctl') ||
+            call.includes('log show'),
+        )
+        .map((call) =>
+          call.replace(/--start \S+ \S+ --style/, '--start <start> --style'),
+        ),
+      files: host.files([
+        'prep-failure.png',
+        'prep-processes.txt',
+        'prep-log.ndjson',
+        'prep-diagnostics.txt',
+      ]),
+      notes: host.phases.filter((line) =>
+        line.startsWith('device: prep diagnostics'),
+      ),
+    }).toEqual({
+      failure:
+        'PREP FAILED: `xcrun simctl spawn <udid> defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true` exited with status 1: the domain/default pair does not exist',
+      captures: [
+        `xcrun simctl io ${UDID} screenshot ${join(host.out, 'prep-failure.png')}`,
+        `xcrun simctl spawn ${UDID} launchctl list`,
+        `xcrun simctl spawn ${UDID} log show --start <start> --style ndjson --info --debug --predicate process == "webinspectord" OR process == "MobileSafari" OR process == "com.apple.WebKit.WebContent"`,
+      ],
+      files: [
+        'prep-failure.png',
+        'prep-processes.txt',
+        'prep-log.ndjson',
+        'prep-diagnostics.txt',
+      ],
+      notes: [
+        'device: prep diagnostics, prep-failure.png ok',
+        'device: prep diagnostics, prep-processes.txt ok',
+        'device: prep diagnostics, prep-log.ndjson ok',
+      ],
+    })
+    expect(
+      readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8'),
+    ).toEqual(
+      'prep-failure.png ok\nprep-processes.txt ok\nprep-log.ndjson ok\n',
+    )
+  })
+
+  test('asks the log for the window the preparation ran in, which no log stream on a runner could have followed', async () => {
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+    const before = Date.now()
+
+    await iosBackend(WAITS).prepare(host.context)
+
+    const start = /--start (\S+ \S+) --style/.exec(
+      host.calls.find((call) => call.includes('log show'))!,
+    )?.[1]
+    // Marked when the preparation started, not when it failed, so the log covers the attach that failed in it.
+    expect({
+      shape: /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\+0000$/.test(start ?? ''),
+      covers:
+        Date.parse(`${start!.replace(' ', 'T').replace('+0000', 'Z')}`) <=
+        before,
+    }).toEqual({shape: true, covers: true})
+  })
+
+  test('notes a capture that failed and keeps the other two, rather than letting one failure take the rest', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      tipsStatus: 1,
+      prepDiagnostics: {
+        'prep-processes.txt': {
+          status: 72,
+          stderr: 'spawn failed\nand said more',
+        },
+      },
+    })
+
+    await iosBackend(WAITS).prepare(host.context)
+
+    expect({
+      notes: host.phases.filter((line) =>
+        line.startsWith('device: prep diagnostics'),
+      ),
+      files: host.files(['prep-failure.png', 'prep-log.ndjson']),
+    }).toEqual({
+      notes: [
+        'device: prep diagnostics, prep-failure.png ok',
+        'device: prep diagnostics, prep-processes.txt rc=72: spawn failed',
+        'device: prep diagnostics, prep-log.ndjson ok',
+      ],
+      files: ['prep-failure.png', 'prep-log.ndjson'],
+    })
+  })
+
+  test('notes a capture whose output the out directory would not take, rather than letting that write end the run', async () => {
+    // The write happens on the child's output, outside the promise the capture awaits. An out directory that
+    // filled while `launchctl list` printed used to throw where nothing caught it, ending the whole run
+    // before the preparation had returned its reason and before the run shut the simulator down.
+    const host = fixture({
+      appiumAnswers: true,
+      tipsStatus: 1,
+      prepDiagnostics: {'prep-processes.txt': {unwritable: true}},
+    })
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    expect({
+      failure: prepared.failure?.startsWith('PREP FAILED: `xcrun simctl spawn'),
+      // The write's own message names the path, which the temporary out directory makes different every run.
+      notes: readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8')
+        .trimEnd()
+        .split('\n')
+        .map((line) => line.replace(/not captured: .*/, 'not captured')),
+    }).toEqual({
+      failure: true,
+      notes: [
+        'prep-failure.png ok',
+        'prep-processes.txt not captured',
+        'prep-log.ndjson ok',
+      ],
+    })
+  })
+
+  test('never replaces the preparation’s own reason with a capture’s, and fails the run with the reason all the same', async () => {
+    const host = fixture({
+      appiumAnswers: false,
+      appiumInstalled: false,
+      prepDiagnostics: {
+        'prep-failure.png': {status: 1, stderr: 'device not booted'},
+        'prep-processes.txt': {status: 1},
+        'prep-log.ndjson': {status: 1},
+      },
+    })
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    const failure = `PREP FAILED: nothing answers http://127.0.0.1:4723/status and there is no Appium at ${host.appium}, so thumbjar cannot drive Safari on the simulator. Install it with \`thumbjar setup ios\`, or start an Appium server with the XCUITest driver on port 4723 yourself.`
+    expect({
+      prepared,
+      notes: readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8'),
+    }).toEqual({
+      prepared: {status: 1, failure, timing: [failure]},
+      notes:
+        'prep-failure.png rc=1: device not booted\nprep-processes.txt rc=1\nprep-log.ndjson rc=1\n',
+    })
+  })
+
+  test('notes a capture the run’s stop reached, and still fails with the preparation’s reason', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      tipsStatus: 1,
+      prepDiagnostics: {
+        'prep-log.ndjson': {throws: 'This operation was aborted'},
+      },
+    })
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    expect({
+      failure: prepared.failure?.startsWith('PREP FAILED: `xcrun simctl spawn'),
+      notes: readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8'),
+    }).toEqual({
+      failure: true,
+      notes:
+        'prep-failure.png ok\nprep-processes.txt ok\nprep-log.ndjson not captured: This operation was aborted\n',
+    })
+  })
+
+  test('keeps the preparation’s failure when the run is stopped while the notes are logged', async () => {
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+    // A run stopped between the reason and the notes: `log` rejects from then on, as the run's own does.
+    let stopped = false
+    const context = {
+      ...host.context,
+      log: (message: string) => {
+        if (stopped) {
+          return Promise.reject(new Error('This operation was aborted'))
+        }
+        stopped = message.startsWith('PREP FAILED')
+        host.phases.push(message)
+        return Promise.resolve()
+      },
+    }
+
+    const prepared = await iosBackend(WAITS).prepare(context)
+
+    // The failure the stage found, not a rejected preparation, and the notes are in the out directory anyway.
+    expect({
+      prepared,
+      notes: readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8'),
+    }).toEqual({
+      prepared: {
+        status: 1,
+        failure:
+          'PREP FAILED: `xcrun simctl spawn <udid> defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true` exited with status 1: the domain/default pair does not exist',
+        timing: [
+          'PREP FAILED: `xcrun simctl spawn <udid> defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true` exited with status 1: the domain/default pair does not exist',
+        ],
+      },
+      notes: 'prep-failure.png ok\nprep-processes.txt ok\nprep-log.ndjson ok\n',
+    })
+  })
+
+  test('leaves no diagnostics behind a preparation that succeeded, which the run’s own screenshot after the tests covers', async () => {
+    const host = fixture({appiumAnswers: true})
+
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+
+    expect({
+      files: host.files(['prep-failure.png', 'prep-diagnostics.txt']),
+      captures: host.calls.filter((call) => call.includes('log show')),
+    }).toEqual({files: [], captures: []})
+  })
+})
+
 describe('the iOS device check', () => {
   test('finds a simulator simctl still lists as booted, and writes its verdict to timing.txt', async () => {
     const host = fixture({booted: true})
@@ -927,6 +1160,16 @@ type Fixture = {
   simulatorApp?: boolean
   /** What `simctl spawn defaults write` of Safari's TipKit switch exits with, `0` unless given. */
   tipsStatus?: number
+  /**
+   * What each of the prep-failure diagnostics exits with, keyed by the file it writes, `0` unless given.
+   * `throws` is what `execute` itself rejects with, as it does once the run's stop or the shared deadline
+   * reached the capture rather than the child. `unwritable` takes the capture's own file away while the
+   * child runs, so writing its output throws, as it does on a runner whose disk filled.
+   */
+  prepDiagnostics?: Record<
+    string,
+    {status?: number; stderr?: string; throws?: string; unwritable?: boolean}
+  >
   booted?: boolean
   listStatus?: number
   screenshotStatus?: number
@@ -1142,10 +1385,65 @@ function fixture(given: Fixture = {}) {
       })
     }
     if (args[1] === 'io') {
+      // The screenshot after the tests and the one a failed preparation takes are the same call on different
+      // files, so the fixture answers each from the file it writes.
+      const failing = args.at(-1)!.endsWith('prep-failure.png')
+      const told = failing
+        ? given.prepDiagnostics?.['prep-failure.png']
+        : undefined
+      if (failing) {
+        if (told?.throws !== undefined) {
+          return Promise.reject(new Error(told.throws))
+        }
+        if ((told?.status ?? 0) === 0) {
+          writeFileSync(args.at(-1)!, 'PNG')
+        }
+        return Promise.resolve({
+          status: told?.status ?? 0,
+          stdout: '',
+          stderr: told?.stderr ?? '',
+        })
+      }
       return Promise.resolve({
         status: given.screenshotStatus ?? 0,
         stdout: '',
         stderr: '',
+      })
+    }
+    if (args[3] === 'launchctl' || args[3] === 'log') {
+      const file = args[3] === 'log' ? 'prep-log.ndjson' : 'prep-processes.txt'
+      const told = given.prepDiagnostics?.[file]
+      if (told?.throws !== undefined) {
+        return Promise.reject(new Error(told.throws))
+      }
+      if (told?.unwritable === true) {
+        // A directory where the capture's file was: writing a chunk to it throws, as it does once the disk
+        // the out directory is on has no room left.
+        rmSync(join(out, file))
+        mkdirSync(join(out, file))
+      }
+      return new Promise((resolve) => {
+        // As a real child's output arrives: on the event loop, after `execute` has answered with the promise
+        // the capture awaits, so a listener that throws on a chunk throws outside that promise. More than one
+        // chunk, as a log of a whole preparation window arrives in, so a capture whose first write failed is
+        // asked to write again.
+        setImmediate(() => {
+          if ((told?.status ?? 0) === 0) {
+            options.stdout?.(Buffer.from(`${args[3]} said something\n`))
+            options.stdout?.(Buffer.from(`${args[3]} said more\n`))
+          }
+          if (told?.stderr !== undefined) {
+            options.stderr?.(Buffer.from(told.stderr))
+          }
+        })
+        // The child settles after its output either way, as one whose reader threw does.
+        setImmediate(() =>
+          resolve({
+            status: told?.status ?? 0,
+            stdout: '',
+            stderr: told?.stderr ?? '',
+          }),
+        )
       })
     }
     return Promise.resolve({status: 0, stdout: '', stderr: ''})
@@ -1248,6 +1546,9 @@ function fixture(given: Fixture = {}) {
       ),
     /** The log an Appium this run started leaves; a run that starts none leaves the file absent. */
     appiumLog: (text: string) => writeFileSync(join(out, 'appium.log'), text),
+    /** Which of `names` the out directory holds, in the order given. */
+    files: (names: string[]) =>
+      names.filter((name) => existsSync(join(out, name))),
   }
 }
 
