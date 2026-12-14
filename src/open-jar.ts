@@ -23,6 +23,7 @@ import {readKeyMap, type KeyMap} from './key-map.ts'
 import {resolveKeyboard} from './keyboard.ts'
 import {appendCall, RECORD_VERSION, type CallRecord} from './records.ts'
 import {readSession, type Session} from './session.ts'
+import {MalformedStepsError} from './step-shape.ts'
 import type {ResolvedRunOptions, Run, Step} from './steps.ts'
 import {takeTurn} from './turn.ts'
 
@@ -75,8 +76,9 @@ const STARTED_BY_RUN =
  *
  * The device, keyboard, page and key map come from the session file `THUMBJAR_SESSION` names. Without it,
  * or with a session file this thumbjar cannot read, `.run()` rejects saying to start the command with
- * `thumbjar run`. A step the keyboard cannot drive rejects with an {@link UnsupportedStepsError} before
- * any device work.
+ * `thumbjar run`. A step that is not a `Step` is a mistake in the case, so `.run()` rejects with an error
+ * naming each malformed step by its position and type. A well-formed step the keyboard cannot drive
+ * rejects with an {@link UnsupportedStepsError} instead. Both come before any device work.
  *
  * One device drives one call at a time. Calls in this process queue in the order they were made, and the
  * processes of one command take turns through the server `thumbjar run` serves while the command runs, so
@@ -176,7 +178,15 @@ export function driveChain(options: {
         failure = {error, aborted: signal.aborted}
         settled(
           error instanceof UnsupportedStepsError
-            ? () => unsupportedRecord(session, task, id, started, error.note)
+            ? () =>
+                beforeDeviceRecord({
+                  session,
+                  task,
+                  id,
+                  started,
+                  outcome: 'unsupported',
+                  note: error.note,
+                })
             : owed,
         )
         // The runner's own ending for the call, where there is one: `jar(context)` ends a test as skipped
@@ -246,7 +256,8 @@ function deviceOf(
 /**
  * The line `calls.jsonl` gets for a settled call. `outcome` says in one word what a reader of the calls
  * alone needs: `passed` for a call that returned, `failed` for a page exception, which can be the editor's
- * own failure, and `driver fault` for every other ending, none of which says anything about the page.
+ * own failure, or for a case with a malformed step, which is the case's own mistake, and `driver fault`
+ * for every other ending, none of which says anything about the page.
  */
 function callRecord(
   session: Session,
@@ -265,6 +276,20 @@ function callRecord(
   // own imports and the record. It still happened, and a reader classifies it from the same `state` as
   // any other call: `aborted` when its test's signal ended it, else a fault of the driver's own.
   if (run === undefined) {
+    // A mistake in the case, which `.run()` rejects before either backend opens a session. The driver
+    // never saw it, and it says nothing about the driver: the case is what failed, so it reads as
+    // `failed` rather than as a fault, with no `state` of the driver's, as an `unsupported` case has
+    // none either.
+    if (failure?.error instanceof MalformedStepsError) {
+      return beforeDeviceRecord({
+        session,
+        task,
+        id,
+        started,
+        outcome: 'failed',
+        note: failure.error.message,
+      })
+    }
     const fault =
       failure === undefined ? undefined : guardedErrorMessage(failure.error)
     return {
@@ -348,14 +373,27 @@ function callRecord(
   }
 }
 
-/** The line for a case the keyboard cannot drive, which never reached the device and has no driver state. */
-function unsupportedRecord(
-  session: Session,
-  task: {name: string; fails?: boolean | undefined},
-  id: string,
-  started: number,
-  note: string,
-): CallRecord {
+/**
+ * The line for a call `.run()` rejected before any device work, so the driver never recorded it: a case
+ * with a malformed step, which `failed` on the case's own mistake, and a case the keyboard cannot drive,
+ * which is `unsupported`. Neither carries a `state`, which is the driver's own and which neither reached,
+ * nor a `fault`, which is what the driver's own failures leave.
+ */
+function beforeDeviceRecord({
+  session,
+  task,
+  id,
+  started,
+  outcome,
+  note,
+}: {
+  session: Session
+  task: {name: string; fails?: boolean | undefined}
+  id: string
+  started: number
+  outcome: 'failed' | 'unsupported'
+  note: string
+}): CallRecord {
   return {
     version: RECORD_VERSION,
     id,
@@ -363,7 +401,7 @@ function unsupportedRecord(
     started,
     ended: Date.now(),
     ...deviceOf(session),
-    outcome: 'unsupported',
+    outcome,
     note,
     ...(task.fails === true ? {fails: true as const} : {}),
     artifacts: [],

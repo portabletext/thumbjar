@@ -245,6 +245,39 @@ test('records the state and the fault of a call that failed before the driver ma
   // The iOS path loads webdriverio before it reaches the signal check.
 }, 30_000)
 
+test('records a malformed step as a failed call of the case, not a fault of the driver', async () => {
+  const directory = workspace()
+  vi.stubEnv('THUMBJAR_SESSION', session(directory))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+
+  await expect(
+    openJar({name: 'a case with a malformed step'}).thumb.backspace(0).run(),
+  ).rejects.toThrow(
+    'Malformed step 1 (backspace): `times` is 0, not a positive integer',
+  )
+
+  const [record] = readCalls(directory)
+  expect({
+    lines: readCalls(directory).length,
+    name: record?.name,
+    outcome: record?.outcome,
+    // A mistake in the case never reached the driver, so it has no state of the driver's, as a case the
+    // keyboard cannot drive has none.
+    state: record?.state,
+    note: record?.note,
+    fault: record?.fault,
+  }).toEqual({
+    lines: 1,
+    name: 'a case with a malformed step',
+    outcome: 'failed',
+    state: undefined,
+    note: 'Malformed step 1 (backspace): `times` is 0, not a positive integer',
+    fault: undefined,
+  })
+})
+
 test('reports the call of a run whose tests file holds no record a worker finished', async () => {
   const directory = workspace()
   vi.stubEnv('THUMBJAR_SESSION', session(directory))

@@ -1,7 +1,6 @@
 import {expect, test} from 'vitest'
 import {driverRuns} from '../../driver.ts'
 import {runSteps} from '../../run-steps.test-support.ts'
-import type {Step} from '../../steps.ts'
 import {jar} from '../../vitest/jar.ts'
 
 test('Scenario: A call without the test context throws before its steps are checked', () => {
@@ -38,21 +37,8 @@ test('Scenario: A candidate on the English keyboard is unsupported and never rea
   ])
 })
 
-test('Scenario: Letters without a key, after a step Gboard drives, are unsupported and never reach the device', async (context) => {
-  await runSteps(context, [
-    {type: 'enter'},
-    {type: 'compose', letters: '💥', commit: 'space'},
-  ])
-})
-
-test.fails('Scenario: An empty slot before a step Gboard drives is unsupported and never reaches the device', async (context) => {
-  const steps = new Array<Step>(2)
-  steps[1] = {type: 'enter'}
-  await runSteps(context, steps)
-})
-
-test('Scenario: A null step before a step Gboard drives is unsupported and never reaches the device', async (context) => {
-  await runSteps(context, [null as never, {type: 'enter'}])
+test('Scenario: Text without a key, after a step Gboard drives, is unsupported and never reaches the device', async (context) => {
+  await runSteps(context, [{type: 'enter'}, {type: 'type', text: 'a\nb'}])
 })
 
 test('Scenario: The device saw only the case Gboard can drive', () => {
