@@ -102,8 +102,9 @@ export function openJar(options: OpenJarOptions = {}): Jar {
  * runner's own test object in place of the one a chain opened without a runner gets.
  *
  * Not exported from the package: `task` is the runner's identity for the test, which the driver reads a
- * call back by, and `ended` is the runner's chance to end the test on the error the call rejected with,
- * which only a runner can do. Neither is a consumer's to pass. The Vitest adapter calls this.
+ * call back by, `ended` is the runner's chance to end the test on the error the call rejected with, and
+ * `reported` says the caller reports a run nobody awaited, as `jar(context)` does by failing its test.
+ * None is a consumer's to pass. The Vitest adapter calls this.
  *
  * `ended` runs inside the chain's own `.run()`, before the promise the caller holds settles, so a chain
  * that ends a test as skipped is still a chain that ran and was awaited.
@@ -113,6 +114,7 @@ export function driveChain(options: {
   name?: string
   task?: object
   ended?: (error: unknown) => never
+  reported?: boolean
 }): {chain: Jar; state: ChainState} {
   const signal = options.signal ?? new AbortController().signal
   // The driver reads a call back by this object's identity, so the runner's own test object is passed
@@ -120,7 +122,7 @@ export function driveChain(options: {
   const task = (options.task ?? {name: options.name ?? 'jar'}) as Parameters<
     typeof driveSteps
   >[0]['task']
-  return createChain(async (steps) => {
+  const drive = async (steps: Step[]): Promise<Run> => {
     const session = currentSession()
     const {resolved, keyMap} = sessionOptions(session, steps)
     const started = Date.now()
@@ -202,7 +204,8 @@ export function driveChain(options: {
         throw error
       },
     )
-  })
+  }
+  return createChain(drive, {reported: options.reported === true})
 }
 
 /**

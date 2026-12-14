@@ -415,6 +415,35 @@ test('claims every call its test made, so the call that ended the test decides i
   })
 }, 30_000)
 
+test('reports a run nobody awaited that fails, so it is never lost without a runner to catch it', async () => {
+  const directory = workspace()
+  // Node alone, with no runner's adapter to report the run: an unawaited run that rejects has nowhere to
+  // go but the process's own unhandled rejection. The entry prints what reached it, or that nothing did.
+  const entry = join(directory, 'unawaited.mjs')
+  writeFileSync(
+    entry,
+    `import {openJar} from ${JSON.stringify(fileURLToPath(new URL('./open-jar.ts', import.meta.url)))}
+process.on('unhandledRejection', (error) => {
+  process.stdout.write('reported: ' + (error instanceof Error ? error.message : String(error)))
+  process.exit(0)
+})
+openJar().thumb.enter().run()
+setTimeout(() => {
+  process.stdout.write('nothing reported')
+}, 2000)
+`,
+  )
+  // Without a session a run rejects at once, which is the case a runner's adapter is not there to catch.
+  const environment = {...process.env}
+  delete environment.THUMBJAR_SESSION
+
+  const {stdout} = await run(process.execPath, [entry], {env: environment})
+
+  expect(stdout).toEqual(
+    `reported: thumbjar has no device session (THUMBJAR_SESSION is not set). ${STARTED_BY_RUN}`,
+  )
+}, 30_000)
+
 test('imports no test runner anywhere in its module graph, so the core runs under any of them', async () => {
   const directory = workspace()
   // Refuses to resolve Vitest, so any `vitest` import under `openJar`, however deep, fails the load and
