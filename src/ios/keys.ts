@@ -6,7 +6,7 @@ import {remote} from 'webdriverio'
 import {composing} from '../composition.ts'
 import {phase} from '../device/util.ts'
 import {readKeyMap, writeKeyMap, type KeyMap} from '../key-map.ts'
-import {SESSION_START_MS} from './budget.ts'
+import {PAGE_LOAD_MS, SESSION_START_MS} from './budget.ts'
 import {safariCapabilities, simulatorOf} from './capabilities.ts'
 import {
   iosKeyboard,
@@ -89,7 +89,12 @@ export async function iosKeyMap(
     return provided({...cached, cacheFile}, out)
   }
   const enabled = enabledKeyboards(env)
-  const server = createServer((_request, response) => {
+  // Each answered request is noted, once the response is out, so a walk that did not find its field says
+  // whether Safari ever asked for the page.
+  const server = createServer((request, response) => {
+    response.once('finish', () =>
+      note(`iOS key map page served ${request.method} ${request.url}`),
+    )
     response.writeHead(200, {'content-type': 'text/html'})
     response.end(FIELD)
   })
@@ -132,8 +137,18 @@ export async function iosKeyMap(
     const page = () => to(web)
     const native = () => to('NATIVE_APP')
     await page()
-    await browser.url(`http://127.0.0.1:${address.port}/`)
-    await browser.$('#field').click()
+    const url = `http://127.0.0.1:${address.port}/`
+    await browser.url(url)
+    // The navigation returns on the driver's own page-load deadline whether or not the page loaded, so the
+    // field is waited for rather than taken to be there. A tap into a page that is not up types nowhere.
+    const field = browser.$('#field')
+    // The wait throws this message as it runs out, in every WebdriverIO 9; every other failure of the wait,
+    // such as a session that went away under it, keeps the reason it came with.
+    await field.waitForExist({
+      timeout: PAGE_LOAD_MS,
+      timeoutMsg: `The iOS key map page never loaded: Mobile Safari had no field ${PAGE_LOAD_MS / 1000}s after the navigation to ${url} returned.`,
+    })
+    await field.click()
     await native()
     const keyboard = browser.$('//XCUIElementTypeKeyboard')
     try {
