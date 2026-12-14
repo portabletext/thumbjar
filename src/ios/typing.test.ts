@@ -1801,7 +1801,7 @@ test("a page exception survives an abort during the failed step's cleanup, and f
   const pageException =
     'Uncaught in `window.__thumbjar.action("missing", null)`: ' +
     'Error: Unknown page action: missing\naction@http://localhost:8765/editor.html:1:1'
-  const outcome = testOutcome({passed: false, fails: false, run})
+  const outcome = testOutcome({passed: false, fails: false, state: run.state})
   expect({
     cause: error.cause instanceof PageExceptionError,
     state: run.state,
@@ -1815,14 +1815,16 @@ test("a page exception survives an abort during the failed step's cleanup, and f
       name: run.test,
       outcome,
       errorMessage: error.message,
-      run,
-      fault: thrownFault(run),
+      call: {
+        ...run,
+        ...(thrownFault(run) === undefined ? {} : {fault: thrownFault(run)!}),
+      },
       artifacts: [],
     }).reason,
     summary: summaryLines(
       'editor.test.ts',
       [{name: run.test, outcome, pageException: run.pageException}],
-      [run],
+      [{name: run.test}],
     )
       .split('\n')
       .find((line) => line.startsWith('| 1 |')),

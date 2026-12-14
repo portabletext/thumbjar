@@ -59,6 +59,7 @@ import {
 } from './gboard/typing.ts'
 import {KeyUnavailableError, StaleKeyMapError, type KeyMap} from './key-map.ts'
 import {composes} from './keyboard.ts'
+import type {CallState} from './records.ts'
 import {stepShapeReason} from './step-shape.ts'
 import type {ResolvedRunOptions, Run, StepRecord} from './steps.ts'
 
@@ -114,14 +115,7 @@ export type DriverRun = {
    * lost device, the restart's force-stop included, which its `reason` quotes, or timed out and the `adb get-state` read for that timeout completed with an
    * answer other than `device`. It is never retried on that device.
    */
-  state:
-    | 'driving'
-    | 'complete'
-    | 'faulted'
-    | 'aborted'
-    | 'page-exception'
-    | 'inconclusive'
-    | 'device-offline'
+  state: CallState
   /** The page's exception, for a `page-exception` run. */
   pageException?: string
   /** Why an `inconclusive` or `device-offline` run ended there. */

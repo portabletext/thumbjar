@@ -9,10 +9,28 @@ import {
   openChainSentences,
   testArtifacts,
   thrownFault,
+  type DriverRun,
 } from '../driver.ts'
 import {readSession} from '../session.ts'
 import {summaryLines, tapsBlock, testOutcome} from '../summary.ts'
-import {verdictTest, writeVerdict} from '../verdict.ts'
+import {divergingStep, verdictTest, type EndingCall} from '../verdict.ts'
+import {writeVerdict} from '../verdict.ts'
+
+/** What a verdict entry reads from the call that ended its test, as a record of that call would hold it. */
+function endingCall(run: DriverRun): EndingCall {
+  const diverging = divergingStep(failedStepRecords(run))
+  const fault = thrownFault(run)
+  return {
+    state: run.state,
+    ...(run.reason === undefined ? {} : {reason: run.reason}),
+    ...(run.pageException === undefined
+      ? {}
+      : {pageException: run.pageException}),
+    ...(fault === undefined ? {} : {fault}),
+    ...(run.taps === undefined ? {} : {taps: run.taps}),
+    ...(diverging === undefined ? {} : {firstDivergingStep: diverging}),
+  }
+}
 
 // Resolved by the package's own name, so it is found from `src` and from `dist` alike.
 const {version} = createRequire(import.meta.url)('thumbjar/package.json') as {
@@ -37,7 +55,7 @@ afterAll(({}, file) => {
         ? testOutcome({
             passed: test.result.state === 'pass',
             fails: Boolean(test.fails),
-            run: lastDriverRun(test),
+            state: lastDriverRun(test)?.state,
           })
         : undefined,
   }))
@@ -75,9 +93,7 @@ afterAll(({}, file) => {
           name: test.fullTestName,
           outcome,
           errorMessage: test.result?.errors?.[0]?.message,
-          run,
-          fault: run === undefined ? undefined : thrownFault(run),
-          records: run === undefined ? undefined : failedStepRecords(run),
+          call: run === undefined ? undefined : endingCall(run),
           artifacts: testArtifacts(test),
         }),
       ),
@@ -103,7 +119,7 @@ afterAll(({}, file) => {
             : {}),
           outcome,
         })),
-        driverRuns,
+        driverRuns.map((run) => ({name: run.test, ...run})),
       ),
     )
   }
