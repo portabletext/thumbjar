@@ -19,6 +19,7 @@ import {tmpdir} from 'node:os'
 import {dirname, join, relative, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, onTestFinished, test, vi} from 'vitest'
+import packageJson from '../../package.json' with {type: 'json'}
 import {
   deviceTestFileSeconds,
   iosTestFileSeconds,
@@ -2320,6 +2321,401 @@ function fakeIosBackend(
   }
 }
 
+describe('the verdict and the job summary thumbjar run builds from the records', () => {
+  /** One line of `calls.jsonl`, as a worker of the command writes it. */
+  const call = (fields: Record<string, unknown>) => ({
+    version: 1,
+    started: 1700000000000,
+    ended: 1700000023400,
+    platform: 'android',
+    keyboard: 'en-US',
+    artifacts: [],
+    ...fields,
+  })
+
+  /** One line of `tests.jsonl`, as a runner's adapter writes it. */
+  const endedTest = (fields: Record<string, unknown>) => ({
+    version: 1,
+    project: 'en-US',
+    platform: 'android',
+    file: 'tests/en.test.ts',
+    root: 'android/',
+    duration: 23_400,
+    calls: [],
+    ...fields,
+  })
+
+  test('lists the tests of a command whose adapter wrote them, with each outcome from its last call', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      reported: true,
+      records: {
+        calls: [
+          call({
+            id: 'passed-1',
+            name: 'Scenario: Passed',
+            directory: 'en-US/passed/1',
+            outcome: 'passed',
+            state: 'complete',
+            taps: [{keys: ['Enter'], events: []}],
+            artifacts: ['en-US/passed/1/passed.json'],
+          }),
+          call({
+            id: 'offline-1',
+            name: 'Scenario: Device offline',
+            directory: 'en-US/device-offline/1',
+            outcome: 'driver fault',
+            state: 'device-offline',
+            reason: 'adb lost the device, so it was not retried',
+            artifacts: ['en-US/device-offline/1/device-offline-fail.xml'],
+          }),
+        ],
+        tests: [
+          endedTest({
+            name: 'Scenario: Passed',
+            state: 'passed',
+            calls: ['passed-1'],
+          }),
+          endedTest({
+            name: 'Scenario: Device offline',
+            state: 'failed',
+            errorMessage: 'the call threw',
+            calls: ['offline-1'],
+          }),
+          // A test that never ran: Vitest skipped it. It has no outcome, as it always has had none.
+          endedTest({name: 'Scenario: Skipped', state: 'not run'}),
+        ],
+      },
+    })
+
+    expect({verdict: result.verdict, summary: result.summary}).toEqual({
+      verdict: {
+        version: 1,
+        thumbjar: packageJson.version,
+        counts: {
+          'passed': 1,
+          'failed': 0,
+          'expected failure': 0,
+          'inconclusive': 0,
+          'device offline': 1,
+          'driver fault': 0,
+        },
+        tests: [
+          {
+            project: 'en-US',
+            platform: 'android',
+            file: 'tests/en.test.ts',
+            name: 'Scenario: Passed',
+            outcome: 'passed',
+            taps: [{keys: 1, events: 0}],
+            artifacts: ['en-US/passed/1/passed.json'],
+          },
+          {
+            project: 'en-US',
+            platform: 'android',
+            file: 'tests/en.test.ts',
+            name: 'Scenario: Device offline',
+            outcome: 'device offline',
+            reason: 'adb lost the device, so it was not retried',
+            artifacts: ['en-US/device-offline/1/device-offline-fail.xml'],
+          },
+          {
+            project: 'en-US',
+            platform: 'android',
+            file: 'tests/en.test.ts',
+            name: 'Scenario: Skipped',
+            artifacts: [],
+          },
+        ],
+      },
+      summary: [
+        '`tests/en.test.ts`: 1 passed, 0 failed, 0 expected failure, 0 inconclusive, 1 device offline, 0 driver fault',
+        '',
+        '| # | Test | Outcome | Duration | Failure |',
+        '| --- | --- | --- | --- | --- |',
+        '| 1 | Scenario: Passed | passed | 23.4 s |  |',
+        '| 2 | Scenario: Device offline | device offline | 23.4 s | the call threw |',
+        '| 3 | Scenario: Skipped | not run |  |  |',
+        '',
+        '',
+      ].join('\n'),
+    })
+  })
+
+  test('lists the calls and the command when the command wrote no tests, so a failed command is no green verdict', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 2,
+      getState: 'device',
+      reported: true,
+      records: {
+        calls: [
+          call({
+            id: 'a',
+            name: 'types kyou',
+            directory: 'en-US/types-kyou/1',
+            outcome: 'passed',
+            state: 'complete',
+            // A call that passed keeps its taps out of the summary, as a test that passed does.
+            taps: [{keys: ['k'], events: [{type: 'input', data: 'k'}]}],
+            artifacts: ['en-US/types-kyou/1/types-kyou.json'],
+          }),
+          call({
+            id: 'b',
+            name: 'types a candidate',
+            outcome: 'unsupported',
+            note: "Gboard cannot drive step 1 (compose): needs 'ja-JP'",
+          }),
+          call({
+            id: 'c',
+            name: 'loses the device',
+            directory: 'en-US/loses-the-device/1',
+            outcome: 'driver fault',
+            state: 'device-offline',
+            note: 'adb lost the device, so it was not retried',
+            reason: 'adb lost the device, so it was not retried',
+            artifacts: ['en-US/loses-the-device/1/loses-the-device-fail.xml'],
+          }),
+        ],
+      },
+    })
+
+    expect({verdict: result.verdict, summary: result.summary}).toEqual({
+      verdict: {
+        version: 1,
+        thumbjar: packageJson.version,
+        counts: {
+          'passed': 1,
+          'failed': 1,
+          'expected failure': 0,
+          'inconclusive': 0,
+          'device offline': 1,
+          'driver fault': 0,
+        },
+        // No runner named a project or a file, so both are empty, and every entry is one call, with the
+        // command's own status as one more so a reader never takes a failed command for a green run.
+        tests: [
+          {
+            project: '',
+            platform: 'android',
+            file: '',
+            name: 'types kyou',
+            outcome: 'passed',
+            taps: [{keys: 1, events: 1}],
+            artifacts: ['en-US/types-kyou/1/types-kyou.json'],
+          },
+          {
+            project: '',
+            platform: 'android',
+            file: '',
+            name: 'types a candidate',
+            artifacts: [],
+          },
+          {
+            project: '',
+            platform: 'android',
+            file: '',
+            name: 'loses the device',
+            outcome: 'device offline',
+            reason: 'adb lost the device, so it was not retried',
+            artifacts: ['en-US/loses-the-device/1/loses-the-device-fail.xml'],
+          },
+          {
+            project: '',
+            platform: 'android',
+            file: '',
+            name: 'the command the run started',
+            outcome: 'failed',
+            reason: 'the command exited with status 2',
+            artifacts: [],
+          },
+        ],
+      },
+      summary: [
+        '``: 1 passed, 1 failed, 0 expected failure, 0 inconclusive, 1 device offline, 0 driver fault',
+        '',
+        '| # | Test | Outcome | Duration | Failure |',
+        '| --- | --- | --- | --- | --- |',
+        '| 1 | types kyou | passed | 23.4 s |  |',
+        '| 2 | types a candidate | not run |  |  |',
+        '| 3 | loses the device | device offline | 23.4 s | adb lost the device, so it was not retried |',
+        '| 4 | the command the run started | failed |  |  |',
+        '',
+        '',
+      ].join('\n'),
+    })
+  })
+
+  test('reports the device work a stopped run did reach, from the lines its workers left', async () => {
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        reported: true,
+        records: {
+          calls: [
+            call({
+              id: 'a',
+              name: 'types kyou',
+              outcome: 'passed',
+              state: 'complete',
+            }),
+          ],
+        },
+      },
+      {stopAt: 'tests', signal: 'SIGINT'},
+    )
+
+    expect({
+      status: result.status,
+      tests: (result.verdict as {tests: Array<{name: string}>} | undefined)
+        ?.tests,
+    }).toEqual({
+      status: 1,
+      tests: [
+        {
+          project: '',
+          platform: 'android',
+          file: '',
+          name: 'types kyou',
+          outcome: 'passed',
+          artifacts: [],
+        },
+        // The run was stopped, so the command it started did not pass, whatever its own status was.
+        {
+          project: '',
+          platform: 'android',
+          file: '',
+          name: 'the command the run started',
+          outcome: 'failed',
+          reason: 'the command exited with status 1',
+          artifacts: [],
+        },
+      ],
+    })
+  })
+
+  test('appends the summary once when a stop lands after the run already reported', async () => {
+    const result = await controlledRun(
+      {
+        file: 'android/tests/en.test.ts',
+        prep: 0,
+        tests: 1,
+        getState: 'device',
+        reported: true,
+        records: {
+          calls: [
+            call({
+              id: 'a',
+              name: 'types kyou',
+              outcome: 'passed',
+              state: 'complete',
+            }),
+          ],
+        },
+      },
+      // The stop lands in the device check, which runs after the test stage was reported.
+      {stopAt: 'device check log', signal: 'SIGINT'},
+    )
+
+    expect({
+      status: result.status,
+      // One table, so a reader of the job summary sees each test once.
+      tables: (result.summary ?? '').split('| # | Test |').length - 1,
+      tests: (
+        result.verdict as {tests: Array<{name: string}>} | undefined
+      )?.tests.map((entry) => entry.name),
+    }).toEqual({
+      status: 1,
+      tables: 1,
+      tests: ['types kyou', 'the command the run started'],
+    })
+  })
+
+  test('writes no verdict for a command that passed without reaching a device or writing a test', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      reported: true,
+    })
+
+    expect({verdict: result.verdict, summary: result.summary}).toEqual({
+      verdict: undefined,
+      summary: undefined,
+    })
+  })
+
+  test('still reports a command that failed before it typed, with nothing but its status to go on', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      reported: true,
+    })
+
+    expect(result.verdict).toEqual({
+      version: 1,
+      thumbjar: packageJson.version,
+      counts: {
+        'passed': 0,
+        'failed': 1,
+        'expected failure': 0,
+        'inconclusive': 0,
+        'device offline': 0,
+        'driver fault': 0,
+      },
+      tests: [
+        {
+          project: '',
+          platform: 'android',
+          file: '',
+          name: 'the command the run started',
+          outcome: 'failed',
+          reason: 'the command exited with status 1',
+          artifacts: [],
+        },
+      ],
+    })
+  })
+
+  test('names the platform of the device the run prepared for a command that failed with no records, not Android', async () => {
+    const result = await controlledRun({
+      file: 'android/tests/en.test.ts',
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      reported: true,
+      config: vitestConfig([jarProject('ios', 'en-US', 'tests/en.test.ts')]),
+      device: fakeSimulator(),
+      iosBackend: fakeIosBackend({check: 'device'}),
+    })
+
+    expect(
+      (result.verdict as {tests: Array<{name: string; platform: string}>})
+        .tests,
+    ).toEqual([
+      {
+        project: '',
+        platform: 'ios',
+        file: '',
+        name: 'the command the run started',
+        outcome: 'failed',
+        reason: 'the command exited with status 1',
+        artifacts: [],
+      },
+    ])
+  })
+})
+
 describe('thumbjar run on a fresh emulator after the one it booted failed as infrastructure', () => {
   const PREPARE_JA =
     'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir android/out --booted 1700000000'
@@ -3925,6 +4321,16 @@ async function controlledRun(
     realRecorder?: boolean
     /** Answer the session file the test stage was given, as `THUMBJAR_SESSION` named it, and its contents. */
     session?: boolean
+    /**
+     * The lines the command the run starts writes to `calls.jsonl` and `tests.jsonl` while it runs, as its
+     * workers do. Without `tests`, it is a command under a runner thumbjar has no adapter for.
+     */
+    records?: {
+      calls?: Array<Record<string, unknown>>
+      tests?: Array<Record<string, unknown>>
+    }
+    /** Answer the `verdict.json` the run wrote and the job summary it printed. */
+    reported?: boolean
   },
   interruption?: {
     /** `retry tests` holds the retry's test stage only, after a first run that went through to its end. */
@@ -3958,6 +4364,8 @@ async function controlledRun(
     symlinkSync(real, directory)
   }
   const out = join(directory, options.out ?? 'android/out')
+  // Where the run appends the job summary, as GitHub Actions gives it a file to append to.
+  const stepSummary = join(directory, 'step-summary.md')
   const calls: string[] = []
   let served: string | undefined
   let serverSignal: AbortSignal | undefined
@@ -3996,6 +4404,13 @@ async function controlledRun(
         vi.useRealTimers()
       })
       vi.stubEnv('TZ', 'UTC')
+    }
+    if (options.reported) {
+      // The file GitHub Actions gives a job to append its summary to.
+      vi.stubEnv('GITHUB_STEP_SUMMARY', stepSummary)
+      onTestFinished(() => {
+        vi.unstubAllEnvs()
+      })
     }
     if (options.tty !== undefined) {
       process.stdout.isTTY = options.tty
@@ -4288,6 +4703,21 @@ async function controlledRun(
               }
             }
           }
+          if (options.records !== undefined) {
+            // The lines the command's workers write while it runs, which the run reads once it exits.
+            for (const [file, lines] of [
+              ['calls.jsonl', options.records.calls],
+              ['tests.jsonl', options.records.tests],
+            ] as const) {
+              if (lines !== undefined) {
+                mkdirSync(out, {recursive: true})
+                appendFileSync(
+                  join(out, file),
+                  lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+                )
+              }
+            }
+          }
           if (options.testsOutput?.stdout !== undefined) {
             settings.stdout?.(Buffer.from(options.testsOutput.stdout))
           }
@@ -4471,6 +4901,18 @@ async function controlledRun(
                 : relative(out, sessionFile),
             session,
             turnAddress,
+          }
+        : {}),
+      ...(options.reported
+        ? {
+            verdict: existsSync(join(out, 'verdict.json'))
+              ? (JSON.parse(
+                  readFileSync(join(out, 'verdict.json'), 'utf8'),
+                ) as unknown)
+              : undefined,
+            summary: existsSync(stepSummary)
+              ? readFileSync(stepSummary, 'utf8')
+              : undefined,
           }
         : {}),
       ...(options.earlierFiles === undefined

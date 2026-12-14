@@ -76,7 +76,7 @@ export default defineConfig({
 
 `jarProject` wires `thumbjar/vitest/global-setup` as the project's global setup. Before any test runs, it:
 
-1. Removes any `out/verdict.json` left by an earlier run and provides the `out/` path to test workers.
+1. Removes any `out/verdict.json`, `out/calls.jsonl` and `out/tests.jsonl` left by an earlier run and provides the `out/` path to test workers.
 2. Checks device readiness: on Android, that `adb get-state` returns `device`; on iOS, that the optional `webdriverio` peer dependency resolves and an Appium server answers `http://127.0.0.1:4723/status`.
 3. Fetches the project's `page` URL and checks for HTTP 200.
 
@@ -89,10 +89,11 @@ The device a chain types on does not come from here. `thumbjar run` writes the d
 `jarProject` adds `thumbjar/vitest/setup`, which runs in `afterAll` after each test file. It:
 
 - prints the keys sent and page events recorded for each failed test;
-- merges the file's test entries into [`out/verdict.json`](running.md#verdictjson);
-- appends a Markdown summary table and counts to `$GITHUB_STEP_SUMMARY` when set;
+- appends one line per test to `out/tests.jsonl`: its name, file, state, `test.fails`, duration, first error and the ids of the device calls it made;
 - fails the file when an `adb` process outlived `SIGKILL` (Android) or when the page threw while the driver typed;
 - fails the file when a `test.fails` test left an unrun or unawaited `jar(context)` chain, made no driver call, or ended inconclusive, with the device offline, on a driver fault or without finishing (`test.fails` accepts any error as expected, so this stops infrastructure errors from passing as page bugs).
+
+Every `jar(context).run()` call appends its own line to `out/calls.jsonl` as it settles. After your command exits, `thumbjar run` reads both files and writes [`out/verdict.json`](running.md#verdictjson) and the `$GITHUB_STEP_SUMMARY` table from them, so the verdict covers every worker of the run rather than one file at a time.
 
 ## Testing that a test fails
 

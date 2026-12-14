@@ -6,11 +6,22 @@
 // A runner's adapter wraps this one. `thumbjar/vitest`'s `jar(context)` passes the test's signal and the
 // runner's own test object through `driveChain`, and turns {@link UnsupportedStepsError} into a skip.
 
+import {randomUUID} from 'node:crypto'
 import {join} from 'node:path'
 import {createChain, type ChainState, type Jar} from './chain.ts'
-import {driveSteps} from './driver.ts'
+import {guardedErrorMessage} from './device/util.ts'
+import {
+  callArtifacts,
+  callDirectory,
+  callId,
+  driveSteps,
+  failedStepRecords,
+  thrownFault,
+  type DriverRun,
+} from './driver.ts'
 import {readKeyMap, type KeyMap} from './key-map.ts'
 import {resolveKeyboard} from './keyboard.ts'
+import {appendCall, RECORD_VERSION, type CallRecord} from './records.ts'
 import {readSession, type Session} from './session.ts'
 import type {ResolvedRunOptions, Run, Step} from './steps.ts'
 import {takeTurn} from './turn.ts'
@@ -110,6 +121,31 @@ export function driveChain(options: {
   return createChain(async (steps) => {
     const session = currentSession()
     const {resolved, keyMap} = sessionOptions(session, steps)
+    const started = Date.now()
+    // This call's own id, for a record of a call the driver never made one for. Assigned before any
+    // asynchronous work, so the line a failure before the driver leaves names one call, not a new one
+    // each time the record is built. A call the driver did record carries the driver's id instead, which
+    // is the one a runner's adapter names its test's calls by.
+    const id = randomUUID()
+    // The driver's record of this call, once it makes one: a case the keyboard cannot drive never reaches
+    // the driver, and is written as an `unsupported` call of its own.
+    let call: DriverRun | undefined
+    // Why a call that failed before the driver recorded one ended, which is then all there is to say of
+    // it: the error it rejected with, and whether its test's signal had aborted by then.
+    let failure: {error: unknown; aborted: boolean} | undefined
+    // A call whose test timed out can still be driving when the process ends, and a call nobody waits for
+    // settles only as its cleanup does. Its line is owed either way, so it is written here when the call
+    // settles and at exit for one that has not, in the state the driver left it.
+    const owed = () => callRecord(session, task, id, started, call, failure)
+    const unwritten = {out: session.out, record: owed}
+    unwrittenCalls.add(unwritten)
+    // One line per call, whoever gets there first: `delete` answers whether this is still owed, so a
+    // call a flush or the exit backstop already wrote is not written again when it then settles.
+    const settled = (record: () => CallRecord) => {
+      if (unwrittenCalls.delete(unwritten)) {
+        appendCall(session.out, record())
+      }
+    }
     return await driveSteps(
       {
         signal,
@@ -118,6 +154,9 @@ export function driveChain(options: {
           throw new UnsupportedStepsError(note)
         },
         task,
+        onCall: (run) => {
+          call = run
+        },
       },
       session.device,
       resolved,
@@ -127,15 +166,210 @@ export function driveChain(options: {
       session.turnAddress === undefined
         ? undefined
         : (work) => takeTurn(session.turnAddress!, signal, work),
-    ).catch((error: unknown) => {
-      // The runner's own ending for the call, where there is one: `jar(context)` ends a test as skipped on
-      // a case the keyboard cannot drive. Without a runner the error is the chain's answer.
-      if (options.ended !== undefined) {
-        options.ended(error)
-      }
-      throw error
-    })
+    ).then(
+      (result) => {
+        settled(owed)
+        return result
+      },
+      (error: unknown) => {
+        // A failure before the driver made its record has nothing else to say how the call ended.
+        failure = {error, aborted: signal.aborted}
+        settled(
+          error instanceof UnsupportedStepsError
+            ? () => unsupportedRecord(session, task, id, started, error.note)
+            : owed,
+        )
+        // The runner's own ending for the call, where there is one: `jar(context)` ends a test as skipped
+        // on a case the keyboard cannot drive. Without a runner the error is the chain's answer.
+        if (options.ended !== undefined) {
+          options.ended(error)
+        }
+        throw error
+      },
+    )
   })
+}
+
+/**
+ * Every call whose line `calls.jsonl` is still owed, so a worker that exits with a call in flight leaves
+ * one for it rather than none. A test its timeout cut off ends its file while the driver still cleans up
+ * after the call, and nothing then awaits the promise that would have written the line.
+ *
+ * It is also the exactly-once guard the three writers share: a settlement, a flush and the exit backstop
+ * each take the call out of this set before they write, and only the one that took it writes a line.
+ */
+const unwrittenCalls = new Set<{out: string; record: () => CallRecord}>()
+
+/**
+ * Write the line of every call this process has not seen settle, in the state the driver has left it, and
+ * stop owing it. A runner's adapter calls this when a test file ends, which is the last moment the runner
+ * can say a call belongs to a test it ran: a test its timeout cut off ends while the driver still cleans
+ * up after its call, and nothing is left to await the promise that would write the line.
+ *
+ * A call this writes a line for is no longer owed, so its own settlement writes none.
+ *
+ * Returns how many it wrote.
+ */
+export function flushCalls(): number {
+  let written = 0
+  for (const owed of [...unwrittenCalls]) {
+    if (unwrittenCalls.delete(owed)) {
+      written += 1
+      appendCall(owed.out, owed.record())
+    }
+  }
+  return written
+}
+
+// The last chance for the lines of the calls that never settled, for a process whose runner has no adapter
+// to flush them and for one whose adapter already ended. A worker killed outright writes none, as it
+// writes no other line of its last moments either.
+process.once('exit', () => {
+  try {
+    flushCalls()
+  } catch {
+    // Nothing left to report it to: the process is on its way out.
+  }
+})
+
+/** What the call and the session agree on, which every record of this run carries. */
+function deviceOf(
+  session: Session,
+): Pick<CallRecord, 'platform' | 'keyboard' | 'layout'> {
+  return {
+    platform: session.device,
+    keyboard: session.keyboard,
+    ...(session.layout === undefined ? {} : {layout: session.layout}),
+  }
+}
+
+/**
+ * The line `calls.jsonl` gets for a settled call. `outcome` says in one word what a reader of the calls
+ * alone needs: `passed` for a call that returned, `failed` for a page exception, which can be the editor's
+ * own failure, and `driver fault` for every other ending, none of which says anything about the page.
+ */
+function callRecord(
+  session: Session,
+  task: {name: string; fails?: boolean | undefined},
+  /** This call's own id, which names a call the driver never recorded and so has no id of its own. */
+  id: string,
+  started: number,
+  run: DriverRun | undefined,
+  /**
+   * Why a call the driver never recorded ended, once it has: the error it rejected with, and whether its
+   * test's signal had aborted by then, which is what makes it an abort rather than a fault.
+   */
+  failure: {error: unknown; aborted: boolean} | undefined,
+): CallRecord {
+  // A call the driver never recorded, because `driveSteps` threw before it made one, on iOS between its
+  // own imports and the record. It still happened, and a reader classifies it from the same `state` as
+  // any other call: `aborted` when its test's signal ended it, else a fault of the driver's own.
+  if (run === undefined) {
+    const fault =
+      failure === undefined ? undefined : guardedErrorMessage(failure.error)
+    return {
+      version: RECORD_VERSION,
+      id,
+      name: task.name,
+      started,
+      ended: Date.now(),
+      ...deviceOf(session),
+      outcome: 'driver fault',
+      ...(fault === undefined ? {} : {note: fault}),
+      // A call in flight when the process ends has no failure yet, and is still driving as far as this
+      // process knows, as a call the driver recorded and left `driving` is.
+      state:
+        failure === undefined
+          ? 'driving'
+          : failure.aborted
+            ? 'aborted'
+            : 'faulted',
+      ...(task.fails === true ? {fails: true as const} : {}),
+      ...(fault === undefined ? {} : {fault}),
+      artifacts: [],
+    }
+  }
+  const records = failedStepRecords(run)
+  const index = records?.findIndex((record) => record.status !== 'done') ?? -1
+  const diverging = records?.[index]
+  const directory = callDirectory(run)
+  const fault = thrownFault(run)
+  const outcome =
+    run.state === 'complete'
+      ? ('passed' as const)
+      : run.state === 'page-exception'
+        ? ('failed' as const)
+        : ('driver fault' as const)
+  return {
+    version: RECORD_VERSION,
+    // The driver's id, which a runner's adapter names its test's calls by, and this call's own when the
+    // driver has none for it, so a record is never named by a value that changes as it is built.
+    id: callId(run) ?? id,
+    name: run.test,
+    ...(directory === undefined ? {} : {directory}),
+    started,
+    ended: Date.now(),
+    ...deviceOf(session),
+    outcome,
+    ...(outcome === 'passed'
+      ? {}
+      : {note: run.pageException ?? run.reason ?? fault ?? run.state}),
+    state: run.state,
+    ...(run.fails ? {fails: true as const} : {}),
+    ...(run.reason === undefined ? {} : {reason: run.reason}),
+    ...(run.pageException === undefined
+      ? {}
+      : {pageException: run.pageException}),
+    ...(fault === undefined ? {} : {fault}),
+    ...(run.mistapRetries === undefined
+      ? {}
+      : {mistapRetries: run.mistapRetries}),
+    ...(run.deviceAnswered === undefined
+      ? {}
+      : {deviceAnswered: run.deviceAnswered}),
+    ...(run.deviceUnconfirmed === undefined
+      ? {}
+      : {deviceUnconfirmed: run.deviceUnconfirmed}),
+    ...(run.taps === undefined ? {} : {taps: run.taps}),
+    ...(diverging === undefined
+      ? {}
+      : {
+          firstDivergingStep: {
+            index,
+            type: diverging.type,
+            status: diverging.status,
+            ...(diverging.reason === undefined
+              ? {}
+              : {reason: diverging.reason}),
+            keys: diverging.keys,
+            events: diverging.events,
+            textAfter: diverging.textAfter,
+          },
+        }),
+    artifacts: callArtifacts(run),
+  }
+}
+
+/** The line for a case the keyboard cannot drive, which never reached the device and has no driver state. */
+function unsupportedRecord(
+  session: Session,
+  task: {name: string; fails?: boolean | undefined},
+  id: string,
+  started: number,
+  note: string,
+): CallRecord {
+  return {
+    version: RECORD_VERSION,
+    id,
+    name: task.name,
+    started,
+    ended: Date.now(),
+    ...deviceOf(session),
+    outcome: 'unsupported',
+    note,
+    ...(task.fails === true ? {fails: true as const} : {}),
+    artifacts: [],
+  }
 }
 
 /** The session `THUMBJAR_SESSION` names, or the error that says how to get one. */

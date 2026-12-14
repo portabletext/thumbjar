@@ -1,41 +1,24 @@
-import {appendFileSync} from 'node:fs'
-import {createRequire} from 'node:module'
+// The Vitest adapter's bookkeeping: once a test file's tests have ended, it writes one line per test to
+// `<out>/tests.jsonl`, naming the calls each test made, and fails the file for a `test.fails` test that
+// says nothing about the editor.
+//
+// Only the runner knows a test's state, whether it is marked `test.fails`, how long it took and what it
+// failed on. The calls are the core's, which wrote `calls.jsonl` as each settled. `thumbjar run` reads the
+// two files back once the command has exited and builds `verdict.json` and the job summary from them, so
+// nothing of Vitest's shapes what a run reports.
+
 import {afterAll, type RunnerTask, type RunnerTestCase} from 'vitest'
 import {unstoppedProcesses} from '../device/adb.ts'
 import {
   driverRuns,
-  failedStepRecords,
   lastDriverRun,
   openChainSentences,
-  testArtifacts,
-  thrownFault,
-  type DriverRun,
+  taskCallIds,
 } from '../driver.ts'
+import {flushCalls} from '../open-jar.ts'
+import {appendTest, RECORD_VERSION, type TestRecord} from '../records.ts'
 import {readSession} from '../session.ts'
-import {summaryLines, tapsBlock, testOutcome} from '../summary.ts'
-import {divergingStep, verdictTest, type EndingCall} from '../verdict.ts'
-import {writeVerdict} from '../verdict.ts'
-
-/** What a verdict entry reads from the call that ended its test, as a record of that call would hold it. */
-function endingCall(run: DriverRun): EndingCall {
-  const diverging = divergingStep(failedStepRecords(run))
-  const fault = thrownFault(run)
-  return {
-    state: run.state,
-    ...(run.reason === undefined ? {} : {reason: run.reason}),
-    ...(run.pageException === undefined
-      ? {}
-      : {pageException: run.pageException}),
-    ...(fault === undefined ? {} : {fault}),
-    ...(run.taps === undefined ? {} : {taps: run.taps}),
-    ...(diverging === undefined ? {} : {firstDivergingStep: diverging}),
-  }
-}
-
-// Resolved by the package's own name, so it is found from `src` and from `dist` alike.
-const {version} = createRequire(import.meta.url)('thumbjar/package.json') as {
-  version: string
-}
+import {tapsBlock} from '../summary.ts'
 
 // oxlint-disable-next-line no-empty-pattern -- Vitest reads a hook's first argument as the fixtures it uses and takes only an object pattern, and this hook uses none
 afterAll(({}, file) => {
@@ -46,21 +29,12 @@ afterAll(({}, file) => {
       console.error(tapsBlock(test.name, taps))
     }
   }
-  const tests = leafTests(file.tasks).map((test) => ({
-    test,
-    run: lastDriverRun(test),
-    // A skipped or todo test, or one skipped as it ran, ends neither passed nor failed.
-    outcome:
-      test.result?.state === 'pass' || test.result?.state === 'fail'
-        ? testOutcome({
-            passed: test.result.state === 'pass',
-            fails: Boolean(test.fails),
-            state: lastDriverRun(test)?.state,
-          })
-        : undefined,
-  }))
-  // The verdict is a diagnostic, so failing to write it never fails the file.
+  // The records are a diagnostic, so failing to write them never fails the file.
   try {
+    // The lines of the calls that never settled, before the tests that made them are written: a test its
+    // timeout cut off ends while the driver still cleans up after its call, and this is the last moment
+    // the runner can say that call was this test's.
+    flushCalls()
     // The device `thumbjar run` prepared, which the calls of this file typed on.
     const session =
       process.env.THUMBJAR_SESSION === undefined
@@ -69,59 +43,40 @@ afterAll(({}, file) => {
     const platform = session?.device === 'ios' ? 'ios' : 'android'
     // The hook of a setup file runs for the test file itself.
     const {projectName, filepath} = file.file
-    const project = projectName ?? ''
     const outDir = session?.out
     if (outDir === undefined) {
       throw new Error(
         'the out directory of the device session `thumbjar run` writes is missing',
       )
     }
-    writeVerdict({
-      outDir,
-      // Vitest names the file relative to the project's root.
-      root: filepath.endsWith(file.name)
-        ? filepath.slice(0, filepath.length - file.name.length)
-        : process.cwd(),
-      project,
-      file: file.name,
-      thumbjar: version,
-      tests: tests.map(({test, run, outcome}) =>
-        verdictTest({
-          project,
-          platform,
-          file: file.name,
-          name: test.fullTestName,
-          outcome,
-          errorMessage: test.result?.errors?.[0]?.message,
-          call: run === undefined ? undefined : endingCall(run),
-          artifacts: testArtifacts(test),
-        }),
-      ),
-    })
+    for (const test of leafTests(file.tasks)) {
+      appendTest(outDir, {
+        version: RECORD_VERSION,
+        project: projectName ?? '',
+        platform,
+        file: file.name,
+        // Vitest names the file relative to the project's root.
+        root: filepath.endsWith(file.name)
+          ? filepath.slice(0, filepath.length - file.name.length)
+          : process.cwd(),
+        name: test.fullTestName,
+        ...(test.fullTestName === test.name ? {} : {shortName: test.name}),
+        state: testState(test),
+        ...(test.fails ? {fails: true as const} : {}),
+        ...(test.result?.duration === undefined
+          ? {}
+          : {duration: test.result.duration}),
+        ...(test.result?.errors?.[0]?.message === undefined
+          ? {}
+          : {errorMessage: test.result.errors[0].message}),
+        calls: taskCallIds(test),
+        ...(openChainSentences(test).length === 0
+          ? {}
+          : {openChains: openChainSentences(test)}),
+      } satisfies TestRecord)
+    }
   } catch (error) {
-    console.warn(`verdict.json not written: ${String(error)}`)
-  }
-  // A given summaryFile wins; without one, GitHub Actions' job summary, if the run has one.
-  const summaryFile = process.env.GITHUB_STEP_SUMMARY
-  if (summaryFile) {
-    appendFileSync(
-      summaryFile,
-      summaryLines(
-        file.name,
-        tests.map(({test, run, outcome}) => ({
-          name: test.fullTestName,
-          duration: test.result?.duration,
-          errorMessage: test.result?.errors?.[0]?.message,
-          pageException: run?.pageException,
-          reason: run?.reason,
-          ...(test.result?.state === 'fail' && run?.taps !== undefined
-            ? {taps: run.taps, tapsName: test.name}
-            : {}),
-          outcome,
-        })),
-        driverRuns.map((run) => ({name: run.test, ...run})),
-      ),
-    )
+    console.warn(`tests.jsonl not written: ${String(error)}`)
   }
   const unstopped = unstoppedProcesses()
   if (unstopped.length > 0) {
@@ -193,6 +148,15 @@ afterAll(({}, file) => {
     )
   }
 })
+
+/** A test's state as a record holds it. A skipped or todo test, or one skipped as it ran, ran nothing. */
+function testState(test: RunnerTestCase): TestRecord['state'] {
+  return test.result?.state === 'pass'
+    ? 'passed'
+    : test.result?.state === 'fail'
+      ? 'failed'
+      : 'not run'
+}
 
 function leafTests(tasks: readonly RunnerTask[]): RunnerTestCase[] {
   return tasks.flatMap((task) =>

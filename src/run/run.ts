@@ -41,6 +41,7 @@ import {
 import {background, stopBackground, type Background} from './child.ts'
 import {APPIUM_URL} from './ios/appium.ts'
 import {ios} from './ios/backend.ts'
+import {writeReport} from './report.ts'
 import {androidTool} from './sdk.ts'
 import {
   item,
@@ -412,6 +413,11 @@ async function stages(
   const terminal = onTerminal()
   let booted = epoch()
   let out = ''
+  // Whether this attempt has reported, so a stop after the normal path's report never reports again.
+  let reported = false
+  // The device the config read named, once it has, which the entry for a command that failed before it
+  // typed carries: there is then no call to read the platform off.
+  let devicePlatform: DeviceKind | undefined
   const timing = (line: string, print = false) => {
     const text = `${line}\n`
     appendFileSync(join(out, 'timing.txt'), text)
@@ -465,6 +471,34 @@ async function stages(
     return Promise.resolve()
   }
   const skipped = () => timing(`CHECKED skipped at ${epoch()}`)
+  /**
+   * `verdict.json` and the job summary from the records the command's workers left, with `status`, the
+   * command's own, and the device the run prepared, which a command that failed before it typed left no
+   * call to name. Reporting is a diagnostic, so a failure here never fails the run.
+   *
+   * Once per run: the abort handler reports what a run cut short did reach, and a stop that lands after
+   * the normal path already reported would otherwise append the summary table to `GITHUB_STEP_SUMMARY` a
+   * second time. The verdict's own merge keeps the JSON right either way; the table has no such merge.
+   */
+  const report = (status: number) => {
+    if (reported) {
+      return
+    }
+    reported = true
+    try {
+      const summary = writeReport({
+        out,
+        status,
+        ...(devicePlatform === undefined ? {} : {platform: devicePlatform}),
+      })
+      const summaryFile = process.env.GITHUB_STEP_SUMMARY
+      if (summary !== undefined && summaryFile) {
+        appendFileSync(summaryFile, summary)
+      }
+    } catch (error) {
+      console.warn(`verdict.json not written: ${String(error)}`)
+    }
+  }
   /** Logs the line a stage failed with, which is then why the run failed. */
   const failed = async (message: string) => {
     opened.failure = message
@@ -505,6 +539,8 @@ async function stages(
         ...BACKENDS[found.device],
         ...dependencies.backends?.[found.device],
       }
+      // What every call of this run types on, which the report names when no call wrote its platform.
+      devicePlatform = found.device
       opened.retryAfter = backend.retryAfter
       opened.device = await backend.choose({
         boot: dependencies.boot ?? false,
@@ -738,6 +774,10 @@ async function stages(
       turns = undefined
       await serving?.close()
     }
+    // Whatever the command left in `calls.jsonl` and `tests.jsonl`, now that every worker of it has
+    // exited and written its lines. It runs before the device check so a reader has the verdict whatever
+    // the diagnostics then find.
+    report(tests.status)
     if (tests.status !== 0) {
       opened.failure = testFailure(
         tests.status,
@@ -777,6 +817,9 @@ async function stages(
         // reached the root would have, so an interrupted run leaves no more of an earlier run's files than it does.
         begin(outOf(undefined), dependencies.empties)
       }
+      // Whatever the workers wrote before the stop. A run cut short reports the device work it did reach,
+      // as it did when each test file wrote its own entries as it ended.
+      report(1)
       if (stop.signal.reason instanceof RunTimedOut) {
         phase(
           opened.firstFailure === undefined

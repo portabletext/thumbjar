@@ -1,8 +1,30 @@
-// What a run leaves behind as it happens: one record per device call. `verdict.json` and the job summary
-// are built from these, so what a run reports comes from the calls rather than from one runner's own
-// result objects.
+// What a run leaves behind as it happens: one JSON line per device call in `<out>/calls.jsonl`, and one
+// per test in `<out>/tests.jsonl` where a runner's adapter adds them. `thumbjar run` reads both once the
+// command has exited and builds `verdict.json` and the job summary from them, so what a run reports comes
+// from the calls and from whatever the runner recorded, not from one runner's own result objects.
+//
+// Append-only. Each line is written with a single `write` through a descriptor opened `O_APPEND`, which
+// the kernel places at the end of the file as it happens, so the worker processes of one command write to
+// one file without a lock and without losing each other's lines.
+//
+// A reader skips a line it cannot parse or whose version it does not know, since a file a killed worker
+// left can end in half a record. That fragment has no newline after it, so the next worker's complete
+// record lands on the same line behind it; the reader recovers that record rather than losing a call or a
+// test a worker finished, since one worker dying is no reason to lose another worker's work.
+//
+// A file whose every line is skipped reads as no file at all. A writer makes the file as it appends its
+// first record, so nothing readable in one means no record survived, never a writer with none to write.
 
+import {appendFileSync, mkdirSync, readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import type {PageEvent, StepRecord} from './steps.ts'
+
+/** The shape this thumbjar writes and reads. A reader skips a line that holds another version. */
+export const RECORD_VERSION = 1
+
+/** The file every device call appends to, and the one a runner's adapter appends its tests to. */
+export const CALLS_FILE = 'calls.jsonl'
+export const TESTS_FILE = 'tests.jsonl'
 
 /**
  * How a device call settled. `src/driver.ts` says when the driver reaches each; a call that never reached
@@ -23,13 +45,24 @@ export type CallTaps = Array<{
   events: Array<{type: string; inputType?: string; data?: string}>
 }>
 
+/** The first step of a call's last attempt that did not end `done`. `index` counts from 0. */
+export type DivergingStep = {
+  index: number
+  type: StepRecord['type']
+  status: StepRecord['status']
+  reason?: string
+  keys: string[]
+  events: PageEvent[]
+  textAfter: string | null
+}
+
 /**
  * One device call, written once it settles. Every reader of `calls.jsonl` alone can tell what the call
  * typed on and how it ended from `outcome` and `note`; the fields below them are the driver's own, which
  * `verdict.json` and the job summary are built from.
  */
 export type CallRecord = {
-  version: 1
+  version: typeof RECORD_VERSION
   /** A new value for each call, which a test record names to claim the calls that were made for it. */
   id: string
   /** The call's name: the test's own name under a runner, else the one `openJar` was given. */
@@ -67,16 +100,141 @@ export type CallRecord = {
   deviceAnswered?: true
   deviceUnconfirmed?: true
   taps?: CallTaps
-  /** The first step of the call's last attempt that did not end `done`. `index` counts from 0. */
-  firstDivergingStep?: {
-    index: number
-    type: StepRecord['type']
-    status: StepRecord['status']
-    reason?: string
-    keys: string[]
-    events: PageEvent[]
-    textAfter: string | null
-  }
+  firstDivergingStep?: DivergingStep
   /** The files the call wrote, relative to the out directory, sorted. */
   artifacts: string[]
+}
+
+/**
+ * One test of the command, as the runner's adapter knows it. Only the runner can say whether a test
+ * passed, whether it was skipped, whether it is marked `test.fails` and what it failed on.
+ */
+export type TestRecord = {
+  version: typeof RECORD_VERSION
+  /** The runner's project that ran the test, empty for an unnamed one. */
+  project: string
+  platform: 'android' | 'ios'
+  /** The test file, as the runner names it, relative to the project's root. */
+  file: string
+  /**
+   * The directory `file` is named relative to. A verdict drops an entry whose test file no longer exists,
+   * which it can only check from here.
+   */
+  root: string
+  /** The test's name with the names of its suites. */
+  name: string
+  /** The test's own name without its suites, which heads its taps block in the job summary. */
+  shortName?: string
+  /** `not run` covers a skipped test, a todo and one skipped as it ran for a case the keyboard cannot drive. */
+  state: 'passed' | 'failed' | 'not run'
+  /** Whether the test is marked `test.fails`. */
+  fails?: true
+  /** How long the test took, in milliseconds. */
+  duration?: number
+  /** The test's first error. */
+  errorMessage?: string
+  /** The ids of the calls made for this test, in the order they were made. */
+  calls: string[]
+  /** A sentence per chain the test left open: never run, or run and never finished. */
+  openChains?: string[]
+}
+
+/** Append `record` to `<out>/calls.jsonl`, for a call that has settled. */
+export function appendCall(out: string, record: CallRecord): void {
+  appendRecord(join(out, CALLS_FILE), record)
+}
+
+/** Append `record` to `<out>/tests.jsonl`, for a test that has ended. */
+export function appendTest(out: string, record: TestRecord): void {
+  appendRecord(join(out, TESTS_FILE), record)
+}
+
+/**
+ * The calls of `<out>/calls.jsonl`, in the order they were written, or none when there is no file and
+ * none when nothing in it could be read.
+ */
+export function readCalls(out: string): CallRecord[] {
+  return readRecords<CallRecord>(join(out, CALLS_FILE)) ?? []
+}
+
+/**
+ * The tests of `<out>/tests.jsonl`, or `undefined` when there is no file: the command ran under a runner
+ * whose adapter writes none, and the run has only its calls and the command's own status to go on.
+ *
+ * A file holding no record a reader can take, a lone first record a killed worker never ended for
+ * instance, answers `undefined` too. The adapter makes the file as it appends its first test, so nothing
+ * readable in it means no test record survived, never a runner that ran no tests.
+ */
+export function readTests(out: string): TestRecord[] | undefined {
+  return readRecords<TestRecord>(join(out, TESTS_FILE))
+}
+
+// One `write` of one line through `O_APPEND`, which is how two processes append to one file without
+// losing a line. Writing a record is a diagnostic, so a failure to write one never fails the call it
+// describes: the call's own answer is what the test asserts on.
+function appendRecord(file: string, record: object): void {
+  try {
+    mkdirSync(join(file, '..'), {recursive: true})
+    appendFileSync(file, `${JSON.stringify(record)}\n`)
+  } catch (error) {
+    console.warn(`${file} not written: ${String(error)}`)
+  }
+}
+
+function readRecords<T extends {version: number}>(
+  file: string,
+): T[] | undefined {
+  let text: string
+  try {
+    text = readFileSync(file, 'utf8')
+  } catch {
+    return undefined
+  }
+  const records: T[] = []
+  const lines = text.split('\n')
+  // Every record ends with its newline, so what follows the last one is a write a killed worker never
+  // finished. Whatever parses inside it is part of that record, never a record of its own.
+  lines.pop()
+  for (const line of lines) {
+    if (line === '') {
+      continue
+    }
+    const parsed = parseLine(line)
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      (parsed as {version?: unknown}).version === RECORD_VERSION
+    ) {
+      records.push(parsed as T)
+    }
+  }
+  // A file only exists once a writer tried to append to it, so a file holding no record a reader can
+  // take reads as no file at all: none of what was written survived, which is not the same as a writer
+  // that had nothing to write.
+  return records.length === 0 ? undefined : records
+}
+
+/**
+ * The record a line holds, or `undefined` for a line that is not one.
+ *
+ * A worker killed mid-write leaves a fragment with no newline after it, and the next worker's complete
+ * record lands on the same line behind that fragment. The whole line then parses as nothing, but the
+ * record at its end is intact and is another worker's completed call or test, so it is recovered: the
+ * fragment is a prefix of one `write`, so at most one record can follow it on the line, and that record
+ * starts at the first `{` that opens text which parses on its own.
+ */
+function parseLine(line: string): unknown {
+  try {
+    return JSON.parse(line)
+  } catch {
+    // Every record is one JSON object, so a record after a fragment begins at a later `{`.
+    for (let start = line.indexOf('{', 1); start !== -1;) {
+      try {
+        return JSON.parse(line.slice(start))
+      } catch {
+        start = line.indexOf('{', start + 1)
+      }
+    }
+    return undefined
+  }
 }

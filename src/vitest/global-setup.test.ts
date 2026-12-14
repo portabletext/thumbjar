@@ -143,11 +143,17 @@ describe('the global setup', () => {
     })
   }, 10_000)
 
-  test("removes the verdict an earlier run left in the project's out directory", async () => {
+  test("removes the verdict and the records an earlier run left in the project's out directory", async () => {
     const root = directory
     const out = join(root, 'out')
     mkdirSync(out)
-    writeFileSync(join(out, 'verdict.json'), '{}')
+    // The records are appended to, so an earlier run's lines would be read as this run's calls and tests.
+    const left = ['verdict.json', 'calls.jsonl', 'tests.jsonl']
+    for (const name of left) {
+      writeFileSync(join(out, name), '{}')
+    }
+    // A file of this run's that is not a record, which stays.
+    writeFileSync(join(out, 'phases.log'), '')
     vi.stubEnv('PATH', root)
 
     await expect(
@@ -156,7 +162,10 @@ describe('the global setup', () => {
         getProvidedContext: () => ({thumbjar}),
       }),
     ).rejects.toThrow('adb is not on PATH')
-    expect(existsSync(join(out, 'verdict.json'))).toEqual(false)
+    expect({
+      removed: left.map((name) => existsSync(join(out, name))),
+      kept: existsSync(join(out, 'phases.log')),
+    }).toEqual({removed: [false, false, false], kept: true})
   })
 
   test('provides the out directory under the Vitest root, whatever the working directory', async () => {
