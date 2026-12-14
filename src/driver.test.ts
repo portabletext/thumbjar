@@ -2205,7 +2205,9 @@ test('gives each of several processes that claim at once a directory of its own'
           output += chunk
         })
         child.on('error', reject)
-        child.on('exit', (code) =>
+        // `close`, not `exit`: `exit` can arrive while the last of the child's stdout is still
+        // in the pipe, leaving the names it wrote unread.
+        child.on('close', (code) =>
           code === 0
             ? resolve(output)
             : reject(new Error(`claiming process exited with ${code}`)),
