@@ -41,6 +41,9 @@ export function jar(context: TestContext): Jar {
     signal: context.signal,
     name: context.task.name,
     task: context.task,
+    // The `onTestFinished` check below fails the test over a run nobody awaited, so the core leaves such
+    // a run's rejection to it instead of to the process's unhandled rejection.
+    reported: true,
     ended: (error: unknown) => {
       if (error instanceof UnsupportedStepsError) {
         context.skip(error.note)

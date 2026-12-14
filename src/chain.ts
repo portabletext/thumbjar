@@ -76,11 +76,25 @@ export type ChainState = {
   settled: boolean
 }
 
+/** What the caller around a chain says about itself, which the chain cannot know. */
+export type ChainOptions = {
+  /**
+   * Whether the caller reports a run nobody awaited, as a runner's adapter does by failing its test. Then
+   * the rejection of such a run is already reported, and the chain keeps it from being reported as
+   * unhandled as well. Left out, a rejection nobody took reaches the process as an unhandled rejection,
+   * which is the only report a chain without a runner around it has.
+   */
+  reported?: boolean
+}
+
 /**
  * A chain whose `.run()` hands its steps to `drive`. The `state` it answers beside it is live: a runner's
  * adapter reads it when the test ends, to catch a chain that never ran or a run nobody awaited.
  */
-export function createChain(drive: (steps: Step[]) => Promise<Run>): {
+export function createChain(
+  drive: (steps: Step[]) => Promise<Run>,
+  options: ChainOptions = {},
+): {
   chain: Jar
   state: ChainState
 } {
@@ -145,9 +159,12 @@ export function createChain(drive: (steps: Step[]) => Promise<Run>): {
       const result = drive(steps).finally(() => {
         state.settled = true
       })
-      // A run the caller never awaited can fail its test; this keeps its rejection from also being
-      // reported as unhandled.
-      result.catch(() => {})
+      // A run the caller never awaited can fail its test where something around the chain reports one;
+      // this keeps its rejection from also being reported as unhandled. Where nothing does, the
+      // process's unhandled rejection is the only report there is, so the rejection is left to it.
+      if (options.reported) {
+        result.catch(() => {})
+      }
       // The same shape as the promise Vitest returns for `expect(…).resolves`: every way to consume it
       // marks it awaited.
       const run: Promise<Run> = {
