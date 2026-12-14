@@ -28,6 +28,15 @@ const SESSION_SETUP_MS = 300_000
 export const SESSION_START_MS = WDA_LAUNCH_MS + SESSION_SETUP_MS
 
 /**
+ * How long the key map walk waits for the field on its own page before it taps into it. The XCUITest driver
+ * navigates under a 6-second deadline of its own and returns the navigation at that deadline whether or not
+ * the page loaded, so a walk that took the return as the page being there tapped into an empty screen. The
+ * page is served from `127.0.0.1` and loads in a second or two on a working simulator, so this is headroom
+ * for a loaded machine rather than a time a load is expected to take.
+ */
+export const PAGE_LOAD_MS = 60_000
+
+/**
  * The test's own work once the session is open: Safari loads the page, the field takes focus, the keyboard
  * comes up and switches language, and each step taps its keys and reads the page back.
  */

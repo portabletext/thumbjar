@@ -10,9 +10,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import {get} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, onTestFinished, test, vi} from 'vitest'
+import {PAGE_LOAD_MS} from '../../ios/budget.ts'
 import {typeIosText, type IosTypingSession} from '../../ios/key-map.ts'
 import {iosKeyMapDirectory} from '../../ios/keys.ts'
 import {simulator, xml, type Page} from '../../ios/simulator.test-support.ts'
@@ -288,6 +290,7 @@ describe('the iOS key map stage', () => {
       closed: 1,
       phases: [
         'device: mapping the simulator keyboard for its key map',
+        'device: iOS key map page served GET /',
         'device: iOS key map walked 4 pages',
         'device: the iOS key map holds 4 pages',
       ],
@@ -298,6 +301,54 @@ describe('the iOS key map stage', () => {
     // Walked on a scratch page of its own, served from the host, not on the page under test.
     expect(host.safari.url.mock.calls[0]?.[0]).toMatch(
       /^http:\/\/127\.0\.0\.1:\d+\/$/,
+    )
+  })
+
+  test('waits for the key map page instead of tapping into a navigation that returned early', async () => {
+    // The XCUITest driver navigates under a 6-second page-load deadline of its own and returns `POST /url`
+    // at it whether or not the page loaded, so the field can arrive after the navigation answered.
+    const host = fixture({appiumAnswers: true, field: 'after the navigation'})
+
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+
+    expect({
+      pages: readKeyMap(join(host.out, 'thumbjar-keys.json'))?.pages.length,
+      // Bounded by thumbjar's own budget rather than by WebdriverIO's default.
+      waits: host.safari.waits,
+    }).toEqual({pages: 4, waits: [PAGE_LOAD_MS]})
+  })
+
+  test('fails saying the key map page never loaded, rather than naming the field it tapped', async () => {
+    const host = fixture({appiumAnswers: true, field: 'never fetched'})
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    expect(prepared.failure).toEqual(
+      `PREP FAILED: the simulator's keyboard could not be mapped: The iOS key map page never loaded: Mobile Safari had no field ${PAGE_LOAD_MS / 1000}s after the navigation to ${host.safari.url.mock.calls[0]![0]} returned.`,
+    )
+  })
+
+  test('logs each request the key map page server answered, so a failed walk says whether Safari fetched it', async () => {
+    const host = fixture({appiumAnswers: true, field: 'fetched, never shown'})
+
+    await iosBackend(WAITS).prepare(host.context)
+
+    // The walk failed with the page served, which says the next occurrence is a Safari that fetched the
+    // page and did not show it, not one that never asked for it.
+    expect(host.phases.filter((line) => line.includes('page served'))).toEqual([
+      'device: iOS key map page served GET /',
+    ])
+  })
+
+  test('surfaces a wait that failed for a reason of its own, rather than calling it a page that never loaded', async () => {
+    const host = fixture({appiumAnswers: true, field: 'session lost'})
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    // Only a wait that ran out says the page stayed empty. A session that went away under the wait, and
+    // every other failure of it, keeps the reason it came with.
+    expect(prepared.failure).toEqual(
+      "PREP FAILED: the simulator's keyboard could not be mapped: Invalid Session ID: A session is either terminated or not started",
     )
   })
 
@@ -745,6 +796,8 @@ type Fixture = {
   screenshotStatus?: number
   /** The keyboard pages the simulated Safari session shows, the globe moving through them. */
   pages?: Page[]
+  /** When the key map page's field comes up in the simulated Safari, with the navigation unless given. */
+  field?: FieldLoad
 }
 
 /**
@@ -788,7 +841,7 @@ function fixture(given: Fixture = {}) {
     given.keyboard === 'ja-JP'
       ? ['english-letters', 'romaji-letters']
       : ['english-letters']
-  let safari = fakeSafari(given.pages ?? defaultPages)
+  let safari = fakeSafari(given.pages ?? defaultPages, given.field)
   onTestFinished(() => {
     vi.unstubAllEnvs()
     remote.mockReset()
@@ -994,26 +1047,109 @@ function fixture(given: Fixture = {}) {
 }
 
 /**
- * An Appium session in Mobile Safari whose keyboard is the simulated iPhone, starting on the first page of
- * `cycle`, with the globe moving through the rest.
+ * When Safari has the key map page's field on screen. The XCUITest driver returns `POST /url` on a page-load
+ * deadline of its own whether or not the page loaded, so a navigation can answer before the field is there,
+ * and one whose page never loads answers all the same. `session lost` is the other way a wait for the field
+ * ends: not a page that stayed empty, but a failure the wait carries a reason of its own for.
  */
-function fakeSafari(cycle: Page[]) {
+type FieldLoad =
+  | 'with the navigation'
+  | 'after the navigation'
+  | 'fetched, never shown'
+  | 'never fetched'
+  | 'session lost'
+
+/** Safari fetching the key map page from the server the walk started, as it does when it loads it. */
+function fetchPage(address: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    get(address, (response) => {
+      response.resume()
+      response.once('end', resolve)
+    }).once('error', reject)
+  })
+}
+
+/**
+ * An Appium session in Mobile Safari whose keyboard is the simulated iPhone, starting on the first page of
+ * `cycle`, with the globe moving through the rest. `field` says when the key map page's field comes up, and
+ * whether Safari fetched the page at all, which the two pages the field never comes up on tell apart.
+ */
+function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
   const {session, state} = simulator(cycle[0]!, {
     cycle,
     // As on a device: 顔文字 types ^_^ as its first candidate.
     candidates: {顔文字: ['^_^', '^ ^']},
   })
   const deleteSession = vi.fn(() => Promise.resolve())
-  const url = vi.fn()
+  // How many more checks of `#field` find nothing: nothing is up before the navigation, and after it as many
+  // as `field` says. A check is a look at the page, whether the session waits for the field or taps into it.
+  let missing = Infinity
+  const onPage = () => {
+    if (missing === 0) {
+      return true
+    }
+    missing--
+    return false
+  }
+  /** The timeout of each wait for the field, so a test can say the walk bounded it by thumbjar's budget. */
+  const waits: Array<number | undefined> = []
+  const url = vi.fn(async (address: string) => {
+    if (field !== 'never fetched') {
+      await fetchPage(address)
+    }
+    missing =
+      field === 'with the navigation'
+        ? 0
+        : field === 'after the navigation'
+          ? 1
+          : Infinity
+  })
+  const fieldElement = {
+    waitForExist: async ({
+      timeout,
+      timeoutMsg,
+    }: {timeout?: number; timeoutMsg?: string} = {}) => {
+      waits.push(timeout)
+      if (field === 'session lost') {
+        throw new Error(
+          'Invalid Session ID: A session is either terminated or not started',
+        )
+      }
+      // Polls as WebdriverIO does, a handful of times rather than for the timeout, which no test waits out.
+      for (let poll = 0; poll < 5; poll++) {
+        if (onPage()) {
+          return true
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0))
+      }
+      // As every WebdriverIO 9 the peer range allows: the timeout's message, and no code before 9.33.
+      throw new Error(
+        timeoutMsg ??
+          `element ("#field") still not existing after ${timeout}ms`,
+      )
+    },
+    isExisting: () => Promise.resolve(onPage()),
+    click: () => {
+      if (!onPage()) {
+        throw new Error(
+          'Can\'t call click on element with selector "#field" because element wasn\'t found',
+        )
+      }
+      return Promise.resolve()
+    },
+  }
   remote.mockResolvedValue({
     getContexts: () => Promise.resolve(['NATIVE_APP', 'WEBVIEW_1']),
     switchContext: () => Promise.resolve(),
     url,
-    $: () => ({
-      waitForExist: () => Promise.resolve(true),
-      isExisting: () => Promise.resolve(false),
-      click: () => Promise.resolve(),
-    }),
+    $: (selector: string) =>
+      selector === '#field'
+        ? fieldElement
+        : {
+            waitForExist: () => Promise.resolve(true),
+            isExisting: () => Promise.resolve(false),
+            click: () => Promise.resolve(),
+          },
     execute: (script: string, args?: {x: number; y: number}) =>
       script === 'mobile: source'
         ? session.source()
@@ -1026,5 +1162,5 @@ function fakeSafari(cycle: Page[]) {
               : session.fieldValue(),
     deleteSession,
   })
-  return {state, url, deleteSession}
+  return {state, url, waits, deleteSession}
 }
