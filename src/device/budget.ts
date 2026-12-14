@@ -1,4 +1,3 @@
-import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import {composes} from '../keyboard.ts'
 // Time bounds of one `jar(context).run()` call, in seconds. Every stage of the call is cut off at
 // its bound, so the call ends within `RUN_ON_DEVICE_WORST_SECONDS` however
@@ -97,41 +96,6 @@ export const GLOBAL_SETUP_ADB_SECONDS = 30
 /** The global setup's request for the test page. */
 export const GLOBAL_SETUP_PAGE_SECONDS = 5
 
-/** Vitest's start, the collection of the file, the synchronous `afterAll` in `src/vitest/setup.ts` and its exit. */
-export const VITEST_STARTUP_SECONDS = 60
-
-/**
- * The longest a run of one device test file of `testCount` tests takes, the timeout to run it under.
- * Cutting the run off earlier would stop Vitest before its last test times out and before thumbjar's setup
- * file can name a driver fault.
- *
- * @internal
- */
-export function deviceTestFileSeconds(testCount: number): number {
-  return (
-    testCount * DEVICE_TEST_TIMEOUT_SECONDS +
-    GLOBAL_SETUP_ADB_SECONDS +
-    JOIN_GRACE_SECONDS +
-    GLOBAL_SETUP_PAGE_SECONDS +
-    VITEST_STARTUP_SECONDS
-  )
-}
-
-/**
- * The longest a run of one iOS test file of `testCount` tests takes, the timeout to run it under. It is
- * {@link deviceTestFileSeconds} over the iOS test timeout, and over the iOS global setup, which asks Appium for
- * `/status` and then the page, and no `adb` for a device.
- *
- * @internal
- */
-export function iosTestFileSeconds(testCount: number): number {
-  return (
-    testCount * IOS_TEST_TIMEOUT_SECONDS +
-    2 * GLOBAL_SETUP_PAGE_SECONDS +
-    VITEST_STARTUP_SECONDS
-  )
-}
-
 /**
  * `thumbjar prepare`'s stages before this change, the ANR settle, the device facts, Chrome and the soft
  * keyboard, Gboard language setup and the page check. They have no cap of their own, so the prep's deadline
@@ -223,12 +187,6 @@ export function prepDeadlineSeconds(keyboard: string): number {
 export const COMMAND_READ_SECONDS = 10
 export const COMMAND_KILL_SECONDS = 5
 
-/**
- * `thumbjar run`'s search for the file's device project: Vitest resolves the config and its projects, running the config
- * and its plugins' hooks, collects the file's tests in the project that includes it, and closes. It usually takes about
- * 2 seconds. The reader gets `COMMAND_KILL_SECONDS` to stop after it.
- */
-export const PAGE_URL_READ_SECONDS = 60
 export const DIAGNOSTICS_SECONDS = 60
 export const PREP_ADB_SECONDS = 60
 export const PLAY_STORE_COMMAND_SECONDS = 8
@@ -246,7 +204,7 @@ export const CAPTURE_KILL_WAIT_SECONDS = 1
 export const HTTP_ATTEMPTS = 6
 export const HTTP_ATTEMPT_SECONDS = 5
 export const HTTP_RETRY_SECONDS = 1
-/** How long the child `thumbjar run` started gets to stop once the run's own deadline or a signal ends it. */
+/** How long the command `thumbjar run` started gets to stop once the run's own deadline or a signal ends it. */
 export const RUN_COMMAND_KILL_SECONDS = 10
 export const RUN_SERVER_KILL_SECONDS = 0
 
@@ -280,24 +238,19 @@ export const EMULATOR_START_WORST_SECONDS =
   2 * EMULATOR_SIGNAL_EXIT_SECONDS
 
 /**
- * The longest one attempt of `thumbjar run` that boots its own emulator takes for a file of `testCount` tests when every
- * stage hangs to its bound: the boot and close of the emulator, the config read with the collection of the tests, the
- * prep with its kill-after, the test file with its kill-after, the device check and the final diagnostics, each with the
- * time it gets to stop, plus one kill grace for each of the eight `execute` calls, an upper bound because the
- * diagnostics share one deadline.
+ * The longest everything `thumbjar run` does around the command takes on Android when every stage hangs to its
+ * bound: the boot and close of the emulator, the prep with its kill-after, the command's own time to stop, the
+ * device check and the final diagnostics, each with the time it gets to stop, plus one kill grace for each of
+ * the seven `execute` calls, an upper bound because the diagnostics share one deadline. What the deadline
+ * leaves over is the command's own.
  *
  * @internal
  */
-export function runAttemptWorstSeconds(
-  keyboard: string,
-  testCount: number,
-): number {
+export function runOverheadWorstSeconds(keyboard: string): number {
   return (
     EMULATOR_START_WORST_SECONDS +
-    8 * KILL_GRACE_SECONDS +
-    (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +
+    7 * KILL_GRACE_SECONDS +
     prepWorstSeconds(keyboard) +
-    deviceTestFileSeconds(testCount) +
     RUN_COMMAND_KILL_SECONDS +
     (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS) +
     (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS)
@@ -305,10 +258,10 @@ export function runAttemptWorstSeconds(
 }
 
 /**
- * `thumbjar run`'s own deadline for the whole command, the retry included. Each stage has its own bound below it; this
- * one keeps the command inside a CI step's fixed `timeout-minutes: 200` however many tests the file has. Once it
- * passes, the run stops the stage it is in, closes the emulator it booted and exits 1, which takes well under the
- * 5 minutes left.
+ * `thumbjar run`'s own deadline for the whole run, the command and the retry included. Each stage around the
+ * command has its own bound below it, and the command itself has none of its own: this deadline is what bounds
+ * it, and it keeps the run inside a CI step's fixed `timeout-minutes: 200`. Once it passes, the run stops the
+ * command, closes the device it booted and exits 1, which takes well under the 5 minutes left.
  *
  * @internal
  */
@@ -351,19 +304,17 @@ export const SIMULATOR_START_WORST_SECONDS =
   APPIUM_START_SECONDS
 
 /**
- * The longest one attempt of `thumbjar run` on the simulator takes for a file of `testCount` tests when every stage
- * hangs to its bound: getting the simulator ready and closing it, the config read with the collection of the tests,
- * the test file with its kill-after, the device check and the screenshot after it, each with the time it gets to
- * stop, plus one kill grace for each of the four `execute` calls the simulator's own stages do not already count.
+ * The longest everything `thumbjar run` does around the command takes on iOS when every stage hangs to its
+ * bound: getting the simulator ready and closing it, the command's own time to stop, the device check and the
+ * screenshot after it, each with the time it gets to stop, plus one kill grace for each of the three `execute`
+ * calls the simulator's own stages do not already count. What the deadline leaves over is the command's own.
  *
  * @internal
  */
-export function iosAttemptWorstSeconds(testCount: number): number {
+export function iosOverheadWorstSeconds(): number {
   return (
     SIMULATOR_START_WORST_SECONDS +
-    4 * KILL_GRACE_SECONDS +
-    (PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS) +
-    iosTestFileSeconds(testCount) +
+    3 * KILL_GRACE_SECONDS +
     RUN_COMMAND_KILL_SECONDS +
     (SIMCTL_SECONDS + COMMAND_KILL_SECONDS) +
     (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS)

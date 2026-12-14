@@ -16,7 +16,7 @@ export type Device = {
   boots: boolean
   /**
    * Whether the device was already running and prepared, so an earlier run may have prepared it long ago: an
-   * Android emulator of the `thumbjar` AVD, or a booted simulator that already holds the project's keyboards.
+   * Android emulator of the `thumbjar` AVD, or a booted simulator that already holds the run's keyboards.
    */
   reused: boolean
   /**
@@ -63,10 +63,10 @@ export type Prepared = {
 export type StageContext = {
   /** The out directory of this run, which every file the stage writes goes in. */
   out: string
-  /** The project's keyboard tag, and its layout where the platform has one. */
+  /** The run's keyboard tag, and its layout where the platform has one. */
   keyboard: string
   layout?: string
-  /** The URL the test stage opens, which the run already serves. */
+  /** The URL every call opens, which the run already serves. */
   pageUrl: string
   /** When the device came online, in epoch seconds. */
   booted: number
@@ -102,14 +102,14 @@ export type Backend = {
   choose: (options: {
     boot: boolean
     signal: AbortSignal
-    /** The project's keyboard tag, which decides what the device has to come up with. */
+    /** The run's keyboard tag, which decides what the device has to come up with. */
     keyboard: string
     /** Runs a child in the run's environment, as every stage after the choice does. */
     execute: typeof execute
   }) => Promise<Device>
-  /** Makes the chosen device ready to type the project's keyboard into the served page. */
+  /** Makes the chosen device ready to type the run's keyboard into the served page. */
   prepare: (context: StageContext) => Promise<Prepared>
-  /** Starts recording the device's log for a test stage capped at `seconds`, where the platform has one. */
+  /** Starts recording the device's log for `seconds`, the run's own deadline, where the platform has one. */
   record?: (context: StageContext, seconds: number) => void
   /**
    * Whether the device is still there after a stage failed, as the words after `device check: ` in `phases.log`,
@@ -118,8 +118,8 @@ export type Backend = {
    */
   check: (context: StageContext) => Promise<{text: string; ok: boolean}>
   /**
-   * The diagnostics the out directory gets after the test stage, under the deadline `signal` carries. `tests` is the
-   * status that stage exited with, so a backend can tell a page result from infrastructure in what it left behind.
+   * The diagnostics the out directory gets after the command, under the deadline `signal` carries. `tests` is the
+   * status the command exited with, so a backend can tell a page result from infrastructure in what it left behind.
    */
   diagnostics: (
     context: StageContext,

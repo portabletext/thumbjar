@@ -1,6 +1,6 @@
 # Reading a thumbjar run
 
-`thumbjar run` empties `out/` under the Vitest root before starting (leaving `out/` untouched if it is a symlink). In CI, the uploaded artifact is that `out/`. Full docs at the installed version's tag: `docs/running.md` ("Artifacts", "verdict.json") and `docs/ci.md` ("Failures and flakes").
+`thumbjar run` empties `out/` under the working directory before starting (leaving `out/` untouched if it is a symlink). In CI, the uploaded artifact is that `out/`. Full docs at the installed version's tag: `docs/running.md` ("Artifacts", "verdict.json") and `docs/ci.md` ("Failures and flakes").
 
 ## Pass rule
 
@@ -15,7 +15,7 @@ Start with `verdict.json`, then `phases.log` and `timing.txt`.
 | `verdict.json`                                                                                                                              | Both     | Per-test entries (`project`, `platform`, `file`, `name`, `outcome`, `reason`, `firstDivergingStep`, `taps`, `artifacts`) and `counts`.                                        |
 | `timing.txt`                                                                                                                                | Both     | Per-attempt block: `BOOTED at`, `PREP FAILED: ...`, `PREP DICTIONARY_NOT_LOADED` (Android) / `PREP NO_SESSION` (iOS), `CHECKED skipped\|device\|lost at`, `DONE at`, `RETRY`. |
 | `phases.log`                                                                                                                                | Both     | `PHASE` lines per stage, device checks and retry lines (`BOOT_RETRY`, `DEVICE_LOST_RETRY`, Android `GBOARD_SETUP_RETRY`/`DICTIONARY_RETRY`, iOS `NO_SESSION_RETRY`).          |
-| `vitest.log`, `http.log`, `final.png`                                                                                                       | Both     | Test output, page server log, post-test screenshot.                                                                                                                           |
+| `vitest.log`, `http.log`, `final.png`                                                                                                       | Both     | Your command's output, page server log, post-command screenshot.                                                                                                              |
 | `prepare.log`                                                                                                                               | Both     | Preparation output in a terminal (printed to stdout off a terminal).                                                                                                          |
 | `thumbjar-keys.json`                                                                                                                        | Both     | Keyboard map used by `.type(text)`.                                                                                                                                           |
 | `thumbjar-session.json`                                                                                                                     | Both     | The device the run prepared, which every case reads: device, keyboard, page, key map, out directory.                                                                          |

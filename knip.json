@@ -5,8 +5,6 @@
     "src/guard.ts!",
     "src/prepare/*.ts!",
     "src/run/*.ts!",
-    "src/vitest/project.ts!",
-    "src/vitest/tests.ts!",
     "package.config.ts!",
     "src/device/*.ts",
     "src/gboard/*.ts",

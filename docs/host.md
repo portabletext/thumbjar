@@ -97,4 +97,4 @@ Setup boots no simulator and enables no keyboard. `thumbjar run` handles both an
 
 ## Keyboards
 
-Set `keyboard` in `jarProject` to a regional BCP-47 tag (`en-US`, `ja-JP`, `ru-RU`, … on Android; `en-US` or `ja-JP` on iOS). `thumbjar run` enables the project's keyboard automatically on both platforms (Gboard language/layout on Android; simulator preferences on iOS).
+Pass a regional BCP-47 tag to `thumbjar run --keyboard` (`en-US`, `ja-JP`, `ru-RU`, … on Android; `en-US` or `ja-JP` on iOS), and the same tag to `jarProject`'s `keyboard` so the project's tests say which keyboard they are written for. `thumbjar run` enables that keyboard automatically on both platforms (Gboard language/layout on Android; simulator preferences on iOS).

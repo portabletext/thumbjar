@@ -13,6 +13,8 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import {GLOBAL_SETUP_ADB_SECONDS, JOIN_GRACE_SECONDS} from '../device/budget.ts'
 import {sleep} from '../device/util.ts'
 import {writeKeyMap} from '../key-map.ts'
+import {CALLS_FILE, TESTS_FILE} from '../records.ts'
+import {writeSession} from '../session.ts'
 import globalSetup from './global-setup.ts'
 
 // Half a second instead of 30. The typed `vi.mock(import(...))` form rejects it, as the export's type
@@ -112,7 +114,7 @@ describe('the global setup', () => {
         (GLOBAL_SETUP_ADB_SECONDS + JOIN_GRACE_SECONDS) * 1000,
     }).toEqual({
       settled:
-        'No Android device to type on (adb get-state timed out after 0.5s). Run the test file with `thumbjar run <file>`, which boots and prepares the emulator, see the thumbjar README.',
+        'No Android device to type on (adb get-state timed out after 0.5s). Start your command with `thumbjar run --device android --keyboard en-US --page editor.html -- <command>`, which boots and prepares the emulator, see the thumbjar README.',
       inBound: true,
     })
   }, 10_000)
@@ -138,7 +140,7 @@ describe('the global setup', () => {
         Date.now() - start <
         (GLOBAL_SETUP_ADB_SECONDS + JOIN_GRACE_SECONDS) * 1000,
     }).toEqual({
-      settled: `No Android device to type on (adb get-state (pid ${shell}) still runs after SIGKILL). Run the test file with \`thumbjar run <file>\`, which boots and prepares the emulator, see the thumbjar README.`,
+      settled: `No Android device to type on (adb get-state (pid ${shell}) still runs after SIGKILL). Start your command with \`thumbjar run --device android --keyboard en-US --page editor.html -- <command>\`, which boots and prepares the emulator, see the thumbjar README.`,
       inBound: true,
     })
   }, 10_000)
@@ -168,7 +170,48 @@ describe('the global setup', () => {
     }).toEqual({removed: [false, false, false], kept: true})
   })
 
-  test('provides the out directory under the Vitest root, whatever the working directory', async () => {
+  test("keeps the records of the run's own attempt, which `thumbjar run` emptied for", async () => {
+    const out = join(directory, 'elsewhere', 'out')
+    mkdirSync(out, {recursive: true})
+    // What an earlier Vitest invocation of the same command, or an `openJar` call before it, left.
+    const kept = ['verdict.json', CALLS_FILE, TESTS_FILE]
+    for (const name of kept) {
+      writeFileSync(join(out, name), '{}\n')
+    }
+    const sessionFile = join(directory, 'thumbjar-session.json')
+    writeSession(sessionFile, {
+      device: 'android',
+      keyboard: 'en-US',
+      pageUrl: 'http://localhost:8765/editor.html',
+      out,
+      keyMapFile: join(out, 'thumbjar-keys.json'),
+    })
+    vi.stubEnv('THUMBJAR_SESSION', sessionFile)
+    vi.stubEnv('PATH', directory)
+    const provided: Record<string, unknown> = {}
+
+    await expect(
+      globalSetup({
+        // The Vitest root, which the session's out is not under.
+        globalConfig: {root: directory},
+        getProvidedContext: () => ({thumbjar}),
+        provide: (key, value) => {
+          provided[key] = value
+        },
+      }),
+    ).rejects.toThrow('adb is not on PATH')
+    expect({
+      provided,
+      left: kept.map((name) => readFileSync(join(out, name), 'utf8')),
+      rootOut: existsSync(join(directory, 'out')),
+    }).toEqual({
+      provided: {thumbjarOutDir: out},
+      left: ['{}\n', '{}\n', '{}\n'],
+      rootOut: false,
+    })
+  })
+
+  test('provides the out directory under the Vitest root without a session, as a plain `vitest run` has none', async () => {
     const root = directory
     vi.stubEnv('PATH', root)
     const provided: Record<string, unknown> = {}
@@ -257,7 +300,7 @@ describe('the global setup', () => {
     vi.stubEnv('PATH', directory)
 
     await expect(setup()).rejects.toThrow(
-      'No Android device to type on (adb is not on PATH). Run the test file with `thumbjar run <file>`, which boots and prepares the emulator, see the thumbjar README.',
+      'No Android device to type on (adb is not on PATH). Start your command with `thumbjar run --device android --keyboard en-US --page editor.html -- <command>`, which boots and prepares the emulator, see the thumbjar README.',
     )
   })
 

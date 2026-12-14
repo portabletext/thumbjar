@@ -25,16 +25,6 @@ export default defineConfig({
       runtime: 'node',
     },
     {
-      source: './src/vitest/project.ts',
-      import: './dist/vitest/project.js',
-      runtime: 'node',
-    },
-    {
-      source: './src/vitest/tests.ts',
-      import: './dist/vitest/tests.js',
-      runtime: 'node',
-    },
-    {
       source: './src/run/check.ts',
       import: './dist/run/check.js',
       runtime: 'node',

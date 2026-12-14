@@ -9,12 +9,10 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import {createRequire} from 'node:module'
-import {dirname, join, resolve} from 'node:path'
+import {dirname, join} from 'node:path'
 import {stripVTControlCharacters} from 'node:util'
 import {
   COMMAND_KILL_SECONDS,
-  PAGE_URL_READ_SECONDS,
   RUN_COMMAND_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
   RUN_SERVER_KILL_SECONDS,
@@ -42,7 +40,6 @@ import {background, stopBackground, type Background} from './child.ts'
 import {APPIUM_URL} from './ios/appium.ts'
 import {ios} from './ios/backend.ts'
 import {writeReport} from './report.ts'
-import {androidTool} from './sdk.ts'
 import {
   item,
   onTerminal,
@@ -53,21 +50,37 @@ import {
   WAITING,
 } from './terminal.ts'
 
-/** The device kinds a project can name, and the backend that drives each. */
+/** The device kinds `--device` names, and the backend that drives each. */
 const BACKENDS = {android, ios} as const
 
 type DeviceKind = keyof typeof BACKENDS
 
+/** What `thumbjar run`'s flags tell it, and the command it runs once the device is ready to type. */
+export type RunOptions = {
+  device: DeviceKind
+  /** The keyboard tag to prepare, and its layout where the platform has one. */
+  keyboard: string
+  layout?: string
+  /** The page the run serves the directory of, absolute. */
+  page: string
+  port: string
+  /** The command the run starts once the device is ready, and waits for. */
+  command: [string, ...string[]]
+}
+
 /**
- * Runs `file` on the device the project's backend picks. With `boot`, as `thumbjar run` passes it, that boots the
- * `thumbjar` AVD or the `thumbjar` simulator when none is running, and the run closes it however it ends, and the run
- * empties the out directory, when it is a real one and not a symlink, before it writes anything, so it holds this
- * run's files only. Without it, it runs on adb's default device and leaves the out directory as it found it.
+ * Prepares the device `options.device`'s backend picks, serves the directory of `options.page`, then runs
+ * `options.command` with `THUMBJAR_SESSION` naming the device it prepared. With `boot`, as `thumbjar run`
+ * passes it, that boots the `thumbjar` AVD or the `thumbjar` simulator when none is running, and the run closes
+ * it however it ends, and the run empties the out directory, when it is a real one and not a symlink, before it
+ * writes anything, so it holds this run's files only. Without it, it runs on adb's default device and leaves the
+ * out directory as it found it.
  *
  * When the run booted the device itself and closed it, and the run failed as infrastructure by the backend's
  * `retryAfter`, it writes `RETRY` to `timing.txt`, moves the first run's files but `timing.txt`, `phases.log` and
  * `emulator.log` to `attempt-1` in the out directory, and runs once more on a freshly booted device, which adds to
- * those three. Never after a test failure on a reachable device, a device it did not boot, or a stop, and never twice.
+ * those three. Never after a command that failed on a reachable device, a device it did not boot, or a stop, and
+ * never twice.
  *
  * The whole command, the retry included, ends within `runSeconds`, `RUN_DEADLINE_SECONDS` unless given: once it passes,
  * the run stops the stage it is in as a signal would, logs `RUN TIMED OUT`, starts no retry and closes the device it
@@ -75,15 +88,11 @@ type DeviceKind = keyof typeof BACKENDS
  * once all the same. When it passes during the retry, or after a first run that failed as infrastructure but before
  * its retry, the line says the retry was cut short and why the first run failed.
  *
- * Returns the last run's test stage status, or 1 when a stage before it failed, the run was stopped or ran out of
+ * Returns the last command's own status, or 1 when a stage before it failed, the run was stopped or ran out of
  * time, even while it closed the device, or the device it booted could not be closed.
  */
 export async function run(
-  options: {
-    file: string
-    config: string
-    port: string
-  },
+  options: RunOptions,
   dependencies: Dependencies = {},
 ): Promise<number> {
   const stop = termination()
@@ -136,7 +145,7 @@ export async function run(
                   retryOf(attempt, true) !== undefined
                 ? late.cutShort(
                     'before the retry could start',
-                    withTestLog(attempt.failure, 'vitest.log'),
+                    withCommandLog(attempt.failure, COMMAND_LOG),
                   )
                 : `${late.message}, ${during}`,
           )
@@ -148,8 +157,8 @@ export async function run(
       appendFileSync(join(retry.out, 'timing.txt'), 'RETRY\n')
       attempt.note(keepFirstAttempt(retry.out))
       // The first run's output stays only where the move took it; one left in place the retry overwrites.
-      const log = join(FIRST_ATTEMPT, 'vitest.log')
-      firstFailure = withTestLog(
+      const log = join(FIRST_ATTEMPT, COMMAND_LOG)
+      firstFailure = withCommandLog(
         attempt.failure,
         existsSync(join(retry.out, log)) ? log : undefined,
       )
@@ -216,20 +225,27 @@ class RunTimedOut extends Error {
 }
 
 /**
+ * Everything the command wrote, both its streams. The name is the one 1.2.1 released, when the command was
+ * always Vitest, and a reader of an earlier out directory still looks for it under it.
+ */
+const COMMAND_LOG = 'vitest.log'
+
+/**
  * Vitest's heading for a failure: `FAIL`, the project's name when it has one, `|en|` off a terminal, then the test
  * file's path, followed by ` > ` and the test's name, or by ` [ ` and the path again for a file that did not load.
+ * A command of another runner writes none, and its account is then its status alone.
  */
 const FAIL_HEADING =
   /^FAIL\s+(?:\|[^|]+\|\s+|\S+\s+)?\S+\.[cm]?[jt]sx?(?:\s+[>[]\s|$)/
 
-/** How many of Vitest's `FAIL` headings the account of a failed test stage names, and how long each may be. */
+/** How many of Vitest's `FAIL` headings the account of a failed command names, and how long each may be. */
 const FAILURES_NAMED = 3
 const FAILURE_CHARACTERS = 200
 
 /**
- * Why a test stage that exited with `status` failed, in the words the run printed: its `tests rc` line, then the
+ * Why a command that exited with `status` failed, in the words the run printed: its `tests rc` line, then the
  * first of Vitest's `FAIL` headings in `output`, which name the failing tests, or the file when it did not load,
- * each cut short if long. The rest is in the stage's `vitest.log`, which `withTestLog` points to.
+ * each cut short if long. The rest is in {@link COMMAND_LOG}, which `withCommandLog` points to.
  */
 function testFailure(status: number, output: string): string {
   const failing = [
@@ -250,10 +266,10 @@ function testFailure(status: number, output: string): string {
 }
 
 /**
- * `failure`, why an attempt failed, with where its test stage's whole output is, `log` in out, when that is why:
+ * `failure`, why an attempt failed, with where the command's whole output is, `log` in out, when that is why:
  * the account names only a few failures, and the log may say what the reporter did not.
  */
-function withTestLog(
+function withCommandLog(
   failure: string | undefined,
   log: string | undefined,
 ): string | undefined {
@@ -309,7 +325,7 @@ type Attempt = {
   out: string | undefined
   /** Why the stages failed, in the words of the line that said so, when they ran to a failure. */
   failure: string | undefined
-  /** The backend's retry rule, once the config read named the platform. */
+  /** The backend's retry rule, which `--device` names. */
   retryAfter: Backend['retryAfter'] | undefined
   /**
    * The deadline, when it passed after the stages ended, so no stage logged it: while they stopped what they had
@@ -325,7 +341,7 @@ type Attempt = {
  * whether the stages empty the out directory first, which only the first attempt of a `thumbjar run` does.
  */
 async function once(
-  options: {file: string; config: string; port: string},
+  options: RunOptions,
   dependencies: Dependencies,
   stop: ReturnType<typeof termination>,
   opened: {out?: string},
@@ -387,7 +403,7 @@ type Opened = {
   out?: string
   /** Why the stages failed, as the line that said so, once they have. */
   failure?: string
-  /** The backend's retry rule, once the config read named the platform. */
+  /** The backend's retry rule, which `--device` names. */
   retryAfter?: Backend['retryAfter']
   /** Why the first run failed, in the retry. */
   firstFailure?: string | undefined
@@ -396,7 +412,7 @@ type Opened = {
 }
 
 async function stages(
-  options: {file: string; config: string; port: string},
+  options: RunOptions,
   dependencies: Dependencies & {
     /** Empty the out directory before writing to it, as the first attempt of a `thumbjar run` does. */
     empties: boolean
@@ -404,20 +420,17 @@ async function stages(
   stop: ReturnType<typeof termination>,
   opened: Opened,
 ): Promise<number> {
-  const {file, config, port} = options
+  const {device: deviceKind, keyboard, layout, page, port, command} = options
   const env = runEnvironment(port)
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {env, ...options})
   const serverStop = new AbortController()
-  const command = entry('bin')
+  const binary = entry('bin')
   const terminal = onTerminal()
   let booted = epoch()
   let out = ''
   // Whether this attempt has reported, so a stop after the normal path's report never reports again.
   let reported = false
-  // The device the config read named, once it has, which the entry for a command that failed before it
-  // typed carries: there is then no call to read the platform off.
-  let devicePlatform: DeviceKind | undefined
   const timing = (line: string, print = false) => {
     const text = `${line}\n`
     appendFileSync(join(out, 'timing.txt'), text)
@@ -486,11 +499,7 @@ async function stages(
     }
     reported = true
     try {
-      const summary = writeReport({
-        out,
-        status,
-        ...(devicePlatform === undefined ? {} : {platform: devicePlatform}),
-      })
+      const summary = writeReport({out, status, platform: deviceKind})
       const summaryFile = process.env.GITHUB_STEP_SUMMARY
       if (summary !== undefined && summaryFile) {
         appendFileSync(summaryFile, summary)
@@ -507,75 +516,37 @@ async function stages(
   let server: Promise<unknown> | undefined
   const kept: Background[] = []
   let removeAdb = () => {}
-  // The device's turn among the worker processes of the command, served from the test stage's start to its
+  // The device's turn among the worker processes of the command, served from the command's start to its
   // end. Only this run hands it out, so the turn ends with the command whatever a worker does with it.
   let turns: TurnServer | undefined
+  // The command as a reader of the account knows it, which `--` separated from the run's own flags.
+  const shownCommand = command.join(' ')
   try {
-    const pageUrlSeconds = dependencies.pageUrlSeconds ?? PAGE_URL_READ_SECONDS
-    // The read runs the project's setup files and the file's own imports, which call adb by name, so it gets the
-    // adb the stages after it get: the Android SDK's, where there is one. It cannot wait for the device choice to
-    // name that adb, since the project the read finds is what names the platform the choice is for. Only a run that
-    // chooses a device looks one up, as a run that leaves adb its default device leaves PATH alone too.
-    const sdkAdb =
-      dependencies.boot === true
-        ? androidTool('adb', process.platform).path
-        : undefined
-    const readAdb = sdkAdb === undefined ? undefined : withAdb(sdkAdb, env.PATH)
-    let discovery
-    try {
-      discovery = await readConfig([config, file], {
-        env: readAdb === undefined ? env : {...env, PATH: readAdb.path},
-        seconds: pageUrlSeconds,
-        signal: stop.signal,
-      })
-    } finally {
-      readAdb?.remove()
+    // `--device` decides which backend drives the stages, and how the run reads its own `timing.txt`.
+    const backend: Backend = {
+      ...BACKENDS[deviceKind],
+      ...dependencies.backends?.[deviceKind],
     }
-    const found = projectAnswer(discovery.stdout)
-    let backend: Backend | undefined
-    if ('page' in found) {
-      // The project's device decides which backend drives the stages, and how the run reads its own `timing.txt`.
-      backend = {
-        ...BACKENDS[found.device],
-        ...dependencies.backends?.[found.device],
-      }
-      // What every call of this run types on, which the report names when no call wrote its platform.
-      devicePlatform = found.device
-      opened.retryAfter = backend.retryAfter
-      opened.device = await backend.choose({
-        boot: dependencies.boot ?? false,
-        signal: stop.signal,
-        keyboard: found.keyboard,
-        execute,
-      })
-      if (opened.device.adb !== undefined) {
-        // Every stage calls adb by name, so they run the one the device was chosen with.
-        const adb = withAdb(opened.device.adb, env.PATH)
-        env.PATH = adb.path
-        removeAdb = adb.remove
-      }
+    opened.retryAfter = backend.retryAfter
+    opened.device = await backend.choose({
+      boot: dependencies.boot ?? false,
+      signal: stop.signal,
+      keyboard,
+      execute,
+    })
+    if (opened.device.adb !== undefined) {
+      // Every stage calls adb by name, so they run the one the device was chosen with.
+      const adb = withAdb(opened.device.adb, env.PATH)
+      env.PATH = adb.path
+      removeAdb = adb.remove
     }
     // `thumbjar run` starts from an empty out; its retry does not, so it keeps the first run's files.
-    begin(outOf(found.root), dependencies.empties)
-    if (!('page' in found) || backend === undefined) {
-      await failed(
-        `PREP FAILED: find the device project of ${file} in ${config}: ${
-          ('error' in found ? found.error : undefined) ??
-          (discovery.status === 124 || discovery.status === 137
-            ? `Vitest did not resolve the config and collect the file's tests within ${pageUrlSeconds} seconds`
-            : `the reader exited with status ${discovery.status} and no answer`)
-        }`,
-      )
-      skipped()
-      return 1
-    }
-    // The test stage's cap, for the tests Vitest collected from the file.
-    const seconds = String(found.seconds)
+    begin(outOf(), dependencies.empties)
     // The head of the terminal's account, printed once the run knows what it is about to run.
     say(
-      `\n${paint(['bold'], 'thumbjar')}  ${file} ${paint(['dim'], '·')} ${found.keyboard} keyboard\n`,
+      `\n${paint(['bold'], 'thumbjar')}  ${shownCommand} ${paint(['dim'], '·')} ${keyboard} keyboard\n`,
     )
-    const device = opened.device!
+    const device = opened.device
     for (const note of device.notes) {
       await log(note)
     }
@@ -600,14 +571,14 @@ async function stages(
       skipped()
       return 1
     }
-    const pageUrl = projectPageUrl(found.page, port)
+    const pageUrl = projectPageUrl(page, port)
     await log('http server', QUIET)
     const httpOutput = (chunk: Buffer) =>
       appendFileSync(join(out, 'http.log'), chunk)
     writeFileSync(join(out, 'http.log'), '')
     server = execute(
       process.execPath,
-      [command, 'serve', dirname(found.page), '--port', port],
+      [binary, 'serve', dirname(page), '--port', port],
       {
         killAfter: RUN_SERVER_KILL_SECONDS,
         signal: AbortSignal.any([stop.signal, serverStop.signal]),
@@ -628,18 +599,12 @@ async function stages(
       writeFileSync(prepareLog, '')
       prepareOutput = (chunk) => appendFileSync(prepareLog, chunk)
       prepareErrors = prepareOutput
-      say(
-        item(
-          'active',
-          `preparing device for ${found.keyboard}`,
-          shown(prepareLog),
-        ),
-      )
+      say(item('active', `preparing device for ${keyboard}`, shown(prepareLog)))
     }
     const context: StageContext = {
       out,
-      keyboard: found.keyboard,
-      ...(found.layout === undefined ? {} : {layout: found.layout}),
+      keyboard,
+      ...(layout === undefined ? {} : {layout}),
       pageUrl,
       booted,
       reused: device.reused,
@@ -658,7 +623,7 @@ async function stages(
     }
     const deviceCheck = async () => {
       const {text, ok} = await backend.check(context)
-      // A device still there after a failed test stage explains nothing; one that is lost or unreadable explains it.
+      // A device still there after a failed command explains nothing; one that is lost or unreadable explains it.
       await log(`device check: ${text}`, ...(ok ? [QUIET] : []))
     }
     const prepareStarted = Date.now()
@@ -696,7 +661,9 @@ async function stages(
       await deviceCheck()
       return 1
     }
-    backend.record?.(context, Number(seconds))
+    // The log the recorder keeps covers the command and the diagnostics after it. The command has no cap of
+    // its own, so the run's whole deadline is the bound, which outlasts every stage still to come.
+    backend.record?.(context, dependencies.runSeconds ?? RUN_DEADLINE_SECONDS)
     // One device, one driver: the workers of the command take turns here, and the run arbitrates because it
     // outlives every one of them. A worker that dies closes its connection and the turn passes on.
     turns = await serveTurns()
@@ -704,9 +671,9 @@ async function stages(
     // runs with `THUMBJAR_SESSION` naming the file, which `openJar` reads in place of a runner's config.
     const sessionFile = join(out, SESSION_FILE)
     writeSession(sessionFile, {
-      device: found.device,
-      keyboard: found.keyboard,
-      ...(found.layout === undefined ? {} : {layout: found.layout}),
+      device: deviceKind,
+      keyboard,
+      ...(layout === undefined ? {} : {layout}),
       pageUrl,
       out,
       keyMapFile: join(out, 'thumbjar-keys.json'),
@@ -728,43 +695,34 @@ async function stages(
     say(
       item(
         'done',
-        `device prepared for ${found.keyboard}`,
+        `device prepared for ${keyboard}`,
         `${Math.round((Date.now() - prepareStarted) / 1000)}s`,
       ),
     )
-    await log(`tests start, ${file} under ${seconds} seconds`, QUIET)
-    // Vitest's own reporter output follows, on a terminal as everywhere else.
-    say(item('active', 'running tests', `${file}, up to ${seconds}s`))
+    await log(`command start, ${shownCommand}`, QUIET)
+    // The command's own output follows, on a terminal as everywhere else.
+    say(item('active', 'running the command', shownCommand))
     say('')
-    appendFileSync(join(out, 'vitest.log'), '')
-    const testOutput = (chunk: Buffer) => {
-      appendFileSync(join(out, 'vitest.log'), chunk)
+    appendFileSync(join(out, COMMAND_LOG), '')
+    const commandOutput = (chunk: Buffer) => {
+      appendFileSync(join(out, COMMAND_LOG), chunk)
       process.stdout.write(chunk)
     }
+    // The command has no cap of its own: the run's whole deadline bounds it, and the stop that deadline
+    // raises reaches it through `signal` as a Ctrl-C does.
     let tests = {status: 1}
     try {
-      tests = await execute(
-        process.execPath,
-        [
-          entry('vitest/tests'),
-          vitestNode(),
-          resolve(config),
-          found.project,
-          found.file,
-        ],
-        {
-          seconds: Number(seconds),
-          killAfter: RUN_COMMAND_KILL_SECONDS,
-          signal: stop.signal,
-          stdout: testOutput,
-          stderr: testOutput,
-        },
-      )
+      tests = await execute(command[0], command.slice(1), {
+        killAfter: RUN_COMMAND_KILL_SECONDS,
+        signal: stop.signal,
+        stdout: commandOutput,
+        stderr: commandOutput,
+      })
     } catch (error) {
       stop.signal.throwIfAborted()
-      testOutput(
+      commandOutput(
         Buffer.from(
-          `Unable to start Vitest: ${error instanceof Error ? error.message : String(error)}\n`,
+          `Unable to start ${command[0]}: ${error instanceof Error ? error.message : String(error)}\n`,
         ),
       )
     } finally {
@@ -781,7 +739,7 @@ async function stages(
     if (tests.status !== 0) {
       opened.failure = testFailure(
         tests.status,
-        read(join(out, 'vitest.log')).toString(),
+        read(join(out, COMMAND_LOG)).toString(),
       )
     }
     // A zero is the account the `running` line above already promised; any other status is the failure itself.
@@ -813,9 +771,9 @@ async function stages(
   } catch (error) {
     if (stop.signal.aborted) {
       if (out === '') {
-        // Stopped before Vitest resolved its root, which defaults to the working directory. Empties as the run that
-        // reached the root would have, so an interrupted run leaves no more of an earlier run's files than it does.
-        begin(outOf(undefined), dependencies.empties)
+        // Stopped before the device choice reached `begin`. Empties as the run that got there would have, so
+        // an interrupted run leaves no more of an earlier run's files than it does.
+        begin(outOf(), dependencies.empties)
       }
       // Whatever the workers wrote before the stop. A run cut short reports the device work it did reach,
       // as it did when each test file wrote its own entries as it ended.
@@ -843,38 +801,13 @@ async function stages(
   }
 }
 
-/** The environment `thumbjar run` on `port` gives its children, the config reader among them. */
+/** The environment `thumbjar run` on `port` gives the command and every stage around it. */
 function runEnvironment(port: string): NodeJS.ProcessEnv {
   return {
     ...process.env,
     THUMBJAR_RUN_CHECK: entry('run/check'),
     THUMBJAR_PAGE_PORT: port,
   }
-}
-
-/** The Vitest config reader, `vitest/project`, on `args`: the config, then the file to find the project of, if any. */
-function readConfig(
-  args: string[],
-  options: {env: NodeJS.ProcessEnv; seconds: number; signal: AbortSignal},
-) {
-  return executeChild(
-    process.execPath,
-    [entry('vitest/project'), process.cwd(), ...args],
-    {
-      // Vitest's CLI sets these before it resolves the config, so a config that branches on them selects here
-      // what the test stage runs. Only the reader gets them.
-      env: {
-        ...options.env,
-        NODE_ENV: process.env.NODE_ENV ?? 'test',
-        VITEST: 'true',
-        TEST: 'true',
-      },
-      seconds: options.seconds,
-      killAfter: COMMAND_KILL_SECONDS,
-      signal: options.signal,
-      stderr: (chunk) => process.stderr.write(chunk),
-    },
-  )
 }
 
 /**
@@ -896,64 +829,13 @@ function empty(directory: string): boolean {
   return true
 }
 
-/** `out` under the Vitest root, or under the working directory, Vitest's default root, when it never resolved one. */
-function outOf(root: string | undefined) {
-  return join(root ?? process.cwd(), 'out')
+/** `out` under the working directory, which is where `thumbjar run` writes everything of a run. */
+function outOf() {
+  return join(process.cwd(), 'out')
 }
 
 function epoch() {
   return Math.floor(Date.now() / 1000)
-}
-
-type Answer =
-  | {
-      project: string
-      device: DeviceKind
-      keyboard: string
-      layout?: string
-      page: string
-      file: string
-      root: string
-      /** The test stage's cap, in seconds, for the tests Vitest collected from the file. */
-      seconds: number
-    }
-  | {error?: string; root?: string}
-
-function projectAnswer(stdout: string): Answer {
-  const last = stdout.trimEnd().split('\n').at(-1)
-  try {
-    const answer: unknown = JSON.parse(last ?? '')
-    if (typeof answer === 'object' && answer !== null) {
-      const fields = answer as Record<string, unknown>
-      const root = typeof fields.root === 'string' ? fields.root : undefined
-      if (
-        typeof fields.project === 'string' &&
-        (fields.device === 'android' || fields.device === 'ios') &&
-        typeof fields.keyboard === 'string' &&
-        typeof fields.page === 'string' &&
-        typeof fields.file === 'string' &&
-        Number.isSafeInteger(fields.seconds) &&
-        (fields.seconds as number) > 0 &&
-        root !== undefined
-      ) {
-        return {
-          project: fields.project,
-          device: fields.device,
-          keyboard: fields.keyboard,
-          ...(typeof fields.layout === 'string' ? {layout: fields.layout} : {}),
-          page: fields.page,
-          file: fields.file,
-          root,
-          seconds: fields.seconds as number,
-        }
-      }
-      return {
-        ...(typeof fields.error === 'string' ? {error: fields.error} : {}),
-        ...(root === undefined ? {} : {root}),
-      }
-    }
-  } catch {}
-  return {}
 }
 
 function read(file: string): Buffer {
@@ -962,10 +844,4 @@ function read(file: string): Buffer {
   } catch {
     return Buffer.alloc(0)
   }
-}
-
-function vitestNode() {
-  return createRequire(join(process.cwd(), 'package.json')).resolve(
-    'vitest/node',
-  )
 }

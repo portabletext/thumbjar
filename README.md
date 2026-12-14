@@ -102,17 +102,19 @@ See [docs/cases.md](docs/cases.md#platform-differences) for steps, `.type(text)`
 
 ### 4. Build and run
 
-Build your page into `dist/`, then run a test file with `thumbjar run`.
+Build your page into `dist/`, then run your tests with `thumbjar run`.
 
 ```sh
 # Android
-npx thumbjar run tests/android/ja-JP.test.ts
+npx thumbjar run --device android --keyboard ja-JP --page dist/index.html \
+  -- vitest run tests/android/ja-JP.test.ts
 
 # iOS
-npx thumbjar run tests/ios/ja-JP.test.ts
+npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html \
+  -- vitest run tests/ios/ja-JP.test.ts
 ```
 
-`thumbjar run` finds the project that includes the file, serves `dist/`, prepares and boots the `thumbjar` AVD or simulator (and starts Appium on iOS), runs Vitest, writes diagnostics and `verdict.json` to `out/`, and closes any device it booted. See [docs/running.md](docs/running.md).
+`thumbjar run` serves the page's directory, prepares and boots the `thumbjar` AVD or simulator (and starts Appium on iOS), runs the command after `--`, writes diagnostics and `verdict.json` to `out/`, and closes any device it booted. The command is yours: `vitest run`, `node --test` or a script of your own, and `thumbjar run` exits with its status. See [docs/running.md](docs/running.md).
 
 ## CI on GitHub Actions
 
@@ -121,7 +123,9 @@ Run the same commands as plain steps on `ubuntu-latest` (Android) and `macos-15`
 ```yaml
 # Android job (runs-on: ubuntu-latest)
 - run: npx thumbjar setup android --with-kvm
-- run: npx thumbjar run tests/android/ja-JP.test.ts
+- run: >-
+    npx thumbjar run --device android --keyboard ja-JP --page dist/index.html
+    -- vitest run tests/android/ja-JP.test.ts
 - if: always()
   uses: actions/upload-artifact@v7
   with: {name: thumbjar-android, path: out/}
@@ -129,7 +133,9 @@ Run the same commands as plain steps on `ubuntu-latest` (Android) and `macos-15`
 # iOS job (runs-on: macos-15)
 - run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
 - run: npx thumbjar setup ios
-- run: npx thumbjar run tests/ios/ja-JP.test.ts
+- run: >-
+    npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html
+    -- vitest run tests/ios/ja-JP.test.ts
 - if: always()
   uses: actions/upload-artifact@v7
   with: {name: thumbjar-ios, path: out/}

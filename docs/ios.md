@@ -13,21 +13,23 @@
 ```sh
 npm install --save-dev webdriverio
 npx thumbjar setup ios
-npx thumbjar run tests/ios/ja-JP.test.ts
+npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html \
+  -- vitest run tests/ios/ja-JP.test.ts
 ```
 
-`thumbjar setup ios` creates the `thumbjar` simulator and installs Appium 4.0.0 and the XCUITest driver 13.1.3 into `~/.thumbjar/appium`. `thumbjar run` writes the project's keyboard preferences, silences key clicks, boots the simulator, disables the hardware keyboard, opens `Simulator.app`, starts Appium if nothing already answers on `127.0.0.1:4723`, serves your page and runs the test file. If you already run your own Appium XCUITest server on `127.0.0.1:4723`, `thumbjar run` uses it and leaves it running afterwards.
+`thumbjar setup ios` creates the `thumbjar` simulator and installs Appium 4.0.0 and the XCUITest driver 13.1.3 into `~/.thumbjar/appium`. `thumbjar run` writes the keyboard preferences for `--keyboard`, silences key clicks, boots the simulator, disables the hardware keyboard, opens `Simulator.app`, starts Appium if nothing already answers on `127.0.0.1:4723`, serves your page and runs your command. If you already run your own Appium XCUITest server on `127.0.0.1:4723`, `thumbjar run` uses it and leaves it running afterwards.
 
 ## Simulator behaviour and tips
 
 - **Autocorrect and predictive text:** WebDriverAgent turns both off by default, so every session enables `keyboardAutocorrection` and `keyboardPrediction` to match a real phone (for example, `teh` + Space can autocorrect to `The`). A test fails before typing if WebDriverAgent does not apply them.
 - **One-time tips:** a fresh simulator shows one-time tips from Safari and iOS over the page and keyboard. Safari's sits over the page and swallows the first tap on the field, so the session's first keys reach nothing; iOS's sits over the keyboard. `thumbjar run` turns Safari's tips off on the simulator before it starts Appium, and every session closes iOS's keyboard tip before the first key, so there is nothing to do for either.
-- **First tap and fallback:** each run logs how the field was focused to `out/vitest.log`, for example `first tap: Safari tip not on screen, focused by the first tap`. If the keyboard does not appear after the first tap, the driver sends a fallback tap to the web view's text view. A step whose keys produce no page input fails naming those keys.
+- **Driver retries:** on iOS a `.run()` call makes one attempt and never retries, where Android retries eligible driver faults once (see [cases.md](cases.md#platform-differences)). A whole-run retry on a fresh simulator is a separate thing, and `thumbjar run` does start one when no Safari session opened (see [running.md](running.md#the-retry)).
+- **First tap and fallback:** each run logs how the field was focused to `out/vitest.log`, where your command's output goes, for example `first tap: Safari tip not on screen, focused by the first tap`. If the keyboard does not appear after the first tap, the driver sends a fallback tap to the web view's text view. A step whose keys produce no page input fails naming those keys.
 - **Keyboard list check:** after boot, `thumbjar run` reads `AppleKeyboards` from the simulator's `.GlobalPreferences.plist` via `plutil` and records it in `out/sim.txt`. If iOS turned on multilingual typing or changed the enabled keyboards (other than adding `emoji`), preparation fails naming the list found instead of typing on the wrong keyboard.
 - **First WebDriverAgent build:** the first session on a machine builds and installs WebDriverAgent with Xcode, which can take several minutes. The 1500-second iOS test timeout covers a 900-second WDA launch, 300 seconds of session setup and 300 seconds of test work.
 
-## Running Vitest yourself
+## The session your command reads
 
-Vitest needs the device `thumbjar run` prepares. It writes the simulator it prepared to `out/thumbjar-session.json`, and a case reads that file for the simulator, the keyboard, the page, the key map and the Appium server it opens Safari through, so it drives the simulator the run prepared whatever the environment names (see [running.md](running.md#the-device-session)). A `vitest run` started without it fails every chain with a message saying to start the command with `thumbjar run`.
+Your command needs the device `thumbjar run` prepares. It writes the simulator it prepared to `out/thumbjar-session.json`, and a case reads that file for the simulator, the keyboard, the page, the key map and the Appium server it opens Safari through, so it drives the simulator the run prepared whatever the environment names (see [running.md](running.md#the-device-session)). A command started without `thumbjar run` fails every chain with a message saying to start it with `thumbjar run`.
 
 `.type(text)` needs a key map for the keyboard you are running, which `thumbjar run` walks into `out/thumbjar-keys.json` while it prepares the simulator. Without a matching map, a test whose chain holds a `.type` step is skipped whole, before any of its steps drive the device; tests whose chains hold no `.type` step run as usual.

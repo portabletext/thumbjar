@@ -26,7 +26,7 @@ export default defineConfig({
 })
 ```
 
-Each test file belongs to one device project so `thumbjar run` knows which platform and keyboard to drive it with.
+Each test file belongs to one device project, which sets the test timeouts and the setup files its cases need. The device and keyboard themselves come from `thumbjar run --device` and `--keyboard`; keep the project's `device`, `keyboard` and `page` the same, so a test file says which keyboard it is written for.
 
 ## Options
 
@@ -67,16 +67,16 @@ export default defineConfig({
 
 `jarProject` configures the Node environment, `fileParallelism: false` (one file at a time) and `retry: 0` (a failed assertion is a result about your page; see [cases.md](cases.md#retries) for Android driver retries).
 
-| Setting                         | Android                                                       | iOS                                                                     |
-| ------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `testTimeout` and `hookTimeout` | `661_000` ms (661 s, worst case of one `jar(context).run()`). | `1_500_000` ms (1500 s, covers a cold WebDriverAgent build and launch). |
-| Artifact directory              | `{project root}/out/<project name>/<test name>/<n>/`.         | Same. See [running.md](running.md#artifacts).                           |
+| Setting                         | Android                                                                                                                                           | iOS                                                                     |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `testTimeout` and `hookTimeout` | `661_000` ms (661 s, worst case of one `jar(context).run()`).                                                                                     | `1_500_000` ms (1500 s, covers a cold WebDriverAgent build and launch). |
+| Artifact directory              | `out/<project name>/<test name>/<n>/` under the directory `thumbjar run` runs in. Vitest started on its own writes under the Vitest root instead. | Same. See [running.md](running.md#artifacts).                           |
 
 ## Global setup
 
 `jarProject` wires `thumbjar/vitest/global-setup` as the project's global setup. Before any test runs, it:
 
-1. Removes any `out/verdict.json`, `out/calls.jsonl` and `out/tests.jsonl` left by an earlier run and provides the `out/` path to test workers.
+1. Provides the `out/` path to test workers: the run's own when `thumbjar run` started the command, whose records and `verdict.json` it leaves alone, so a command that runs Vitest twice or calls `openJar` first keeps every record of the attempt. Vitest started on its own writes to `out/` under the Vitest root, and there the global setup removes any `verdict.json`, `calls.jsonl` and `tests.jsonl` an earlier run left.
 2. Checks device readiness: on Android, that `adb get-state` returns `device`; on iOS, that the optional `webdriverio` peer dependency resolves and an Appium server answers `http://127.0.0.1:4723/status`.
 3. Fetches the project's `page` URL and checks for HTTP 200.
 

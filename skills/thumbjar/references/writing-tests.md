@@ -4,7 +4,7 @@ A thumbjar test has three parts: a page calling `connectJar`, a `jarProject` in 
 
 ## Device project (`thumbjar/vitest`)
 
-Add one `jarProject` per platform and keyboard in `test.projects`. Each test file must match exactly one device project so `thumbjar run` knows how to drive it.
+Add one `jarProject` per platform and keyboard in `test.projects`. The project sets the test timeouts and setup files its cases need; the device and keyboard `thumbjar run` prepares come from its `--device` and `--keyboard` flags, so keep the two in step.
 
 ```ts
 import {jarProject} from 'thumbjar/vitest'
@@ -30,7 +30,7 @@ export default defineConfig({
 })
 ```
 
-- `device`: `'android'` or `'ios'`. `thumbjar run` drives both.
+- `device`: `'android'` or `'ios'`, matching `thumbjar run --device`. It sets the project's test timeouts.
 - `keyboard`: regional BCP-47 tag. Android accepts any language Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …) plus an optional Gboard `layout` (Japanese uses romaji QWERTY only). iOS accepts `en-US` or `ja-JP` and takes no `layout`.
 - `page`: built page file relative to the Vitest config's root. Build it before running.
 - `include`: globs for this project's test files.
@@ -106,4 +106,4 @@ For known-bug tests using `test.fails`, thumbjar's setup file fails the whole fi
 
 ## Collection and file budgets
 
-`thumbjar run` collects tests via Vitest before preparing the device or serving the page (running top-level code and setup files), so put work requiring the device or page in hooks such as `beforeAll`. Each collected test adds 661 s (Android) or 1500 s (iOS) to the test stage cap.
+`thumbjar run` prepares the device and serves the page before it starts your command, so a test file's top-level code already has both. Each test gets up to 661 s (Android) or 1500 s (iOS), and the command as a whole has ~154 min (Android) or ~94 min (iOS) inside the 195-minute whole-run deadline.

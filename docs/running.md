@@ -1,9 +1,9 @@
 # Running tests
 
-The `thumbjar` CLI sets up hosts, serves test pages, prepares an Android emulator or iOS Simulator, runs one test file and collects diagnostics in `out/`.
+The `thumbjar` CLI sets up hosts, serves test pages, prepares an Android emulator or iOS Simulator, runs your command and collects diagnostics in `out/`.
 
 - `thumbjar setup <android|ios>` prepares your host once per platform (see [host.md](host.md)).
-- `thumbjar run <file>` runs one device test file on Android or iOS.
+- `thumbjar run … -- <command>` prepares the device and runs your command on it.
 - `thumbjar serve <dir>` serves a built page directory over HTTP, to open it in a browser yourself.
 
 In CI on GitHub Actions, run `thumbjar setup` and `thumbjar run` as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS); see [ci.md](ci.md).
@@ -11,32 +11,33 @@ In CI on GitHub Actions, run `thumbjar setup` and `thumbjar run` as plain steps 
 ## thumbjar run
 
 ```sh
-npx thumbjar run tests/ja-JP.test.ts
-npx thumbjar run tests/ios/ja-JP.test.ts --config vitest.config.ts --port 9000
+npx thumbjar run --device android --keyboard ja-JP --page dist/index.html -- vitest run tests/ja-JP.test.ts
+npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html --port 9000 -- vitest run tests/ios/
 ```
 
-- `<file>`: one test file, relative to the working directory.
-- `--config`: the Vitest config file (default `vitest.config.ts`).
-- `--port`: the HTTP port for the page server (default `8765`). `run` sets `THUMBJAR_PAGE_PORT` to this port for Vitest. On Android, it also forwards the port with `adb reverse` so Chrome on the device reaches `localhost`; on iOS, the simulator reaches the host's `localhost` directly.
+- `--device`: `android` or `ios`.
+- `--keyboard`: the regional BCP-47 tag to prepare, such as `en-US` or `ja-JP`.
+- `--page`: the built page, relative to the working directory. `run` serves its directory and every case opens this file.
+- `--layout`: the Gboard layout name on Android, for a keyboard that offers more than one.
+- `--port`: the HTTP port for the page server (default `8765`). `run` sets `THUMBJAR_PAGE_PORT` to this port for your command. On Android, it also forwards the port with `adb reverse` so Chrome on the device reaches `localhost`; on iOS, the simulator reaches the host's `localhost` directly.
+- Everything after `--` is your command, run once the device is ready. It can be any command: `vitest run`, `node --test`, or a script of your own.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/run-dark.svg">
-  <img src="../assets/run.svg" alt="thumbjar run stages: pick the device project from the Vitest config, empty out/, pick or boot the device, serve the page, prepare the browser and keyboard, run the file with Vitest, collect diagnostics and close any device it booted.">
+  <img src="../assets/run.svg" alt="thumbjar run stages: empty out/, pick or boot the device, serve the page, prepare the browser and keyboard, run your command, collect diagnostics and close any device it booted.">
 </picture>
 
-`run` resolves the Vitest config the same way `vitest run` does (`VITEST=true`, `TEST=true`, `NODE_ENV=test` unless set) and finds every `jarProject` whose files include `<file>`. Exactly one project must match. In that project it collects the file's tests without running global setup, hooks or tests, then closes Vitest. Collection imports the file and runs setup files and top-level code before the device or page is ready, so keep work that needs either in hooks such as `beforeAll`.
+`run` prepares the device, writes [`out/thumbjar-session.json`](#the-device-session) and starts your command with `THUMBJAR_SESSION` naming it. Every `jar(context)` and `openJar()` call in your command reads that file for the device, the keyboard, the page and the key map, so a case types on the device the run prepared.
 
-The test stage gets 661 seconds per collected test on Android and 1500 seconds per test on iOS (each platform's test timeout), plus startup overhead (see [ci.md](ci.md#time-budgets)). `run` fails before touching any device if no project or more than one matches, if the project's `page` file does not exist, if Vitest cannot import the file or collects no tests, or if config resolution and collection exceed 60 seconds.
+Your command has no time limit of its own. The whole `thumbjar run` invocation, the retry included, has a 195-minute ceiling, which is what bounds it. When it expires, `run` stops your command, logs `RUN TIMED OUT`, closes any device it booted and exits with `1`. Subtracting the modelled worst-case device work around it leaves a single attempt about 154 minutes on Android and about 94 on iOS. That is a conservative estimate rather than a cap: quicker preparation leaves more, and nothing reserves it for your command (see [ci.md](ci.md#time-budgets)).
 
-The entire `thumbjar run` invocation, including any retry, has a 195-minute ceiling. When it expires, `run` stops the active stage, logs `RUN TIMED OUT`, closes any device it booted and exits with `1`.
+`out/` is under the working directory. `run` empties it at the start of the first attempt so it contains only that run's files. If `out/` is a symlink, `run` leaves it untouched and notes that in `phases.log`.
 
-`page` and `out/` both resolve against the top-level Vitest `root` (or the working directory), even when a project sets a `root` of its own. `run` empties `out/` at the start of the first attempt so it contains only that run's files. If `out/` is a symlink, `run` leaves it untouched and notes that in `phases.log`.
-
-`run` uses the Vitest installed in the working directory's package and executes only `<file>` in the matched project. It exits with `1` if preparation fails or if it could not close a device it booted; otherwise it exits with the test stage's exit code (or the retry's exit code after a retry).
+`run` exits with `1` if preparation fails or if it could not close a device it booted; otherwise it exits with your command's own exit code (or the retry's after a retry).
 
 ### What you see
 
-In an interactive terminal, `run` prints one line per stage and then Vitest's reporter output. Preparation's raw output goes to `out/prepare.log` and every `PHASE` line goes to `out/phases.log`. Routine success `PHASE` lines are hidden on a terminal while failures are always shown. If preparation fails, `run` prints the reason followed by `prepare.log`, and any failed run ends by printing the `out/` path. Off a terminal (CI or piped output), `run` prints every line directly.
+In an interactive terminal, `run` prints one line per stage and then your command's own output. Preparation's raw output goes to `out/prepare.log` and every `PHASE` line goes to `out/phases.log`. Routine success `PHASE` lines are hidden on a terminal while failures are always shown. If preparation fails, `run` prints the reason followed by `prepare.log`, and any failed run ends by printing the `out/` path. Off a terminal (CI or piped output), `run` prints every line directly.
 
 ### The device
 
@@ -50,7 +51,7 @@ In an interactive terminal, `run` prints one line per stage and then Vitest's re
 
 ### Preparation
 
-- **Android:** waits up to 360 s for `sys.boot_completed=1`, attempts to disable Play Store updates, waits out post-boot system error dialogs, configures Chrome and Gboard for the project's `keyboard` and optional `layout` (romaji QWERTY for `ja-JP`, keeping `en-US` for the dictionary check), walks Gboard's text layouts if not yet cached, and verifies the page answers HTTP 200.
+- **Android:** waits up to 360 s for `sys.boot_completed=1`, attempts to disable Play Store updates, waits out post-boot system error dialogs, configures Chrome and Gboard for `--keyboard` and the optional `--layout` (romaji QWERTY for `ja-JP`, keeping `en-US` for the dictionary check), walks Gboard's text layouts if not yet cached, and verifies the page answers HTTP 200.
   - For `ja-JP`, waits up to 360 s after `BOOTED` for Gboard's Japanese dictionary load (on a reused emulator where the boot log may be gone, restarts Gboard and waits for the restarted load), then checks that typing `kyou` offers conversion candidates. If Gboard logs `Failed to load data [Status::MMAP_FAILURE(4)]` and no load follows within 20 s, preparation fails immediately: clear Gboard's data with `adb shell pm clear com.google.android.inputmethod.latin` and run again.
   - For `en-US` with the default layout, runs up to three warm-up attempts typing `hello` + Space into your own page, with `?thumbjar=english-warmup` added to the URL so the page can tell. A page that saves what it is given keeps `Hello`. Preparation fails unless an attempt reads `Hello` back, ignoring case, and every attempt is a line in `out/en-warmup.jsonl`.
 - **iOS:** after the simulator boots with the seeded keyboards and silenced key clicks, reads `AppleKeyboards` back from `.GlobalPreferences.plist`, writes `out/sim.txt`, and fails preparation if iOS turned on multilingual typing or changed the keyboard list (other than adding `emoji`). Then disables `ConnectHardwareKeyboard`, opens `Simulator.app` for the active Xcode, and ensures an Appium server answers `http://127.0.0.1:4723/status` (starting the `~/.thumbjar/appium` install with its log in `out/appium.log` if nothing is already listening).
@@ -71,7 +72,7 @@ When `thumbjar run` booted the device itself, closed it cleanly, and the first r
 - The run ran something. Under a runner whose adapter writes `tests.jsonl` that means at least one test; without one, at least one call in `calls.jsonl`. Neither means the command failed before it ran anything, which a fresh simulator would not fix.
 - Everything it ran ended on a driver fault. Under a runner that is every test, by its own state and the state of its last call, as it has been since 1.2.1: a skipped test and a test that passed without a device call both stop the retry. Without a runner's records it is every call. On iOS a driver fault means a failure before the first step, so one `inconclusive` call is enough to say a session did open.
 
-`run` never retries a test failure on a reachable device, a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
+`run` never retries a command that failed on a reachable device, a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
 
 ## thumbjar serve
 
@@ -83,7 +84,7 @@ Serves a directory over HTTP (`127.0.0.1`, default port `8765`) with one log lin
 
 ## Artifacts
 
-Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n>/`, where `<test name>` is lowercased and dash-separated (dropping any leading `Scenario: `) and `<n>` starts at `1`. `thumbjar run` empties `out/` at start, so it holds that run's files only.
+Each `jar(context).run()` writes to `out/<project>/<test name>/<n>/` under the working directory, where `<test name>` is lowercased and dash-separated (dropping any leading `Scenario: `) and `<n>` starts at `1`. `thumbjar run` empties `out/` at start, so it holds that run's files only.
 
 ### Per-call files (`out/<project>/<test name>/<n>/`)
 
@@ -105,7 +106,7 @@ Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n
 - `thumbjar-keys.json`: active keyboard map used by `.type(text)`.
 - `thumbjar-session.json`: the device the run prepared, which every case types on; see [the device session](#the-device-session).
 - `timing.txt` and `phases.log`: stage timestamps, device check verdicts and retry markers.
-- `http.log`, `vitest.log`, `final.png`: page server log, Vitest output and post-test screenshot.
+- `http.log`, `vitest.log`, `final.png`: page server log, your command's output and post-command screenshot.
 - `prepare.log`: preparation output (written in interactive terminals; printed to stdout off a terminal).
 - `attempt-1/`: first attempt's files when `thumbjar run` retried on a fresh device.
 
@@ -137,7 +138,7 @@ Each line is one `write` through `O_APPEND`, so several worker processes append 
 
 ### verdict.json
 
-Start here when inspecting a run. After your command exits, `thumbjar run` reads `calls.jsonl` and `tests.jsonl` and writes `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by project and test file, with the platform recorded on each entry. Its shape is unchanged: a run under Vitest lists its tests exactly as before. A command run under a runner thumbjar has no adapter for writes no `tests.jsonl`, and the verdict then lists one entry per device call, with an empty `project` and `file`, plus one named `the command the run started` when the command exited non-zero. Global setup deletes any prior `verdict.json`, `calls.jsonl` and `tests.jsonl` at the start of a run.
+Start here when inspecting a run. After your command exits, `thumbjar run` reads `calls.jsonl` and `tests.jsonl` and writes `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by project and test file, with the platform recorded on each entry. Its shape is unchanged: a run under Vitest lists its tests exactly as before. A command run under a runner thumbjar has no adapter for writes no `tests.jsonl`, and the verdict then lists one entry per device call, with an empty `project` and `file`, plus one named `the command the run started` when the command exited non-zero. Under `thumbjar run`, the records are the attempt's own: `run` clears `out/` before the first attempt, and the global setup leaves what it finds there, so a command that runs Vitest twice keeps every record. Vitest started without a `thumbjar run` session removes any earlier `verdict.json`, `calls.jsonl` and `tests.jsonl` from `out/` under the Vitest root itself.
 
 Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step) and `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`). A test that did not run has no `outcome`.
 
