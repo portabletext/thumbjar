@@ -30,7 +30,7 @@ import {
   iosAttemptWorstSeconds,
   runAttemptWorstSeconds,
   RUN_DEADLINE_SECONDS,
-  RUN_TEST_KILL_SECONDS,
+  RUN_COMMAND_KILL_SECONDS,
   SIMCTL_SECONDS,
   SIMULATOR_START_WORST_SECONDS,
   DIAGNOSTICS_SECONDS,
@@ -185,7 +185,7 @@ describe(iosAttemptWorstSeconds.name, () => {
       parts: {
         simulator: SIMULATOR_START_WORST_SECONDS,
         configRead: PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS,
-        tests: iosTestFileSeconds(1) + RUN_TEST_KILL_SECONDS,
+        tests: iosTestFileSeconds(1) + RUN_COMMAND_KILL_SECONDS,
         check: SIMCTL_SECONDS + COMMAND_KILL_SECONDS,
         screenshot: DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS,
       },
