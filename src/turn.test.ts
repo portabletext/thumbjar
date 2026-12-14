@@ -1,5 +1,7 @@
 import {spawn} from 'node:child_process'
+import {getEventListeners} from 'node:events'
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import net from 'node:net'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
@@ -235,4 +237,109 @@ test('ends the wait when the run stops serving turns while a caller waits for on
   )
   release()
   await holder
+})
+
+/** A plain TCP server on 127.0.0.1 that runs `onConnection` for each caller, closed when the test ends. */
+async function otherServer(onConnection: (socket: net.Socket) => void) {
+  const other = net.createServer((socket) => {
+    socket.on('error', () => {})
+    onConnection(socket)
+  })
+  await new Promise<void>((resolve) => other.listen(0, '127.0.0.1', resolve))
+  onTestFinished(
+    () => new Promise<void>((resolve) => other.close(() => resolve())),
+  )
+  const listening = other.address() as net.AddressInfo
+  return `127.0.0.1:${listening.port}`
+}
+
+test('refuses a server that is not a thumbjar turn server, and does no work', async () => {
+  const address = await otherServer((socket) => {
+    socket.write('SSH-2.0-unrelated-server\r\n')
+  })
+  let entered = false
+
+  await expect(
+    takeTurn(address, undefined, () => {
+      entered = true
+      return Promise.resolve('took it')
+    }),
+  ).rejects.toThrow('is not a thumbjar turn server')
+  expect(entered).toEqual(false)
+})
+
+test('fails the call when the connection resets while it holds the turn, without an uncaught error', async () => {
+  let reset!: () => void
+  const address = await otherServer((socket) => {
+    socket.write('thumbjar turn\n')
+    reset = () => socket.resetAndDestroy()
+  })
+  const uncaught: unknown[] = []
+  const record = (error: unknown) => uncaught.push(error)
+  process.on('uncaughtException', record)
+  onTestFinished(() => {
+    process.removeListener('uncaughtException', record)
+  })
+
+  const call = takeTurn(address, undefined, async () => {
+    reset()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return 'took it'
+  })
+
+  await expect(call).rejects.toThrow(
+    'thumbjar lost the device turn from the server',
+  )
+  expect(uncaught).toEqual([])
+})
+
+test('leaves no abort listener on the signal once its calls have settled', async () => {
+  const turns = await server()
+  const controller = new AbortController()
+  const before = getEventListeners(controller.signal, 'abort').length
+
+  for (let call = 0; call < 3; call++) {
+    await takeTurn(turns.address, controller.signal, () =>
+      Promise.resolve('took it'),
+    )
+  }
+  await expect(
+    takeTurn(turns.address, controller.signal, () =>
+      Promise.reject(new Error('the device call failed')),
+    ),
+  ).rejects.toThrow('the device call failed')
+
+  expect(getEventListeners(controller.signal, 'abort').length).toEqual(before)
+})
+
+test('fails the call when the server sends anything after the grant', async () => {
+  const address = await otherServer((socket) => {
+    socket.write('thumbjar turn\n')
+    setTimeout(() => socket.write('extra'), 20)
+  })
+
+  await expect(
+    takeTurn(address, undefined, async () => {
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      return 'took it'
+    }),
+  ).rejects.toThrow('is not a thumbjar turn server')
+})
+
+test('fails the call when the run stops serving turns while the call holds one', async () => {
+  const turns = await serveTurns()
+  let holding!: () => void
+  const held = new Promise<void>((resolve) => {
+    holding = resolve
+  })
+  const call = takeTurn(turns.address, undefined, async () => {
+    holding()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    return 'took it'
+  })
+  await held
+
+  await turns.close()
+
+  await expect(call).rejects.toThrow('the run stopped serving turns')
 })

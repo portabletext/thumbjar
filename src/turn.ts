@@ -13,8 +13,11 @@
 
 import net from 'node:net'
 
-/** The byte the server writes to the connection whose turn it is, and the only thing either side sends. */
-const GRANTED = Buffer.from([1])
+/**
+ * What the server writes to the connection whose turn it is, and the only thing either side sends. It names
+ * thumbjar so that a session pointing at some other service is refused rather than taken for a grant.
+ */
+const GRANTED = Buffer.from('thumbjar turn\n')
 
 /** The server `thumbjar run` runs while the command types, which hands out the device's turn. */
 export type TurnServer = {
@@ -97,29 +100,64 @@ export async function takeTurn<T>(
 ): Promise<T> {
   signal?.throwIfAborted()
   const socket = connecting(address)
+  const aborted = signal === undefined ? undefined : whenAborted(signal)
   try {
     // One wait for the whole of asking: an abort in it rejects with the signal's own reason whether the
     // caller was still reaching the server or already queued behind the process holding the turn.
     await Promise.race([
       granted(socket, address),
-      ...(signal === undefined ? [] : [whenAborted(signal)]),
+      ...(aborted === undefined ? [] : [aborted.promise]),
     ])
-    return await work()
+    // On 127.0.0.1 a held connection ends only when this process closes it or dies, or when the run closes
+    // the server because the command is over; nothing else on the machine resets it. Ending a connection
+    // is how a holder gives the turn back, so the server cannot tell a loss from a release, and the work
+    // already in flight finishes either way. What the call can do is report it: an error or a close here
+    // fails the call once its work ends instead of escaping as an uncaught error, and anything the server
+    // sends after the grant is not thumbjar's.
+    let lost: Error | undefined
+    socket.on('error', (error) => {
+      lost ??= error
+    })
+    socket.once('close', () => {
+      lost ??= new Error('the run stopped serving turns')
+    })
+    socket.on('data', () => {
+      lost ??= new Error(
+        'the server sent more than the grant, so it is not a thumbjar turn server',
+      )
+    })
+    const result = await work()
+    if (lost !== undefined) {
+      throw new Error(
+        `thumbjar lost the device turn from the server at ${address} while it typed: ${lost.message}`,
+        {cause: lost},
+      )
+    }
+    return result
   } finally {
+    aborted?.dispose()
     // The turn goes back here, by the one thing that says this caller held it.
     socket.destroy()
   }
 }
 
-/** Reject with `signal`'s own reason once it aborts, and never settle otherwise. */
-function whenAborted(signal: AbortSignal): Promise<never> {
-  return new Promise((_, reject) => {
+/** A promise that rejects with `signal`'s own reason once it aborts, and a way to stop listening. */
+function whenAborted(signal: AbortSignal): {
+  promise: Promise<never>
+  dispose(): void
+} {
+  let onAbort = () => {}
+  const promise = new Promise<never>((_, reject) => {
     if (signal.aborted) {
       reject(signal.reason)
       return
     }
-    signal.addEventListener('abort', () => reject(signal.reason), {once: true})
+    onAbort = () => reject(signal.reason)
+    signal.addEventListener('abort', onAbort, {once: true})
   })
+  // A caller that only reads this promise inside a race may never await it after the race settles.
+  promise.catch(() => {})
+  return {promise, dispose: () => signal.removeEventListener('abort', onAbort)}
 }
 
 /** A socket on its way to the turn server at `address`, which `granted` waits on. */
@@ -154,12 +192,36 @@ function granted(socket: net.Socket, address: string): Promise<void> {
         `thumbjar did not get the device turn from the server at ${address}, which \`thumbjar run\` serves while the command runs: ${reason}`,
         cause === undefined ? undefined : {cause},
       )
-    const onData = () => settle(resolve)
+    // The grant may arrive in pieces; anything that isn't a prefix of it comes from some other service.
+    let received = Buffer.alloc(0)
+    const onData = (chunk: Buffer) => {
+      received = Buffer.concat([received, chunk])
+      const head = GRANTED.subarray(
+        0,
+        Math.min(received.length, GRANTED.length),
+      )
+      if (
+        received.length > GRANTED.length ||
+        !received.subarray(0, head.length).equals(head)
+      ) {
+        settle(() =>
+          reject(
+            lost(
+              'the server there is not a thumbjar turn server; check the session file',
+            ),
+          ),
+        )
+        return
+      }
+      if (received.length === GRANTED.length) {
+        settle(resolve)
+      }
+    }
     const onClose = () =>
       settle(() => reject(lost('the run stopped serving turns')))
     const onError = (error: Error) =>
       settle(() => reject(lost(error.message, error)))
-    socket.once('data', onData)
+    socket.on('data', onData)
     socket.once('close', onClose)
     socket.once('error', onError)
   })
