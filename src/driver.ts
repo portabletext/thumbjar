@@ -4,7 +4,6 @@
 // `drive`, which retries only driver faults, the way `strictRetry` allows. A
 // classified mistap is a digit absent from the inputs in the typed text.
 
-import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
 import {dirname, join, relative} from 'node:path'
 import {
@@ -157,8 +156,6 @@ export const driverRuns: DriverRun[] = []
 // `describe` blocks for instance.
 type RunDetails = {
   task: object
-  /** This call's own id, which its record in `calls.jsonl` carries and a test record names it by. */
-  id: string
   artifacts: Set<string>
   /** The call's artifact directory, relative to the out directory, once it claimed one. */
   directory?: string
@@ -166,6 +163,11 @@ type RunDetails = {
   fault?: string
 }
 const runTasks = new WeakMap<DriverRun, RunDetails>()
+
+// The id of each call a test made, in the order they were made. A runner's adapter names them in the
+// test's own record, so a reader of `calls.jsonl` and `tests.jsonl` can tell which calls were made for
+// which test without either file knowing the other's identities.
+const taskCalls = new WeakMap<object, string[]>()
 
 // For each test, a sentence per `jar(context)` chain it left open when it ended: never run, or run and
 // not finished.
@@ -203,20 +205,17 @@ export function testArtifacts(task: object): string[] {
 }
 
 /**
- * This call's own id, which its line in `calls.jsonl` carries. A runner's adapter names the ids of the
- * calls a test made in the test's own record, so a reader of the two files can tell which calls were made
- * for which test without either file knowing the other's identities.
+ * Claim `id` as a call of `task`, which the core does as the call starts, before any device work and so
+ * before the driver has a record of its own. Every call a test made is one of the test's, also one that
+ * ended before the driver reached its record, and only the call itself can say which test it was for.
  */
-export function callId(run: DriverRun): string | undefined {
-  return runTasks.get(run)?.id
+export function claimCall(task: object, id: string): void {
+  taskCalls.set(task, [...(taskCalls.get(task) ?? []), id])
 }
 
 /** The ids of every call `task` made, in the order they were made. */
 export function taskCallIds(task: object): string[] {
-  return driverRuns.flatMap((run) => {
-    const details = runTasks.get(run)
-    return details?.task === task ? [details.id] : []
-  })
+  return taskCalls.get(task) ?? []
 }
 
 /** The directory `run`'s artifacts go in, relative to the out directory, for a call that claimed one. */
@@ -273,7 +272,7 @@ function recordAbort(
 
 /** Record `run` against `task`, with a sink for the artifacts the call writes. */
 function track(run: DriverRun, task: object): RunDetails {
-  const details: RunDetails = {task, id: randomUUID(), artifacts: new Set()}
+  const details: RunDetails = {task, artifacts: new Set()}
   driverRuns.push(run)
   runTasks.set(run, details)
   return details

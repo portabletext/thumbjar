@@ -13,7 +13,7 @@ import {guardedErrorMessage} from './device/util.ts'
 import {
   callArtifacts,
   callDirectory,
-  callId,
+  claimCall,
   driveSteps,
   failedStepRecords,
   thrownFault,
@@ -122,11 +122,11 @@ export function driveChain(options: {
     const session = currentSession()
     const {resolved, keyMap} = sessionOptions(session, steps)
     const started = Date.now()
-    // This call's own id, for a record of a call the driver never made one for. Assigned before any
-    // asynchronous work, so the line a failure before the driver leaves names one call, not a new one
-    // each time the record is built. A call the driver did record carries the driver's id instead, which
-    // is the one a runner's adapter names its test's calls by.
+    // This call's own id, the only one it has. Assigned and claimed for its test before any asynchronous
+    // work, so a call that ends before the driver has a record of it is still one of the test's calls:
+    // the driver never learns of such a call, and only the test's last call says how the test ended.
     const id = randomUUID()
+    claimCall(task, id)
     // The driver's record of this call, once it makes one: a case the keyboard cannot drive never reaches
     // the driver, and is written as an `unsupported` call of its own.
     let call: DriverRun | undefined
@@ -251,7 +251,7 @@ function deviceOf(
 function callRecord(
   session: Session,
   task: {name: string; fails?: boolean | undefined},
-  /** This call's own id, which names a call the driver never recorded and so has no id of its own. */
+  /** This call's own id, which its test claimed it by as it started. */
   id: string,
   started: number,
   run: DriverRun | undefined,
@@ -302,9 +302,7 @@ function callRecord(
         : ('driver fault' as const)
   return {
     version: RECORD_VERSION,
-    // The driver's id, which a runner's adapter names its test's calls by, and this call's own when the
-    // driver has none for it, so a record is never named by a value that changes as it is built.
-    id: callId(run) ?? id,
+    id,
     name: run.test,
     ...(directory === undefined ? {} : {directory}),
     started,
