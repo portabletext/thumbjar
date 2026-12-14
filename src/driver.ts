@@ -4,8 +4,9 @@
 // `drive`, which retries only driver faults, the way `strictRetry` allows. A
 // classified mistap is a digit absent from the inputs in the typed text.
 
+import {randomUUID} from 'node:crypto'
 import {mkdirSync} from 'node:fs'
-import {join, relative} from 'node:path'
+import {dirname, join, relative} from 'node:path'
 import {
   assertNoUnstoppedProcess,
   DeviceLost,
@@ -78,6 +79,12 @@ export type DeviceTest = {
     fails?: boolean | undefined
     file?: {projectName?: string | undefined} | undefined
   }
+  /**
+   * Handed this call's record the moment the driver makes it, before any device work. The caller writes it
+   * to `calls.jsonl` once the call settles. Two calls of one test can be in flight at once, so the record
+   * reaches the caller rather than being looked up by the test afterwards.
+   */
+  onCall?: (run: DriverRun) => void
 }
 
 /**
@@ -150,7 +157,11 @@ export const driverRuns: DriverRun[] = []
 // `describe` blocks for instance.
 type RunDetails = {
   task: object
+  /** This call's own id, which its record in `calls.jsonl` carries and a test record names it by. */
+  id: string
   artifacts: Set<string>
+  /** The call's artifact directory, relative to the out directory, once it claimed one. */
+  directory?: string
   records?: StepRecord[]
   fault?: string
 }
@@ -189,6 +200,33 @@ export function testArtifacts(task: object): string[] {
       }),
     ),
   ].sort()
+}
+
+/**
+ * This call's own id, which its line in `calls.jsonl` carries. A runner's adapter names the ids of the
+ * calls a test made in the test's own record, so a reader of the two files can tell which calls were made
+ * for which test without either file knowing the other's identities.
+ */
+export function callId(run: DriverRun): string | undefined {
+  return runTasks.get(run)?.id
+}
+
+/** The ids of every call `task` made, in the order they were made. */
+export function taskCallIds(task: object): string[] {
+  return driverRuns.flatMap((run) => {
+    const details = runTasks.get(run)
+    return details?.task === task ? [details.id] : []
+  })
+}
+
+/** The directory `run`'s artifacts go in, relative to the out directory, for a call that claimed one. */
+export function callDirectory(run: DriverRun): string | undefined {
+  return runTasks.get(run)?.directory
+}
+
+/** The artifacts `run` wrote, relative to the out directory, sorted. */
+export function callArtifacts(run: DriverRun): string[] {
+  return [...(runTasks.get(run)?.artifacts ?? [])].sort()
 }
 
 /** The step records of the last attempt of `run`, when a step of that attempt failed and the call threw that failure. */
@@ -235,7 +273,7 @@ function recordAbort(
 
 /** Record `run` against `task`, with a sink for the artifacts the call writes. */
 function track(run: DriverRun, task: object): RunDetails {
-  const details: RunDetails = {task, artifacts: new Set()}
+  const details: RunDetails = {task, id: randomUUID(), artifacts: new Set()}
   driverRuns.push(run)
   runTasks.set(run, details)
   return details
@@ -243,10 +281,14 @@ function track(run: DriverRun, task: object): RunDetails {
 
 /** Run `work` so each artifact written in it is listed for the call `details` describes. */
 function collectInto<T>(details: RunDetails, out: string, work: () => T): T {
-  return collectArtifacts(
-    (path) => details.artifacts.add(relative(out, path)),
-    work,
-  )
+  return collectArtifacts((path) => {
+    const written = relative(out, path)
+    details.artifacts.add(written)
+    // Every artifact of a call goes in the directory the call claimed, so the first one names it. Android
+    // claims the directory before any work and sets this itself; on iOS the claim is the simulator
+    // session's own, and this is where the call learns of it.
+    details.directory ??= dirname(written)
+  }, work)
 }
 
 // The last call, which can still be stopping after its test timed out.
@@ -313,6 +355,7 @@ export async function driveSteps(
       state: 'driving',
     }
     const details = track(run, context.task)
+    context.onCall?.(run)
     const pending = previousRun.then(async () => {
       try {
         context.signal.throwIfAborted()
@@ -369,6 +412,7 @@ export async function driveSteps(
       state: 'aborted',
     }
     const details = track(run, context.task)
+    context.onCall?.(run)
     try {
       context.signal.throwIfAborted()
     } catch (error) {
@@ -418,6 +462,7 @@ export async function driveSteps(
         fails: Boolean(context.task.fails),
         signal: context.signal,
         task: context.task,
+        ...(context.onCall === undefined ? {} : {onCall: context.onCall}),
       },
       (run) => (name, connect, hooks) => {
         call = run
@@ -478,6 +523,7 @@ async function drive<T>(
     fails: boolean
     signal: AbortSignal
     task: DeviceTest['task']
+    onCall?: DeviceTest['onCall']
   },
   attempt: (run: DriverRun) => Attempt<T>,
   turn: Turn,
@@ -488,7 +534,11 @@ async function drive<T>(
     state: 'driving',
   }
   const details = track(run, test.task)
+  // Before the artifact claim, which can throw: every call the driver tracked is one its caller knows
+  // of, so the line written for a call that failed here carries the id the driver gave it.
+  test.onCall?.(run)
   const name = claimArtifactName(out, test.task, keyboard)
+  details.directory = dirname(name)
   // Chained before the first await, so a call made while another is waiting still waits for it. The
   // callback runs in the context that queued the call, a step's getter of a `jar(context).run()` call for
   // instance, so it sets the call's own inspection and leaves any strict scope before it starts.

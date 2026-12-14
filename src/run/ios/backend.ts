@@ -18,6 +18,7 @@ import {
   SIMULATOR_APP_POLL_SECONDS,
   SIMULATOR_APP_SECONDS,
 } from '../../device/budget.ts'
+import {readCalls, readTests} from '../../records.ts'
 import type {Backend, StageContext} from '../backend.ts'
 import {
   appiumAnswers,
@@ -120,8 +121,9 @@ export function iosBackend(waits: Waits = {}): Backend {
       if (
         tests !== 0 &&
         noSessionOpened(
-          readJson(join(context.out, 'verdict.json')),
+          readCalls(context.out),
           readText(join(context.out, 'appium.log')),
+          readTests(context.out),
         )
       ) {
         context.timing('PREP NO_SESSION')
@@ -442,14 +444,6 @@ function udidOf(context: StageContext): string {
 
 function epoch() {
   return Math.floor(Date.now() / 1000)
-}
-
-function readJson(file: string): unknown {
-  try {
-    return JSON.parse(readFileSync(file, 'utf8'))
-  } catch {
-    return undefined
-  }
 }
 
 /** `file`'s text, or `undefined` when it is not there, as `appium.log` is not for a server this run did not start. */

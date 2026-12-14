@@ -1,16 +1,26 @@
 import {execFile} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {
+  appendFileSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {promisify} from 'node:util'
 import {expect, onTestFinished, test, vi} from 'vitest'
+import {callId, driverRuns} from './driver.ts'
 import {writeKeyMap} from './key-map.ts'
 import {
+  flushCalls,
   openJar,
   UnsupportedStepsError,
   type OpenJarOptions,
 } from './open-jar.ts'
+import {readCalls, TESTS_FILE} from './records.ts'
+import {writeReport} from './run/report.ts'
 import {
   SESSION_VERSION,
   writeSession,
@@ -154,6 +164,151 @@ test('aborts the call with the reason the signal carries, before it touches the 
   await expect(
     openJar({signal: give.signal}).thumb.enter().run(),
   ).rejects.toThrow('the test timed out')
+})
+
+test('writes one line for a call a flush already wrote, however it then settles', async () => {
+  const directory = workspace()
+  vi.stubEnv('THUMBJAR_SESSION', session(directory))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+    // The call of this test is written by then, but a flush here keeps a failure from owing a line to
+    // the next test in this file.
+    flushCalls()
+  })
+  const give = new AbortController()
+  give.abort(new Error('the test timed out'))
+
+  // The adapter's flush, while the call is still in flight, as it runs at the top of `afterAll`.
+  const call = openJar({name: 'a flushed call', signal: give.signal})
+    .thumb.enter()
+    .run()
+  const flushed = flushCalls()
+  await call.catch(() => undefined)
+
+  const calls = readCalls(directory)
+  expect({
+    flushed,
+    lines: calls.length,
+    names: calls.map((record) => record.name),
+  }).toEqual({flushed: 1, lines: 1, names: ['a flushed call']})
+})
+
+test('records the state and the fault of a call that failed before the driver made its record', async () => {
+  const directory = workspace()
+  // iOS checks the signal after its own imports and before the driver records the call, so an abort
+  // here never reaches a `DriverRun`.
+  vi.stubEnv('THUMBJAR_SESSION', session(directory, {device: 'ios'}))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  const give = new AbortController()
+  give.abort(new Error('the test timed out'))
+
+  await expect(
+    openJar({name: 'a call before the driver', signal: give.signal})
+      .thumb.enter()
+      .run(),
+  ).rejects.toThrow('the test timed out')
+
+  const [record] = readCalls(directory)
+  expect({
+    name: record?.name,
+    outcome: record?.outcome,
+    state: record?.state,
+    note: record?.note,
+    fault: record?.fault,
+    // What `thumbjar run` then makes of it, which reads the state, not the outcome.
+    entry: writeReport({out: directory, status: 1}) === undefined,
+    reported: (
+      JSON.parse(readFileSync(join(directory, 'verdict.json'), 'utf8')) as {
+        tests: Array<{outcome?: string; reason?: string}>
+      }
+    ).tests[0],
+  }).toEqual({
+    name: 'a call before the driver',
+    outcome: 'driver fault',
+    state: 'aborted',
+    note: 'the test timed out',
+    fault: 'the test timed out',
+    entry: false,
+    reported: {
+      project: '',
+      platform: 'ios',
+      file: '',
+      name: 'a call before the driver',
+      outcome: 'driver fault',
+      reason: 'the test timed out',
+      artifacts: [],
+    },
+  })
+  // The iOS path loads webdriverio before it reaches the signal check.
+}, 30_000)
+
+test('reports the call of a run whose tests file holds no record a worker finished', async () => {
+  const directory = workspace()
+  vi.stubEnv('THUMBJAR_SESSION', session(directory))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  const give = new AbortController()
+  give.abort(new Error('the test timed out'))
+
+  await expect(
+    openJar({name: 'a call of a killed worker', signal: give.signal})
+      .thumb.enter()
+      .run(),
+  ).rejects.toThrow('the test timed out')
+  // The adapter's one test record, which the worker was killed in the middle of writing.
+  appendFileSync(join(directory, TESTS_FILE), '{"version":1,"name":"torn')
+
+  const summary = writeReport({out: directory, status: 1})
+
+  expect({
+    reported: summary !== undefined,
+    tests: (
+      JSON.parse(readFileSync(join(directory, 'verdict.json'), 'utf8')) as {
+        tests: Array<{name: string; outcome?: string}>
+      }
+    ).tests.map(({name, outcome}) => ({name, outcome})),
+  }).toEqual({
+    reported: true,
+    tests: [
+      {name: 'a call of a killed worker', outcome: 'driver fault'},
+      {name: 'the command the run started', outcome: 'failed'},
+    ],
+  })
+})
+
+test('writes the line of a call the driver tracked under the id the driver gave it', async () => {
+  const directory = workspace()
+  // A file where the project's artifact directory goes, so claiming the call's own directory throws.
+  writeFileSync(join(directory, 'en-US'), '')
+  vi.stubEnv('THUMBJAR_SESSION', session(directory))
+  onTestFinished(() => {
+    vi.unstubAllEnvs()
+  })
+  const tracked = driverRuns.length
+
+  await expect(
+    openJar({name: 'a call whose claim failed'}).thumb.enter().run(),
+  ).rejects.toThrow()
+
+  const run = driverRuns[tracked]
+  const driverId = run === undefined ? undefined : callId(run)
+  const [record] = readCalls(directory)
+  expect({
+    tracked: driverId !== undefined,
+    lines: readCalls(directory).length,
+    id: record?.id === driverId,
+    name: record?.name,
+    outcome: record?.outcome,
+  }).toEqual({
+    tracked: true,
+    lines: 1,
+    id: true,
+    name: 'a call whose claim failed',
+    outcome: 'driver fault',
+  })
 })
 
 test('imports no test runner anywhere in its module graph, so the core runs under any of them', async () => {

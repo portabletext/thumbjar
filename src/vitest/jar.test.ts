@@ -386,7 +386,7 @@ describe('a case the keyboard cannot drive', () => {
             note,
           },
           {
-            name: 'Scenario: The skipped case recorded no call and wrote no artifact',
+            name: 'Scenario: The skipped case recorded no driver call and wrote no artifact',
             state: 'passed',
           },
         ],

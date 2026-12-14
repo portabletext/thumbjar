@@ -8,12 +8,13 @@ import {
   GLOBAL_SETUP_PAGE_SECONDS,
 } from '../device/budget.ts'
 import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
+import {CALLS_FILE, TESTS_FILE} from '../records.ts'
 import type {} from './context.ts'
 
 /**
- * Remove the `verdict.json` an earlier run left in the out directory, then fail before any test
- * when there is no device to type on or no page to open. The device itself, its keyboard and the key map
- * reach the tests through the session `thumbjar run` writes, not through here.
+ * Remove the `verdict.json` and the records an earlier run left in the out directory, then fail before any
+ * test when there is no device to type on or no page to open. The device itself, its keyboard and the key
+ * map reach the tests through the session `thumbjar run` writes, not through here.
  *
  * @public
  */
@@ -26,12 +27,16 @@ export default async function setup(
   // The top-level Vitest root, not this project's own root.
   const root = project.globalConfig?.root ?? process.cwd()
   const outDir = join(root, 'out')
-  try {
-    rmSync(join(outDir, 'verdict.json'), {force: true})
-  } catch (error) {
-    console.warn(
-      `${join(outDir, 'verdict.json')} from an earlier run not removed: ${String(error)}`,
-    )
+  // The records are appended to, so an earlier run's lines would be read as this run's. `thumbjar run`
+  // empties the whole directory first; a plain `vitest run` over an out directory it left does not.
+  for (const name of ['verdict.json', CALLS_FILE, TESTS_FILE]) {
+    try {
+      rmSync(join(outDir, name), {force: true})
+    } catch (error) {
+      console.warn(
+        `${join(outDir, name)} from an earlier run not removed: ${String(error)}`,
+      )
+    }
   }
   // This project's workers write their artifacts here.
   project.provide?.('thumbjarOutDir', outDir)

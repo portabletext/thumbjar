@@ -21,9 +21,10 @@ import type {PageEvent, StepRecord} from './steps.ts'
 import {OUTCOMES, type Outcome} from './summary.ts'
 
 /**
- * The shape of `verdict.json`, which the setup file of `jarProject` writes to its `outDir`. It holds
- * every test of every test file the run ran so far, a file's entries replaced when that file runs again in
- * the same project, and an entry dropped once its test file no longer exists.
+ * The shape of `verdict.json`, which `thumbjar run` writes to the out directory once the command it
+ * started has exited. It holds every test of every test file the run ran so far, a file's entries
+ * replaced when that file runs again in the same project, and an entry dropped once its test file no
+ * longer exists.
  */
 export type Verdict = {
   version: 1

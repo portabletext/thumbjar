@@ -11,3 +11,5 @@ Two options say what only the runner around it knows: `signal` aborts the device
 The test workers of one command take turns on the device, so a command that runs several of them no longer has two typing at once.
 
 A call refuses a session whose turn address answers as anything other than `thumbjar run`. A broken connection to the run fails the call instead of crashing the test process.
+
+Calls and Vitest tests leave JSONL records in `out/`. After your command exits, `thumbjar run` builds `verdict.json` and the GitHub summary from them. Vitest verdicts keep their existing format.

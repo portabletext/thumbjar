@@ -68,8 +68,8 @@ When `thumbjar run` booted the device itself, closed it cleanly, and the first r
 
 - `run` started the Appium server itself, so `out/appium.log` is that server's own log. Against an Appium you started yourself, `run` has no log to read and does not retry.
 - That log holds no `POST /session` Appium answered with a 2xx. A run that had to walk the keyboard for its key map opens a Safari session of its own first, so a success there rules this out.
-- `verdict.json` lists at least one test. An empty list means Vitest failed before any test, which a fresh simulator would not fix.
-- Every test it lists ended on `driver fault`. On iOS that means a failure before the first step, so one `inconclusive` is enough to say a session did open.
+- The run ran something. Under a runner whose adapter writes `tests.jsonl` that means at least one test; without one, at least one call in `calls.jsonl`. Neither means the command failed before it ran anything, which a fresh simulator would not fix.
+- Everything it ran ended on a driver fault. Under a runner that is every test, by its own state and the state of its last call, as it has been since 1.2.1: a skipped test and a test that passed without a device call both stop the retry. Without a runner's records it is every call. On iOS a driver fault means a failure before the first step, so one `inconclusive` call is enough to say a session did open.
 
 `run` never retries a test failure on a reachable device, a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
 
@@ -100,6 +100,8 @@ Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n
 **Both platforms:**
 
 - `verdict.json`: every test's outcome, reason, first diverging step, tap counts and artifact paths; see [verdict.json](#verdictjson).
+- `calls.jsonl`: one JSON line per device call, written as the call settles, by whichever worker made it; see [the records](#the-records).
+- `tests.jsonl`: one JSON line per test, written by the runner's adapter when a test file ends.
 - `thumbjar-keys.json`: active keyboard map used by `.type(text)`.
 - `thumbjar-session.json`: the device the run prepared, which every case types on; see [the device session](#the-device-session).
 - `timing.txt` and `phases.log`: stage timestamps, device check verdicts and retry markers.
@@ -124,9 +126,18 @@ Each `jar(context).run()` writes to `{project root}/out/<project>/<test name>/<n
 
 A command that runs several test workers has them take turns on the device, in the order they ask for it, so two of them never type at once. `thumbjar run` hands the turn out for as long as your command runs.
 
+### The records
+
+A run writes what happened as it happens, in two append-only files, and builds everything it reports from them.
+
+- `calls.jsonl`: one line per `.run()` call, appended by the worker that made it the moment the call settles. Each holds the call's id, name, artifact directory, start and end, platform and keyboard, a one-word `outcome` (`passed`, `failed`, `unsupported` or `driver fault`) with a `note` saying why, and the driver's own state, taps and first diverging step. A case the keyboard cannot drive is an `unsupported` call that never touched the device.
+- `tests.jsonl`: one line per test, appended by the runner's adapter when a test file ends. Only the runner knows a test's name, file, state, `test.fails`, duration and first error; each line names the ids of the calls that test made.
+
+Each line is one `write` through `O_APPEND`, so several worker processes append to one file without a lock and without losing each other's lines. A reader skips a line it cannot parse, as a killed worker can leave half of one; a complete record another worker appended behind such a fragment is still read, so one worker dying loses no other worker's call or test.
+
 ### verdict.json
 
-Start here when inspecting a run. thumbjar's setup file merges each test file's entries into `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by Vitest project and test file, with the platform recorded on each entry. Re-running a file in the same project replaces its entries, and entries for deleted files in that project are pruned. Global setup deletes any prior `verdict.json` at the start of a run.
+Start here when inspecting a run. After your command exits, `thumbjar run` reads `calls.jsonl` and `tests.jsonl` and writes `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by project and test file, with the platform recorded on each entry. Its shape is unchanged: a run under Vitest lists its tests exactly as before. A command run under a runner thumbjar has no adapter for writes no `tests.jsonl`, and the verdict then lists one entry per device call, with an empty `project` and `file`, plus one named `the command the run started` when the command exited non-zero. Global setup deletes any prior `verdict.json`, `calls.jsonl` and `tests.jsonl` at the start of a run.
 
 Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step) and `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`). A test that did not run has no `outcome`.
 

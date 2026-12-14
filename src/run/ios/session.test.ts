@@ -1,18 +1,42 @@
 import {describe, expect, test} from 'vitest'
+import {
+  RECORD_VERSION,
+  type CallRecord,
+  type TestRecord,
+} from '../../records.ts'
 import {noSessionOpened} from './session.ts'
 
-/** A verdict with `tests`, as `src/vitest/verdict.ts` writes it after an iOS test file. */
-const verdict = (tests: unknown[]) => ({version: 1, thumbjar: '1.2.1', tests})
+/** A call that ended on a driver fault, as `calls.jsonl` holds one from an iOS test file. */
+const faulted = (
+  note: string,
+  taps?: Array<{keys: string[]; events: never[]}>,
+): CallRecord => ({
+  version: RECORD_VERSION,
+  id: `call-${note.length}`,
+  name: 'Scenario: kyou converts',
+  started: 1,
+  ended: 2,
+  platform: 'ios',
+  keyboard: 'ja-JP',
+  outcome: 'driver fault',
+  note,
+  state: 'faulted',
+  reason: note,
+  ...(taps === undefined ? {} : {taps}),
+  artifacts: [],
+})
 
-const faulted = (reason: string, taps?: {keys: number; events: number}[]) => ({
+/** A test of the run, as a runner's adapter wrote it, naming the calls it made. */
+const ranTest = (fields: Partial<TestRecord> = {}): TestRecord => ({
+  version: RECORD_VERSION,
   project: 'ios-ja-JP',
   platform: 'ios',
   file: 'tests/ja-JP.test.ts',
+  root: '/project/',
   name: 'Scenario: kyou converts',
-  outcome: 'driver fault',
-  reason,
-  ...(taps === undefined ? {} : {taps}),
-  artifacts: [],
+  state: 'failed',
+  calls: [],
+  ...fields,
 })
 
 const WDA_FAILED =
@@ -37,51 +61,95 @@ const SESSION = `2026-12-08 23:17:51:045 [HTTP] <-- GET /status 200 9 ms - 110
 
 describe(noSessionOpened.name, () => {
   test('finds a test stage whose Appium answered no `POST /session`, as a WebDriverAgent that never launched leaves', () => {
-    expect(noSessionOpened(verdict([faulted(WDA_FAILED)]), NO_SESSION)).toEqual(
-      true,
-    )
+    expect(noSessionOpened([faulted(WDA_FAILED)], NO_SESSION)).toEqual(true)
   })
 
   test('leaves a test stage whose Appium opened a session, however early the driver then faulted', () => {
     expect([
       // The driver faulted tapping the globe key, before any step, so it recorded no taps at all.
-      noSessionOpened(verdict([faulted(GLOBE_MISSING, [])]), SESSION),
-      noSessionOpened(verdict([faulted(GLOBE_MISSING)]), SESSION),
+      noSessionOpened([faulted(GLOBE_MISSING, [])], SESSION),
+      noSessionOpened([faulted(GLOBE_MISSING)], SESSION),
       noSessionOpened(
-        verdict([faulted(GLOBE_MISSING, [{keys: 0, events: 0}])]),
+        [faulted(GLOBE_MISSING, [{keys: [], events: []}])],
         SESSION,
       ),
     ]).toEqual([false, false, false])
   })
 
   test('leaves a stage run against an Appium of the developer’s own, which logs nothing here, since the run has no record either way', () => {
-    expect(noSessionOpened(verdict([faulted(WDA_FAILED)]), undefined)).toEqual(
-      false,
-    )
+    expect(noSessionOpened([faulted(WDA_FAILED)], undefined)).toEqual(false)
   })
 
-  test('leaves a test stage where a test reached the page, whatever Appium logged', () => {
+  test('leaves a test stage where a call reached the page, whatever Appium logged', () => {
     expect([
       noSessionOpened(
-        verdict([{...faulted(''), outcome: 'failed'}]),
+        [{...faulted(''), outcome: 'failed', state: 'page-exception'}],
         NO_SESSION,
       ),
       noSessionOpened(
-        verdict([faulted(WDA_FAILED), {...faulted(''), outcome: 'passed'}]),
+        [
+          faulted(WDA_FAILED),
+          {...faulted(''), outcome: 'passed', state: 'complete'},
+        ],
         NO_SESSION,
       ),
+      // A call that typed and then ended inconclusive reached the device, so a session opened for it.
       noSessionOpened(
-        verdict([{...faulted(''), outcome: 'inconclusive'}]),
+        [{...faulted(''), state: 'inconclusive', outcome: 'driver fault'}],
         NO_SESSION,
       ),
-    ]).toEqual([false, false, false])
+      // So did one the device was lost under.
+      noSessionOpened(
+        [{...faulted(''), state: 'device-offline', outcome: 'driver fault'}],
+        NO_SESSION,
+      ),
+    ]).toEqual([false, false, false, false])
   })
 
-  test('leaves a run that has no verdict, or one with no tests: Vitest failed before any test, which a fresh simulator would not fix', () => {
-    expect([
-      noSessionOpened(undefined, NO_SESSION),
-      noSessionOpened(verdict([]), NO_SESSION),
-      noSessionOpened('not a verdict', NO_SESSION),
-    ]).toEqual([false, false, false])
+  test('leaves a run with no calls: the command failed before it typed, which a fresh simulator would not fix', () => {
+    expect(noSessionOpened([], NO_SESSION)).toEqual(false)
+  })
+
+  describe('a run whose adapter wrote its tests, where every test is what the released rule read', () => {
+    test('leaves a run holding a test that ran nothing beside one faulting call, as a skipped test did before', () => {
+      const session = faulted(WDA_FAILED)
+
+      expect(
+        noSessionOpened([session], NO_SESSION, [
+          ranTest({name: 'Scenario: kyou converts', calls: [session.id]}),
+          // Skipped, so it has no outcome, and an entry without one was never a driver fault.
+          ranTest({name: 'Scenario: Skipped', state: 'not run'}),
+        ]),
+      ).toEqual(false)
+    })
+
+    test('leaves a run holding a test that passed without a device call, which a fresh simulator would not change', () => {
+      const session = faulted(WDA_FAILED)
+
+      expect(
+        noSessionOpened([session], NO_SESSION, [
+          ranTest({name: 'Scenario: kyou converts', calls: [session.id]}),
+          ranTest({name: 'Scenario: No device work', state: 'passed'}),
+        ]),
+      ).toEqual(false)
+    })
+
+    test('finds a run whose every test ended on the driver fault of its last call', () => {
+      const first = {...faulted(WDA_FAILED), id: 'call-a'}
+      const second = {...faulted(WDA_FAILED), id: 'call-b'}
+
+      expect(
+        noSessionOpened([first, second], NO_SESSION, [
+          ranTest({name: 'Scenario: kyou converts', calls: [first.id]}),
+          ranTest({name: 'Scenario: kyou again', calls: [second.id]}),
+        ]),
+      ).toEqual(true)
+    })
+
+    test('leaves a run whose adapter wrote no tests at all: no test of it ever ran', () => {
+      expect(noSessionOpened([faulted(WDA_FAILED)], NO_SESSION, [])).toEqual(
+        false,
+      )
+    })
   })
 })

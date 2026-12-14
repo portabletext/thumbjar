@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process'
 import {
+  appendFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -20,7 +21,9 @@ import {
 } from './fixtures/suites/key-map-fixture.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
 import {writeKeyMap, type KeyMap} from './key-map.ts'
+import {readCalls} from './records.ts'
 import {runSteps} from './run-steps.test-support.ts'
+import {writeReport} from './run/report.ts'
 import {
   runSuite as runSuiteIn,
   writeSuiteSession,
@@ -58,8 +61,27 @@ function testTimedOut(ms: number): string {
   return `Test timed out in ${ms}ms.\nIf this is a long-running test, pass a timeout value as the last argument or configure it globally with "testTimeout".`
 }
 
-/** Each test's name, outcome and reason in `<out>/verdict.json`. */
+/**
+ * Report what the suite left in `<out>`, as `thumbjar run` does once its command has exited: the verdict
+ * and the job summary from `calls.jsonl` and `tests.jsonl`. `status` is the command's own.
+ */
+function report(out: string, status = 0): string | undefined {
+  return writeReport({out, status})
+}
+
+/** The tests of the `<out>/verdict.json` a report wrote. */
+function reportedTests(out: string): unknown {
+  report(out)
+  return (
+    JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')) as {
+      tests: unknown[]
+    }
+  ).tests
+}
+
+/** Each test's name, outcome and reason in the `<out>/verdict.json` a report wrote. */
 function verdictOutcomes(out: string): unknown {
+  report(out)
   return (
     JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')) as {
       tests: Array<{name: string; outcome?: string; reason?: string}>
@@ -1318,6 +1340,7 @@ describe('a page exception in the read of a failed step', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+    report(out)
     const verdict = JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8'))
 
     expect({
@@ -1479,6 +1502,9 @@ describe('the job summary', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+
+    const summary = report(out, 1)
+    writeFileSync(summaryFile, summary ?? '')
 
     expect({
       result,
@@ -1807,7 +1833,7 @@ describe('the job summary', () => {
     const directory = mkdtempSync(join(tmpdir(), 'thumbjar-summary-'))
     const stepSummary = join(directory, 'step-summary.md')
     writeFileSync(stepSummary, '')
-    vi.stubEnv('GITHUB_STEP_SUMMARY', stepSummary)
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
     let result: Awaited<ReturnType<typeof runSuite>>
     try {
       result = await runSuite({
@@ -1819,11 +1845,12 @@ describe('the job summary', () => {
           'src/fixtures/suites/summary-durations.ts',
         ],
         testTimeout: 15_000,
-        session: EN_CONTEXT,
+        session: {...EN_CONTEXT, out},
       })
     } finally {
       vi.unstubAllEnvs()
     }
+    writeFileSync(stepSummary, report(out) ?? '')
 
     expect({
       result,
@@ -2173,6 +2200,219 @@ test('artifact names are the test name in lowercase with dashes', () => {
   )
 })
 
+/** Why a call whose Chrome restart could not be read ends inconclusive, which two fixtures provoke. */
+const RESTART_NOT_FRESH =
+  'the restart before the retry did not show a fresh Chrome: adb timed out during the Chrome restart: adb shell pidof com.android.chrome ran past 5s before the restart, old pid unread, new pid unread'
+
+describe('calls.jsonl', () => {
+  test('appends one line per call, with each outcome a reader of the calls alone can tell apart', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-calls-'))
+    await runSuite({
+      root,
+      file: EVERY_OUTCOME,
+      setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out},
+    })
+    const calls = readCalls(out)
+
+    expect(
+      calls.map(({name, outcome, state, note}) => ({
+        name,
+        outcome,
+        state,
+        ...(outcome === 'passed' ? {} : {note: String(note).split('\n')[0]}),
+      })),
+    ).toEqual([
+      {name: 'Scenario: Passed', outcome: 'passed', state: 'complete'},
+      {name: 'Scenario: Failed', outcome: 'passed', state: 'complete'},
+      {
+        name: 'Scenario: Expected failure',
+        outcome: 'passed',
+        state: 'complete',
+      },
+      {
+        name: 'Scenario: Inconclusive after input',
+        outcome: 'driver fault',
+        state: 'inconclusive',
+        note: 'the driver faulted after it sent input, so it was not retried',
+      },
+      {
+        name: 'Scenario: Device offline',
+        outcome: 'driver fault',
+        state: 'device-offline',
+        note: 'adb lost the device, so it was not retried: adb shell dumpsys input_method exited with 1: error: device offline',
+      },
+      {
+        name: 'Scenario: Driver fault',
+        outcome: 'driver fault',
+        state: 'faulted',
+        note: 'read 1 of the page failed',
+      },
+      {
+        name: 'Scenario: Inconclusive while the device answered',
+        outcome: 'driver fault',
+        state: 'inconclusive',
+        note: RESTART_NOT_FRESH,
+      },
+      {
+        name: 'Scenario: Inconclusive while the device was not checked',
+        outcome: 'driver fault',
+        state: 'inconclusive',
+        note: RESTART_NOT_FRESH,
+      },
+      {
+        name: 'Scenario: Passed on its last call after a driver fault',
+        outcome: 'driver fault',
+        state: 'faulted',
+        note: 'read 1 of the page failed',
+      },
+      {
+        name: 'Scenario: Passed on its last call after a driver fault',
+        outcome: 'passed',
+        state: 'complete',
+      },
+      {
+        name: 'Scenario: Passed in a group',
+        outcome: 'passed',
+        state: 'complete',
+      },
+      {
+        name: 'Scenario: Expected failure in a group',
+        outcome: 'passed',
+        state: 'complete',
+      },
+      {
+        name: 'Scenario: Passed in a group',
+        outcome: 'driver fault',
+        state: 'inconclusive',
+        note: 'the driver faulted after it sent input, so it was not retried',
+      },
+      {
+        name: 'Scenario: A case Gboard cannot drive',
+        outcome: 'unsupported',
+        state: undefined,
+        note: "Gboard cannot drive step 1 (compose): '\u{1f4a5}' has no key on Gboard's letter page, which only maps a to z",
+      },
+    ])
+  }, 60_000)
+
+  test('carries the artifact directory, the taps, the first diverging step and the clock of each call', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-calls-'))
+    await runSuite({
+      root,
+      file: 'src/fixtures/suites/verdict-calls.ts',
+      setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out},
+    })
+    const calls = readCalls(out)
+
+    expect(
+      calls.map((call) => ({
+        name: call.name,
+        directory: call.directory,
+        artifacts: call.artifacts,
+        written: call.artifacts.every((artifact) =>
+          existsSync(join(out, artifact)),
+        ),
+        inside: call.artifacts.every((artifact) =>
+          artifact.startsWith(`${call.directory}/`),
+        ),
+        // The fixture suites type on a fake clock, so only the call's own two readings compare.
+        timed: call.started <= call.ended,
+        platform: call.platform,
+        keyboard: call.keyboard,
+        unique: new Set(calls.map((other) => other.id)).size === calls.length,
+      })),
+    ).toEqual([
+      {
+        name: 'Scenario: Two calls',
+        directory: 'en-US/two-calls/1',
+        artifacts: [
+          'en-US/two-calls/1/two-calls-keyboard.xml',
+          'en-US/two-calls/1/two-calls.json',
+        ],
+        written: true,
+        inside: true,
+        timed: true,
+        platform: 'android',
+        keyboard: 'en-US',
+        unique: true,
+      },
+      {
+        name: 'Scenario: Two calls',
+        directory: 'en-US/two-calls/2',
+        artifacts: [
+          'en-US/two-calls/2/two-calls-keyboard.xml',
+          'en-US/two-calls/2/two-calls.json',
+        ],
+        written: true,
+        inside: true,
+        timed: true,
+        platform: 'android',
+        keyboard: 'en-US',
+        unique: true,
+      },
+      {
+        name: 'Scenario: Two calls retry',
+        directory: 'en-US/two-calls-retry/1',
+        artifacts: [
+          'en-US/two-calls-retry/1/two-calls-retry-fail.xml',
+          'en-US/two-calls-retry/1/two-calls-retry-keyboard.xml',
+          'en-US/two-calls-retry/1/two-calls-retry.json',
+        ],
+        written: true,
+        inside: true,
+        timed: true,
+        platform: 'android',
+        keyboard: 'en-US',
+        unique: true,
+      },
+      {
+        name: 'Scenario: Caught driver fault',
+        directory: 'en-US/caught-driver-fault/1',
+        artifacts: [
+          'en-US/caught-driver-fault/1/caught-driver-fault-fail.xml',
+          'en-US/caught-driver-fault/1/caught-driver-fault-keyboard.xml',
+          'en-US/caught-driver-fault/1/caught-driver-fault-retry-fail.xml',
+          'en-US/caught-driver-fault/1/caught-driver-fault-retry-keyboard.xml',
+        ],
+        written: true,
+        inside: true,
+        timed: true,
+        platform: 'android',
+        keyboard: 'en-US',
+        unique: true,
+      },
+    ])
+  }, 60_000)
+
+  test('appends to the calls of the workers that ran before it, rather than replacing them', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-calls-'))
+    // A worker of the same command that already wrote its call.
+    appendFileSync(
+      join(out, 'calls.jsonl'),
+      `${JSON.stringify({version: 1, id: 'earlier', name: 'Scenario: Another worker', started: 1, ended: 2, platform: 'android', keyboard: 'en-US', outcome: 'passed', state: 'complete', artifacts: []})}\n`,
+    )
+    await runSuite({
+      root,
+      file: 'src/fixtures/suites/verdict-calls.ts',
+      setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out},
+    })
+
+    expect(readCalls(out).map((call) => call.name)).toEqual([
+      'Scenario: Another worker',
+      'Scenario: Two calls',
+      'Scenario: Two calls',
+      'Scenario: Two calls retry',
+      'Scenario: Caught driver fault',
+    ])
+  }, 60_000)
+})
+
 describe('verdict.json', () => {
   test('keeps the files of each project and each call of a test apart', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
@@ -2206,6 +2446,7 @@ describe('verdict.json', () => {
       process.exitCode = exitCode
     }
 
+    report(out)
     const tests = (
       JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')) as {
         tests: Array<{project: string; name: string; artifacts: string[]}>
@@ -2255,7 +2496,7 @@ describe('verdict.json', () => {
 
     expect({
       result,
-      tests: JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')).tests,
+      tests: reportedTests(out),
     }).toEqual({
       result: {
         file: 'failed',
@@ -2339,7 +2580,7 @@ describe('verdict.json', () => {
 
     expect({
       result,
-      tests: JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')).tests,
+      tests: reportedTests(out),
     }).toEqual({
       result: {
         file: 'failed',

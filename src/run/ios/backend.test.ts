@@ -24,6 +24,7 @@ import {
   type KeyMap,
 } from '../../key-map.ts'
 import type {execute} from '../../process.ts'
+import {CALLS_FILE, RECORD_VERSION, type CallRecord} from '../../records.ts'
 import type {StageContext} from '../backend.ts'
 import {iosBackend} from './backend.ts'
 
@@ -628,7 +629,7 @@ describe('the iOS diagnostics', () => {
 
   test('marks a failed test stage whose Appium opened no session, so the run retries it once', async () => {
     const host = fixture()
-    host.verdict([{outcome: 'driver fault'}, {outcome: 'driver fault'}])
+    host.recordCalls([{}, {}])
     host.appiumLog(NO_SESSION)
     await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 1)
     expect(host.timing()).toEqual(['PREP NO_SESSION'])
@@ -636,7 +637,7 @@ describe('the iOS diagnostics', () => {
 
   test('leaves a failed test stage whose Appium opened a session, as one that faulted on the keyboard is', async () => {
     const host = fixture()
-    host.verdict([{outcome: 'driver fault', taps: []}])
+    host.recordCalls([{taps: []}])
     host.appiumLog(SESSION)
     await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 1)
     expect(host.timing()).toEqual([])
@@ -644,18 +645,24 @@ describe('the iOS diagnostics', () => {
 
   test('leaves a stage whose Appium is the developer’s own, which leaves no log here to read', async () => {
     const host = fixture()
-    host.verdict([{outcome: 'driver fault'}])
+    host.recordCalls([{}])
     await iosBackend(WAITS).diagnostics(host.context, host.context.signal, 1)
     expect(host.timing()).toEqual([])
   })
 
   test('leaves a failed test stage in which a test typed, and a stage that passed', async () => {
     const typed = fixture()
-    typed.verdict([{outcome: 'failed', taps: [{keys: 3, events: 3}]}])
+    typed.recordCalls([
+      {
+        outcome: 'failed',
+        state: 'page-exception',
+        taps: [{keys: ['k', 'y', 'o'], events: []}],
+      },
+    ])
     typed.appiumLog(NO_SESSION)
     await iosBackend(WAITS).diagnostics(typed.context, typed.context.signal, 1)
     const passed = fixture()
-    passed.verdict([{outcome: 'driver fault'}])
+    passed.recordCalls([{}])
     passed.appiumLog(NO_SESSION)
     await iosBackend(WAITS).diagnostics(
       passed.context,
@@ -983,10 +990,28 @@ function fixture(given: Fixture = {}) {
             .split('\n')
             .map((line) => line.replace(/ at \d+$/, ''))
         : [],
-    verdict: (tests: unknown[]) =>
+    /** The calls the test stage left, as `calls.jsonl` holds them. */
+    recordCalls: (calls: Array<Partial<CallRecord>>) =>
       writeFileSync(
-        join(out, 'verdict.json'),
-        JSON.stringify({version: 1, thumbjar: '1.2.1', tests}),
+        join(out, CALLS_FILE),
+        calls
+          .map(
+            (call) =>
+              `${JSON.stringify({
+                version: RECORD_VERSION,
+                id: 'call',
+                name: 'Scenario: kyou converts',
+                started: 1,
+                ended: 2,
+                platform: 'ios',
+                keyboard: 'ja-JP',
+                outcome: 'driver fault',
+                state: 'faulted',
+                artifacts: [],
+                ...call,
+              })}\n`,
+          )
+          .join(''),
       ),
     /** The log an Appium this run started leaves; a run that starts none leaves the file absent. */
     appiumLog: (text: string) => writeFileSync(join(out, 'appium.log'), text),
