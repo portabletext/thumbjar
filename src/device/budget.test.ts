@@ -1,13 +1,10 @@
-import {execFileSync} from 'node:child_process'
 import {readFileSync} from 'node:fs'
-import {fileURLToPath} from 'node:url'
 import {describe, expect, test} from 'vitest'
 import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import {prepDeadlines} from '../prepare/prepare.ts'
 import {
   CAPTURE_SEED_SECONDS,
   COMMAND_KILL_SECONDS,
-  PAGE_URL_READ_SECONDS,
   DEVICE_STATE_READ_SECONDS,
   DEVICE_TEST_TIMEOUT_SECONDS,
   FAULT_READ_SECONDS,
@@ -21,14 +18,12 @@ import {
   DICTIONARY_LOAD_SECONDS,
   DICTIONARY_WAIT_KILL_SECONDS,
   DICTIONARY_WAIT_TAIL_SECONDS,
-  deviceTestFileSeconds,
-  iosTestFileSeconds,
   KILL_GRACE_SECONDS,
   PREP_KILL_SECONDS,
   PREP_STAGES_SECONDS,
   prepWorstSeconds,
-  iosAttemptWorstSeconds,
-  runAttemptWorstSeconds,
+  iosOverheadWorstSeconds,
+  runOverheadWorstSeconds,
   RUN_DEADLINE_SECONDS,
   RUN_COMMAND_KILL_SECONDS,
   SIMCTL_SECONDS,
@@ -40,28 +35,6 @@ import {
   COMMAND_READ_SECONDS,
   SELF_UPDATE_BLOCK_SECONDS,
 } from './budget.ts'
-
-describe(deviceTestFileSeconds.name, () => {
-  test("gives each test its timeout on top of the global setup and Vitest's start and exit", () => {
-    expect([1, 2, 3, 4].map(deviceTestFileSeconds)).toEqual([
-      761, 1422, 2083, 2744,
-    ])
-  })
-})
-
-describe(iosTestFileSeconds.name, () => {
-  test("gives each test the iOS timeout on top of the global setup and Vitest's start and exit, and asks adb for nothing", () => {
-    expect([1, 2, 3, 4].map(iosTestFileSeconds)).toEqual([
-      1570, 3070, 4570, 6070,
-    ])
-  })
-
-  test('covers the timeout one iOS test may take, which a cap below it would cut off', () => {
-    expect(
-      iosTestFileSeconds(1) - IOS_TEST_TIMEOUT_SECONDS,
-    ).toBeGreaterThanOrEqual(0)
-  })
-})
 
 describe('the worst case of a call', () => {
   test('gives a `jar(context).run()` call 636 for its reads after a fault, its fresh Chrome and its device state, and the test timeout covers it', () => {
@@ -167,45 +140,69 @@ describe(prepWorstSeconds.name, () => {
   })
 })
 
-describe(runAttemptWorstSeconds.name, () => {
-  test('adds the boot, the config read with the collection of the tests, the prep, the test file, the device check, the diagnostics and the close, each with its time to stop', () => {
+describe(runOverheadWorstSeconds.name, () => {
+  test('adds the boot, the prep, the time the command gets to stop, the device check, the diagnostics and the close, each with its own time to stop', () => {
     expect({
-      en1: runAttemptWorstSeconds('en-US', 1),
-      ja5: runAttemptWorstSeconds('ja-JP', 5),
-      en7: runAttemptWorstSeconds('en-US', 7),
-    }).toEqual({en1: 2622, ja5: 5933, en7: 6588})
+      en: runOverheadWorstSeconds('en-US'),
+      ja: runOverheadWorstSeconds('ja-JP'),
+      parts: {
+        emulator: EMULATOR_START_WORST_SECONDS,
+        prep: prepWorstSeconds('en-US'),
+        commandStop: RUN_COMMAND_KILL_SECONDS,
+        check: COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS,
+        diagnostics: DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS,
+      },
+    }).toEqual({
+      en: 1794,
+      ja: 2461,
+      parts: {
+        emulator: 438,
+        prep: 1252,
+        commandStop: 10,
+        check: 15,
+        diagnostics: 65,
+      },
+    })
   })
 })
 
-describe(iosAttemptWorstSeconds.name, () => {
-  test('adds the simulator it gets ready and closes, the config read, the test file, the device check and the screenshot, each with its time to stop', () => {
+describe(iosOverheadWorstSeconds.name, () => {
+  test('adds the simulator it gets ready and closes, the time the command gets to stop, the device check and the screenshot, each with its own time to stop', () => {
     expect({
-      one: iosAttemptWorstSeconds(1),
-      five: iosAttemptWorstSeconds(5),
+      overhead: iosOverheadWorstSeconds(),
       parts: {
         simulator: SIMULATOR_START_WORST_SECONDS,
-        configRead: PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS,
-        tests: iosTestFileSeconds(1) + RUN_COMMAND_KILL_SECONDS,
+        commandStop: RUN_COMMAND_KILL_SECONDS,
         check: SIMCTL_SECONDS + COMMAND_KILL_SECONDS,
         screenshot: DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS,
       },
     }).toEqual({
-      one: 7701,
-      five: 13701,
+      overhead: 6064,
       parts: {
         simulator: 5678,
-        configRead: 65,
-        tests: 1580,
+        commandStop: 10,
         check: 305,
         screenshot: 65,
       },
     })
   })
+})
 
-  test('adds one iOS test timeout per test, and nothing else that depends on the count', () => {
-    expect(iosAttemptWorstSeconds(9) - iosAttemptWorstSeconds(8)).toEqual(
-      IOS_TEST_TIMEOUT_SECONDS,
-    )
+describe('what the deadline leaves the command', () => {
+  test('leaves a Japanese Android run about 154 minutes and an iOS run about 94, each covering several of its tests', () => {
+    const android = RUN_DEADLINE_SECONDS - runOverheadWorstSeconds('ja-JP')
+    const ios = RUN_DEADLINE_SECONDS - iosOverheadWorstSeconds()
+    expect({
+      android,
+      ios,
+      androidTests: Math.floor(android / DEVICE_TEST_TIMEOUT_SECONDS),
+      iosTests: Math.floor(ios / IOS_TEST_TIMEOUT_SECONDS),
+    }).toEqual({
+      android: 9239,
+      ios: 5636,
+      androidTests: 13,
+      iosTests: 3,
+    })
   })
 })
 
@@ -224,71 +221,21 @@ test("counts thumbjar run's own boot and close of the emulator, where the emulat
   expect(EMULATOR_START_WORST_SECONDS).toEqual(438)
 })
 
-test('adds one test timeout per test, and nothing else that depends on the count', () => {
-  expect(
-    runAttemptWorstSeconds('en-US', 9) - runAttemptWorstSeconds('en-US', 8),
-  ).toEqual(DEVICE_TEST_TIMEOUT_SECONDS)
-})
-
-test('charges the config read its deadline and its time to stop', () => {
-  expect(PAGE_URL_READ_SECONDS + COMMAND_KILL_SECONDS).toEqual(65)
-})
-
 describe('the run step timeout', () => {
   const read = (path: string) =>
     readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
   // The one `timeout-minutes` the docs give the run step: thumbjar run's own deadline plus 5 minutes to stop.
   const runStepMinutes = RUN_DEADLINE_SECONDS / 60 + 5
 
-  test("leaves a whole worst-case attempt of thumbjar's own device test files inside thumbjar run's deadline", () => {
-    // Each file's tests as `thumbjar run` counts them, by collecting them with Vitest, so a test added to either
-    // file counts here too.
-    const e2e = fileURLToPath(new URL('../../e2e', import.meta.url))
-    const collected = (keyboard: string) => {
-      const stdout = execFileSync(
-        process.execPath,
-        [
-          fileURLToPath(new URL('../vitest/project.ts', import.meta.url)),
-          e2e,
-          'vitest.config.ts',
-          `tests/${keyboard}.test.ts`,
-        ],
-        {
-          cwd: e2e,
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-          env: {...process.env, VITEST: 'true', TEST: 'true'},
-        },
-      )
-      const found = JSON.parse(stdout.trimEnd().split('\n').at(-1)!) as {
-        keyboard: string
-        tests: number
-      }
-      expect(found.keyboard).toEqual(keyboard)
-      return found.tests
-    }
-    for (const keyboard of ['ja-JP', 'en-US', 'ru-RU']) {
-      expect(
-        runAttemptWorstSeconds(keyboard, collected(keyboard)),
-      ).toBeLessThanOrEqual(RUN_DEADLINE_SECONDS)
-    }
-  }, 30_000)
-
-  test('leaves a worst-case iOS attempt of up to three tests inside the same deadline, where the simulator and the 1500-second tests cost more than the emulator and its 661-second ones', () => {
-    expect({
-      three: iosAttemptWorstSeconds(3) <= RUN_DEADLINE_SECONDS,
-      four: iosAttemptWorstSeconds(4) <= RUN_DEADLINE_SECONDS,
-    }).toEqual({three: true, four: false})
-  })
-
   test('is the one fixed value in the workflow and the CI guide, and fits every job under GitHub’s 360-minute limit', () => {
     const workflow = read('.github/workflows/device.yml')
     const guide = read('docs/ci.md')
-    // The `timeout-minutes` of each step whose command is `thumbjar run`, before or after its `run:` line.
+    // The `timeout-minutes` of each step that runs `thumbjar run`, before or after its `run:` line, where the
+    // command may be folded over several lines.
     const stepTimeouts = (text: string) =>
       text
         .split(/\n(?= *- )/)
-        .filter((step) => /run: npx (?:--no )?thumbjar run /.test(step))
+        .filter((step) => /npx (?:--no )?thumbjar run\b/.test(step))
         .map((step) => /timeout-minutes: (\S+)/.exec(step)?.[1])
     // Every job's own `timeout-minutes`, the one at the job's indentation.
     const jobTimeouts = (text: string) =>

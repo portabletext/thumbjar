@@ -2,4 +2,4 @@
 'thumbjar': patch
 ---
 
-fix: put out/ under the top-level Vitest root in global setup
+fix: write Vitest's artifacts to the out directory of the run around it

@@ -55,4 +55,4 @@ The `page` option is removed. Give the project's page an action that sets up the
 
 `thumbjar` exports `jar` and the types `Step`, `Run` and `Json`. `ComposeStep`, `Commit`, `EnterStep`, `BackspaceStep`, `PageStep`, `RunOnDeviceOptions`, `StepRecord`, `StepStatus`, `PageEvent`, `GraphemeSelection` and `Verdict` are no longer exported. `Run` is what `.run()` returns: reach a step record as `Run['steps'][number]` and an event as `Run['events'][number]`. `verdict.json` is documented in docs/running.md.
 
-`THUMBJAR_OUT_DIR` is no longer read. Artifacts go to `out/` under the Vitest root.
+`THUMBJAR_OUT_DIR` is no longer read. Artifacts go to `out/` under the directory you start `thumbjar run` in.

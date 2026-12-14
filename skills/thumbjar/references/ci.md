@@ -10,7 +10,9 @@ In GitHub Actions, run thumbjar as plain steps on `ubuntu-latest` (Android) and 
 # Android (runs-on: ubuntu-latest)
 - run: npx thumbjar setup android --with-kvm
   timeout-minutes: 128
-- run: npx thumbjar run tests/android/ja-JP.test.ts
+- run: >-
+    npx thumbjar run --device android --keyboard ja-JP --page dist/index.html
+    -- vitest run tests/android/ja-JP.test.ts
   timeout-minutes: 200
 - if: always()
   uses: actions/upload-artifact@v7
@@ -20,14 +22,16 @@ In GitHub Actions, run thumbjar as plain steps on `ubuntu-latest` (Android) and 
 - run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
 - run: npx thumbjar setup ios
   timeout-minutes: 117
-- run: npx thumbjar run tests/ios/ja-JP.test.ts
+- run: >-
+    npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html
+    -- vitest run tests/ios/ja-JP.test.ts
   timeout-minutes: 200
 - if: always()
   uses: actions/upload-artifact@v7
   with: {name: thumbjar-ios, path: out/}
 ```
 
-One `thumbjar run` step runs one file; use a matrix with distinct artifact names for multiple files. If the package lives in a subdirectory, pass `working-directory` and upload `<directory>/out/` (or the `out/` under the Vitest `root`). `thumbjar run` enforces its own 195-minute ceiling so it exits cleanly before the 200-minute step timeout.
+One `thumbjar run` step prepares one device for one keyboard; use a matrix with distinct artifact names for several keyboards. The command after `--` can run as many files as you like. If the package lives in a subdirectory, pass `working-directory` and upload `<directory>/out/`. `thumbjar run` enforces its own 195-minute ceiling so it exits cleanly before the 200-minute step timeout.
 
 ## Dispatching CI when this host cannot run the device
 

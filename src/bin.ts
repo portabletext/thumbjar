@@ -8,16 +8,19 @@ import {localhostPort} from './device/page-url.ts'
 import {resolveKeyboard} from './keyboard.ts'
 
 const USAGE = `Usage:
-  thumbjar run <file> [--config vitest.config.ts] [--port 8765]
-      Find the one device project in the Vitest config that includes <file>, serve its page's directory, get the
-      device ready for its keyboard, run <file> under its cap and collect diagnostics in out/ under the Vitest
-      root. It retries once when the device never came up, and never after a test failure.
+  thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> [--layout <name>] [--port 8765] -- <command...>
+      Get the device ready to type <tag> into <file.html>, whose directory it serves, then run <command> with
+      THUMBJAR_SESSION naming the device it prepared, and collect diagnostics in out/ under the working
+      directory. It exits with <command>'s own status, and retries once when the device never came up.
+      --layout names the Gboard layout, for an Android keyboard that has more than one. --device ios takes none.
       On Android the device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
       that AVD booted for the run.
       On iOS it is the simulator THUMBJAR_IOS_UDID names, else the one named \`thumbjar\`, booted with the
-      project's keyboards enabled. It uses the Appium server on port 4723, starting the one thumbjar setup
+      run's keyboard enabled. It uses the Appium server on port 4723, starting the one thumbjar setup
       installed when nothing answers there.
-      Either way it closes only a device it booted.
+      Either way it closes only a device it booted, and stops itself after 195 minutes, the retry included.
+
+      npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html -- vitest run tests/ja.test.ts
   thumbjar setup <android|ios> [--with-kvm]
       Prepare this host for the platform you test on. Anything already in place is left as it is.
       android: check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open,
@@ -120,28 +123,51 @@ if (command === 'serve') {
 }
 
 async function runCommand(args: string[]): Promise<number> {
-  const {values, positionals} = parseArgs({
+  const {values, positionals, tokens} = parseArgs({
     args,
     allowPositionals: true,
+    tokens: true,
     options: {
-      config: {type: 'string', default: 'vitest.config.ts'},
+      device: {type: 'string'},
+      keyboard: {type: 'string'},
+      layout: {type: 'string'},
+      page: {type: 'string'},
       port: {type: 'string', default: RUN_PORT},
     },
   })
+  // The command is the tokens after the first `--`, so a flag of its own is never read as the run's and a
+  // word written before the terminator is never taken for part of it. Without a terminator, or with
+  // nothing behind it, there is no command.
+  const terminator = tokens.find((token) => token.kind === 'option-terminator')
+  const command =
+    terminator === undefined ? [] : args.slice(terminator.index + 1)
+  const {device, keyboard, page} = values
   if (
-    positionals.length !== 1 ||
+    command.length === 0 ||
+    // Every positional is the command's: a word before `--` belongs to no flag and to no command.
+    positionals.length !== command.length ||
+    device === undefined ||
+    (device !== 'android' && device !== 'ios') ||
+    keyboard === undefined ||
+    page === undefined ||
+    // --layout names a Gboard layout, which only Android has, so `--device ios --layout` is a usage error
+    // rather than an option the run accepts and never acts on.
+    (device === 'ios' && values.layout !== undefined) ||
     !/^\d+$/.test(values.port) ||
     Number(values.port) < 1 ||
     Number(values.port) > 65535
   ) {
     usage()
   }
+  const keyboardOptions = resolveKeyboard(keyboard, values.layout)
   const {run} = await import('./run/run.ts')
   return run(
     {
-      file: positionals[0]!,
-      config: values.config,
+      ...keyboardOptions,
+      device,
+      page: resolve(page),
       port: values.port,
+      command: command as [string, ...string[]],
     },
     {boot: true},
   )

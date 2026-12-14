@@ -9,12 +9,20 @@ import {
 } from '../device/budget.ts'
 import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
 import {CALLS_FILE, TESTS_FILE} from '../records.ts'
+import {readSession} from '../session.ts'
 import type {} from './context.ts'
 
 /**
- * Remove the `verdict.json` and the records an earlier run left in the out directory, then fail before any
- * test when there is no device to type on or no page to open. The device itself, its keyboard and the key
- * map reach the tests through the session `thumbjar run` writes, not through here.
+ * Fail before any test when there is no device to type on or no page to open. The device itself, its
+ * keyboard and the key map reach the tests through the session `thumbjar run` writes, not through here.
+ *
+ * The out directory is the session's, the one `thumbjar run` writes to, so this project and the run around
+ * it agree on where the records go. The run owns what is in it: it empties the directory before its first
+ * attempt and moves the first attempt's files aside before a retry, so everything there belongs to the
+ * attempt running now, whether an earlier `vitest run` in the same command or an `openJar` call before it
+ * wrote it. Without a session the out directory is `out` under the Vitest root, for a `vitest run` started
+ * on its own, which has no run to empty it and no device to type on either; there the `verdict.json` and
+ * records of an earlier run are removed, since they are appended to and would be read as this run's.
  *
  * @public
  */
@@ -24,18 +32,22 @@ export default async function setup(
     globalConfig?: {root?: string}
   },
 ): Promise<void> {
-  // The top-level Vitest root, not this project's own root.
+  const session =
+    process.env.THUMBJAR_SESSION === undefined
+      ? undefined
+      : readSession(process.env.THUMBJAR_SESSION)
+  // The top-level Vitest root, not this project's own root, for a run without a session to read.
   const root = project.globalConfig?.root ?? process.cwd()
-  const outDir = join(root, 'out')
-  // The records are appended to, so an earlier run's lines would be read as this run's. `thumbjar run`
-  // empties the whole directory first; a plain `vitest run` over an out directory it left does not.
-  for (const name of ['verdict.json', CALLS_FILE, TESTS_FILE]) {
-    try {
-      rmSync(join(outDir, name), {force: true})
-    } catch (error) {
-      console.warn(
-        `${join(outDir, name)} from an earlier run not removed: ${String(error)}`,
-      )
+  const outDir = session?.out ?? join(root, 'out')
+  if (session === undefined) {
+    for (const name of ['verdict.json', CALLS_FILE, TESTS_FILE]) {
+      try {
+        rmSync(join(outDir, name), {force: true})
+      } catch (error) {
+        console.warn(
+          `${join(outDir, name)} from an earlier run not removed: ${String(error)}`,
+        )
+      }
     }
   }
   // This project's workers write their artifacts here.
@@ -69,7 +81,7 @@ export default async function setup(
     )
     if (state !== 'device') {
       throw new Error(
-        `No Android device to type on (${state}). Run the test file with \`thumbjar run <file>\`, which boots and prepares the emulator, see the thumbjar README.`,
+        `No Android device to type on (${state}). Start your command with \`thumbjar run --device android --keyboard ${thumbjar.keyboard} --page ${thumbjar.page} -- <command>\`, which boots and prepares the emulator, see the thumbjar README.`,
       )
     }
   }

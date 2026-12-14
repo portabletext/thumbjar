@@ -14,8 +14,8 @@ type CommonOptions = {
   /** The keyboard's regional BCP-47 tag, such as `ja-JP` or `en-US`. */
   keyboard: string
   /**
-   * The built page, relative to the config's root. thumbjar serves its directory and opens this file.
-   * Global setup fetches it before any test runs.
+   * The built page, relative to the config's root, the same file `thumbjar run --page` names. Global setup
+   * fetches it before any test runs.
    */
   page: string
   /** The device test files. */
@@ -50,7 +50,8 @@ export type JarProjectOptions =
  * The project is named `name` or after its keyboard tag, prefixed `ios-` on iOS, with `-<layout>` added
  * when a layout is given. Add setup files of your own with Vitest's `mergeConfig`; they run after thumbjar's.
  *
- * Artifacts go to `out/<project name>/` under the Vitest root, regardless of the working directory.
+ * Artifacts go to `out/<project name>/` under the directory `thumbjar run` was started in, which its session
+ * names.
  *
  * @example
  * ```ts

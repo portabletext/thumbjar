@@ -4,10 +4,9 @@ name: Device tests
 # page and catches a page with a planted input bug: Gboard in an Android emulator on `ubuntu-latest`, and the
 # iOS keyboard in the iOS Simulator on `macos-15`. Each job runs thumbjar from this checkout as plain steps, as
 # docs/ci.md shows: `thumbjar setup android --with-kvm` or `thumbjar setup ios`, then `thumbjar run` for that
-# row's test file in the device project of `e2e/vitest.config.ts` that includes it, then the upload of
-# `e2e/out/`. `thumbjar run` boots the device itself, and once more when the first never booted or was lost
-# after it, on Android also when Gboard setup or the dictionary load failed, and on iOS when no Safari session
-# opened. Not a required check.
+# row's keyboard with `vitest run` as its command, then the upload of `e2e/out/`. `thumbjar run` boots the
+# device itself, and once more when the first never booted or was lost after it, on Android also when Gboard
+# setup or the dictionary load failed, and on iOS when no Safari session opened. Not a required check.
 
 on:
   pull_request:
@@ -64,7 +63,12 @@ jobs:
       - name: Run on emulator
         timeout-minutes: 200
         working-directory: e2e
-        run: npx --no thumbjar run tests/${{ matrix.keyboard }}.test.ts
+        run: >-
+          npx --no thumbjar run
+          --device android
+          --keyboard ${{ matrix.keyboard }}
+          --page page/editor.html
+          -- vitest run tests/${{ matrix.keyboard }}.test.ts
 
       # Whatever the run ended with, so a failure's diagnostics are there to read.
       - name: Upload the diagnostics
@@ -123,7 +127,12 @@ jobs:
       - name: Run on the simulator
         timeout-minutes: 200
         working-directory: e2e
-        run: npx --no thumbjar run tests/ios-${{ matrix.keyboard }}.test.ts
+        run: >-
+          npx --no thumbjar run
+          --device ios
+          --keyboard ${{ matrix.keyboard }}
+          --page page/editor.html
+          -- vitest run tests/ios-${{ matrix.keyboard }}.test.ts
 
       # Whatever the run ended with, so a failure's diagnostics are there to read.
       - name: Upload the diagnostics

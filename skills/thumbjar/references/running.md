@@ -16,19 +16,22 @@ If this host lacks `/dev/kvm` or Android SDK (for Android) or is not macOS with 
 ## `thumbjar run`
 
 ```sh
-npx thumbjar run tests/android/ja-JP.test.ts
-npx thumbjar run tests/ios/ja-JP.test.ts --config vitest.config.ts --port 9000
+npx thumbjar run --device android --keyboard ja-JP --page dist/index.html \
+  -- vitest run tests/android/ja-JP.test.ts
+npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html --port 9000 \
+  -- vitest run tests/ios/
 ```
 
-Build the page first. `thumbjar run` runs one test file per invocation: it finds the single matching `jarProject`, collects its tests, empties `out/` under the Vitest root, selects or boots the device, serves the page directory on `--port` (default `8765`), prepares the browser and keyboard, runs Vitest, collects diagnostics and closes any device it booted.
+Build the page first. `thumbjar run` prepares one device for one keyboard and runs the command after `--` on it: it empties `out/` under the working directory, selects or boots the device, serves the directory of `--page` on `--port` (default `8765`), prepares the browser and keyboard, writes `out/thumbjar-session.json` and starts your command with `THUMBJAR_SESSION` naming it, then collects diagnostics and closes any device it booted.
 
-- **Exit status:** `1` on preparation failure, 195-minute deadline expiry, or failure to close a booted device; otherwise the test stage's (or retry's) exit code. Never treat exit status alone as a pass; read `out/verdict.json` ([results.md](results.md)).
-- **Duration:** booting and preparation take minutes (Android `ja-JP` prep cap is ~32 min; a cold iOS WebDriverAgent build takes several minutes inside the 25-min test timeout), and each test gets up to 661 s (Android) or 1500 s (iOS). Run with a generous timeout or in the background rather than killing it early.
+- **Flags:** `--device android|ios`, `--keyboard <regional BCP-47 tag>`, `--page <built file>`, optional `--layout <name>` (Gboard layouts on Android) and `--port`. The command after `--` is any command: `vitest run <files>`, `node --test`, or a script of your own.
+- **Exit status:** `1` on preparation failure, 195-minute deadline expiry, or failure to close a booted device; otherwise your command's (or the retry's) exit code. Never treat exit status alone as a pass; read `out/verdict.json` ([results.md](results.md)).
+- **Duration:** booting and preparation take minutes (Android `ja-JP` prep cap is ~32 min; a cold iOS WebDriverAgent build takes several minutes inside the 25-min test timeout), and each test gets up to 661 s (Android) or 1500 s (iOS). The command itself has no cap of its own: the 195-minute whole-run deadline bounds it, leaving it ~154 min on Android and ~94 min on iOS. Run with a generous timeout or in the background rather than killing it early.
 
 ### Device selection
 
 - **Android:** 1) `ANDROID_SERIAL` (must be online in `adb devices`); 2) first running `thumbjar` AVD emulator; 3) boot the `thumbjar` AVD (headless on Linux without `DISPLAY`).
-- **iOS:** `THUMBJAR_IOS_UDID`, else a simulator named `thumbjar` (newest runtime if multiple). Reused only if already `Booted`, its `AppleKeyboards` are settled for the project's keyboard, and `keyboard-audio` is `false`; otherwise shut down, seeded and booted. Uses any Appium already answering `http://127.0.0.1:4723/status`, else starts `~/.thumbjar/appium` and stops it afterwards.
+- **iOS:** `THUMBJAR_IOS_UDID`, else a simulator named `thumbjar` (newest runtime if multiple). Reused only if already `Booted`, its `AppleKeyboards` are settled for `--keyboard`, and `keyboard-audio` is `false`; otherwise shut down, seeded and booted. Uses any Appium already answering `http://127.0.0.1:4723/status`, else starts `~/.thumbjar/appium` and stops it afterwards.
 
 `run` closes only devices (and on iOS, Appium servers) that it started itself.
 
@@ -39,7 +42,7 @@ When `run` booted the device itself, closed it cleanly, and the first attempt fa
 - **Android:** `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `GBOARD_SETUP_RETRY`, `DICTIONARY_RETRY`.
 - **iOS:** `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `NO_SESSION_RETRY` (no Safari session opened on a reachable simulator, under the four conditions in `docs/running.md` "The retry").
 
-A test failure on a reachable device is never retried, and a retry is never retried. Do not rerun a failed test manually to get a pass.
+A command that failed on a reachable device is never retried, and a retry is never retried. Do not rerun a failed test manually to get a pass.
 
 ## `thumbjar serve`
 
@@ -47,4 +50,4 @@ A test failure on a reachable device is never retried, and a retry is never retr
 npx thumbjar serve dist --port 8765
 ```
 
-Serves a page directory over HTTP, to open the page in a browser yourself. `thumbjar run` serves the page itself, and tests need the device session it writes, so Vitest is always started by `thumbjar run`.
+Serves a page directory over HTTP, to open the page in a browser yourself. `thumbjar run` serves the page itself, and tests need the device session it writes, so your test command is always started by `thumbjar run`.

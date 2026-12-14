@@ -53,6 +53,6 @@ await jar(context).thumb.enter().run()
 ```
 
 - Project names are derived: `en-US`, `ja-JP` for Android; `ios-en-US`, `ios-ja-JP` for iOS.
-- Artifacts go to `{project root}/out` unconditionally.
+- Artifacts go to the `out/` directory of the `thumbjar run` around the command, unconditionally.
 - The job summary is written to `GITHUB_STEP_SUMMARY` only.
 - The page is opened on the port it is served on: `thumbjar run --port N` sets `THUMBJAR_PAGE_PORT` for the tests. Set it yourself when you run Vitest with `thumbjar serve --port N`.

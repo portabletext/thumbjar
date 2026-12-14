@@ -1,6 +1,6 @@
 ---
 name: thumbjar
-description: Write, run and debug thumbjar device tests against real Android (Gboard) and iOS (iOS Simulator) keyboards. Use when a project depends on thumbjar and you need to add or fix a `jar(context)` test, run one with `npx thumbjar run`, inspect `out/` (`verdict.json`, `timing.txt`, `phases.log`, logs), or run Android or iOS tests in GitHub Actions when this host cannot run the device.
+description: Write, run and debug thumbjar device tests against real Android (Gboard) and iOS (iOS Simulator) keyboards. Use when a project depends on thumbjar and you need to add or fix a `jar(context)` test, run one with `npx thumbjar run … -- <command>`, inspect `out/` (`verdict.json`, `timing.txt`, `phases.log`, logs), or run Android or iOS tests in GitHub Actions when this host cannot run the device.
 ---
 
 # thumbjar
@@ -26,8 +26,8 @@ Full docs live in the thumbjar repo at that version's tag: `https://github.com/p
 1. **Write or change the test.** See [references/writing-tests.md](references/writing-tests.md).
 2. **Check the project's platform** (`device` in `jarProject`: `'android'` or `'ios'`).
 3. **Can this host run that platform?**
-   - **Android:** run `npx thumbjar setup android` (supported on macOS arm64 and Linux x86_64; needs Java 17+, Android SDK command-line tools, `unzip` and `/dev/kvm` on Linux). If setup succeeds, run `npx thumbjar run <file>` locally (see [references/running.md](references/running.md)). If `/dev/kvm` or the Android SDK is unavailable (common in containers and sandboxes), use CI (step 4).
-   - **iOS:** needs macOS with a full Xcode, an installed iOS runtime and `webdriverio`. On a Mac, run `npx thumbjar setup ios` then `npx thumbjar run <file>` (see [references/running.md](references/running.md)). On Linux or any non-macOS host, use CI (step 4).
+   - **Android:** run `npx thumbjar setup android` (supported on macOS arm64 and Linux x86_64; needs Java 17+, Android SDK command-line tools, `unzip` and `/dev/kvm` on Linux). If setup succeeds, run `npx thumbjar run --device android … -- vitest run <file>` locally (see [references/running.md](references/running.md)). If `/dev/kvm` or the Android SDK is unavailable (common in containers and sandboxes), use CI (step 4).
+   - **iOS:** needs macOS with a full Xcode, an installed iOS runtime and `webdriverio`. On a Mac, run `npx thumbjar setup ios` then `npx thumbjar run --device ios … -- vitest run <file>` (see [references/running.md](references/running.md)). On Linux or any non-macOS host, use CI (step 4).
 4. **Run in CI when this host cannot run the device.** Ask the user before pushing, then dispatch the Android (`ubuntu-latest`) or iOS (`macos-15`) workflow and download its `out/` artifact. See [references/ci.md](references/ci.md).
 5. **Read the result** from `out/verdict.json` first, then `phases.log` and `timing.txt`. See [references/results.md](references/results.md).
 
@@ -37,7 +37,8 @@ Full docs live in the thumbjar repo at that version's tag: `https://github.com/p
 npx thumbjar setup android             # check host; install pinned emulator, API 36 image, thumbjar AVD
 npx thumbjar setup android --with-kvm  # Linux CI only: open /dev/kvm via sudo -n udev rule
 npx thumbjar setup ios                 # macOS: create thumbjar simulator, install pinned Appium + XCUITest
-npx thumbjar run <file> [--config vitest.config.ts] [--port 8765]
+npx thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> \
+  [--layout <name>] [--port 8765] -- <command...>
 npx thumbjar serve <dir> [--port 8765] # serve a built page directory, to open the page yourself
 ```
 
@@ -51,6 +52,6 @@ npx thumbjar serve <dir> [--port 8765] # serve a built page directory, to open t
 ## References
 
 - [references/writing-tests.md](references/writing-tests.md): `jarProject`, `connectJar`, `jar(context)` steps, Android vs iOS differences, assertions.
-- [references/running.md](references/running.md): `thumbjar setup`, `thumbjar run`, device selection, retries, `thumbjar serve`.
+- [references/running.md](references/running.md): `thumbjar setup`, `thumbjar run` and its flags, device selection, retries, `thumbjar serve`.
 - [references/results.md](references/results.md): `out/` layout on Android and iOS, reading `verdict.json`, classifying failures.
 - [references/ci.md](references/ci.md): Android and iOS GitHub Actions steps, dispatching and downloading artifacts via `gh`.
