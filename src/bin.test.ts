@@ -1,4 +1,7 @@
 import {spawnSync} from 'node:child_process'
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {expect, test} from 'vitest'
 
@@ -226,4 +229,47 @@ test('the usage names the run flags and the command after `--`', () => {
   expect(result.stdout).toContain(
     'thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> [--layout <name>] [--port 8765] -- <command...>',
   )
+})
+
+test('`thumbjar run` serves the page on 8765 without --port, and on the port it is given with it, as a number', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'thumbjar-port-'))
+  try {
+    // Replaces the run with a stand-in that prints the options bin.ts dispatched to it.
+    const hooks = join(directory, 'hooks.mjs')
+    writeFileSync(
+      hooks,
+      `import {registerHooks} from 'node:module'
+registerHooks({load(url,context,next){if(url.endsWith('/run/run.ts'))return {format:'module',shortCircuit:true,source:'export async function run(options){process.stdout.write(JSON.stringify(options.port));return 0}'};return next(url,context)}})
+`,
+    )
+    const ports = [[], ['--port', '9123'], ['--port', '08765']].map((flags) => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          hooks,
+          BIN,
+          'run',
+          '--device',
+          'android',
+          '--keyboard',
+          'en-US',
+          '--page',
+          'dist/index.html',
+          ...flags,
+          '--',
+          'x',
+        ],
+        {encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL'},
+      )
+      return {status: result.status, port: result.stdout}
+    })
+    expect(ports).toEqual([
+      {status: 0, port: '"8765"'},
+      {status: 0, port: '"9123"'},
+      {status: 0, port: '"8765"'},
+    ])
+  } finally {
+    rmSync(directory, {recursive: true, force: true})
+  }
 })

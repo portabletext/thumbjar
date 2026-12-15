@@ -19,6 +19,7 @@ import {
   RUN_DEADLINE_SECONDS,
 } from '../device/budget.ts'
 import {pageUrl as projectPageUrl} from '../device/page-url.ts'
+import {httpReady} from '../prepare/http.ts'
 import {
   Deadline,
   entry,
@@ -706,16 +707,55 @@ async function stages(
     const httpOutput = (chunk: Buffer) =>
       appendFileSync(join(out, 'http.log'), chunk)
     writeFileSync(join(out, 'http.log'), '')
+    // The server's own line, which a chunk may split, says it is listening; the page is asked for only after it.
+    const listening = Promise.withResolvers<boolean>()
+    const banner = `Serving HTTP on 127.0.0.1 port ${port} `
+    let said = ''
     server = execute(
       process.execPath,
       [binary, 'serve', dirname(page), '--port', port],
       {
         killAfter: RUN_SERVER_KILL_SECONDS,
         signal: AbortSignal.any([stop.signal, serverStop.signal]),
-        stdout: httpOutput,
+        stdout: (chunk) => {
+          httpOutput(chunk)
+          said += chunk.toString()
+          if (said.includes(banner)) {
+            listening.resolve(true)
+          }
+        },
         stderr: httpOutput,
       },
-    ).catch(() => {})
+    )
+      .catch(() => {})
+      .finally(() => listening.resolve(false))
+    const stopped = Promise.withResolvers<never>()
+    const onStop = () => stopped.reject(stop.signal.reason)
+    stop.signal.addEventListener('abort', onStop, {once: true})
+    if (stop.signal.aborted) {
+      onStop()
+    }
+    let isListening: boolean
+    try {
+      isListening = await Promise.race([listening.promise, stopped.promise])
+    } finally {
+      stop.signal.removeEventListener('abort', onStop)
+      // Settled before anyone awaits it when the race was won by the listening line.
+      stopped.promise.catch(() => {})
+    }
+    if (!isListening) {
+      await failed(
+        'PREP FAILED: the page server stopped before it listened, see http.log',
+      )
+      skipped()
+      return 1
+    }
+    // The server answers 200 for a file it has and 404 for one it does not, so anything but 200 is no page.
+    if (!(await httpReady(pageUrl, stop.signal, {status: 200}))) {
+      await failed(`PREP FAILED: no test page at ${pageUrl}, see http.log`)
+      skipped()
+      return 1
+    }
     // On a terminal the prep's own output, the diagnose dump and every device line among it, goes to this file; the
     // PHASE lines in it are in `phases.log` too, and a failure is printed whatever the output went.
     const prepareLog = join(out, 'prepare.log')

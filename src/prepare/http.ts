@@ -7,9 +7,14 @@ import {
   HTTP_RETRY_SECONDS,
 } from '../device/budget.ts'
 
+/**
+ * Whether `url` answers, retrying a refused connection, a timeout and a transient status. Any status below 400 is
+ * ready unless `options.status` names the one status that is.
+ */
 export async function httpReady(
   url: string,
   signal: AbortSignal,
+  options: {status?: number} = {},
 ): Promise<boolean> {
   for (let attempt = 1; attempt <= HTTP_ATTEMPTS; attempt++) {
     const deadline = AbortSignal.timeout(HTTP_ATTEMPT_SECONDS * 1000)
@@ -35,7 +40,10 @@ export async function httpReady(
             response.resume()
             response.on('end', () =>
               resolve({
-                ready: status < 400,
+                ready:
+                  options.status === undefined
+                    ? status < 400
+                    : status === options.status,
                 retry: [408, 429, 500, 502, 503, 504].includes(status),
               }),
             )
