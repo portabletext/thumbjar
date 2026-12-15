@@ -2,12 +2,12 @@
 'thumbjar': major
 ---
 
-feat!: `thumbjar run` stops itself after 195 minutes
+feat!: `thumbjar run` stops itself after 195 minutes, and the run budget exports are removed
 
 `thumbjar run` stops itself after 195 minutes, its retry included, and closes the device it booted. Give the run step one fixed `timeout-minutes: 200` in place of one computed from how many tests the file holds:
 
 ```yaml
-# before
+# Before
 strategy:
   matrix:
     include:
@@ -19,7 +19,7 @@ steps:
       --page-dir dist --config vitest.config.ts --project device
     timeout-minutes: ${{ matrix.runMinutes }}
 
-# after
+# After
 strategy:
   matrix:
     keyboard: [ja-JP, en-US]
@@ -30,4 +30,4 @@ steps:
     timeout-minutes: 200
 ```
 
-Delete every `// thumbjar-test-count: N` line and any test that checks one: nothing counts your tests any more. `thumbjar/vitest` no longer exports `countDeviceTests` or `runStepWorstSeconds`. Remove their imports and the arithmetic built on them.
+Delete every `// thumbjar-test-count: N` line and any test that checks one. `thumbjar/vitest` no longer exports `countDeviceTests`, `deviceTestFileSeconds`, `prepWorstSeconds`, `runStepWorstSeconds`, `EMULATOR_BOOT_SECONDS` or `FETCH_U2_JAR_WORST_SECONDS`. Remove their imports and the arithmetic built on them. See docs/ci.md.

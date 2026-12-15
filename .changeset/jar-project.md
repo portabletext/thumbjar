@@ -2,58 +2,53 @@
 'thumbjar': major
 ---
 
-feat!: rename deviceProject to jarProject and keep each project's artifacts apart
+feat!: replace `deviceProject` with `jarProject`, which takes the device and keyboard
 
-Rename `deviceProject` to `jarProject` and the `DeviceProjectOptions` type to `JarProjectOptions`. The keyboard, page, include and device options are the same.
+Rename `deviceProject` to `jarProject` and `DeviceProjectOptions` to `JarProjectOptions`. A project names its `device`, `'android'` or `'ios'`, and its `keyboard`, a regional tag such as `ja-JP` or `en-US`, which moves from each `runOnDevice` call to the project. Use one project per keyboard. `layout` names a Gboard layout.
 
 ```ts
 // Before
 import {deviceProject} from 'thumbjar/vitest'
 
-projects: [
-  deviceProject({
-    keyboard: 'ja-JP',
-    page: 'dist/index.html',
-    include: ['tests/ja.test.ts'],
-  }),
-]
+deviceProject({
+  include: ['tests/*.test.ts'],
+  outDir: 'out',
+  pageUrl: 'http://localhost:8765/editor.html',
+  pageHint: 'Build the page and run `thumbjar serve dist` first.',
+})
 
 // After
 import {jarProject} from 'thumbjar/vitest'
 
-projects: [
-  jarProject({
-    keyboard: 'ja-JP',
-    page: 'dist/index.html',
-    include: ['tests/ja.test.ts'],
-  }),
-]
+jarProject({
+  device: 'android',
+  keyboard: 'ja-JP',
+  include: ['tests/ja.test.ts'],
+})
+jarProject({
+  device: 'android',
+  keyboard: 'en-US',
+  include: ['tests/en.test.ts'],
+})
 ```
 
-The `setupFiles` option is gone. Add your own setup files with Vitest's `mergeConfig`. They still run after thumbjar's.
+`pageUrl`, `pageHint`, `outDir` and `summaryFile` are removed. Run the command under `thumbjar run`, which serves the page from `--page`, prepares the device and fails the run before any test when its device or keyboard is not the project's. The job summary goes to `GITHUB_STEP_SUMMARY`.
+
+Without `name`, a project is named after its keyboard (`en-US`, `ja-JP`, `ios-en-US`), so two projects on one keyboard each need a `name`.
+
+`setupFiles` is removed. Add your own with Vitest's `mergeConfig`; they still run after thumbjar's:
 
 ```ts
-// Before
-deviceProject({
-  keyboard: 'en-US',
-  page: 'dist/index.html',
-  include: ['tests/*.test.ts'],
-  setupFiles: ['tests/setup.ts'],
-})
-
-// After
 import {mergeConfig} from 'vitest/config'
 
 mergeConfig(
   jarProject({
+    device: 'android',
     keyboard: 'en-US',
-    page: 'dist/index.html',
     include: ['tests/*.test.ts'],
   }),
   {test: {setupFiles: ['tests/setup.ts']}},
 )
 ```
 
-`jarProject` takes an optional `name`. Without it, the project is named after its keyboard tag (`en-US`, `ja-JP`, `ios-en-US`, `ios-ja-JP`), so two projects on the same keyboard, for two pages for instance, each need a `name`.
-
-Each `jar(context).run()` now writes its files to a directory of its own, `out/<project>/<test name>/<n>/`, numbered from 1, instead of `out/<keyboard>-<test name>*`. Two projects with tests of the same name, and two runs in one test, no longer overwrite each other's files. If you collect artifacts by name, read the paths from the `artifacts` of each test in `out/verdict.json`, such as `ja-JP/kyou-converts/1/kyou-converts.json`.
+Each `.run()` writes its files to `out/<project>/<test name>/<n>/` under the directory you start `thumbjar run` in, numbered from 1, in place of `out/<keyboard>-<test name>*`. If you collect artifacts by name, read the paths from the `artifacts` of each test in `out/verdict.json`, such as `ja-JP/kyou-converts/1/kyou-converts.json`. `THUMBJAR_OUT_DIR` is not read, and `thumbjar/vitest` no longer provides `thumbjarDevice`, `thumbjarPageUrl`, `thumbjarPageHint` or `thumbjarSummaryFile` to `inject`.
