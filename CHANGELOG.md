@@ -1,5 +1,413 @@
 # thumbjar
 
+## 2.0.0
+
+### Major Changes
+
+- [#75](https://github.com/portabletext/thumbjar/pull/75) [`12d11af`](https://github.com/portabletext/thumbjar/commit/12d11af03adbfaf8b805b0890f2317e22d0779e4) Thanks [@christianhg](https://github.com/christianhg)! - feat!: replace `recordInput` with `connectJar`, which takes the field and returns `disconnect`
+
+  In the page under test, import `connectJar` instead of `recordInput` and pass the field the keyboard types into: a `textarea`, a text `input` or a `contenteditable` element. `field` is required. `getText`, `getState` and `actions` are as before.
+
+  ```ts
+  // Before
+  import {recordInput} from 'thumbjar/page'
+
+  recordInput({getText: () => field.textContent, actions})
+
+  // After
+  import {connectJar} from 'thumbjar/page'
+
+  const disconnect = connectJar({
+    field,
+    getText: () => field.textContent,
+    actions,
+  })
+  ```
+
+  `connectJar` returns `disconnect`. Call it when the field goes away; a page that keeps its field until it unloads can ignore it. In React, return it from the effect that mounts the editor. Calling `connectJar` again before `disconnect` throws `this page is already connected to the jar`.
+
+  `getState` returns `Json`, so a value JSON cannot hold no longer compiles. A DOM object such as a `Selection` reached the run as `{}`; return the parts your test asserts on instead:
+
+  ```ts
+  // Before: compiled, and `run.state` was {selection: {}}
+  getState: () => ({selection: getSelection()})
+
+  // After
+  getState: () => ({caret: getSelection()?.focusOffset ?? null})
+  ```
+
+  Readonly arrays and objects are accepted. A value typed by an `interface` is not, since TypeScript gives an interface no index signature; declare its shape with `type`. `thumbjar/page` exports the types `Json` and `ConnectJarOptions`, so a browser-only workspace types both without importing from `thumbjar`.
+
+  - `TEXT_FIELD_SELECTOR` is removed. Find the field in your page and pass it as `field`.
+  - Events are not printed into a `#log` element. Render your own diagnostics if you want them on the page.
+  - `window.__state`, `window.__action`, `window.__field` and `window.__selection` are removed, with their `Window` types. In a test, read `run.text` and `run.state`.
+  - An action's handler is typed `(args: Json) => …`: a step without `args` passes `null`.
+
+- [#76](https://github.com/portabletext/thumbjar/pull/76) [`42814cb`](https://github.com/portabletext/thumbjar/commit/42814cbdb4bbd54c99e48e4545f178eb6f292e9c) Thanks [@christianhg](https://github.com/christianhg)! - feat!: replace `runOnDevice` with the `jar(context)` chain
+
+  A device test starts a chain with `jar(context)` from `thumbjar/vitest` and ends it with `.run()`. `runOnDevice` is removed, with its `url`, `keyboard` and `prefix` options: the keyboard comes from `thumbjar run --keyboard`, which the project checks, and the page from `thumbjar run --page`.
+
+  ```ts
+  // Before
+  import {runOnDevice} from 'thumbjar'
+
+  const run = await runOnDevice(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja',
+    prefix: 'x',
+    steps: [
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+      {type: 'enter'},
+    ],
+  })
+
+  // After
+  import {jar} from 'thumbjar/vitest'
+
+  const run = await jar(context)
+    .page('load', 'x')
+    .thumb.keys('kyou')
+    .pick('今日')
+    .enter()
+    .run()
+  ```
+
+  A chain has a page side and a finger side. `.thumb` switches to the finger side, and `.page(name, args)` switches back, so steps chain in any order. The finger side has `.keys(letters).pick(candidate)` and `.keys(letters).space()` for a composed word, `.keys(letters)` alone to leave it open (Android only), `.type(text)` for text that never commits, `.enter()` and `.backspace(times)`.
+
+  The driver no longer adds a `prefix` search parameter to the page URL. The page owns the field's starting text: type it, create it when the page loads, or set it with an action the page defines and the chain calls with `.page(name, args)`, as `load` does above. Remove `prefix: ''` from calls with no starting text. The load is `run.steps[0]`, so assertions on the steps after it shift by one. The result JSON no longer has a `prefix` field.
+
+  A step that is not a step now fails the test, before anything reaches the device, naming each by its position and type. A skipped test passes the run and tells you nothing about your editor, so fix the step it names. That covers `null` in a list of steps, `.backspace(0)`, `.page('')` and `.keys('Hello')`: `.keys` takes lowercase `a` to `z`, so write `.type('Hello')` for text with its case.
+
+  Await every chain's `.run()`. A test that never runs its chain, or ends before `.run()` finishes, fails saying so.
+
+  To keep steps as data, pass them to `.steps(list)`. `Step` changed: a `compose` step needs `commit`, so write `commit: 'space'` where you left it out; a `compose` step with `text` becomes `{type: 'type', text}`, which does not tap Space, so end the text with a space where you relied on it; a `page` step names its action in `name`, not `action`.
+
+  `thumbjar` exports the types `Step`, `Run` and `Json`. The other step and result types, and `Verdict`, are removed: reach a step record as `Run['steps'][number]`. `verdict.json` is documented in docs/running.md.
+
+- [#74](https://github.com/portabletext/thumbjar/pull/74) [`153048f`](https://github.com/portabletext/thumbjar/commit/153048f460f6d9c4810447668b1ec34413d9b944) Thanks [@christianhg](https://github.com/christianhg)! - feat!: replace `deviceProject` with `jarProject`, which takes the device and keyboard
+
+  Rename `deviceProject` to `jarProject` and `DeviceProjectOptions` to `JarProjectOptions`. A project names its `device`, `'android'` or `'ios'`, and its `keyboard`, a regional tag such as `ja-JP` or `en-US`, which moves from each `runOnDevice` call to the project. Use one project per keyboard. `layout` names a Gboard layout.
+
+  ```ts
+  // Before
+  import {deviceProject} from 'thumbjar/vitest'
+
+  deviceProject({
+    include: ['tests/*.test.ts'],
+    outDir: 'out',
+    pageUrl: 'http://localhost:8765/editor.html',
+    pageHint: 'Build the page and run `thumbjar serve dist` first.',
+  })
+
+  // After
+  import {jarProject} from 'thumbjar/vitest'
+
+  jarProject({
+    device: 'android',
+    keyboard: 'ja-JP',
+    include: ['tests/ja.test.ts'],
+  })
+  jarProject({
+    device: 'android',
+    keyboard: 'en-US',
+    include: ['tests/en.test.ts'],
+  })
+  ```
+
+  `pageUrl`, `pageHint`, `outDir` and `summaryFile` are removed. Run the command under `thumbjar run`, which serves the page from `--page`, prepares the device and fails the run before any test when its device or keyboard is not the project's. The job summary goes to `GITHUB_STEP_SUMMARY`.
+
+  Without `name`, a project is named after its keyboard (`en-US`, `ja-JP`, `ios-en-US`), so two projects on one keyboard each need a `name`.
+
+  `setupFiles` is removed. Add your own with Vitest's `mergeConfig`; they still run after thumbjar's:
+
+  ```ts
+  import {mergeConfig} from 'vitest/config'
+
+  mergeConfig(
+    jarProject({
+      device: 'android',
+      keyboard: 'en-US',
+      include: ['tests/*.test.ts'],
+    }),
+    {test: {setupFiles: ['tests/setup.ts']}},
+  )
+  ```
+
+  Each `.run()` writes its files to `out/<project>/<test name>/<n>/` under the directory you start `thumbjar run` in, numbered from 1, in place of `out/<keyboard>-<test name>*`. If you collect artifacts by name, read the paths from the `artifacts` of each test in `out/verdict.json`, such as `ja-JP/kyou-converts/1/kyou-converts.json`. `THUMBJAR_OUT_DIR` is not read, and `thumbjar/vitest` no longer provides `thumbjarDevice`, `thumbjarPageUrl`, `thumbjarPageHint` or `thumbjarSummaryFile` to `inject`.
+
+- [#52](https://github.com/portabletext/thumbjar/pull/52) [`52bd9ec`](https://github.com/portabletext/thumbjar/commit/52bd9ec40b980c5943cea5e247907e37248de30e) Thanks [@christianhg](https://github.com/christianhg)! - feat!: run thumbjar in CI as plain setup and run steps
+
+  The `portabletext/thumbjar/android` GitHub action is removed. Run thumbjar as plain steps after the steps that install your dependencies and build the page:
+
+  ```yaml
+  # Before
+  - uses: portabletext/thumbjar/android@v1
+    with:
+      test: tests/ja.test.ts
+      keyboard: ja
+      page-dir: dist
+      config: vitest.config.ts
+      project: device
+
+  # After
+  - run: npx thumbjar setup android --with-kvm
+  - run: npx thumbjar run --device android --keyboard ja-JP --page dist/index.html -- vitest run tests/ja.test.ts
+  - if: always()
+    uses: actions/upload-artifact@v7
+    with: {name: thumbjar, path: out/}
+  ```
+
+  Move each input as follows. `test`, `config` and `project` become the arguments of your own `vitest run`. `keyboard` becomes `--keyboard`, with `ja-JP` or `en-US`. `page-dir` becomes `--page`, naming the page file inside that directory. `working-directory` becomes the steps' `working-directory`, with the upload's `path` under it. `artifact-name` is yours to set on the upload step. `out-dir`, `api-level` and `emulator-build` have no replacement: diagnostics go to `out/`, and `thumbjar setup android` installs the API 36 image and the pinned emulator. The action's SDK image cache has no replacement either.
+
+  `thumbjar fetch-u2-jar` and the `thumbjar ci android` commands are removed. The uiautomator2 server jar ships in the package, and `thumbjar run` retries once on a fresh emulator when the first one fails as infrastructure. See docs/ci.md.
+
+  On Linux, `thumbjar setup android --with-kvm` lets every user open `/dev/kvm`, as the action did. It prints the commands it runs and, when it cannot use `sudo -n`, fails with the commands to run yourself.
+
+- [#114](https://github.com/portabletext/thumbjar/pull/114) [`6f41fcf`](https://github.com/portabletext/thumbjar/commit/6f41fcf4651e235c58aaf7414e166890a88e166f) Thanks [@christianhg](https://github.com/christianhg)! - feat!: `thumbjar run` takes the device, keyboard and page as flags and runs your command
+
+  `thumbjar run` no longer runs a test file for you. Name the device, keyboard and built page file as flags, then put your own command after `--`: `vitest run`, `node --test` or a script of your own. It prepares the device, serves the page's directory, runs your command and exits with the command's status.
+
+  ```sh
+  # Before
+  npx thumbjar run tests/ja-JP.test.ts --keyboard ja --page-dir dist \
+    --config vitest.config.ts --project device
+
+  # After
+  npx thumbjar run --device android --keyboard ja-JP --page dist/index.html \
+    -- vitest run --project ja-JP tests/ja-JP.test.ts
+  ```
+
+  `--keyboard` takes a regional tag, `ja-JP` or `en-US` instead of `ja` or `en`. `--page` names the page file inside the directory `--page-dir` named. `--config` and `--project` go to your own command after `--`. `--layout` names a Gboard layout. `--out-dir` has no replacement: diagnostics go to `out/` under the directory you start `thumbjar run` in.
+
+  `thumbjar run` empties `out/` before it starts, so the directory holds only that run's files. Move anything you keep there somewhere else first. When `out/` is a symlink, it removes only `verdict.json`, `calls.jsonl` and `tests.jsonl` and leaves the rest. A page that does not answer fails the run with `PREP FAILED: no test page at <url>, see http.log` before your command starts.
+
+  `thumbjar prepare` is no longer a command you run: `thumbjar run` prepares the device.
+
+- [#77](https://github.com/portabletext/thumbjar/pull/77) [`1946998`](https://github.com/portabletext/thumbjar/commit/1946998734f871e2cbfea03ef7ff4d7f70800b13) Thanks [@christianhg](https://github.com/christianhg)! - feat!: `thumbjar run` stops itself after 195 minutes, and the run budget exports are removed
+
+  `thumbjar run` stops itself after 195 minutes, its retry included, and closes the device it booted. Give the run step one fixed `timeout-minutes: 200` in place of one computed from how many tests the file holds:
+
+  ```yaml
+  # Before
+  strategy:
+    matrix:
+      include:
+        - {keyboard: ja, runMinutes: 62}
+        - {keyboard: en, runMinutes: 50}
+  steps:
+    - run: >-
+        npx thumbjar run tests/${{ matrix.keyboard }}.test.ts --keyboard ${{ matrix.keyboard }}
+        --page-dir dist --config vitest.config.ts --project device
+      timeout-minutes: ${{ matrix.runMinutes }}
+
+  # After
+  strategy:
+    matrix:
+      keyboard: [ja-JP, en-US]
+  steps:
+    - run: >-
+        npx thumbjar run --device android --keyboard ${{ matrix.keyboard }} --page dist/index.html
+        -- vitest run tests/${{ matrix.keyboard }}.test.ts
+      timeout-minutes: 200
+  ```
+
+  Delete every `// thumbjar-test-count: N` line and any test that checks one. `thumbjar/vitest` no longer exports `countDeviceTests`, `deviceTestFileSeconds`, `prepWorstSeconds`, `runStepWorstSeconds`, `EMULATOR_BOOT_SECONDS` or `FETCH_U2_JAR_WORST_SECONDS`. Remove their imports and the arithmetic built on them. See docs/ci.md.
+
+- [#73](https://github.com/portabletext/thumbjar/pull/73) [`79bb8ed`](https://github.com/portabletext/thumbjar/commit/79bb8ed0cb0ad101f169907f35e94d5a9fc2af4f) Thanks [@christianhg](https://github.com/christianhg)! - feat!: replace `thumbjar/testing` with Vitest's `startVitest` and rename the iOS simulator variables
+
+  `thumbjar/testing` is removed. Where you called `runSuite` to run one test file inside another test, call Vitest's own `startVitest` and read the file's state from it. The inner run loads your config, so name the device project that includes the file, and give the outer test a timeout as long as a device test's (`661_000` ms on Android, `1_500_000` ms on iOS):
+
+  ```ts
+  // Before
+  import {runSuite} from 'thumbjar/testing'
+
+  const result = await runSuite({
+    root,
+    file: 'fixtures/kyou.ts',
+    setupFiles: [],
+  })
+  expect(result.file).toBe('failed')
+
+  // After
+  import {startVitest} from 'vitest/node'
+
+  // In a test declared with `{timeout: 661_000}`
+  const exitCode = process.exitCode
+  const vitest = await startVitest('test', ['fixtures/kyou.ts'], {
+    root,
+    watch: false,
+    project: ['ja-JP'],
+    reporters: [],
+  })
+  const [testModule] = vitest.state.getTestModules()
+  const state = testModule!.state()
+  await vitest.close()
+  // A failing inner run sets this process's exit code, which would fail the outer run too.
+  process.exitCode = exitCode
+  expect(state).toBe('failed')
+  ```
+
+  The iOS simulator is selected with `THUMBJAR_IOS_UDID` and `THUMBJAR_IOS_VERSION`. Rename `UDID` to `THUMBJAR_IOS_UDID` and `IOS_VERSION` to `THUMBJAR_IOS_VERSION` where you set them; thumbjar ignores the old names.
+
+### Minor Changes
+
+- [#64](https://github.com/portabletext/thumbjar/pull/64) [`88fe251`](https://github.com/portabletext/thumbjar/commit/88fe2516af1d0a4908d2f2e772a005a3bc708293) Thanks [@christianhg](https://github.com/christianhg)! - feat: `.type(text)` types any character the keyboard has a key for, in the case given
+
+  `.type('Hello World')` types `Hello World` on Android and iOS, with the keyboard's Shift key and symbol pages, in the case you give. In 1.2.1 a `text` step skipped the test on iOS and typed only lowercase letters, `-` and space on Android.
+
+  ```ts
+  await jar(context).thumb.type('# **bold** (x)!').run()
+  ```
+
+  On English Gboard that covers the letters, the digits and `@ # $ _ & - + ( ) / * " ' : ; ! ? , .`. On Japanese Gboard it covers the number pad and the symbol panel (`# * @ ! ? ~ € £ © ℃ ° …`), and kana go in `.keys` as romaji. On iOS it covers the pages of the simulator keyboard. A space while the Japanese iOS keyboard shows capitals types the space.
+
+  A character the keyboard has no key for skips the test with a note naming the character, and a skipped test is not a pass: read `out/verdict.json`, where it has no `outcome`. On iOS the test skips before Safari opens. On Android it skips after a search of Gboard's rich symbol pages that takes up to 90 seconds of the 180-second attempt, and the note names the pages searched. If time runs out, the error names the character and the next run reuses the keys found so far.
+
+  The first run maps the keyboard: allow up to 7 minutes on a fresh Android emulator for English, 17 for Japanese. The map is cached for later runs. On iOS, `thumbjar run` maps the simulator's keyboard once per runtime and keeps it in `~/.thumbjar`.
+
+- [#99](https://github.com/portabletext/thumbjar/pull/99) [`976f018`](https://github.com/portabletext/thumbjar/commit/976f0186f20828511b7f89ff2929db49665fdb35) Thanks [@christianhg](https://github.com/christianhg)! - feat: export the `Jar`, `Thumb` and `Keys` chain types
+
+  A test helper that takes or returns a chain can name its type. `jar(context)` returns a `Jar`, `.thumb` a `Thumb`, and `.keys(letters)` a `Keys`, the finger side where `.pick` and `.space` commit the word:
+
+  ```ts
+  import type {Jar, Keys, Thumb} from 'thumbjar'
+  import {jar} from 'thumbjar/vitest'
+  import type {TestContext} from 'vitest'
+
+  function opened(context: TestContext, text: string): Jar {
+    return jar(context).page('load', text)
+  }
+
+  function committed(word: Keys, candidate: string): Thumb {
+    return word.pick(candidate)
+  }
+  ```
+
+- [#59](https://github.com/portabletext/thumbjar/pull/59) [`0be02c7`](https://github.com/portabletext/thumbjar/commit/0be02c7544729ec9c7dbf635443d70633492e1b6) Thanks [@christianhg](https://github.com/christianhg)! - feat: run `enter`, `backspace` and page steps on the iOS Simulator
+
+  Cases with `.enter()`, `.backspace(times)` and `.page(name, args)` steps run on the iOS Simulator instead of being skipped. `.enter()` taps Return, `.backspace()` taps Delete `times` times, once by default, and `.page()` awaits the action the page registered in `connectJar({actions})` for up to 10 seconds, and each step records what the page did after it.
+
+  An unknown action or a handler that throws fails the step as a page exception, as on Android. An action that does not settle within 10 seconds fails the step naming the action.
+
+- [#106](https://github.com/portabletext/thumbjar/pull/106) [`d3b4d1f`](https://github.com/portabletext/thumbjar/commit/d3b4d1f69e5760405c5eb13dd8ace41bfd8ad492) Thanks [@christianhg](https://github.com/christianhg)! - feat: add `openJar`, which types on the device `thumbjar run` prepared without a test runner
+
+  `openJar()` from `thumbjar` returns the same chain as `jar(context)`, so a device case can be written for any test runner or none. Run the command under `thumbjar run`, which prepares the device the chain types on.
+
+  ```ts
+  import {openJar} from 'thumbjar'
+
+  const run = await openJar()
+    .page('load', 'x')
+    .thumb.keys('kyou')
+    .pick('今日')
+    .run()
+  ```
+
+  Two options say what only the runner around it knows: `signal` aborts the device work in flight when a test times out, and `name` names the call's artifact folder. A step the keyboard cannot drive rejects with the exported `UnsupportedStepsError`, and its `note` names each step and why. The check runs before any device work, except for an Android `.type` character with no key, which is found only during the run, so earlier steps may already have run.
+
+  The workers of one command take turns on the device, so a command that runs several of them never has two typing at once. After your command exits, `thumbjar run` writes `verdict.json` and the GitHub summary from what the calls and Vitest tests recorded in `out/`.
+
+- [#69](https://github.com/portabletext/thumbjar/pull/69) [`07f0c14`](https://github.com/portabletext/thumbjar/commit/07f0c147c566d66c0f404366d2c09543e6efb220) Thanks [@christianhg](https://github.com/christianhg)! - feat: ship the uiautomator2 server jar in the package
+
+  thumbjar ships the uiautomator2 server jar it installs on the device, its own build of it, so nothing downloads it and `thumbjar fetch-u2-jar` is not needed. The next run installs the jar on the device and `thumbjar setup android` checks it without the network.
+
+  Delete `u2.jar` from `node_modules/.cache/thumbjar/` or `$CACHE_DIR/thumbjar/`. If you set `CACHE_DIR`, or cached that directory in CI, only for thumbjar, you can drop that too. The jar adds about 3.7 MB to the installed package, and its licences are in `vendor/u2/NOTICES.txt`.
+
+- [#34](https://github.com/portabletext/thumbjar/pull/34) [`8e7f11c`](https://github.com/portabletext/thumbjar/commit/8e7f11c69b47343a67dc9bc89a4fc784c8ae8855) Thanks [@christianhg](https://github.com/christianhg)! - feat: `thumbjar run` boots the Android emulator and retries once when it fails as infrastructure
+
+  `thumbjar run` picks its device: the one `ANDROID_SERIAL` names, else a running emulator of the `thumbjar` AVD, else it boots the `thumbjar` AVD and closes it when the run ends, whether the tests pass or fail, preparation fails or you press Ctrl-C. It never closes a device it did not boot. When it cannot boot, it says whether `emulator` is missing from `PATH` or the AVD does not exist, and how to create it.
+
+  If you start the emulator yourself, set `ANDROID_SERIAL` or name its AVD `thumbjar`. With reactivecircus/android-emulator-runner, add `avd-name: thumbjar`.
+
+  `thumbjar run` finds `adb` and the emulator in the Android SDK at `ANDROID_HOME` or `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` on Linux, and falls back to `PATH`. On Linux with no `DISPLAY` it boots the emulator without a window, and it turns the device's animations off after every boot.
+
+  When the emulator never came up, adb lost it, or Gboard's Japanese setup failed or its dictionary never loaded, `thumbjar run` runs once more on a fresh emulator, also outside CI. A test failure on a working device is never retried. The first run's files move to `out/attempt-1/`, except `timing.txt`, `phases.log` and `emulator.log`, which hold both runs. When `out/` is a symlink, only `verdict.json`, `calls.jsonl` and `tests.jsonl` move, and the retry may overwrite the rest.
+
+- [#88](https://github.com/portabletext/thumbjar/pull/88) [`1856d0f`](https://github.com/portabletext/thumbjar/commit/1856d0f55bb66d661f96e1aa5bac161f48d7339c) Thanks [@christianhg](https://github.com/christianhg)! - feat: `thumbjar run` drives the iOS Simulator
+
+  `thumbjar run --device ios` runs your command against the iOS Simulator. It enables the keyboard, boots the simulator silently, opens Simulator.app, starts Appium, serves the page and runs your command, so booting the simulator and starting an Appium server by hand are no longer yours to do.
+
+  ```sh
+  npx thumbjar setup ios
+  npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html -- vitest run tests/ios/ja-JP.test.ts
+  ```
+
+  It uses the `thumbjar` simulator and the Appium `thumbjar setup ios` installs, or a simulator of your own named in `THUMBJAR_IOS_UDID` and your own Appium answering on port 4723. It shuts down only a simulator it booted and stops only an Appium it started. `en-US` and `ja-JP` are the keyboards on iOS.
+
+  Tests type with autocorrect and predictive text on, as on a phone, and fail before typing if the simulator does not turn them on. Safari's and iOS's one-time tips are closed before the first key, so a fresh simulator types into the field. A step whose keys reach the page as nothing fails naming those keys. The run waits up to 30 seconds for Safari's page and the first session waits out the WebDriverAgent build, so iOS tests get 25 minutes each: allow that in CI on a clean image.
+
+  A run fails before any test types when iOS has rewritten the keyboard list after boot, naming both lists. The Japanese keyboard works on a simulator set to Japanese. See docs/ios.md.
+
+- [#36](https://github.com/portabletext/thumbjar/pull/36) [`9cebcb8`](https://github.com/portabletext/thumbjar/commit/9cebcb85b35ead637b21adb947aa9057159f0523) Thanks [@christianhg](https://github.com/christianhg)! - feat: add `thumbjar setup` to get a host ready for Android or iOS
+
+  `thumbjar setup android` gets macOS on Apple Silicon or Linux x86_64 ready to run the emulator, and `thumbjar setup ios` gets a Mac ready to run the iOS Simulator. Each prints what it checks and installs, and leaves anything already in place as it is, so a second run changes nothing.
+
+  ```sh
+  npx thumbjar setup android
+  npx thumbjar setup android --with-kvm   # Linux CI only
+  npx thumbjar setup ios
+  ```
+
+  Android: setup checks for Java 17 or later, the Android SDK command-line tools and `unzip`, and prints the command that installs any that is missing. It installs platform-tools, the pinned API 36 Google Play system image (about 1.9 GB) and emulator 37.2.12 once their archives match the pinned size and SHA-256, and creates the `thumbjar` AVD in `ANDROID_AVD_HOME`, else `ANDROID_USER_HOME/avd`, else `~/.android/avd`. An existing `thumbjar` AVD on another image stops setup with the command that deletes it; deleting it removes its data and snapshots. `sdkmanager` gets 30 minutes and `avdmanager` 2, and a call that hangs is stopped and named. Allow 128 minutes for the step in CI. On macOS, setup may ask you to accept the Android SDK ARM licence.
+
+  On Linux, setup fails when `/dev/kvm` is missing or your user cannot open it, and prints the commands to fix it. `--with-kvm` runs them for you with `sudo -n`, as on GitHub's hosted Ubuntu runners, and does nothing on macOS.
+
+  iOS: setup creates the `thumbjar` simulator on the newest iPhone and iOS runtime, and installs Appium and the XCUITest driver into `~/.thumbjar/appium`, leaving your own `~/.appium` alone. It needs a full Xcode, an iOS Simulator runtime and `webdriverio`. See docs/host.md.
+
+- [#119](https://github.com/portabletext/thumbjar/pull/119) [`8e2259d`](https://github.com/portabletext/thumbjar/commit/8e2259dfa4768f9179306db93199e96d69df6ced) Thanks [@christianhg](https://github.com/christianhg)! - feat: make `vitest` an optional peer dependency
+
+  Installing thumbjar no longer asks for `vitest`. Install it only if you use `thumbjar/vitest`.
+
+### Patch Changes
+
+- [#45](https://github.com/portabletext/thumbjar/pull/45) [`76d73c3`](https://github.com/portabletext/thumbjar/commit/76d73c3e81afae9bcdab5fb0838c1eec8e7ee8b9) Thanks [@christianhg](https://github.com/christianhg)! - fix: fail early, naming the fix, when Gboard's Japanese dictionary file stays broken
+
+  Preparing for the Japanese keyboard no longer waits 360 seconds with a generic failure when Gboard logs `Failed to load data [Status::MMAP_FAILURE(4)]` for its `mozcdata-<version>.data` file and loads nothing in the 20 seconds after. It fails with a message that names the file and the fix: `adb shell pm clear com.google.android.inputmethod.latin`, then run again.
+
+- [#43](https://github.com/portabletext/thumbjar/pull/43) [`aaf14b7`](https://github.com/portabletext/thumbjar/commit/aaf14b7cddaabb85a48d6ad167cd485887d0d7ed) Thanks [@christianhg](https://github.com/christianhg)! - fix: name the composing text when Gboard does not offer a compose step's candidate
+
+  The error now says what the field held once the step's letters were typed, as in `Gboard did not offer the candidate '今日' in step 1 with 'みょう' composing, candidates [...]`, and the `typed` progress line says it too. A fault reading `with 'きょう' composing` means the letters went in right and the text changed afterwards; `with 'みょう' composing` means a letter tap landed on the wrong key.
+
+- [#40](https://github.com/portabletext/thumbjar/pull/40) [`caba2d0`](https://github.com/portabletext/thumbjar/commit/caba2d0a50a69fdcfc13d19847ad5d223ff3809c) Thanks [@christianhg](https://github.com/christianhg)! - fix: switch Gboard back to English for an English run after a Japanese one
+
+  Preparation leaves the emulator on the project’s Gboard language. An English run after a Japanese one checks that English is selected before it types.
+
+- [#94](https://github.com/portabletext/thumbjar/pull/94) [`5685f0c`](https://github.com/portabletext/thumbjar/commit/5685f0c7b844ef372d517a97bae0b55cc0831537) Thanks [@christianhg](https://github.com/christianhg)! - fix: commit a half-typed Japanese word on iOS only when one is open
+
+  On iOS, a Japanese `.space()` after `.keys` now taps Return only while the word is still being composed, instead of every time, so it no longer adds a line break after a word that is already committed.
+
+- [#104](https://github.com/portabletext/thumbjar/pull/104) [`c309339`](https://github.com/portabletext/thumbjar/commit/c309339dabc9ca263a4edec996e78aadb219293c) Thanks [@christianhg](https://github.com/christianhg)! - fix: keep one iOS composition's events in one step
+
+  Safari sometimes closes the composition a second time after a Japanese `.pick()` on iOS, with an empty `compositionend` that writes nothing. That extra end now stays with the step that picked the word instead of landing at the head of the next step's events, or in no step at all. An end that arrives after the run has finished recording is still missing from the run.
+
+- [#68](https://github.com/portabletext/thumbjar/pull/68) [`caa44db`](https://github.com/portabletext/thumbjar/commit/caa44dbb756f6011bcbdb3755f0601a75b0a860c) Thanks [@christianhg](https://github.com/christianhg)! - fix: type with autocorrect and predictive text on in the iOS Simulator
+
+  iOS tests type with autocorrect and predictive text on, as a person's phone does, so a misspelled word is corrected as it would be there. Before, WebDriverAgent turned both off whatever the session asked for. A test fails before it types if the simulator doesn't turn them on.
+
+- [#84](https://github.com/portabletext/thumbjar/pull/84) [`2492413`](https://github.com/portabletext/thumbjar/commit/24924133707c8d07204c7776766fdfa91e2867d7) Thanks [@christianhg](https://github.com/christianhg)! - fix: skip an iOS case with the same note as Android, naming the keyboard
+
+  A case the iOS keyboard cannot drive is now skipped with "The iOS keyboard cannot drive step …", the same note Android gives with "Gboard cannot drive step …". Before, the iOS note had no such opening.
+
+- [#86](https://github.com/portabletext/thumbjar/pull/86) [`c0e246b`](https://github.com/portabletext/thumbjar/commit/c0e246bb371f870d592f913121a169ab5390f8df) Thanks [@christianhg](https://github.com/christianhg)! - fix: let the first iOS session wait out the WebDriverAgent launch
+
+  The first iOS session on a fresh machine builds WebDriverAgent, which can take several minutes. thumbjar waits for it instead of starting a second session. iOS tests get 25 minutes each instead of 20, which `jarProject` applies for you. If your CI job runs iOS tests from a clean image, allow it at least 25 minutes per test.
+
+- [#45](https://github.com/portabletext/thumbjar/pull/45) [`20cca97`](https://github.com/portabletext/thumbjar/commit/20cca971508fcb32501c277397943572e90bfb8d) Thanks [@christianhg](https://github.com/christianhg)! - fix: confirm the Japanese dictionary on a reused emulator by restarting Gboard
+
+  `thumbjar run` for a Japanese test file no longer waits 360 seconds and fails with `Gboard's Japanese dictionary never loaded on this boot` on a `thumbjar` emulator that was already running, whose device log had dropped the earlier load. On such an emulator, when Japanese was already set up, preparation now force-stops Gboard, selects it again and raises it in Japanese, waits for the load Gboard logs after the restart, and checks that the restarted Gboard rebuilt its Japanese session after that load.
+
+- [#41](https://github.com/portabletext/thumbjar/pull/41) [`44a2687`](https://github.com/portabletext/thumbjar/commit/44a2687cf9835bfaaa6a0a2aaad165f245a09200) Thanks [@christianhg](https://github.com/christianhg)! - fix: skip Japanese setup on an emulator that already has it
+
+  Preparing for the Japanese keyboard no longer fails with `could not leave QWERTY as the only Japanese layout` on an emulator where an earlier run already set it up. When Gboard's only Japanese layout is already QWERTY, preparation leaves Gboard's settings alone and logs `JA_SETUP already set up` in `ja-setup.log`.
+
+- [#42](https://github.com/portabletext/thumbjar/pull/42) [`f6c0197`](https://github.com/portabletext/thumbjar/commit/f6c0197d97ce6f7a2bf1f147e6a31c0dba380d2e) Thanks [@christianhg](https://github.com/christianhg)! - fix: stop `thumbjar run` crashing with `kill EPERM` after the tests pass on macOS
+
+  On macOS a run whose tests passed could die with `Error: kill EPERM` right after they finished, exit with status 1 and leave the emulator it booted running. The run now closes the emulator and exits with the tests' status.
+
+- [#46](https://github.com/portabletext/thumbjar/pull/46) [`fe4639d`](https://github.com/portabletext/thumbjar/commit/fe4639dab806fd54bb58c06031f0c97cf672ac39) Thanks [@christianhg](https://github.com/christianhg)! - fix: `thumbjar run` prints a short checklist in a terminal and keeps the full log in `out/`
+
+  In a terminal, `thumbjar run` printed every `PHASE` line and all of preparation's output before Vitest's report. It now prints one coloured line per stage you wait on, the device, preparation and the test file, and writes preparation's output to `prepare.log` in `out/`. Failures are still printed in full: a failed preparation prints its reason and everything it wrote to `prepare.log`, and a failed run names the `out/` directory holding the detail. Output off a terminal, in CI and through a pipe, is unchanged.
+
 ## 1.2.1
 
 ### Patch Changes
