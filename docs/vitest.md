@@ -12,13 +12,11 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'ja-JP',
-        page: 'dist/editor.html',
         include: ['tests/android/ja-JP.test.ts'],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'ja-JP',
-        page: 'dist/editor.html',
         include: ['tests/ios/ja-JP.test.ts'],
       }),
     ],
@@ -26,7 +24,7 @@ export default defineConfig({
 })
 ```
 
-Each test file belongs to one device project, which sets the test timeouts and the setup files its cases need. The device and keyboard themselves come from `thumbjar run --device` and `--keyboard`; keep the project's `device`, `keyboard` and `page` the same, so a test file says which keyboard it is written for.
+Each test file belongs to one device project, which sets the test timeouts and the setup files its cases need. The device, keyboard and page themselves come from `thumbjar run --device`, `--keyboard`, `--layout` and `--page`. The project's `device`, `keyboard` and `layout` say which keyboard its test files are written for, and its global setup fails before any test when the run prepared another (see [Global setup](#global-setup)).
 
 ## Options
 
@@ -34,7 +32,6 @@ Each test file belongs to one device project, which sets the test timeouts and t
 | ---------- | -------------------------------------------------------------------------------- | ----------------------------- |
 | `keyboard` | Any regional BCP-47 tag Gboard offers (`ja-JP`, `en-US`, `ru-RU`, …).            | `en-US` or `ja-JP`.           |
 | `layout`   | Optional layout name shown in Gboard settings. Japanese uses romaji QWERTY only. | Not accepted.                 |
-| `page`     | Built page file relative to the Vitest config's root.                            | Same.                         |
 | `include`  | Glob list of test files for this project.                                        | Same.                         |
 | `name`     | Defaults to `<keyboard>` (or `<keyboard>-<layout>`).                             | Defaults to `ios-<keyboard>`. |
 
@@ -53,7 +50,6 @@ export default defineConfig({
         jarProject({
           device: 'android',
           keyboard: 'en-US',
-          page: 'dist/editor.html',
           include: ['tests/*.test.ts'],
         }),
         {test: {setupFiles: ['tests/setup.ts']}},
@@ -67,26 +63,26 @@ export default defineConfig({
 
 `jarProject` configures the Node environment, `fileParallelism: false` (one file at a time) and `retry: 0` (a failed assertion is a result about your page; see [cases.md](cases.md#retries) for Android driver retries).
 
-| Setting                         | Android                                                                                                                                           | iOS                                                                     |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `testTimeout` and `hookTimeout` | `661_000` ms (661 s, worst case of one `jar(context).run()`).                                                                                     | `1_500_000` ms (1500 s, covers a cold WebDriverAgent build and launch). |
-| Artifact directory              | `out/<project name>/<test name>/<n>/` under the directory `thumbjar run` runs in. Vitest started on its own writes under the Vitest root instead. | Same. See [running.md](running.md#artifacts).                           |
+| Setting                         | Android                                                                           | iOS                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `testTimeout` and `hookTimeout` | `661_000` ms (661 s, worst case of one `jar(context).run()`).                     | `1_500_000` ms (1500 s, covers a cold WebDriverAgent build and launch). |
+| Artifact directory              | `out/<project name>/<test name>/<n>/` under the directory `thumbjar run` runs in. | Same. See [running.md](running.md#artifacts).                           |
 
 ## Global setup
 
-`jarProject` wires `thumbjar/vitest/global-setup` as the project's global setup. Before any test runs, it:
+Before any test runs, `jarProject`'s global setup checks that the command runs under `thumbjar run` and that the device, keyboard and layout the run prepared are the project's own. When there is no run, or the two differ, it fails before any test, naming both and the `thumbjar run` line to use:
 
-1. Provides the `out/` path to test workers: the run's own when `thumbjar run` started the command, whose records and `verdict.json` it leaves alone, so a command that runs Vitest twice or calls `openJar` first keeps every record of the attempt. Vitest started on its own writes to `out/` under the Vitest root, and there the global setup removes any `verdict.json`, `calls.jsonl` and `tests.jsonl` an earlier run left.
-2. Checks device readiness: on Android, that `adb get-state` returns `device`; on iOS, that the optional `webdriverio` peer dependency resolves and an Appium server answers `http://127.0.0.1:4723/status`.
-3. Fetches the project's `page` URL and checks for HTTP 200.
+```
+This project types ja-JP on android, but `thumbjar run` prepared en-US on android. Start your command with `thumbjar run --device android --keyboard ja-JP --page <file.html> -- <command>`.
+```
 
-If any check fails, the run fails before any test starts.
+It checks nothing else: `thumbjar run` has booted the device, started Appium on iOS, served the page and checked it answers HTTP 200 before it starts your command. The global setup then gives test workers the run's `out/` directory, whose records and `verdict.json` it leaves alone, so a command that runs Vitest twice or calls `openJar` first keeps every record of the attempt.
 
-The device a chain types on does not come from here. `thumbjar run` writes the device it prepared to `out/thumbjar-session.json` and names it to the command it starts, and `jar(context)` reads that file for the device, the keyboard, the page and the keyboard map (see [cases.md](cases.md#keyboard-maps) and [running.md](running.md#the-device-session)). Vitest started without `thumbjar run` has no session, and every chain fails saying so.
+The device a chain types on does not come from here. `thumbjar run` writes the device it prepared to `out/thumbjar-session.json` and names it to the command it starts, and `jar(context)` reads that file for the device, the keyboard, the page and the keyboard map (see [cases.md](cases.md#keyboard-maps) and [running.md](running.md#the-device-session)).
 
 ## The setup file
 
-`jarProject` adds `thumbjar/vitest/setup`, which runs in `afterAll` after each test file. It:
+`jarProject` adds a setup file of its own, which runs in `afterAll` after each test file. It:
 
 - prints the keys sent and page events recorded for each failed test;
 - appends one line per test to `out/tests.jsonl`: its name, file, state, `test.fails`, duration, first error and the ids of the device calls it made;
@@ -94,6 +90,95 @@ The device a chain types on does not come from here. `thumbjar run` writes the d
 - fails the file when a `test.fails` test left an unrun or unawaited `jar(context)` chain, made no driver call, or ended inconclusive, with the device offline, on a driver fault or without finishing (`test.fails` accepts any error as expected, so this stops infrastructure errors from passing as page bugs).
 
 Every `jar(context).run()` call appends its own line to `out/calls.jsonl` as it settles. After your command exits, `thumbjar run` reads both files and writes [`out/verdict.json`](running.md#verdictjson) and the `$GITHUB_STEP_SUMMARY` table from them, so the verdict covers every worker of the run rather than one file at a time.
+
+## Migrating from 1.2.1
+
+The examples below start from portabletext/editor's Android tests on 1.2.1.
+
+### The Vitest config
+
+Replace `deviceProject` with one `jarProject` per keyboard. The device, keyboard and page now come from `thumbjar run`, so `outDir`, `pageUrl`, `summaryFile` and `pageHint` go.
+
+```ts
+// Before
+import {deviceProject} from 'thumbjar/vitest'
+
+deviceProject({
+  include: ['tests/*.test.ts'],
+  outDir: fileURLToPath(new URL('android/out', import.meta.url)),
+  pageUrl: 'http://localhost:8765/editor.html',
+  summaryFile: process.env.GITHUB_STEP_SUMMARY,
+  pageHint:
+    'Build it with `pnpm --filter @portabletext/editor build:android` and serve it with `thumbjar serve`, see `android/README.md`.',
+}),
+
+// After
+import {jarProject} from 'thumbjar/vitest'
+
+jarProject({device: 'android', keyboard: 'ja-JP', include: ['tests/ja*.test.ts']}),
+jarProject({device: 'android', keyboard: 'en-US', include: ['tests/en*.test.ts']}),
+```
+
+### The workflow
+
+Replace the `android@v1` action with `thumbjar setup`, `thumbjar run` and your own upload step. `--keyboard` takes a regional tag, `ja-JP` or `en-US` instead of `ja` or `en`. `--page` names the built page file, and `thumbjar run` serves that file's directory. The diagnostics go to `out/` under the working directory. `thumbjar setup` installs the API 36 image, so `api-level` has no replacement.
+
+```yaml
+# Before
+- name: Run on emulator
+  uses: portabletext/thumbjar/android@v1
+  with:
+    test: ${{ matrix.suite.file }}
+    keyboard: ${{ matrix.suite.lang }}
+    working-directory: packages/editor/android
+    page-dir: dist
+    config: ../vitest.android.config.ts
+    project: device
+    out-dir: out
+    artifact-name: android-ime-${{ steps.suite.outputs.name }}-api${{ matrix.api }}-${{ github.run_attempt }}
+    api-level: ${{ matrix.api }}
+
+# After, with `lang: ja-JP` or `lang: en-US` in the matrix
+- run: npx thumbjar setup android --with-kvm
+  working-directory: packages/editor/android
+- name: Run on emulator
+  working-directory: packages/editor/android
+  run: >-
+    npx thumbjar run --device android --keyboard ${{ matrix.suite.lang }}
+    --page dist/editor.html
+    -- vitest run --config ../vitest.android.config.ts --project ${{ matrix.suite.lang }}
+    ${{ matrix.suite.file }}
+- if: always()
+  uses: actions/upload-artifact@v7
+  with:
+    name: android-ime-${{ steps.suite.outputs.name }}-api${{ matrix.api }}-${{ github.run_attempt }}
+    path: packages/editor/android/out/
+```
+
+### Tests
+
+Replace `runOnDevice` with a `jar(context)` chain from `thumbjar/vitest`. The keyboard and page come from the run. Starting text such as `prefix` becomes a page action the page defines. A file whose tests open different pages, like `plain.html` and `editor.html`, becomes one file per page, each run under its own `thumbjar run --page`.
+
+```ts
+// Before
+import {runOnDevice} from 'thumbjar'
+
+const run = await runOnDevice(context, {
+  keyboard: 'ja',
+  url: 'http://localhost:8765/editor.html',
+  prefix: 'x',
+  steps: [{type: 'compose', letters: 'kyou', commit: {candidate: '今日'}}],
+})
+
+// After
+import {jar} from 'thumbjar/vitest'
+
+const run = await jar(context)
+  .page('load', 'x')
+  .thumb.keys('kyou')
+  .pick('今日')
+  .run()
+```
 
 ## Testing that a test fails
 

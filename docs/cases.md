@@ -3,7 +3,7 @@
 A case is a `jar(context)` chain. It opens your page, runs keyboard and page steps in order, and returns what the page recorded. The same test API runs on Android and iOS; where keyboard behaviour differs, both platforms are shown side by side below.
 
 ```ts
-import {jar} from 'thumbjar'
+import {jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 
 test('compose and clear', async (context) => {
@@ -81,7 +81,8 @@ If a key types something unexpected or the keyboard shows an unmapped page, the 
 - `{type: 'page', name, args?}` matches `.page(name, args)`.
 
 ```ts
-import {jar, type Step} from 'thumbjar'
+import type {Step} from 'thumbjar'
+import {jar} from 'thumbjar/vitest'
 
 const steps: Step[] = [
   {type: 'page', name: 'load', args: 'x'},

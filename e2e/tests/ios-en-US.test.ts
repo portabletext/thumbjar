@@ -1,6 +1,7 @@
 import {existsSync, readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import {jar, type Run} from 'thumbjar'
+import {type Run} from 'thumbjar'
+import {jar} from 'thumbjar/vitest'
 import {expect, inject, test} from 'vitest'
 
 // "the" is a word the iOS keyboard's autocorrect leaves alone. The keyboard starts with Shift on even after

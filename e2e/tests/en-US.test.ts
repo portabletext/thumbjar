@@ -1,7 +1,6 @@
-import {jar} from 'thumbjar'
-import {expect, inject, test} from 'vitest'
+import {jar} from 'thumbjar/vitest'
+import {expect, test} from 'vitest'
 import {ATTEMPT_SECONDS} from '../../src/device/budget.ts'
-import {pagePort, pageUrl} from '../../src/device/page-url.ts'
 import {
   Device,
   EVENT_DRAIN_MS,
@@ -10,6 +9,7 @@ import {
 import {pyRepr, runAbortable, withDeadline} from '../../src/device/util.ts'
 import {packageKeys} from '../../src/gboard/hierarchy.ts'
 import {closeChrome, openKeyboard} from '../../src/gboard/typing.ts'
+import {readSession} from '../../src/session.ts'
 
 test('Scenario: Typing kyou twice into an empty field', async (context) => {
   const run = await jar(context)
@@ -63,7 +63,8 @@ test('Scenario: Typing =€ from Gboard symbol pages', async (context) => {
 const GBOARD = 'com.google.android.inputmethod.latin'
 
 test('Scenario: afterTap on a delivers a Gboard accessibility event within a second of the tap', async (context) => {
-  const config = inject('thumbjar')!
+  // The page and keyboard `thumbjar run` prepared, which the global setup checked against the project's.
+  const session = readSession(process.env.THUMBJAR_SESSION!)!
   const devices: Device[] = []
   try {
     // One attempt's bound, as `jar(context).run()` gives each of its attempts.
@@ -72,9 +73,9 @@ test('Scenario: afterTap on a delivers a Gboard accessibility event within a sec
         const device = await openKeyboard(
           'event-smoke',
           {
-            url: pageUrl(config.page, pagePort()),
-            keyboard: config.keyboard,
-            out: inject('thumbjarOutDir') ?? 'out',
+            url: session.pageUrl,
+            keyboard: session.keyboard,
+            out: session.out,
           },
           async () => {
             const connected = await Device.connect()

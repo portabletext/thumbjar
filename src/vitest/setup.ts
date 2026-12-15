@@ -6,6 +6,8 @@
 // failed on. The calls are the core's, which wrote `calls.jsonl` as each settled. `thumbjar run` reads the
 // two files back once the command has exited and builds `verdict.json` and the job summary from them, so
 // nothing of Vitest's shapes what a run reports.
+//
+// `jarProject` names this file as `thumbjar/vitest/setup`; the package does not document it.
 
 import {afterAll, type RunnerTask, type RunnerTestCase} from 'vitest'
 import {unstoppedProcesses} from '../device/adb.ts'

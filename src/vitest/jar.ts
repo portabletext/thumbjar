@@ -16,7 +16,7 @@ export type {Jar, Keys, Thumb} from '../chain.ts'
  *
  * @example
  * ```ts
- * import {jar} from 'thumbjar'
+ * import {jar} from 'thumbjar/vitest'
  * import {expect, test} from 'vitest'
  *
  * test('Converting kyou to 今日 after existing text', async (context) => {

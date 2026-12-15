@@ -14,7 +14,6 @@ declare module 'vitest' {
       device: 'android' | 'ios'
       keyboard: string
       layout?: string
-      page: string
     }
     /** The project's `out` directory, which the global setup provides. */
     thumbjarOutDir?: string

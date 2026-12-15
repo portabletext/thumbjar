@@ -27,6 +27,8 @@ Requires Node 24 or later.
 npm install --save-dev thumbjar vitest
 ```
 
+Vitest is an optional peer dependency: `thumbjar` itself (`openJar`) runs under any test runner, and `thumbjar/vitest` (`jar`, `jarProject`) needs Vitest.
+
 Then prepare your machine once for each platform you test on:
 
 | Platform                                | Prerequisites                                                                                       | One-time setup               |
@@ -64,13 +66,11 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'ja-JP',
-        page: 'dist/editor.html',
         include: ['tests/android/ja-JP.test.ts'],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'ja-JP',
-        page: 'dist/editor.html',
         include: ['tests/ios/ja-JP.test.ts'],
       }),
     ],
@@ -88,7 +88,7 @@ See [docs/vitest.md](docs/vitest.md) for all options.
 The same test runs on Android (`tests/android/ja-JP.test.ts`) and iOS (`tests/ios/ja-JP.test.ts`).
 
 ```ts
-import {jar} from 'thumbjar'
+import {jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 
 test('kyou converts to 今日', async (context) => {

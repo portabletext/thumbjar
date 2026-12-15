@@ -1,4 +1,4 @@
-import {jar} from 'thumbjar'
+import {jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 
 test('Scenario: Typing Russian text with punctuation and digits', async (context) => {

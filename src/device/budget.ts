@@ -88,15 +88,6 @@ export const DEVICE_TEST_TIMEOUT_SECONDS =
   RUN_ON_DEVICE_WORST_SECONDS + CLEANUP_SECONDS + JOIN_GRACE_SECONDS
 
 /**
- * The global setup's `adb get-state`, which checks for a device. Stopping it after the timeout takes up to
- * `JOIN_GRACE_SECONDS` more, after which the setup fails even when the process outlived SIGKILL.
- */
-export const GLOBAL_SETUP_ADB_SECONDS = 30
-
-/** The global setup's request for the test page. */
-export const GLOBAL_SETUP_PAGE_SECONDS = 5
-
-/**
  * `thumbjar prepare`'s stages before this change, the ANR settle, the device facts, Chrome and the soft
  * keyboard, Gboard language setup and the page check. They have no cap of their own, so the prep's deadline
  * bounds them together.
