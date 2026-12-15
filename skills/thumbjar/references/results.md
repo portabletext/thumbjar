@@ -1,6 +1,6 @@
 # Reading a thumbjar run
 
-`thumbjar run` empties `out/` under the working directory before starting (leaving `out/` untouched if it is a symlink). In CI, the uploaded artifact is that `out/`. Full docs at the installed version's tag: `docs/running.md` ("Artifacts", "verdict.json") and `docs/ci.md` ("Failures and flakes").
+`thumbjar run` empties `out/` under the working directory before starting. When `out/` is a symlink it keeps what the link points at and removes only `verdict.json`, `calls.jsonl` and `tests.jsonl` there. In CI, the uploaded artifact is that `out/`. Full docs at the installed version's tag: `docs/running.md` ("Artifacts", "verdict.json") and `docs/ci.md` ("Failures and flakes").
 
 ## Pass rule
 
@@ -13,6 +13,7 @@ Start with `verdict.json`, then `phases.log` and `timing.txt`.
 | File                                                                                                                                        | Platform | What it holds                                                                                                                                                                 |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `verdict.json`                                                                                                                              | Both     | Per-test entries (`project`, `platform`, `file`, `name`, `outcome`, `reason`, `firstDivergingStep`, `taps`, `artifacts`) and `counts`.                                        |
+| `calls.jsonl`, `tests.jsonl`                                                                                                                | Both     | One line per device call and one per test, which `verdict.json` is built from (`tests.jsonl` only under Vitest).                                                              |
 | `timing.txt`                                                                                                                                | Both     | Per-attempt block: `BOOTED at`, `PREP FAILED: ...`, `PREP DICTIONARY_NOT_LOADED` (Android) / `PREP NO_SESSION` (iOS), `CHECKED skipped\|device\|lost at`, `DONE at`, `RETRY`. |
 | `phases.log`                                                                                                                                | Both     | `PHASE` lines per stage, device checks and retry lines (`BOOT_RETRY`, `DEVICE_LOST_RETRY`, Android `GBOARD_SETUP_RETRY`/`DICTIONARY_RETRY`, iOS `NO_SESSION_RETRY`).          |
 | `vitest.log`, `http.log`, `final.png`                                                                                                       | Both     | Your command's output, page server log, post-command screenshot.                                                                                                              |

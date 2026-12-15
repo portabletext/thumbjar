@@ -7,7 +7,7 @@ description: Write, run and debug thumbjar device tests against real Android (Gb
 
 Nothing is simulated except the finger.
 
-thumbjar is a Vitest library and CLI that taps keys on Gboard in an Android emulator or the iOS keyboard in the iOS Simulator into a page you build, and returns the text, selection and every input and composition event to your test.
+thumbjar is a library and CLI that taps keys on Gboard in an Android emulator or the iOS keyboard in the iOS Simulator into a page you build, and returns the text, selection and every input and composition event to your test. Its Vitest adapter is `thumbjar/vitest`; `openJar` from `thumbjar` runs under any test runner or none.
 
 ## Check the installed version first
 

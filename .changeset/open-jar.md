@@ -16,6 +16,6 @@ const run = await openJar()
   .run()
 ```
 
-Two options say what only the runner around it knows: `signal` aborts the device work in flight when a test times out, and `name` names the call's artifact folder. A step the keyboard cannot drive rejects with the exported `UnsupportedStepsError` before any device work, and its `note` names each step and why.
+Two options say what only the runner around it knows: `signal` aborts the device work in flight when a test times out, and `name` names the call's artifact folder. A step the keyboard cannot drive rejects with the exported `UnsupportedStepsError`, and its `note` names each step and why. The check runs before any device work, except for an Android `.type` character with no key, which is found only during the run, so earlier steps may already have run.
 
 The workers of one command take turns on the device, so a command that runs several of them never has two typing at once. After your command exits, `thumbjar run` writes `verdict.json` and the GitHub summary from what the calls and Vitest tests recorded in `out/`.

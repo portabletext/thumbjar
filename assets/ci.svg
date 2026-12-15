@@ -48,7 +48,7 @@
   <circle cx="315" cy="660" r="26" fill="#15803d"/>
   <text x="315" y="671" font-size="30" text-anchor="middle" fill="#ffffff" font-weight="700" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">!</text>
   <text x="358" y="652" font-size="31" font-weight="700" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#171717">the device broke: <tspan font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace">thumbjar run</tspan> retries once, on a fresh emulator</text>
-  <text x="358" y="694" font-size="27" fill="#6b6b6b" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">a command failing on a working device is not retried</text>
+  <text x="358" y="694" font-size="27" fill="#6b6b6b" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">a page or assertion failure is not retried</text>
 
   <text x="100" y="830" font-size="34" fill="#6b6b6b" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">A failing command fails the job once out/ is uploaded. A broken device gets one more try.</text>
 </svg>

@@ -85,6 +85,7 @@ test('kyou converts to 今日', async (context) => {
   - `.pick(candidate)` / `.space()`: directly after `.keys` to commit. On `ja-JP` iOS, `.space()` taps Return if composition stays open. Leaving `.keys` uncommitted is Android-only (skips on iOS).
   - `.type(text)`: exact text and case via keyboard maps. No letters on `ja-JP` (use `.keys`); on `ja-JP` iOS a space commits an open composition with Return first (see `docs/cases.md#platform-differences`).
   - `.enter()`, `.backspace(times = 1)`, `.page(name, args?)`.
+- Without Vitest, `openJar()` from `thumbjar` returns the same chain (`openJar({name, signal})`); start the command with `thumbjar run`.
 - `.steps(list)` accepts plain `Step` objects (`compose`, `type`, `enter`, `backspace`, `page`).
 
 Before touching the device, `.run()` checks every step. A step that is not a step fails the test with `Malformed step <n> (<type>): <why>`, on both platforms: a bad `type`, `letters` outside `a`–`z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string.

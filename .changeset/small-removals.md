@@ -4,7 +4,7 @@
 
 feat!: replace `thumbjar/testing` with Vitest's `startVitest` and rename the iOS simulator variables
 
-`thumbjar/testing` is removed. Where you called `runSuite` to run one test file inside another test, call Vitest's own `startVitest` and read the file's state from it:
+`thumbjar/testing` is removed. Where you called `runSuite` to run one test file inside another test, call Vitest's own `startVitest` and read the file's state from it. The inner run loads your config, so name the device project that includes the file, and give the outer test a timeout as long as a device test's (`661_000` ms on Android, `1_500_000` ms on iOS):
 
 ```ts
 // Before
@@ -16,12 +16,12 @@ expect(result.file).toBe('failed')
 // After
 import {startVitest} from 'vitest/node'
 
+// In a test declared with `{timeout: 661_000}`
 const exitCode = process.exitCode
-const vitest = await startVitest('test', [], {
+const vitest = await startVitest('test', ['fixtures/kyou.ts'], {
   root,
-  config: false,
   watch: false,
-  include: ['fixtures/kyou.ts'],
+  project: ['ja-JP'],
   reporters: [],
 })
 const [testModule] = vitest.state.getTestModules()
