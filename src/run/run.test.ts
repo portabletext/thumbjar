@@ -13,6 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
+import {createServer} from 'node:http'
 import {Module} from 'node:module'
 import {createConnection} from 'node:net'
 import {tmpdir} from 'node:os'
@@ -92,12 +93,12 @@ test(
       // of its own and ignores SIGTERM, as a worker pool that outlives its leader would.
       const stage = `import {appendFileSync} from 'node:fs'
 import {spawn} from 'node:child_process'
-import {createServer} from 'node:net'
+import {createServer} from 'node:http'
 const kind=process.argv[2]
 appendFileSync(${JSON.stringify(pids)},kind+' '+process.pid+'\\n')
 if(kind==='prepare') process.exit(0)
 if(kind==='command') spawn(process.execPath,[${JSON.stringify(join(directory, 'stage.mjs'))},'descendant'],{stdio:'ignore'})
-if(kind==='serve')createServer().listen(0,'127.0.0.1')
+if(kind==='serve')createServer((request,response)=>response.end()).listen(Number(process.argv[5]),'127.0.0.1',()=>console.log('Serving HTTP on 127.0.0.1 port '+process.argv[5]+' (http://localhost:'+process.argv[5]+'/) ...'))
 if(kind!=='serve') process.on('SIGTERM',()=>{})
 setInterval(()=>{},1000)
 `
@@ -125,7 +126,7 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
       const binary = fileURLToPath(new URL('../bin.ts', import.meta.url))
       writeFileSync(
         bootstrap,
-        `process.argv=[process.argv[0],${JSON.stringify(binary)},'run','--device','android','--keyboard','en-US','--page','index.html','--',process.execPath,${JSON.stringify(stageFile)},'command'];await import(${JSON.stringify(binary)})
+        `process.argv=[process.argv[0],${JSON.stringify(binary)},'run','--device','android','--keyboard','en-US','--page','index.html','--port',${JSON.stringify(freePort())},'--',process.execPath,${JSON.stringify(stageFile)},'command'];await import(${JSON.stringify(binary)})
 `,
       )
       const child = childProcesses.spawn(
@@ -650,6 +651,116 @@ describe('thumbjar run', () => {
         ],
         phases: ['http server', 'device check: lost'],
         timing: ['BOOTED', 'CHECKED lost'],
+      },
+    ])
+  })
+})
+
+describe('thumbjar run with a page its server does not answer', () => {
+  /** The files a run left in out, which the page check stops before any session is written. */
+  const left = (files: Record<string, string> | undefined) =>
+    Object.keys(files ?? {})
+
+  test('fails on Android before the prep and the command, naming the page, and writes no session', async () => {
+    const device = fakeDevice()
+    const result = await controlledRun({
+      page: 'dist/missing.html',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device,
+      prepFiles: true,
+      raw: true,
+    })
+    expect(result.rawPhases).toContain(
+      `PREP FAILED: no test page at http://localhost:${result.port}/missing.html, see http.log`,
+    )
+    expect({
+      status: result.status,
+      calls: result.calls,
+      events: result.events,
+      phases: result.phases,
+      timing: result.timing,
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      calls: [],
+      events: ['start', 'close'],
+      phases: [
+        'device: emulator-5556 booted in 20s',
+        'http server',
+        'PREP FAILED: no test page at http://localhost:8765/missing.html, see http.log',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      timing: ['BOOTED at 1700000000', 'CHECKED skipped'],
+      files: ['http.log', 'phases.log', 'timing.txt'],
+    })
+  })
+
+  test('fails on iOS before the prep and the command, naming the page, and writes no session', async () => {
+    const backend = fakeIosBackend()
+    const result = await controlledRun({
+      page: 'dist/missing.html',
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeSimulator(),
+      iosBackend: backend,
+      prepFiles: true,
+      raw: true,
+    })
+    expect(result.rawPhases).toContain(
+      `PREP FAILED: no test page at http://localhost:${result.port}/missing.html, see http.log`,
+    )
+    expect({
+      status: result.status,
+      stages: backend.stages,
+      calls: result.calls,
+      phases: result.phases,
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      stages: ['choose en-US'],
+      calls: [],
+      phases: [
+        'device: SIM-1 booted in 60s',
+        'http server',
+        'PREP FAILED: no test page at http://localhost:8765/missing.html, see http.log',
+        'device: closed the simulator SIM-1',
+      ],
+      files: ['http.log', 'phases.log', 'timing.txt'],
+    })
+  })
+
+  test('starts the command once the page answers, on Android and on iOS', async () => {
+    const backend = fakeIosBackend()
+    const results = [
+      await controlledRun({
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device: fakeDevice(),
+      }),
+      await controlledRun({
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device: fakeSimulator(),
+        iosBackend: backend,
+      }),
+    ]
+    expect(
+      results.map((result) => ({
+        status: result.status,
+        command: result.calls.filter((call) => call.startsWith('command')),
+      })),
+    ).toEqual([
+      {status: 0, command: ['command vitest run tests/en.test.ts']},
+      {
+        status: 0,
+        command: [
+          'command vitest run tests/en.test.ts THUMBJAR_IOS_UDID=SIM-1 THUMBJAR_IOS_VERSION=26.2',
+        ],
       },
     ])
   })
@@ -3537,6 +3648,165 @@ PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
   })
 })
 
+describe('thumbjar run waits for its page server to listen', () => {
+  const left = (files: Record<string, string> | undefined) =>
+    Object.keys(files ?? {})
+
+  test('starts the command for a server that listens after the page check budget', async () => {
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      server: 'late',
+    })
+    expect({
+      status: result.status,
+      command: result.calls.filter((call) => call.startsWith('command')),
+    }).toEqual({
+      status: 0,
+      command: ['command vitest run tests/en.test.ts'],
+    })
+  }, 30_000)
+
+  test('fails when the server ends before it listens, and starts no command', async () => {
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      server: 'exits',
+      prepFiles: true,
+    })
+    expect({
+      status: result.status,
+      calls: result.calls,
+      failed: result.phases.includes(
+        'PREP FAILED: the page server stopped before it listened, see http.log',
+      ),
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      calls: [],
+      failed: true,
+      files: ['http.log', 'phases.log', 'timing.txt'],
+    })
+  })
+
+  test('a stop while it waits for the listening line ends the run before the prep, the session and the command', async () => {
+    const result = await controlledRun(
+      {
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device: fakeDevice(),
+        served: true,
+        prepFiles: true,
+      },
+      {stopAt: 'page listening', signal: 'SIGINT'},
+    )
+    expect({
+      status: result.status,
+      serverStopped: result.serverStopped,
+      calls: result.calls,
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      serverStopped: true,
+      calls: [],
+      files: ['http.log', 'phases.log', 'timing.txt', 'verdict.json'],
+    })
+  }, 15_000)
+})
+
+describe('thumbjar run stopped while its page check waits for the page', () => {
+  const left = (files: Record<string, string> | undefined) =>
+    Object.keys(files ?? {})
+
+  test.each([
+    {name: 'SIGINT', stop: {signal: 'SIGINT' as const}},
+    {
+      name: 'the run deadline',
+      stop: {signal: 'none' as const, runSeconds: 2},
+    },
+  ])(
+    'on Android, $name stops before the prep, the session and the command, and closes the server and the emulator',
+    async ({stop}) => {
+      const device = fakeDevice()
+      const result = await controlledRun(
+        {
+          prep: 0,
+          tests: 0,
+          getState: 'device',
+          device,
+          served: true,
+          prepFiles: true,
+        },
+        {stopAt: 'page check', ...stop},
+      )
+      expect({
+        status: result.status,
+        serverStopped: result.serverStopped,
+        calls: result.calls,
+        events: result.events,
+        closed: result.phases.at(-1),
+        files: left(result.files),
+      }).toEqual({
+        status: 1,
+        serverStopped: true,
+        calls: [],
+        events: ['start', 'close'],
+        closed: 'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+        // The stop's own verdict is written, as for any stopped run; no session file is.
+        files: ['http.log', 'phases.log', 'timing.txt', 'verdict.json'],
+      })
+    },
+    15_000,
+  )
+
+  test.each([
+    {name: 'SIGINT', stop: {signal: 'SIGINT' as const}},
+    {
+      name: 'the run deadline',
+      stop: {signal: 'none' as const, runSeconds: 2},
+    },
+  ])(
+    'on iOS, $name stops before the prep, the session and the command, and closes the server and the simulator',
+    async ({stop}) => {
+      const backend = fakeIosBackend()
+      const result = await controlledRun(
+        {
+          prep: 0,
+          tests: 0,
+          getState: 'device',
+          device: fakeSimulator(),
+          iosBackend: backend,
+          served: true,
+          prepFiles: true,
+        },
+        {stopAt: 'page check', ...stop},
+      )
+      expect({
+        status: result.status,
+        serverStopped: result.serverStopped,
+        stages: backend.stages,
+        calls: result.calls,
+        closed: result.phases.at(-1),
+        files: left(result.files),
+      }).toEqual({
+        status: 1,
+        serverStopped: true,
+        stages: ['choose en-US'],
+        calls: [],
+        closed: 'device: closed the simulator SIM-1',
+        // The stop's own verdict is written, as for any stopped run; no session file is.
+        files: ['http.log', 'phases.log', 'timing.txt', 'verdict.json'],
+      })
+    },
+    15_000,
+  )
+})
+
 test('returns 1 when run is stopped by SIGTERM', async () => {
   await interruptOnDevice({
     stopAt: 'command',
@@ -3612,6 +3882,8 @@ function thumbjarRunOnFakeDevice(options: {
   getState: 'device' | 'none' | 'stalled' | 'hung'
 }) {
   const directory = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-run-')))
+  const port = options.port ?? freePort()
+  const shown = shownPort(options.port, port)
   try {
     const bin = join(directory, 'bin')
     const calls = join(directory, 'calls.log')
@@ -3646,7 +3918,6 @@ function thumbjarRunOnFakeDevice(options: {
       join(bin, 'commands.sh'),
       `#!/usr/bin/env bash
 case "$*" in
-  "exec thumbjar serve"*) exit 0 ;;
   "exec thumbjar prepare"*)
     echo "pnpm $*" >> ${calls}
     ${options.prepFailure === undefined ? '' : `printf 'PHASE 00:00:00 PREP FAILED: %s\\n' ${shellString(options.prepFailure)} >> out/phases.log`}
@@ -3735,7 +4006,8 @@ while :; do sleep 0.1; done
         options.keyboard ?? 'en-US',
         '--page',
         options.page ?? 'dist/index.html',
-        ...(options.port === undefined ? [] : ['--port', options.port]),
+        '--port',
+        port,
         '--',
         ...command,
       ],
@@ -3770,7 +4042,7 @@ while :; do sleep 0.1; done
             .trimEnd()
             .split('\n')
             .map((call) =>
-              call
+              shown(call)
                 .replace(/ --booted \d+( --reused)?$/, ' --booted BOOTED$1')
                 .replaceAll(`${directory}/`, ''),
             )
@@ -3779,7 +4051,7 @@ while :; do sleep 0.1; done
         .trimEnd()
         .split('\n')
         .map((line) =>
-          line
+          shown(line)
             .replace(/^PHASE \d\d:\d\d:\d\d /, '')
             .replaceAll(directory, '<dir>')
             .replace(/ \(pid \d+\)/, ' (pid PID)')
@@ -3849,15 +4121,17 @@ import {join, relative} from 'node:path'
 const args=process.argv.slice(2)
 const out=join(process.cwd(),'out')
 if(args[0]==='serve'){
+  // The real server, so the page the run checks answers as it would.
   deepStrictEqual(args[1],join(process.cwd(),'dist'))
-  args[1]=relative(process.cwd(),args[1])
+  process.argv=[process.argv[0],'serve',args[1],args[3]]
+  await import(${JSON.stringify(new URL('../prepare/serve.ts', import.meta.url).href)})
 }else{
   const index=args.indexOf('--out-dir')+1
   deepStrictEqual(args[index],out)
   args[index]=relative(process.cwd(),args[index])
+  const result = spawnSync('/bin/bash', [${JSON.stringify(fixture)}, 'exec', 'thumbjar', ...args], {stdio: 'inherit'})
+  process.exit(result.status ?? 1)
 }
-const result = spawnSync('/bin/bash', [${JSON.stringify(fixture)}, 'exec', 'thumbjar', ...args], {stdio: 'inherit'})
-process.exit(result.status ?? 1)
 `,
   )
   const file = join(directory, 'hooks.mjs')
@@ -4126,6 +4400,11 @@ async function controlledRun(
     /** Answer the directory the run served and whether it stopped the server. */
     served?: boolean
     /**
+     * A page server that listens, and prints its listening line, only after longer than the page check's whole
+     * budget (`late`), or that ends with status 0 without ever listening (`exits`).
+     */
+    server?: 'late' | 'exits'
+    /**
      * The device a second choice gets, the fresh emulator of a retry, with its prep's status and failure. Without it a
      * second choice fails the test.
      */
@@ -4190,6 +4469,8 @@ async function controlledRun(
     }
     /** Answer the `verdict.json` the run wrote and the job summary it printed. */
     reported?: boolean
+    /** Answer the port the run served on and its phase lines as written, before the default port is normalised. */
+    raw?: boolean
   },
   interruption?: {
     /** `retry command` holds the retry's command only, after a first run that went through to its end. */
@@ -4199,6 +4480,8 @@ async function controlledRun(
       | 'retry prepare'
       | 'device check log'
       | 'device choice'
+      | 'page check'
+      | 'page listening'
     /** The signal the run gets once the stage is held, or `none` to hold it until the run's own deadline stops it. */
     signal?: 'SIGTERM' | 'SIGINT' | 'none'
     /** The run's own deadline, in seconds, `RUN_WORST_SECONDS` unless given. */
@@ -4217,6 +4500,9 @@ async function controlledRun(
       ? 'SIGTERM'
       : interruption.signal
   const earlierHandlers = new Set(process.listeners(signal))
+  // Taken before the run's own `spawnSync` is stubbed.
+  const port = options.port ?? freePort()
+  const shown = shownPort(options.port, port)
   const real = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-run-')))
   const directory = options.throughSymlink ? `${real}-link` : real
   if (options.throughSymlink) {
@@ -4411,7 +4697,7 @@ async function controlledRun(
         ]) {
           expect(settings.env?.[name]).toEqual(undefined)
         }
-        expect(settings.env?.THUMBJAR_PAGE_PORT).toEqual(options.port ?? '8765')
+        expect(settings.env?.THUMBJAR_PAGE_PORT).toEqual(port)
         const current =
           choices > 1 && options.retry !== undefined
             ? options.retry.device
@@ -4471,19 +4757,91 @@ async function controlledRun(
           expect([args[0], ...args.slice(3)]).toEqual([
             processes.entry('bin'),
             '--port',
-            options.port ?? '8765',
+            port,
           ])
           served = relative(directory, args[2]!)
           serverSignal = settings.signal
+          if (options.server === 'exits') {
+            return {status: 0, stdout: '', stderr: ''}
+          }
+          if (options.server === 'late') {
+            // Longer than the six attempts and the pauses between them, which a refused connection spends.
+            await new Promise((resolve) => setTimeout(resolve, 7_000))
+            settings.signal?.throwIfAborted()
+            const late = createServer((_request, response) => response.end())
+            await new Promise<void>((listening) =>
+              late.listen(Number(port), '127.0.0.1', listening),
+            )
+            settings.stdout?.(
+              Buffer.from(
+                `Serving HTTP on 127.0.0.1 port ${port} (http://localhost:${port}/) ...\n`,
+              ),
+            )
+            return await new Promise((resolve) => {
+              settings.signal?.addEventListener(
+                'abort',
+                () => {
+                  late.close()
+                  late.closeAllConnections()
+                  resolve({status: 0, stdout: '', stderr: ''})
+                },
+                {once: true},
+              )
+            })
+          }
+          if (interruption?.stopAt === 'page listening') {
+            // A server that has not listened yet, so the stop arrives while the run waits for its listening line.
+            holdingStage = true
+            reached.resolve()
+            return await new Promise((resolve) => {
+              settings.signal?.addEventListener(
+                'abort',
+                () => {
+                  heldStageAborted = true
+                  holdingStage = false
+                  resolve({status: 0, stdout: '', stderr: ''})
+                },
+                {once: true},
+              )
+            })
+          }
+          if (interruption?.stopAt === 'page check') {
+            // A server that takes the page's request and never answers it, so the stop arrives during the check.
+            const held = createServer(() => {
+              holdingStage = true
+              reached.resolve()
+            })
+            await new Promise<void>((listening) =>
+              held.listen(Number(port), '127.0.0.1', listening),
+            )
+            settings.stdout?.(
+              Buffer.from(
+                `Serving HTTP on 127.0.0.1 port ${port} (http://localhost:${port}/) ...\n`,
+              ),
+            )
+            return await new Promise((resolve) => {
+              settings.signal?.addEventListener(
+                'abort',
+                () => {
+                  heldStageAborted = true
+                  holdingStage = false
+                  held.close()
+                  held.closeAllConnections()
+                  resolve({status: 0, stdout: '', stderr: ''})
+                },
+                {once: true},
+              )
+            })
+          }
+          // The real server, so the page the run checks answers as it would.
+          return realExecute(command, args, settings)
         } else if (args[1] === 'prepare') {
           preps += 1
           const attempt =
             preps > 1 && options.retry !== undefined ? options.retry : options
           expect(args[args.indexOf('--out-dir') + 1]).toEqual(out)
           calls.push(
-            `pnpm exec thumbjar ${args
-              .slice(1)
-              .join(' ')
+            `pnpm exec thumbjar ${shown(args.slice(1).join(' '))
               .replace(out, 'out')
               .replace(
                 / --booted (?!1700000000( --reused)?$)\d+( --reused)?$/,
@@ -4535,7 +4893,7 @@ async function controlledRun(
             session =
               sessionFile !== undefined && existsSync(sessionFile)
                 ? (JSON.parse(
-                    readFileSync(sessionFile, 'utf8').replaceAll(
+                    shown(readFileSync(sessionFile, 'utf8')).replaceAll(
                       realpathSync(out),
                       '<out>',
                     ),
@@ -4596,9 +4954,12 @@ async function controlledRun(
               ? command === COMMAND[0] && choices > 1
               : interruption.stopAt === 'retry prepare'
                 ? args[1] === 'prepare' && choices > 1
-                : command !== 'adb' &&
-                  args[1] !== 'serve' &&
-                  args[1] !== 'prepare')
+                : interruption.stopAt === 'page check' ||
+                    interruption.stopAt === 'page listening'
+                  ? false
+                  : command !== 'adb' &&
+                    args[1] !== 'serve' &&
+                    args[1] !== 'prepare')
         ) {
           const stageSignal = settings.signal
           if (stageSignal === undefined) {
@@ -4663,7 +5024,7 @@ async function controlledRun(
         keyboard: options.keyboard ?? 'en-US',
         ...(options.layout === undefined ? {} : {layout: options.layout}),
         page: join(options.throughSymlink ? directory : real, page),
-        port: options.port ?? '8765',
+        port,
         command: (options.command ?? COMMAND) as [string, ...string[]],
       },
       {
@@ -4741,8 +5102,24 @@ async function controlledRun(
               return undefined
             },
           )
+    for (const backend of [options.iosBackend, options.retry?.iosBackend]) {
+      backend?.stages.splice(0, Infinity, ...backend.stages.map(shown))
+    }
     return {
       status,
+      ...(options.raw
+        ? {
+            // The port the run served on and its phase lines before the default port is written over it.
+            port,
+            rawPhases: (existsSync(join(out, 'phases.log'))
+              ? readFileSync(join(out, 'phases.log'), 'utf8')
+              : ''
+            )
+              .trimEnd()
+              .split('\n')
+              .map((line) => line.replace(/^PHASE \d\d:\d\d:\d\d /, '')),
+          }
+        : {}),
       ...(options.realRecorder ? {recorder, recorderSignals} : {}),
       ...(options.session
         ? {
@@ -4798,7 +5175,7 @@ async function controlledRun(
               .trimEnd()
               .split('\n')
               .map((line) =>
-                line
+                shown(line)
                   .replace(/^PHASE \d\d:\d\d:\d\d /, 'PHASE ')
                   .replace(/^(BOOTED|DONE) at \d+$/, '$1')
                   .replaceAll(directory, '<dir>'),
@@ -4856,7 +5233,7 @@ async function controlledRun(
         .trimEnd()
         .split('\n')
         .map((line) =>
-          line
+          shown(line)
             .replace(/^PHASE \d\d:\d\d:\d\d /, '')
             .replaceAll(directory, '<dir>'),
         ),
@@ -4895,6 +5272,34 @@ async function controlledRun(
     rmSync(directory, {recursive: true, force: true})
     rmSync(real, {recursive: true, force: true})
   }
+}
+
+/**
+ * A port nothing listens on, for the page server a run starts, so it never meets another suite's server on the
+ * default one.
+ */
+function freePort(): string {
+  return childProcesses
+    .spawnSync(
+      process.execPath,
+      [
+        '-e',
+        "const server=require('node:net').createServer().listen(0,'127.0.0.1',()=>{process.stdout.write(String(server.address().port));server.close()})",
+      ],
+      {encoding: 'utf8'},
+    )
+    .stdout.trim()
+}
+
+/**
+ * Writes the free port a run was given as the default one in `text`, so a run the test gave no port reads as
+ * one on 8765.
+ */
+function shownPort(given: string | undefined, port: string) {
+  return (text: string) =>
+    given === undefined
+      ? text.replaceAll(`localhost:${port}/`, 'localhost:8765/')
+      : text
 }
 
 /** Whether something is listening at `address`, as a worker reaching for the device's turn would find. */

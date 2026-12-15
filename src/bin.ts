@@ -166,7 +166,8 @@ async function runCommand(args: string[]): Promise<number> {
       ...keyboardOptions,
       device,
       page: resolve(page),
-      port: values.port,
+      // The port as the server prints it, which `run` waits for: `08765` is 8765.
+      port: String(Number(values.port)),
       command: command as [string, ...string[]],
     },
     {boot: true},
