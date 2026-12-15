@@ -105,6 +105,9 @@
     "webdriverio": "^9.27.1"
   },
   "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    },
     "webdriverio": {
       "optional": true
     }

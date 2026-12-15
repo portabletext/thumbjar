@@ -1,4 +1,5 @@
-import {jar, type Run} from 'thumbjar'
+import {type Run} from 'thumbjar'
+import {jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 import {
   compositionstartPerStep,

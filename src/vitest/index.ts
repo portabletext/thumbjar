@@ -5,19 +5,19 @@ import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import {regionalKeyboard, resolveKeyboard} from '../keyboard.ts'
 import type {} from './context.ts'
 
+export {jar} from './jar.ts'
+
 /**
  * The options both devices take.
  */
 type CommonOptions = {
   /** The project name. Defaults to the keyboard, plus `-<layout>` when given, prefixed `ios-` on iOS. */
   name?: string
-  /** The keyboard's regional BCP-47 tag, such as `ja-JP` or `en-US`. */
-  keyboard: string
   /**
-   * The built page, relative to the config's root, the same file `thumbjar run --page` names. Global setup
-   * fetches it before any test runs.
+   * The keyboard's regional BCP-47 tag, such as `ja-JP` or `en-US`: the one `thumbjar run --keyboard` names.
+   * Global setup fails before any test when the run prepared another.
    */
-  page: string
+  keyboard: string
   /** The device test files. */
   include: string[]
 }
@@ -30,7 +30,7 @@ type CommonOptions = {
 export type JarProjectOptions =
   | (CommonOptions & {
       device: 'android'
-      /** The layout name shown in Gboard settings. */
+      /** The layout name shown in Gboard settings, the one `thumbjar run --layout` names. */
       layout?: string
     })
   | (CommonOptions & {device: 'ios'})
@@ -40,7 +40,9 @@ export type JarProjectOptions =
  * time, no Vitest retry (on Android `jar(context).run()` retries eligible driver faults once; on iOS it makes one attempt), and a test timeout that
  * covers the driver's worst case.
  *
- * Global setup fails the run before any test when the page does not answer, or on Android when `adb` has no device.
+ * Run it under `thumbjar run`, which prepares the device and serves the page before it starts your command.
+ * Global setup fails the run before any test when there is no such run, or when its device, keyboard or
+ * layout is not the project's, naming both and the `thumbjar run` line to use.
  * The iOS backend uses a local Appium XCUITest server on port 4723 and makes one attempt, without a retry.
  * A setup file fails a test file in which an adb process outlived SIGKILL or the page threw while the
  * driver typed, or whose `test.fails` test ended inconclusive, with the device offline, on a driver fault or
@@ -64,7 +66,6 @@ export type JarProjectOptions =
  *       jarProject({
  *         device: 'android',
  *         keyboard: 'ja-JP',
- *         page: 'dist/index.html',
  *         include: ['tests/*.test.ts'],
  *       }),
  *     ],
@@ -77,7 +78,7 @@ export type JarProjectOptions =
 export function jarProject(
   options: JarProjectOptions,
 ): TestProjectInlineConfiguration {
-  const {page, include, device} = options
+  const {include, device} = options
   const {keyboard, layout} =
     options.device === 'ios'
       ? {keyboard: regionalKeyboard(options.keyboard), layout: undefined}
@@ -102,7 +103,6 @@ export function jarProject(
           version: 2,
           device,
           keyboard,
-          page,
           ...(layout === undefined ? {} : {layout}),
         },
       },

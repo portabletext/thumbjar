@@ -4,7 +4,7 @@ A thumbjar test has three parts: a page calling `connectJar`, a `jarProject` in 
 
 ## Device project (`thumbjar/vitest`)
 
-Add one `jarProject` per platform and keyboard in `test.projects`. The project sets the test timeouts and setup files its cases need; the device and keyboard `thumbjar run` prepares come from its `--device` and `--keyboard` flags, so keep the two in step.
+Add one `jarProject` per platform and keyboard in `test.projects`. The project sets the test timeouts and setup files its cases need. The device and keyboard `thumbjar run` prepares come from its `--device`, `--keyboard` and `--layout` flags; the project's global setup fails before any test when they differ from the project's, naming both.
 
 ```ts
 import {jarProject} from 'thumbjar/vitest'
@@ -16,13 +16,11 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'ja-JP',
-        page: 'dist/editor.html',
         include: ['tests/android/ja-JP.test.ts'],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'ja-JP',
-        page: 'dist/editor.html',
         include: ['tests/ios/ja-JP.test.ts'],
       }),
     ],
@@ -32,7 +30,6 @@ export default defineConfig({
 
 - `device`: `'android'` or `'ios'`, matching `thumbjar run --device`. It sets the project's test timeouts.
 - `keyboard`: regional BCP-47 tag. Android accepts any language Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …) plus an optional Gboard `layout` (Japanese uses romaji QWERTY only). iOS accepts `en-US` or `ja-JP` and takes no `layout`.
-- `page`: built page file relative to the Vitest config's root. Build it before running.
 - `include`: globs for this project's test files.
 - `name`: defaults to `<keyboard>` (or `<keyboard>-<layout>`) on Android, `ios-<keyboard>` on iOS.
 
@@ -67,10 +64,10 @@ connectJar({
 
 `connectJar` returns `disconnect`; return it from your component's mount effect so remounts reconnect cleanly (connecting twice without disconnecting throws). Leave `field` uncontrolled during typing so the page does not restart IME composition.
 
-## Test chain (`thumbjar`)
+## Test chain (`thumbjar/vitest`)
 
 ```ts
-import {jar} from 'thumbjar'
+import {jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 
 test('kyou converts to 今日', async (context) => {

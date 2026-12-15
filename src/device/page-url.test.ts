@@ -1,9 +1,7 @@
-import {describe, expect, test, vi} from 'vitest'
+import {describe, expect, test} from 'vitest'
 import {
-  checkPage,
   localhostPort,
   openedPageUrl,
-  pagePort,
   pageUrl,
   purposePageUrl,
 } from './page-url.ts'
@@ -85,58 +83,4 @@ test('a project page is served at the root, because thumbjar serves its director
   expect(pageUrl('dist/my page#1.html', '8765')).toBe(
     'http://localhost:8765/my%20page%231.html',
   )
-})
-
-test('pagePort reads THUMBJAR_PAGE_PORT or defaults to 8765', () => {
-  const original = process.env.THUMBJAR_PAGE_PORT
-  try {
-    delete process.env.THUMBJAR_PAGE_PORT
-    expect(pagePort()).toBe('8765')
-    process.env.THUMBJAR_PAGE_PORT = '9000'
-    expect(pagePort()).toBe('9000')
-  } finally {
-    if (original === undefined) {
-      delete process.env.THUMBJAR_PAGE_PORT
-    } else {
-      process.env.THUMBJAR_PAGE_PORT = original
-    }
-  }
-})
-
-describe(checkPage.name, () => {
-  test('an already-aborted signal rejects with the abort reason, not a page error', async () => {
-    const realFetch = globalThis.fetch
-    const fetched: string[] = []
-    vi.stubGlobal(
-      'fetch',
-      (input: string | URL | Request, init?: RequestInit) => {
-        const url =
-          typeof input === 'string'
-            ? input
-            : input instanceof URL
-              ? input.href
-              : input.url
-        fetched.push(url)
-        if (init?.signal?.aborted) {
-          return Promise.reject(init.signal.reason)
-        }
-        return Promise.resolve(new Response('OK', {status: 200}))
-      },
-    )
-    try {
-      const reason = new Error('test timed out')
-      const controller = new AbortController()
-      controller.abort(reason)
-      await expect(
-        checkPage(
-          'http://localhost:8765/editor.html',
-          undefined,
-          controller.signal,
-        ),
-      ).rejects.toBe(reason)
-      expect(fetched).toEqual(['http://localhost:8765/editor.html'])
-    } finally {
-      vi.stubGlobal('fetch', realFetch)
-    }
-  })
 })
