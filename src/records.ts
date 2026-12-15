@@ -29,7 +29,9 @@ export const TESTS_FILE = 'tests.jsonl'
 /**
  * How a device call settled. `src/driver.ts` says when the driver reaches each. A call that never reached
  * the driver has no state: a case the keyboard cannot drive, which is `unsupported`, and a case with a
- * malformed step, which `failed` on its own mistake.
+ * malformed step, which `failed` on its own mistake. `skipped` is the one state a call reaches that says
+ * the case was not driven after all: Gboard found no key for a `type` character once its search ended,
+ * which the pre-device check could not know, so the call skips its test as an `unsupported` case does.
  */
 export type CallState =
   | 'driving'
@@ -39,6 +41,7 @@ export type CallState =
   | 'page-exception'
   | 'inconclusive'
   | 'device-offline'
+  | 'skipped'
 
 /** The keys one step of a call's last attempt sent and the events the page recorded during it. */
 export type CallTaps = Array<{
@@ -80,15 +83,17 @@ export type CallRecord = {
   /**
    * How the call ended, in one word: `passed` for a call that returned what the page recorded, `failed`
    * when the page threw while the driver typed or when a step of the case was not a well-formed step,
-   * `unsupported` for a case the keyboard cannot drive, which never touched the device, and `driver
+   * `unsupported` for a case the keyboard cannot drive, which the pre-device check finds before the
+   * device is touched and Gboard's search for a `type` character's key only on the device, and `driver
    * fault` for everything else, which says nothing about the page.
    */
   outcome: 'passed' | 'failed' | 'unsupported' | 'driver fault'
   /** Why it ended so, for an outcome other than `passed`: the note, the page's exception or the reason. */
   note?: string
   /**
-   * The driver's own state, absent for a call that never reached the driver: an `unsupported` one, and a
-   * `failed` one whose case holds a malformed step.
+   * The driver's own state, absent for a call that never reached the driver: an `unsupported` one the
+   * pre-device check stopped, and a `failed` one whose case holds a malformed step. An `unsupported` one
+   * Gboard's search stopped did reach the driver, and is `skipped`.
    */
   state?: CallState
   /** Whether the test the call was made for is marked `test.fails`. */

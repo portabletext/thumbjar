@@ -92,7 +92,7 @@ test('kyou converts to 今日', async (context) => {
 
 Before touching the device, `.run()` checks every step. A step that is not a step fails the test with `Malformed step <n> (<type>): <why>`, on both platforms: a bad `type`, `letters` outside `a`–`z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string.
 
-A well-formed step the platform's keyboard cannot drive skips the test with a note instead: `.pick` on a non-Japanese keyboard, `.type` with control characters or with letters on `ja-JP`, and on iOS uncommitted `.keys` and empty `ja-JP` `.keys`. Treat a skip as not run, never as a pass.
+A well-formed step the platform's keyboard cannot drive skips the test with a note instead: `.pick` on a non-Japanese keyboard, `.type` with control characters or with letters on `ja-JP`, and on iOS uncommitted `.keys`, empty `ja-JP` `.keys` and a `.type` character the keyboard has no key for. A `.type` character Gboard has no key for skips the test after the rich-symbol search, the only point Android knows. Treat a skip as not run, never as a pass.
 
 To start from existing content, type it on the keyboard, render it on load, or load it with a page action such as `.page('load', text)`.
 

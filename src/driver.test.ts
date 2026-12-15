@@ -21,7 +21,7 @@ import {
 } from './fixtures/suites/key-map-fixture.ts'
 import {FIELD_BOUNDARY} from './gboard/typing.ts'
 import {writeKeyMap, type KeyMap} from './key-map.ts'
-import {readCalls} from './records.ts'
+import {readCalls, readTests} from './records.ts'
 import {runSteps} from './run-steps.test-support.ts'
 import {writeReport} from './run/report.ts'
 import {
@@ -1391,7 +1391,7 @@ describe('a page exception in the read of a failed step', () => {
     }).toEqual({
       counts: {
         'passed': 4,
-        'failed': 3,
+        'failed': 4,
         'expected failure': 0,
         'inconclusive': 0,
         'device offline': 0,
@@ -1462,12 +1462,32 @@ describe('a page exception in the read of a failed step', () => {
           ],
           artifacts: 5,
         },
+        {
+          project: '',
+          platform: 'android',
+          file: 'src/fixtures/suites/readback-page-exception.ts',
+          name: 'Scenario: A page exception in the read after a missing key ends the call on it, not skipped',
+          outcome: 'failed',
+          reason:
+            'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
+          firstDivergingStep: {
+            index: 0,
+            type: 'type',
+            status: 'failed',
+            reason:
+              "Error: '\u20ac' has no key on any page thumbjar can see. Pages searched: letters, capitals, symbols",
+            keys: [],
+            events: [],
+            textAfter: null,
+          },
+          artifacts: 3,
+        },
       ],
     })
     expect(result).toEqual({
       file: 'failed',
       errors: [
-        'The page threw while the driver typed, which can be an editor failure, so it is not retried: "Scenario: A page exception in the read of a step that failed before input ends the call on it": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed on the retry ends the call on it": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed after input ends the call on it, not inconclusive": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed.',
+        'The page threw while the driver typed, which can be an editor failure, so it is not retried: "Scenario: A page exception in the read of a step that failed before input ends the call on it": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed on the retry ends the call on it": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed, "Scenario: A page exception in the read of a step that failed after input ends the call on it, not inconclusive": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed, "Scenario: A page exception in the read after a missing key ends the call on it, not skipped": Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed.',
       ],
       tests: [
         {
@@ -1484,6 +1504,10 @@ describe('a page exception in the read of a failed step', () => {
         },
         {
           name: 'Scenario: Another error in the read of a failed step stays a diagnostic, and the call still retries',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A page exception in the read after a missing key ends the call on it, not skipped',
           state: 'passed',
         },
       ],
@@ -2087,6 +2111,40 @@ test.each([
   60_000,
 )
 
+test('skips a test whose `.type` character Gboard has no key for, after the search, instead of faulting', async () => {
+  expect(
+    await runSuite({
+      root,
+      file: 'src/fixtures/suites/type-keyless.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, keys: fixtureKeyMap},
+    }),
+  ).toEqual({
+    file: 'passed',
+    errors: [],
+    tests: [
+      {
+        name: 'Scenario: A character Gboard has no key for skips the test',
+        state: 'skipped',
+        note: "Gboard cannot drive step 2 (type): '\u20ac' has no key on any page thumbjar can see. Pages searched: letters, capitals, symbols",
+      },
+      {
+        name: 'Scenario: A test.fails case the missing key skipped is no expected failure',
+        state: 'skipped',
+        note: "Gboard cannot drive step 1 (type): '\u20ac' has no key on any page thumbjar can see. Pages searched: letters, capitals, symbols",
+      },
+      {
+        name: 'Scenario: Neither call ended on a driver fault, and no key was tapped',
+        state: 'passed',
+      },
+    ],
+  })
+}, 30_000)
+
 test('test.fails cannot hide repeated mistaps', async () => {
   const result = await runSuite({
     root,
@@ -2240,6 +2298,10 @@ test('artifact names are the test name in lowercase with dashes', () => {
     'pressing-enter-while-kyou-is-composing',
   )
 })
+
+/** The note a `.type` character Gboard found no key for carries, in the call and in the test's skip. */
+const KEYLESS_NOTE =
+  "Gboard cannot drive step 1 (type): '\u20ac' has no key on any page thumbjar can see. Pages searched: letters, capitals, symbols"
 
 /** Why a call whose Chrome restart could not be read ends inconclusive, which two fixtures provoke. */
 const RESTART_NOT_FRESH =
@@ -2450,6 +2512,122 @@ describe('calls.jsonl', () => {
       'Scenario: Two calls',
       'Scenario: Two calls retry',
       'Scenario: Caught driver fault',
+    ])
+  }, 60_000)
+
+  test('writes a `.type` character Gboard found no key for as an `unsupported` call that kept its artifacts', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-calls-'))
+    await runSuite({
+      root,
+      file: 'src/fixtures/suites/type-keyless-calls.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    const calls = readCalls(out)
+    // The call that ended each test is its last, which the verdict reads the test's outcome off.
+    const ending = new Map(
+      readTests(out)?.map((test) => [test.name, test.calls.at(-1)]),
+    )
+
+    expect(
+      calls.map((call) => ({
+        name: call.name,
+        outcome: call.outcome,
+        state: call.state,
+        note: call.note,
+        // The device work the search did before it gave up, which the call keeps.
+        artifacts: call.artifacts.length,
+        written: call.artifacts.every((artifact) =>
+          existsSync(join(out, artifact)),
+        ),
+        // Whether this is the call its test ended on, the one claimed last.
+        ended: ending.get(call.name) === call.id,
+      })),
+    ).toEqual([
+      {
+        name: 'Scenario: A character Gboard has no key for',
+        outcome: 'unsupported',
+        state: 'skipped',
+        note: KEYLESS_NOTE,
+        artifacts: 3,
+        written: true,
+        ended: true,
+      },
+      // The earlier call of the second test, which passed and keeps its own line beside the skip.
+      {
+        name: 'Scenario: A character Gboard has no key for, after an earlier call',
+        outcome: 'passed',
+        state: 'complete',
+        note: undefined,
+        artifacts: 2,
+        written: true,
+        ended: false,
+      },
+      {
+        name: 'Scenario: A character Gboard has no key for, after an earlier call',
+        outcome: 'unsupported',
+        state: 'skipped',
+        note: KEYLESS_NOTE,
+        artifacts: 3,
+        written: true,
+        ended: true,
+      },
+    ])
+    // A skipped test ran nothing to have an outcome, whichever of its calls was `unsupported`.
+    expect(verdictOutcomes(out)).toEqual([
+      {
+        name: 'Scenario: A character Gboard has no key for',
+        outcome: undefined,
+        reason: undefined,
+      },
+      {
+        name: 'Scenario: A character Gboard has no key for, after an earlier call',
+        outcome: undefined,
+        reason: undefined,
+      },
+    ])
+  }, 60_000)
+
+  test('keeps the driver record of a call an unsupported case reached after the driver had one', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-calls-'))
+    await runSuite({
+      root,
+      file: 'src/fixtures/suites/unsupported-after-call.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/fixtures/suites/typing-unsupported-late.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out},
+    })
+
+    expect(
+      readCalls(out).map((call) => ({
+        name: call.name,
+        outcome: call.outcome,
+        state: call.state,
+        note: call.note,
+        artifacts: call.artifacts.length,
+        written: call.artifacts.every((artifact) =>
+          existsSync(join(out, artifact)),
+        ),
+      })),
+    ).toEqual([
+      {
+        name: 'Scenario: An unsupported case raised after the driver recorded the call',
+        // The call's own ending, not the `unsupported` line of a case that never reached a device: it
+        // keeps the state the driver left it in and the artifacts of the work it did.
+        outcome: 'driver fault',
+        state: 'faulted',
+        note: 'Gboard cannot drive step 1 (type): the keyboard said so after the call',
+        artifacts: 2,
+        written: true,
+      },
     ])
   }, 60_000)
 })

@@ -57,7 +57,12 @@ import {
   type AdbLoss,
   type AttemptHooks,
 } from './gboard/typing.ts'
-import {KeyUnavailableError, StaleKeyMapError, type KeyMap} from './key-map.ts'
+import {
+  KeylessCharacterError,
+  KeyUnavailableError,
+  StaleKeyMapError,
+  type KeyMap,
+} from './key-map.ts'
 import {composes} from './keyboard.ts'
 import type {CallState} from './records.ts'
 import {assertStepsWellFormed} from './step-shape.ts'
@@ -111,6 +116,9 @@ export type DriverRun = {
    * `page-exception` when an expression threw in the page, which can be an editor result and is never
    * retried. It takes precedence over every other state here, including when the read of the page after
    * a failed step raised it.
+   * `skipped` when a `type` step named a character the keyboard has no key for, which Gboard knows only
+   * once its search of the rich-symbol pages ended. The call skips its test and is never retried, unless
+   * the read of the page after that failure raised an exception, which the call ends on and fails on.
    * `inconclusive`, when a driver fault came after the attempt sent input, which
    * may still reach a page a retry would type into, when the restart before the retry could not show
    * a fresh Chrome, or when the test timed out while the driver decided whether to retry a first attempt's
@@ -124,7 +132,7 @@ export type DriverRun = {
   state: CallState
   /** The page's exception, for a `page-exception` run. */
   pageException?: string
-  /** Why an `inconclusive` or `device-offline` run ended there. */
+  /** Why an `inconclusive`, `device-offline` or `skipped` run ended there. */
   reason?: string
   /**
    * Whether an adb call of an `inconclusive` run timed out and `adb get-state` then answered `device`, so
@@ -346,7 +354,11 @@ export async function driveSteps(
       providedMap?.keyboard === tag && providedMap.layout === layout
         ? providedMap
         : undefined
-    const note = simulatorUnsupportedNote(resolved, keyMap !== undefined)
+    const note = simulatorUnsupportedNote(
+      resolved,
+      keyMap !== undefined,
+      keyMap,
+    )
     if (note) {
       context.skip(note)
     }
@@ -491,6 +503,26 @@ export async function driveSteps(
       turn,
     )
   } catch (error) {
+    // Guarded, as the call's own work is: a thrown value whose `instanceof` throws is no keyless character.
+    const keyless = GUARDED_INSPECTION.guard(
+      () => (error instanceof KeylessCharacterError ? error : undefined),
+      undefined,
+    )
+    // The call's own state decides, so a page exception the read after the missing key raised, which the
+    // call records over the skip, fails the test instead of hiding an editor failure as a skip.
+    if (keyless !== undefined && call?.state === 'skipped') {
+      // Gboard knows a character has no key only once its search of the rich-symbol pages ended, so this
+      // skip comes after the device work the pre-device check could not do, with the same note.
+      const note =
+        unsupportedNote(resolved.steps, resolved.keyboard, true, {
+          types: (character) => character !== keyless.character,
+          searched: keyless.searched,
+        }) ?? keyless.message
+      // The call's line carries the note its test skipped with, so `calls.jsonl` and the test agree on
+      // why nothing was driven rather than quoting the search's own error beside the test's note.
+      call.reason = note
+      context.skip(note)
+    }
     // `Object.is`, so a step that threw `NaN` is recognised.
     const failure = attempts.findLast(
       (attempt) =>
@@ -629,7 +661,8 @@ async function driveAfterPrevious<T>(
     } else if (
       (run.state === 'inconclusive' ||
         run.state === 'faulted' ||
-        run.state === 'device-offline') &&
+        run.state === 'device-offline' ||
+        run.state === 'skipped') &&
       outcome.state === 'page-exception'
     ) {
       run.state = 'page-exception'
@@ -751,7 +784,12 @@ async function driveAfterPrevious<T>(
  * diagnostics after it found.
  */
 type TerminalOutcome = {
-  state: 'inconclusive' | 'device-offline' | 'faulted' | 'page-exception'
+  state:
+    | 'inconclusive'
+    | 'device-offline'
+    | 'faulted'
+    | 'page-exception'
+    | 'skipped'
   reason?: string
   pageException?: string
   deviceAnswered?: boolean
@@ -987,6 +1025,10 @@ function terminalOutcome(
           : {state: 'inconclusive', reason: inspection.message(fault)},
       lost,
     }
+  }
+  if (isInstance(fault, KeylessCharacterError)) {
+    // The search is over, so no retry can find the key. `driveSteps` skips the test on this.
+    return {ended: {state: 'skipped', reason: inspection.message(fault)}, lost}
   }
   if (
     isInstance(fault, StaleKeyMapError) ||

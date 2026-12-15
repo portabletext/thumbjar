@@ -129,8 +129,10 @@ export function driveChain(options: {
     // the driver never learns of such a call, and only the test's last call says how the test ended.
     const id = randomUUID()
     claimCall(task, id)
-    // The driver's record of this call, once it makes one: a case the keyboard cannot drive never reaches
-    // the driver, and is written as an `unsupported` call of its own.
+    // The driver's record of this call, once it makes one: a case the pre-device check finds the keyboard
+    // cannot drive never reaches the driver, and is written as an `unsupported` call of its own. The one
+    // such case the driver does record is a `type` character Gboard found no key for, which its search
+    // knows only on the device.
     let call: DriverRun | undefined
     // Why a call that failed before the driver recorded one ended, which is then all there is to say of
     // it: the error it rejected with, and whether its test's signal had aborted by then.
@@ -177,7 +179,10 @@ export function driveChain(options: {
         // A failure before the driver made its record has nothing else to say how the call ended.
         failure = {error, aborted: signal.aborted}
         settled(
-          error instanceof UnsupportedStepsError
+          // A case the keyboard cannot drive that never reached the driver has only this note to go on.
+          // The Gboard search knows a missing key only on the device, so that call has a record of its
+          // own, `skipped`, which `owed` writes with the device work it did.
+          error instanceof UnsupportedStepsError && call === undefined
             ? () =>
                 beforeDeviceRecord({
                   session,
@@ -256,7 +261,8 @@ function deviceOf(
 /**
  * The line `calls.jsonl` gets for a settled call. `outcome` says in one word what a reader of the calls
  * alone needs: `passed` for a call that returned, `failed` for a page exception, which can be the editor's
- * own failure, or for a case with a malformed step, which is the case's own mistake, and `driver fault`
+ * own failure, or for a case with a malformed step, which is the case's own mistake, `unsupported` for a
+ * `type` character Gboard's search found no key for, which the keyboard cannot drive, and `driver fault`
  * for every other ending, none of which says anything about the page.
  */
 function callRecord(
@@ -324,7 +330,13 @@ function callRecord(
       ? ('passed' as const)
       : run.state === 'page-exception'
         ? ('failed' as const)
-        : ('driver fault' as const)
+        : // A `type` character Gboard has no key for, which its search knows only on the device. The case
+          // is one the keyboard cannot drive, as a case the pre-device check skips is, so it reads as
+          // `unsupported` rather than as a fault; unlike that one it reached the driver, so it keeps the
+          // `state` and the artifacts of the device work it did before the search gave up.
+          run.state === 'skipped'
+          ? ('unsupported' as const)
+          : ('driver fault' as const)
   return {
     version: RECORD_VERSION,
     id,
@@ -375,9 +387,11 @@ function callRecord(
 
 /**
  * The line for a call `.run()` rejected before any device work, so the driver never recorded it: a case
- * with a malformed step, which `failed` on the case's own mistake, and a case the keyboard cannot drive,
- * which is `unsupported`. Neither carries a `state`, which is the driver's own and which neither reached,
- * nor a `fault`, which is what the driver's own failures leave.
+ * with a malformed step, which `failed` on the case's own mistake, and a case the pre-device check found
+ * the keyboard cannot drive, which is `unsupported`. Neither carries a `state`, which is the driver's own
+ * and which neither reached, nor a `fault`, which is what the driver's own failures leave. A case Gboard's
+ * search found no key for is `unsupported` too, but it reached the driver, so `callRecord` writes it with
+ * the `state` and artifacts of the device work it did.
  */
 function beforeDeviceRecord({
   session,
