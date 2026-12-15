@@ -74,7 +74,7 @@ When `thumbjar run` booted the device itself, closed it cleanly, and the first r
 - The run ran something. Under a runner whose adapter writes `tests.jsonl` that means at least one test; without one, at least one call in `calls.jsonl`. Neither means the command failed before it ran anything, which a fresh simulator would not fix.
 - Everything it ran ended on a driver fault. Under a runner that is every test, by its own state and the state of its last call: a skipped test and a test that passed without a device call both stop the retry. Without a runner's records it is every call. On iOS a driver fault means a failure before the first step, so one `inconclusive` call is enough to say a session did open.
 
-`run` never retries a command that failed on a reachable device, a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
+`run` never retries a command whose tests or page failed on a reachable device (the one exception is the iOS no-session retry above), a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
 
 ## thumbjar serve
 
@@ -140,7 +140,7 @@ Each line is one `write` through `O_APPEND`, so several worker processes append 
 
 ### verdict.json
 
-Start here when inspecting a run. After your command exits, `thumbjar run` reads `calls.jsonl` and `tests.jsonl` and writes `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by project and test file, with the platform recorded on each entry. Its shape is unchanged: a run under Vitest lists its tests exactly as before. A command run under a runner thumbjar has no adapter for writes no `tests.jsonl`, and the verdict then lists one entry per device call, with an empty `project` and `file`, plus one named `the command the run started` when the command exited non-zero. Under `thumbjar run`, the records are the attempt's own: `run` clears `out/` before the first attempt, and the global setup leaves what it finds there, so a command that runs Vitest twice keeps every record. Vitest started without a `thumbjar run` session removes any earlier `verdict.json`, `calls.jsonl` and `tests.jsonl` from `out/` under the Vitest root itself.
+Start here when inspecting a run. After your command exits, `thumbjar run` reads `calls.jsonl` and `tests.jsonl` and writes `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by project and test file, with the platform recorded on each entry. A run under Vitest lists its tests. A command run under a runner thumbjar has no adapter for writes no `tests.jsonl`, and the verdict then lists one entry per device call, with an empty `project` and `file`, plus one named `the command the run started` when the command exited non-zero. Under `thumbjar run`, the records are the attempt's own: `run` clears `out/` before the first attempt, and the global setup leaves what it finds there, so a command that runs Vitest twice keeps every record.
 
 Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step) and `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`). A test that did not run has no `outcome`.
 

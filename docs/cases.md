@@ -21,7 +21,7 @@ test('compose and clear', async (context) => {
 
 ## jar(context)
 
-`jar(context)` takes Vitest's `TestContext` and starts a chain for the device project the test file belongs to. That project sets the platform, keyboard and page. The run counts against that test's timeout, fails the test for a malformed step and skips it when the keyboard cannot drive a step, and names its artifacts after that test. For parameterized tests, use `test.for` (it passes `context`; `test.each` does not).
+`jar(context)` takes Vitest's `TestContext` and starts a chain for the device project the test file belongs to. That project declares the platform, keyboard and layout the test file expects; `thumbjar run` supplies the prepared device and the page. The run counts against that test's timeout, fails the test for a malformed step and skips it when the keyboard cannot drive a step, and names its artifacts after that test. For parameterized tests, use `test.for` (it passes `context`; `test.each` does not).
 
 The chain has a page side and a finger side.
 
@@ -45,6 +45,24 @@ Every method returns the same chain, so start each case with its own `jar(contex
 A helper that takes or returns part of a chain names its type: `jar(context)` returns a `Jar`, `.thumb` a `Thumb`, and `.keys(letters)` a `Keys`, all exported from `thumbjar`.
 
 Runs drive the device one at a time in the order started. Time waiting behind earlier runs counts against the calling test's timeout.
+
+## Without Vitest
+
+`openJar()` from `thumbjar` returns the same chain as `jar(context)`, for `node --test` or a script of your own. Start the command with `thumbjar run`, which prepares the device the chain types on.
+
+```ts
+import {openJar} from 'thumbjar'
+
+const run = await openJar({name: 'kyou'})
+  .page('load', 'x')
+  .thumb.keys('kyou')
+  .pick('今日')
+  .run()
+
+console.log(run.text)
+```
+
+`name` names the call's folder under `out/`, `jar` by default. `signal` aborts the device work in flight, for a runner that times a test out. A step the keyboard cannot drive rejects `.run()` with `UnsupportedStepsError`, and its `note` names each step and why. The check runs before any device work, except for an Android `.type` character with no key, which is found only during the run, so earlier steps may already have run. Workers of one command take turns on the device.
 
 ## Platform differences
 
@@ -83,6 +101,7 @@ If a key types something unexpected or the keyboard shows an unmapped page, the 
 ```ts
 import type {Step} from 'thumbjar'
 import {jar} from 'thumbjar/vitest'
+import {expect, test} from 'vitest'
 
 const steps: Step[] = [
   {type: 'page', name: 'load', args: 'x'},

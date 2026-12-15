@@ -42,7 +42,7 @@ When `run` booted the device itself, closed it cleanly, and the first attempt fa
 - **Android:** `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `GBOARD_SETUP_RETRY`, `DICTIONARY_RETRY`.
 - **iOS:** `BOOT_RETRY`, `DEVICE_LOST_RETRY`, `NO_SESSION_RETRY` (no Safari session opened on a reachable simulator, under the four conditions in `docs/running.md` "The retry").
 
-A command that failed on a reachable device is never retried, and a retry is never retried. Do not rerun a failed test manually to get a pass.
+A command whose tests or page failed on a reachable device is never retried (the iOS no-session retry above is the one exception), and a retry is never retried. Do not rerun a failed test manually to get a pass.
 
 ## `thumbjar serve`
 

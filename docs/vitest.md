@@ -182,26 +182,29 @@ const run = await jar(context)
 
 ## Testing that a test fails
 
-To prove that a device test catches a broken page, run its file in an inner Vitest with `startVitest` and check the module's state (`'passed'` or `'failed'`). `include` is relative to `root`:
+To prove that a device test catches a broken page, run its file in an inner Vitest with `startVitest` and check the module's state (`'passed'` or `'failed'`). The inner run loads your config from `root` and runs the file in its device project (here `ja-JP`, whose `include` must match the file), so `jarProject`'s adapter and timeouts apply. The outer test needs a timeout as long as a device test's, `661_000` ms on Android and `1_500_000` ms on iOS, because Vitest's 5000 ms default would fail it before the inner run finishes:
 
 ```ts
 import {expect, test} from 'vitest'
 import {startVitest} from 'vitest/node'
 
-test('the kyou test fails against the broken page', async () => {
-  const exitCode = process.exitCode
-  const vitest = await startVitest('test', [], {
-    root: import.meta.dirname,
-    config: false,
-    watch: false,
-    include: ['fixtures/kyou.ts'],
-    reporters: [],
-  })
-  const [testModule] = vitest.state.getTestModules()
-  const state = testModule!.state()
-  await vitest.close()
-  // A failing inner run sets this process's exit code, which would fail the outer run too.
-  process.exitCode = exitCode
-  expect(state).toBe('failed')
-})
+test(
+  'the kyou test fails against the broken page',
+  {timeout: 661_000},
+  async () => {
+    const exitCode = process.exitCode
+    const vitest = await startVitest('test', ['fixtures/kyou.ts'], {
+      root: import.meta.dirname,
+      watch: false,
+      project: ['ja-JP'],
+      reporters: [],
+    })
+    const [testModule] = vitest.state.getTestModules()
+    const state = testModule!.state()
+    await vitest.close()
+    // A failing inner run sets this process's exit code, which would fail the outer run too.
+    process.exitCode = exitCode
+    expect(state).toBe('failed')
+  },
+)
 ```

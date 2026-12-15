@@ -8,7 +8,7 @@ Run thumbjar as plain workflow steps (`thumbjar setup`, `thumbjar run`, then `ac
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/ci-dark.svg">
-  <img src="../assets/ci.svg" alt="thumbjar setup prepares the host, then thumbjar run boots the device and runs your command. If the run failed due to infrastructure, thumbjar run retries once on a freshly booted device; a command failing on a reachable device is not retried. The upload step uploads out/, including verdict.json when tests ran.">
+  <img src="../assets/ci.svg" alt="thumbjar setup prepares the host, then thumbjar run boots the device and runs your command. If the run failed due to infrastructure, thumbjar run retries once on a freshly booted device; a command whose tests fail on a reachable device is not retried, except for the iOS no-session case. The upload step uploads out/, including verdict.json when tests ran.">
 </picture>
 
 ```yaml
@@ -40,6 +40,7 @@ jobs:
         timeout-minutes: 200
 
       - if: always()
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with:
           name: thumbjar-android-${{ matrix.keyboard }}-${{ github.run_attempt }}
@@ -74,6 +75,7 @@ jobs:
         timeout-minutes: 200
 
       - if: always()
+        timeout-minutes: 5
         uses: actions/upload-artifact@v7
         with:
           name: thumbjar-ios-${{ matrix.keyboard }}-${{ github.run_attempt }}
