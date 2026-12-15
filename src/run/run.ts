@@ -26,6 +26,7 @@ import {
   termination,
   within,
 } from '../process.ts'
+import {VERDICT_INPUTS} from '../records.ts'
 import {SESSION_FILE, writeSession} from '../session.ts'
 import {serveTurns, type TurnServer} from '../turn.ts'
 import {withAdb} from './adb-path.ts'
@@ -72,15 +73,21 @@ export type RunOptions = {
  * Prepares the device `options.device`'s backend picks, serves the directory of `options.page`, then runs
  * `options.command` with `THUMBJAR_SESSION` naming the device it prepared. With `boot`, as `thumbjar run`
  * passes it, that boots the `thumbjar` AVD or the `thumbjar` simulator when none is running, and the run closes
- * it however it ends, and the run empties the out directory, when it is a real one and not a symlink, before it
- * writes anything, so it holds this run's files only. Without it, it runs on adb's default device and leaves the
- * out directory as it found it.
+ * it however it ends, and the run empties the out directory before it writes anything, so it holds this run's
+ * files only; a symlinked one it leaves as it is but for the records it reads its own verdict back from. Without
+ * it, it runs on adb's default device and leaves the out directory as it found it.
  *
  * When the run booted the device itself and closed it, and the run failed as infrastructure by the backend's
  * `retryAfter`, it writes `RETRY` to `timing.txt`, moves the first run's files but `timing.txt`, `phases.log` and
- * `emulator.log` to `attempt-1` in the out directory, and runs once more on a freshly booted device, which adds to
- * those three. Never after a command that failed on a reachable device, a device it did not boot, or a stop, and
+ * `emulator.log` to `attempt-1` in the out directory, or its records alone where that directory is a symlink,
+ * and runs once more on a freshly booted device, which adds to those three. Never after a command that failed on a reachable device, a device it did not boot, or a stop, and
  * never twice.
+ *
+ * An attempt of such a run whose {@link VERDICT_INPUTS} the emptying or that archive could not clear out of the
+ * out directory runs no command: it logs `RECORDS NOT CLEARED`, naming each file left and why, and fails with 1,
+ * touching nothing in the out directory or in what a symlinked one points at. The records are appended to, so a
+ * command run over one would report an earlier invocation's or attempt's work as its own. Without `boot` the run
+ * clears nothing and runs its command over whatever it found, as it always has.
  *
  * The whole command, the retry included, ends within `runSeconds`, `RUN_DEADLINE_SECONDS` unless given: once it passes,
  * the run stops the stage it is in as a signal would, logs `RUN TIMED OUT`, starts no retry and closes the device it
@@ -115,6 +122,8 @@ export async function run(
     let retried = false
     // Why the first run failed, once it is retried, for the line that says the deadline cut the retry short.
     let firstFailure: string | undefined
+    // The records the archive before the retry could not move, which the retry names if they are still there.
+    let notCleared: NotCleared[] = []
     for (;;) {
       attempt = await once(
         options,
@@ -123,6 +132,7 @@ export async function run(
         opened,
         !retried,
         firstFailure,
+        notCleared,
       )
       const retry =
         !retried && 'status' in attempt.result && attempt.status !== 0
@@ -155,7 +165,9 @@ export async function run(
       retried = true
       attempt.note(retry.line)
       appendFileSync(join(retry.out, 'timing.txt'), 'RETRY\n')
-      attempt.note(keepFirstAttempt(retry.out))
+      const archived = keepFirstAttempt(retry.out)
+      notCleared = archived.left
+      attempt.note(archived.line)
       // The first run's output stays only where the move took it; one left in place the retry overwrites.
       const log = join(FIRST_ATTEMPT, COMMAND_LOG)
       firstFailure = withCommandLog(
@@ -285,35 +297,130 @@ const COMBINED = new Set(['timing.txt', 'phases.log', 'emulator.log'])
 const FIRST_ATTEMPT = 'attempt-1'
 
 /**
+ * A verdict input an attempt could not clear out of `out`, and why: the error the removal or the move failed with.
+ * {@link staleRecords} names it in the line the run fails with rather than letting the next command append to it.
+ */
+type NotCleared = {file: string; error: string}
+
+/**
  * Moves everything the first run wrote to `out`, but the combined `timing.txt`, `phases.log` and `emulator.log`, into
  * `out/attempt-1`, so the retry starts with none of the first run's other files and overwrites none of them. Answers
- * the line that says where they went and which stayed where they are. An `out` that is a symlink it leaves as it is,
- * as `empty` does, since what it points at may hold files that are not this run's. A failure to make or read the
- * archive leaves every file in place, as a failed move leaves its own, and the retry runs all the same.
+ * the line that says where they went and which stayed where they are, with the {@link VERDICT_INPUTS} it could not
+ * move and why, which the retry then refuses to run its command over. Under an `out` that is a symlink it moves those
+ * inputs alone, as `empty` removes those alone, since everything else it points at may be files that are not this
+ * run's, while those three the retry reads back as its own. A failure to make or read the archive leaves every file
+ * in place, as a failed move leaves its own.
  */
-function keepFirstAttempt(out: string): string {
+function keepFirstAttempt(out: string): {line: string; left: NotCleared[]} {
   const kept = join(out, FIRST_ATTEMPT)
   let names: string[]
-  try {
-    if (lstatSync(out).isSymbolicLink()) {
-      return "out is a symlink, so the first run's files stay in it and the retry may overwrite them"
+  const linked = lstatSync(out).isSymbolicLink()
+  const keptLink = linked ? linkRefusal(kept) : undefined
+  if (keptLink !== undefined) {
+    // Moving into it would write through the link, so every record stays, and the line they fail with names it.
+    const why = `${kept} ${keptLink.error}`
+    return {
+      line: `first run's files not moved (${kept} ${keptLink.error}), so they stay among the retry's`,
+      left: VERDICT_INPUTS.filter((name) => present(join(out, name))).map(
+        (name) => ({file: join(out, name), error: why}),
+      ),
     }
+  }
+  try {
     mkdirSync(kept, {recursive: true})
-    names = readdirSync(out)
+    names = linked ? VERDICT_INPUTS : readdirSync(out)
   } catch (error) {
-    return `first run's files not moved to ${kept} (${String(error)}), so the retry may overwrite them`
+    return {
+      line: `first run's files not moved to ${kept} (${String(error)}), so they stay among the retry's`,
+      // The archive was never made, so every input still in out is there for that one reason.
+      left: VERDICT_INPUTS.filter((name) => present(join(out, name))).map(
+        (name) => ({file: join(out, name), error: String(error)}),
+      ),
+    }
   }
   const left: string[] = []
+  const records: NotCleared[] = []
   for (const name of names) {
     if (!COMBINED.has(name) && name !== FIRST_ATTEMPT) {
+      const refused = linked ? linkRefusal(join(out, name)) : undefined
+      if (refused !== undefined) {
+        left.push(name)
+        if (VERDICT_INPUTS.includes(name)) {
+          records.push(refused)
+        }
+        continue
+      }
       try {
         renameSync(join(out, name), join(kept, name))
-      } catch {
-        left.push(name)
+      } catch (error) {
+        // Under a symlink the records are the ones this run wrote, and one it never wrote is none to move.
+        if (!linked || present(join(out, name))) {
+          left.push(name)
+          if (VERDICT_INPUTS.includes(name)) {
+            records.push({file: join(out, name), error: String(error)})
+          }
+        }
       }
     }
   }
-  return `first run's files moved to ${kept}${left.length === 0 ? '' : `, but for ${left.join(', ')}, which the retry may overwrite`}`
+  const moved = linked
+    ? `first run's records moved to ${kept}, and out is a symlink, so the rest of the first run's files stay in it and the retry may overwrite them`
+    : `first run's files moved to ${kept}`
+  return {
+    line: `${moved}${left.length === 0 ? '' : `, but for ${left.join(', ')}, which stay among the retry's`}`,
+    left: records,
+  }
+}
+
+/**
+ * The line an attempt that owns the records fails with when a {@link VERDICT_INPUTS} file is still in `out` as its
+ * command is about to run, or `undefined` when none is. `left` says why each one is there, as the emptying or the
+ * archive before this attempt found. The records are appended to, not written over, so one left behind would be
+ * read back as this attempt's own: the attempt runs no command rather than report an earlier invocation's or
+ * attempt's work as its own.
+ */
+function staleRecords(out: string, left: NotCleared[]): string | undefined {
+  const why = new Map(left.map(({file, error}) => [file, error]))
+  const stale = VERDICT_INPUTS.map((name) => join(out, name)).filter(present)
+  if (stale.length === 0) {
+    return undefined
+  }
+  const named = stale
+    .map((file) => {
+      const error = why.get(file)
+      return error === undefined ? file : `${file} (${error})`
+    })
+    .join(', ')
+  return `RECORDS NOT CLEARED: ${named}. The command appends to the records, so it did not run: its verdict would have held another run's work as this run's.`
+}
+
+/** Whether `file` is an entry of its directory, a link to nothing included, which `existsSync` follows and misses. */
+function present(file: string): boolean {
+  try {
+    lstatSync(file)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Why `run` may not remove or move `file` under a symlinked `out`, or `undefined` when it may: `lstat` shows a
+ * symlink, which it never follows, removes or moves, since where it leads is not this run's. A missing entry is
+ * for the caller's own removal or move to deal with.
+ */
+function linkRefusal(file: string): NotCleared | undefined {
+  try {
+    return lstatSync(file).isSymbolicLink()
+      ? {
+          file,
+          error:
+            'is a symlink, which a run under a symlinked out does not follow',
+        }
+      : undefined
+  } catch {
+    return undefined
+  }
 }
 
 /** One run on one device: what its stages ended with, the close of the device, and where it wrote. */
@@ -339,6 +446,8 @@ type Attempt = {
 /**
  * Chooses a device, runs the stages on it and closes the device it booted, however the stages ended. `empties` is
  * whether the stages empty the out directory first, which only the first attempt of a `thumbjar run` does.
+ * `notCleared` is what the archive before a retry could not move, which says why a record still in the out
+ * directory is there.
  */
 async function once(
   options: RunOptions,
@@ -347,6 +456,7 @@ async function once(
   opened: {out?: string},
   empties: boolean,
   firstFailure: string | undefined,
+  notCleared: NotCleared[],
 ): Promise<Attempt> {
   const current: Opened = {firstFailure}
   let result: {status: number} | {error: unknown}
@@ -354,7 +464,11 @@ async function once(
     result = {
       status: await stages(
         options,
-        {...dependencies, empties: empties && (dependencies.boot ?? false)},
+        {
+          ...dependencies,
+          empties: empties && (dependencies.boot ?? false),
+          notCleared,
+        },
         stop,
         current,
       ),
@@ -416,6 +530,8 @@ async function stages(
   dependencies: Dependencies & {
     /** Empty the out directory before writing to it, as the first attempt of a `thumbjar run` does. */
     empties: boolean
+    /** The records an archive before this attempt could not move, with why each stayed. */
+    notCleared: NotCleared[]
   },
   stop: ReturnType<typeof termination>,
   opened: Opened,
@@ -429,6 +545,9 @@ async function stages(
   const terminal = onTerminal()
   let booted = epoch()
   let out = ''
+  // Every {@link VERDICT_INPUTS} file this attempt could not clear out of `out`, with why: what an archive
+  // before it left, and what its own emptying left. The gate before the command reads them.
+  let notCleared = dependencies.notCleared
   // Whether this attempt has reported, so a stop after the normal path's report never reports again.
   let reported = false
   const timing = (line: string, print = false) => {
@@ -443,8 +562,14 @@ async function stages(
     out = directory
     opened.out = directory
     mkdirSync(out, {recursive: true})
-    if (empties && !empty(out)) {
-      phase('out is a symlink, left as it is')
+    if (empties) {
+      const emptied = empty(out)
+      notCleared = [...notCleared, ...emptied.left]
+      if (!emptied.emptied) {
+        phase(
+          `out is a symlink, so only this run's records go: ${VERDICT_INPUTS.join(', ')}`,
+        )
+      }
     }
     opened.note = phase
     // A device the run boots writes `BOOTED` once it is up.
@@ -498,6 +623,11 @@ async function stages(
       return
     }
     reported = true
+    // Records the emptying or the archive could not clear are an earlier invocation's or attempt's, so no
+    // verdict or summary is built from them, whichever way this attempt ends.
+    if (notCleared.length > 0) {
+      return
+    }
     try {
       const summary = writeReport({out, status, platform: deviceKind})
       const summaryFile = process.env.GITHUB_STEP_SUMMARY
@@ -699,6 +829,17 @@ async function stages(
         `${Math.round((Date.now() - prepareStarted) / 1000)}s`,
       ),
     )
+    // The command appends to the records, so an attempt that owns them runs only over an out directory
+    // holding none of another invocation's or attempt's: one the emptying or the archive could not clear
+    // fails the attempt here, with nothing in out or in what a symlinked one points at touched. Without
+    // `boot` the run clears nothing and leaves the directory as it found it, records and all.
+    const stale =
+      dependencies.boot === true ? staleRecords(out, notCleared) : undefined
+    if (stale !== undefined) {
+      await failed(stale)
+      skipped()
+      return 1
+    }
     await log(`command start, ${shownCommand}`, QUIET)
     // The command's own output follows, on a terminal as everywhere else.
     say(item('active', 'running the command', shownCommand))
@@ -812,12 +953,14 @@ function runEnvironment(port: string): NodeJS.ProcessEnv {
 
 /**
  * Removes everything in `directory`, keeping the directory itself, which may be open in a file browser. A child that
- * is a symlink goes as the link it is, leaving what it points at. Answers whether it emptied: a `directory` that is
- * itself a symlink it leaves alone, as deleting through the link would reach files that are not this run's.
+ * is a symlink goes as the link it is, leaving what it points at. Answers whether it emptied, and which
+ * {@link VERDICT_INPUTS} it had to leave with why: a `directory` that is itself a symlink it only removes those
+ * inputs from, since everything else it points at may be files that are not this run's, while those three this run
+ * reads back as its own and so must be its own.
  */
-function empty(directory: string): boolean {
+function empty(directory: string): {emptied: boolean; left: NotCleared[]} {
   if (lstatSync(directory).isSymbolicLink()) {
-    return false
+    return {emptied: false, left: removeVerdictInputs(directory)}
   }
   for (const entry of readdirSync(directory, {withFileTypes: true})) {
     rmSync(
@@ -826,7 +969,29 @@ function empty(directory: string): boolean {
       entry.isSymbolicLink() ? {force: true} : {recursive: true, force: true},
     )
   }
-  return true
+  return {emptied: true, left: []}
+}
+
+/**
+ * Removes the records of `directory` an earlier invocation left, each as the file it is, and leaves one that is a
+ * symlink, which {@link linkRefusal} names. Answers the ones that would not go with why. The attempt
+ * runs no command over a record it could not remove, since its command would append to it.
+ */
+function removeVerdictInputs(directory: string): NotCleared[] {
+  const left: NotCleared[] = []
+  for (const name of VERDICT_INPUTS) {
+    const refused = linkRefusal(join(directory, name))
+    if (refused !== undefined) {
+      left.push(refused)
+      continue
+    }
+    try {
+      rmSync(join(directory, name), {force: true})
+    } catch (error) {
+      left.push({file: join(directory, name), error: String(error)})
+    }
+  }
+  return left
 }
 
 /** `out` under the working directory, which is where `thumbjar run` writes everything of a run. */

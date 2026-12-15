@@ -31,7 +31,9 @@ npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html --port 900
 
 Your command has no time limit of its own. The whole `thumbjar run` invocation, the retry included, has a 195-minute ceiling, which is what bounds it. When it expires, `run` stops your command, logs `RUN TIMED OUT`, closes any device it booted and exits with `1`. Subtracting the modelled worst-case device work around it leaves a single attempt about 154 minutes on Android and about 94 on iOS. That is a conservative estimate rather than a cap: quicker preparation leaves more, and nothing reserves it for your command (see [ci.md](ci.md#time-budgets)).
 
-`out/` is under the working directory. `run` empties it at the start of the first attempt so it contains only that run's files. If `out/` is a symlink, `run` leaves it untouched and notes that in `phases.log`.
+`out/` is under the working directory. `run` empties it at the start of the first attempt so it contains only that run's files. If `out/` is a symlink, `run` keeps what it points at and removes only `verdict.json`, `calls.jsonl` and `tests.jsonl` there, the files it reads back to decide the verdict, noting that in `phases.log`. Those three it also moves to `out/attempt-1` before a retry, so each invocation and each attempt is reported on its own. Under a symlinked `out/`, `run` follows no symlink: one it would remove or move, such as `attempt-1` or a record, stays where it is and fails the run as `RECORDS NOT CLEARED`.
+
+If one of those three is still in `out/` when an attempt is about to start your command, because something there could not be removed or moved, `run` does not start it. It logs `RECORDS NOT CLEARED` with the file and the error that left it, and exits with `1` without touching anything else. The records are appended to, so running your command over one would report an earlier run's or attempt's work as this one's. A run stopped or timed out before that writes no `verdict.json` or step summary from such a record.
 
 `run` exits with `1` if preparation fails or if it could not close a device it booted; otherwise it exits with your command's own exit code (or the retry's after a retry).
 
