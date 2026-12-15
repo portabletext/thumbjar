@@ -26,6 +26,16 @@ export const RECORD_VERSION = 1
 export const CALLS_FILE = 'calls.jsonl'
 export const TESTS_FILE = 'tests.jsonl'
 
+/** The file `thumbjar run` builds from the records once the command it started has exited. */
+export const VERDICT_FILE = 'verdict.json'
+
+/**
+ * What a run reads back to decide its verdict, and so what one invocation must never find another's: the
+ * append-only records and the verdict built from them, which merges into whatever it finds. Everything
+ * else in the out directory is an artifact a reader looks at, not an input to the verdict.
+ */
+export const VERDICT_INPUTS = [VERDICT_FILE, CALLS_FILE, TESTS_FILE]
+
 /**
  * How a device call settled. `src/driver.ts` says when the driver reaches each. A call that never reached
  * the driver has no state: a case the keyboard cannot drive, which is `unsupported`, and a case with a

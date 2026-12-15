@@ -16,7 +16,7 @@ import {
 } from 'node:fs'
 import {isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {stripVTControlCharacters} from 'node:util'
-import type {CallRecord} from './records.ts'
+import {VERDICT_FILE, type CallRecord} from './records.ts'
 import type {PageEvent, StepRecord} from './steps.ts'
 import {OUTCOMES, type Outcome} from './summary.ts'
 
@@ -205,7 +205,7 @@ export function writeVerdict({
   tests: VerdictTest[]
   thumbjar: string
 }): void {
-  const path = join(outDir, 'verdict.json')
+  const path = join(outDir, VERDICT_FILE)
   mkdirSync(outDir, {recursive: true})
   withLock(`${path}.lock`, () =>
     mergeVerdict({path, root, project, file, tests, thumbjar}),

@@ -71,7 +71,9 @@ function note(message: string): string {
  */
 export function pretty(message: string): string {
   if (
-    /^(PREP FAILED|DEVICE NOT CLOSED|RUN TIMED OUT)/.test(message) ||
+    /^(PREP FAILED|DEVICE NOT CLOSED|RECORDS NOT CLEARED|RUN TIMED OUT)/.test(
+      message,
+    ) ||
     /^tests rc=/.test(message) ||
     /^diagnostics after the tests rc=/.test(message) ||
     /^device check: /.test(message)

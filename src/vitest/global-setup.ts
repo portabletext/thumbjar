@@ -8,7 +8,7 @@ import {
   GLOBAL_SETUP_PAGE_SECONDS,
 } from '../device/budget.ts'
 import {checkPage, pagePort, pageUrl} from '../device/page-url.ts'
-import {CALLS_FILE, TESTS_FILE} from '../records.ts'
+import {VERDICT_INPUTS} from '../records.ts'
 import {readSession} from '../session.ts'
 import type {} from './context.ts'
 
@@ -18,11 +18,12 @@ import type {} from './context.ts'
  *
  * The out directory is the session's, the one `thumbjar run` writes to, so this project and the run around
  * it agree on where the records go. The run owns what is in it: it empties the directory before its first
- * attempt and moves the first attempt's files aside before a retry, so everything there belongs to the
- * attempt running now, whether an earlier `vitest run` in the same command or an `openJar` call before it
- * wrote it. Without a session the out directory is `out` under the Vitest root, for a `vitest run` started
- * on its own, which has no run to empty it and no device to type on either; there the `verdict.json` and
- * records of an earlier run are removed, since they are appended to and would be read as this run's.
+ * attempt, or removes its own records from it when it is a symlink, and moves the first attempt's aside
+ * before a retry, so everything there belongs to the attempt running now, whether an earlier `vitest run`
+ * in the same command or an `openJar` call before it wrote it. Without a session the out directory is `out`
+ * under the Vitest root, for a `vitest run` started on its own, which has no run to empty it and no device to
+ * type on either; there the `verdict.json` and records of an earlier run are removed, since they are appended
+ * to and would be read as this run's.
  *
  * @public
  */
@@ -40,7 +41,7 @@ export default async function setup(
   const root = project.globalConfig?.root ?? process.cwd()
   const outDir = session?.out ?? join(root, 'out')
   if (session === undefined) {
-    for (const name of ['verdict.json', CALLS_FILE, TESTS_FILE]) {
+    for (const name of VERDICT_INPUTS) {
       try {
         rmSync(join(outDir, name), {force: true})
       } catch (error) {

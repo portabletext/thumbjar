@@ -561,7 +561,7 @@ describe('thumbjar run', () => {
         status: 0,
         sentinels,
         phases: [
-          'out is a symlink, left as it is',
+          "out is a symlink, so only this run's records go: verdict.json, calls.jsonl, tests.jsonl",
           'device: reusing the running thumbjar emulator emulator-5554',
           'http server',
           'command start, /bin/bash <dir>/bin/commands.sh command',
@@ -2248,6 +2248,190 @@ describe('the verdict and the job summary thumbjar run builds from the records',
     })
   })
 
+  test("removes an earlier invocation's records in the target when out is a symlink, so the verdict holds only this run's", async () => {
+    const elsewhere = keptDirectory()
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      reported: true,
+      outLink: elsewhere,
+      // A device this run boots, which is the run that empties out, as `thumbjar run` always does.
+      device: fakeDevice(),
+      // What an earlier `thumbjar run` through the same link left behind, which this run must not report.
+      earlierRecords: {
+        calls: [
+          call({
+            id: 'old',
+            name: 'OLD FAILURE',
+            outcome: 'failed',
+            state: 'faulted',
+          }),
+        ],
+      },
+      records: {
+        calls: [
+          call({
+            id: 'new',
+            name: 'types kyou',
+            outcome: 'passed',
+            state: 'complete',
+          }),
+        ],
+      },
+    })
+    expect({
+      status: result.status,
+      sentinels: ['valuable.txt', 'kept/valuable.txt'].filter((file) =>
+        existsSync(join(elsewhere, file)),
+      ),
+      verdict: result.verdict,
+    }).toEqual({
+      status: 0,
+      // The link's target is the user's directory: this run removes its own records from it and nothing else.
+      sentinels: ['valuable.txt', 'kept/valuable.txt'],
+      verdict: {
+        version: 1,
+        thumbjar: packageJson.version,
+        counts: {
+          'passed': 1,
+          'failed': 0,
+          'expected failure': 0,
+          'inconclusive': 0,
+          'device offline': 0,
+          'driver fault': 0,
+        },
+        tests: [
+          {
+            project: '',
+            platform: 'android',
+            file: '',
+            name: 'types kyou',
+            outcome: 'passed',
+            artifacts: [],
+          },
+        ],
+      },
+    })
+  })
+
+  test("stops before the command when a record of an earlier invocation could not be removed, so no run reports another's work", async () => {
+    const elsewhere = keptDirectory()
+    // A directory where the calls go, which the removal, an `rmSync` that is never recursive, cannot remove.
+    mkdirSync(join(elsewhere, 'calls.jsonl'))
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      reported: true,
+      outLink: elsewhere,
+      device: fakeDevice(),
+      records: {
+        calls: [
+          call({
+            id: 'new',
+            name: 'types kyou',
+            outcome: 'passed',
+            state: 'complete',
+          }),
+        ],
+      },
+    })
+    expect({
+      status: result.status,
+      commands: result.calls.filter((line) => line.startsWith('command ')),
+      failure: result.phases.filter((line) =>
+        line.startsWith('RECORDS NOT CLEARED'),
+      ),
+      verdict: result.verdict,
+      obstruction: statSync(join(elsewhere, 'calls.jsonl')).isDirectory(),
+      sentinels: ['valuable.txt', 'kept/valuable.txt'].filter((file) =>
+        existsSync(join(elsewhere, file)),
+      ),
+    }).toEqual({
+      status: 1,
+      // The command never ran, so it appended none of this run's calls to the record that stayed.
+      commands: [],
+      failure: [
+        "RECORDS NOT CLEARED: <dir>/out/calls.jsonl (SystemError [ERR_FS_EISDIR]: Path is a directory: rm returned EISDIR (is a directory) <dir>/out/calls.jsonl). The command appends to the records, so it did not run: its verdict would have held another run's work as this run's.",
+      ],
+      verdict: undefined,
+      // Neither what it could not remove nor anything else of the user's in the target was touched.
+      obstruction: true,
+      sentinels: ['valuable.txt', 'kept/valuable.txt'],
+    })
+  })
+
+  test("archives the first attempt's records in the target when out is a symlink, so the retry's verdict holds only its own", async () => {
+    const elsewhere = keptDirectory()
+    const result = await controlledRun({
+      // A first attempt whose command fails and whose device adb then has lost, which is retried.
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      reported: true,
+      outLink: elsewhere,
+      device: fakeDevice(),
+      retry: {
+        device: fakeDevice(),
+        prep: 0,
+        tests: 0,
+        records: {
+          calls: [
+            call({
+              id: 'retried',
+              name: 'types kyou',
+              outcome: 'passed',
+              state: 'complete',
+            }),
+          ],
+        },
+      },
+      records: {
+        calls: [
+          call({
+            id: 'first',
+            name: 'FIRST ATTEMPT FAILURE',
+            outcome: 'failed',
+            state: 'faulted',
+          }),
+        ],
+      },
+    })
+    expect({
+      status: result.status,
+      sentinels: ['valuable.txt', 'kept/valuable.txt'].filter((file) =>
+        existsSync(join(elsewhere, file)),
+      ),
+      verdict: result.verdict,
+    }).toEqual({
+      status: 0,
+      sentinels: ['valuable.txt', 'kept/valuable.txt'],
+      verdict: {
+        version: 1,
+        thumbjar: packageJson.version,
+        counts: {
+          'passed': 1,
+          'failed': 0,
+          'expected failure': 0,
+          'inconclusive': 0,
+          'device offline': 0,
+          'driver fault': 0,
+        },
+        tests: [
+          {
+            project: '',
+            platform: 'android',
+            file: '',
+            name: 'types kyou',
+            outcome: 'passed',
+            artifacts: [],
+          },
+        ],
+      },
+    })
+  })
+
   test('writes no verdict for a command that passed without reaching a device or writing a test', async () => {
     const result = await controlledRun({
       prep: 0,
@@ -2333,6 +2517,24 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
     'adb shell dumpsys activity exit-info com.android.chrome',
     'adb exec-out screencap -p',
   ]
+
+  /** One line of `calls.jsonl`, as a worker of the attempt's command writes it. */
+  const recordedCall = (
+    id: string,
+    name: string,
+    outcome: 'passed' | 'failed',
+  ) => ({
+    version: 1,
+    started: 1700000000000,
+    ended: 1700000023400,
+    platform: 'android',
+    keyboard: 'en-US',
+    artifacts: [],
+    id,
+    name,
+    outcome,
+    state: outcome === 'passed' ? 'complete' : 'faulted',
+  })
 
   test("closes it, writes RETRY, boots a fresh one and runs again when Gboard's dictionary never loaded, adding to the first run's timing, phases and emulator log", async () => {
     const result = await controlledRun({
@@ -2426,7 +2628,7 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
     })
   })
 
-  test("moves nothing before the retry when out is a symlink, whose files may not be this run's, and says the retry may overwrite the first run's", async () => {
+  test("moves the first run's records alone before the retry when out is a symlink, whose other files may not be this run's, and says the retry may overwrite them", async () => {
     const elsewhere = keptDirectory()
     const result = await controlledRun({
       keyboard: 'ja-JP',
@@ -2448,12 +2650,209 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
     }).toEqual({
       status: 0,
       sentinels: ['valuable.txt', 'kept/valuable.txt'],
-      attempt: false,
+      // The archive the records go to, which this first attempt wrote none of, so it is there and empty.
+      attempt: true,
       notes: [
-        "out is a symlink, so the first run's files stay in it and the retry may overwrite them",
+        "first run's records moved to <dir>/out/attempt-1, and out is a symlink, so the rest of the first run's files stay in it and the retry may overwrite them",
       ],
     })
   })
+
+  test("stops the retry before its command when an unrelated attempt-1 file left the first attempt's records in out", async () => {
+    const elsewhere = keptDirectory()
+    // Something of the user's that happens to be named as the archive is, which the first attempt kept.
+    writeFileSync(join(elsewhere, 'attempt-1'), 'not ours')
+    const result = await controlledRun({
+      // A first attempt whose command fails and whose device adb then has lost, which is retried.
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      reported: true,
+      outLink: elsewhere,
+      device: fakeDevice(),
+      retry: {
+        device: fakeDevice(),
+        prep: 0,
+        tests: 0,
+        records: {calls: [recordedCall('retried', 'types kyou', 'passed')]},
+      },
+      records: {
+        calls: [recordedCall('first', 'FIRST ATTEMPT FAILURE', 'failed')],
+      },
+    })
+    expect({
+      status: result.status,
+      commands: result.calls.filter((line) => line.startsWith(COMMAND_EN)),
+      failure: result.phases.filter((line) =>
+        line.startsWith('RECORDS NOT CLEARED'),
+      ),
+      reported: (
+        result.verdict as {tests: Array<{name: string}>} | undefined
+      )?.tests.map((entry) => entry.name),
+      obstruction: readFileSync(join(elsewhere, 'attempt-1'), 'utf8'),
+    }).toEqual({
+      status: 1,
+      // Only the first attempt's command ran: the retry's would have appended its calls to the first's.
+      commands: [COMMAND_EN],
+      failure: [
+        `RECORDS NOT CLEARED: <dir>/out/verdict.json (Error: EEXIST: file already exists, mkdir '<dir>/out/attempt-1'), <dir>/out/calls.jsonl (Error: EEXIST: file already exists, mkdir '<dir>/out/attempt-1'). The command appends to the records, so it did not run: its verdict would have held another run's work as this run's.`,
+      ],
+      // The first attempt's own verdict, which no retry was reported into.
+      reported: ['FIRST ATTEMPT FAILURE', 'the command the run started'],
+      obstruction: 'not ours',
+    })
+  })
+
+  test('stops the retry before its command when a record the archive could not take stayed in out', async () => {
+    const elsewhere = keptDirectory()
+    // A directory where the first attempt's calls would go, which only that one move then fails on.
+    mkdirSync(join(elsewhere, 'attempt-1/calls.jsonl'), {recursive: true})
+    const result = await controlledRun({
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      reported: true,
+      outLink: elsewhere,
+      device: fakeDevice(),
+      retry: {
+        device: fakeDevice(),
+        prep: 0,
+        tests: 0,
+        records: {calls: [recordedCall('retried', 'types kyou', 'passed')]},
+      },
+      records: {
+        calls: [recordedCall('first', 'FIRST ATTEMPT FAILURE', 'failed')],
+      },
+    })
+    expect({
+      status: result.status,
+      commands: result.calls.filter((line) => line.startsWith(COMMAND_EN)),
+      failure: result.phases.filter((line) =>
+        line.startsWith('RECORDS NOT CLEARED'),
+      ),
+      // The verdict the move did take, which the retry neither read back nor added to.
+      archived: existsSync(join(elsewhere, 'attempt-1/verdict.json')),
+      left: existsSync(join(elsewhere, 'calls.jsonl')),
+    }).toEqual({
+      status: 1,
+      commands: [COMMAND_EN],
+      failure: [
+        `RECORDS NOT CLEARED: <dir>/out/calls.jsonl (Error: EISDIR: illegal operation on a directory, rename '<dir>/out/calls.jsonl' -> '<dir>/out/attempt-1/calls.jsonl'). The command appends to the records, so it did not run: its verdict would have held another run's work as this run's.`,
+      ],
+      archived: true,
+      left: true,
+    })
+  })
+
+  test('writes no verdict or summary from records the archive left when a stop lands before the retry reaches its command', async () => {
+    const elsewhere = keptDirectory()
+    // A directory where the first attempt's calls would go, which only that one move then fails on.
+    mkdirSync(join(elsewhere, 'attempt-1/calls.jsonl'), {recursive: true})
+    const result = await controlledRun(
+      {
+        prep: 0,
+        tests: 1,
+        getState: 'none',
+        reported: true,
+        outLink: elsewhere,
+        device: fakeDevice(),
+        retry: {device: fakeDevice(), prep: 0, tests: 0},
+        records: {
+          calls: [recordedCall('first', 'FIRST ATTEMPT FAILURE', 'failed')],
+        },
+      },
+      {stopAt: 'retry prepare', signal: 'SIGINT'},
+    )
+    expect({
+      status: result.status,
+      left: existsSync(join(elsewhere, 'calls.jsonl')),
+      verdict: existsSync(join(elsewhere, 'verdict.json')),
+      // The first attempt's own table, and no second one from the records it left.
+      tables: (result.summary ?? '').split('| # | Test |').length - 1,
+    }).toEqual({status: 1, left: true, verdict: false, tables: 1})
+  }, 15_000)
+
+  test('stops the retry before its command when a record the archive could not take is a dangling symlink', async () => {
+    const elsewhere = keptDirectory()
+    // A directory where the first attempt's tests would go, which only that one move then fails on.
+    mkdirSync(join(elsewhere, 'attempt-1/tests.jsonl'), {recursive: true})
+    const result = await controlledRun({
+      prep: 0,
+      tests: 1,
+      getState: 'none',
+      reported: true,
+      outLink: elsewhere,
+      device: fakeDevice(),
+      // A link to nothing, which `existsSync` follows and so reads as no record at all.
+      leavesLinks: {'tests.jsonl': join(elsewhere, 'nowhere.jsonl')},
+      retry: {
+        device: fakeDevice(),
+        prep: 0,
+        tests: 0,
+        records: {calls: [recordedCall('retried', 'types kyou', 'passed')]},
+      },
+      records: {
+        calls: [recordedCall('first', 'FIRST ATTEMPT FAILURE', 'failed')],
+      },
+    })
+    expect({
+      status: result.status,
+      commands: result.calls.filter((line) => line.startsWith(COMMAND_EN)),
+      failure: result.phases.filter((line) =>
+        line.startsWith('RECORDS NOT CLEARED'),
+      ).length,
+    }).toEqual({status: 1, commands: [COMMAND_EN], failure: 1})
+  })
+
+  test.each([
+    ['a directory outside out', 'directory'],
+    ['a file', 'file'],
+  ] as const)(
+    'stops the retry before its command when attempt-1 is a symlink to %s, writing nothing through it',
+    async (_name, kind) => {
+      const elsewhere = keptDirectory()
+      const outside = keptDirectory()
+      const target =
+        kind === 'directory' ? outside : join(outside, 'valuable.txt')
+      symlinkSync(target, join(elsewhere, 'attempt-1'))
+      const result = await controlledRun({
+        prep: 0,
+        tests: 1,
+        getState: 'none',
+        reported: true,
+        outLink: elsewhere,
+        device: fakeDevice(),
+        retry: {
+          device: fakeDevice(),
+          prep: 0,
+          tests: 0,
+          records: {calls: [recordedCall('retried', 'types kyou', 'passed')]},
+        },
+        records: {
+          calls: [recordedCall('first', 'FIRST ATTEMPT FAILURE', 'failed')],
+        },
+      })
+      expect({
+        status: result.status,
+        commands: result.calls.filter((line) => line.startsWith(COMMAND_EN)),
+        failure: result.phases.filter(
+          (line) =>
+            line.startsWith('RECORDS NOT CLEARED') &&
+            line.includes('/out/attempt-1 is a symlink'),
+        ).length,
+        written:
+          kind === 'directory'
+            ? readdirSync(outside).sort()
+            : readFileSync(target, 'utf8'),
+      }).toEqual({
+        status: 1,
+        commands: [COMMAND_EN],
+        failure: 1,
+        written: kind === 'directory' ? ['kept', 'valuable.txt'] : 'valuable',
+      })
+    },
+    60_000,
+  )
 
   test('runs again when the emulator it spawned never finished booting, and returns the second run’s status', async () => {
     const result = await controlledRun({
@@ -3198,6 +3597,8 @@ function thumbjarRunOnFakeDevice(options: {
   earlierFiles?: string[]
   /** Symlinks an earlier run left in `out`, by name and target, which are the link's to remove, not its target's. */
   earlierLinks?: Record<string, string>
+  /** Symlinks the first attempt's command leaves in `out`, by name and target, as a worker that died mid-write does. */
+  leavesLinks?: Record<string, string>
   /** Make `out` itself a symlink to this target, as a project that keeps its output somewhere else has it. */
   outLink?: string
   /** Paths no run may remove, absolute or relative to the working directory, reported as those that survived. */
@@ -3516,6 +3917,28 @@ type FakeDevice = {
   shims: string[]
 }
 
+/** Appends `records` to `calls.jsonl` and `tests.jsonl` in `out`, as the workers of a command do. */
+function writeRecords(
+  out: string,
+  records: {
+    calls?: Array<Record<string, unknown>>
+    tests?: Array<Record<string, unknown>>
+  },
+) {
+  for (const [file, lines] of [
+    ['calls.jsonl', records.calls],
+    ['tests.jsonl', records.tests],
+  ] as const) {
+    if (lines !== undefined) {
+      mkdirSync(out, {recursive: true})
+      appendFileSync(
+        join(out, file),
+        lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
+      )
+    }
+  }
+}
+
 /**
  * A directory outside the run's, holding a `valuable.txt` and a `kept` directory with one of its own, as the place a
  * project that keeps its output elsewhere points `out` at. No run may remove any of it.
@@ -3711,9 +4134,24 @@ async function controlledRun(
       prep: number
       prepFailure?: string
       iosBackend?: ReturnType<typeof fakeIosBackend>
+      /** The status the retry's command exits with, the first attempt's unless given. */
+      tests?: number
+      /** The lines the retry's command writes, in place of `records`, so each attempt's are its own. */
+      records?: {
+        calls?: Array<Record<string, unknown>>
+        tests?: Array<Record<string, unknown>>
+      }
     }
     /** The lines an earlier run left in `timing.txt`, as a working tree that is not a fresh checkout has them. */
     earlierTiming?: string[]
+    /**
+     * The records an earlier `thumbjar run` left in out, as a second run of the same command finds them. A run
+     * that reads them as its own reports two runs in one verdict.
+     */
+    earlierRecords?: {
+      calls?: Array<Record<string, unknown>>
+      tests?: Array<Record<string, unknown>>
+    }
     /** Run as if stdout were a terminal, so the run prints its short account instead of every line. */
     tty?: boolean
     /** The run's own deadline, in seconds, for a run nothing holds. */
@@ -3755,7 +4193,12 @@ async function controlledRun(
   },
   interruption?: {
     /** `retry command` holds the retry's command only, after a first run that went through to its end. */
-    stopAt: 'command' | 'retry command' | 'device check log' | 'device choice'
+    stopAt:
+      | 'command'
+      | 'retry command'
+      | 'retry prepare'
+      | 'device check log'
+      | 'device choice'
     /** The signal the run gets once the stage is held, or `none` to hold it until the run's own deadline stops it. */
     signal?: 'SIGTERM' | 'SIGINT' | 'none'
     /** The run's own deadline, in seconds, `RUN_WORST_SECONDS` unless given. */
@@ -3862,6 +4305,39 @@ async function controlledRun(
       writeFileSync(
         join(out, 'timing.txt'),
         options.earlierTiming.map((line) => `${line}\n`).join(''),
+      )
+    }
+    if (options.earlierRecords !== undefined) {
+      // An earlier invocation's records, and the verdict it built from them, as this run finds them.
+      writeRecords(out, options.earlierRecords)
+      writeFileSync(
+        join(out, 'verdict.json'),
+        `${JSON.stringify(
+          {
+            version: 1,
+            thumbjar: packageJson.version,
+            counts: {
+              'passed': 0,
+              'failed': 1,
+              'expected failure': 0,
+              'inconclusive': 0,
+              'device offline': 0,
+              'driver fault': 0,
+            },
+            tests: [
+              {
+                project: '',
+                platform: 'android',
+                file: '',
+                name: 'OLD FAILURE',
+                outcome: 'failed',
+                artifacts: [],
+              },
+            ],
+          },
+          null,
+          2,
+        )}\n`,
       )
     }
     for (const name of [
@@ -4077,19 +4553,20 @@ async function controlledRun(
               }
             }
           }
-          if (options.records !== undefined) {
-            // The lines the command's workers write while it runs, which the run reads once it exits.
-            for (const [file, lines] of [
-              ['calls.jsonl', options.records.calls],
-              ['tests.jsonl', options.records.tests],
-            ] as const) {
-              if (lines !== undefined) {
-                mkdirSync(out, {recursive: true})
-                appendFileSync(
-                  join(out, file),
-                  lines.map((line) => `${JSON.stringify(line)}\n`).join(''),
-                )
-              }
+          // The lines the command's workers write while it runs, which the run reads once it exits. The
+          // retry's command writes its own where the test gave it some, as a second attempt's workers do.
+          const written =
+            choices > 1 && options.retry?.records !== undefined
+              ? options.retry.records
+              : options.records
+          if (written !== undefined) {
+            writeRecords(out, written)
+          }
+          if (choices === 1) {
+            for (const [name, target] of Object.entries(
+              options.leavesLinks ?? {},
+            )) {
+              symlinkSync(target, join(out, name))
             }
           }
           if (options.testsOutput?.stdout !== undefined) {
@@ -4098,7 +4575,10 @@ async function controlledRun(
           if (options.testsOutput?.stderr !== undefined) {
             settings.stderr?.(Buffer.from(options.testsOutput.stderr))
           }
-          status = options.tests
+          status =
+            choices > 1 && options.retry?.tests !== undefined
+              ? options.retry.tests
+              : options.tests
           if (interruption !== undefined && settings.signal === undefined) {
             const error = new Error(
               'the command execute did not receive the run abort signal',
@@ -4114,9 +4594,11 @@ async function controlledRun(
             ? args[0] === processes.entry('run/check')
             : interruption.stopAt === 'retry command'
               ? command === COMMAND[0] && choices > 1
-              : command !== 'adb' &&
-                args[1] !== 'serve' &&
-                args[1] !== 'prepare')
+              : interruption.stopAt === 'retry prepare'
+                ? args[1] === 'prepare' && choices > 1
+                : command !== 'adb' &&
+                  args[1] !== 'serve' &&
+                  args[1] !== 'prepare')
         ) {
           const stageSignal = settings.signal
           if (stageSignal === undefined) {
