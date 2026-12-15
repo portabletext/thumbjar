@@ -3031,22 +3031,46 @@ test('skips a type step with letters on Japanese, as on Android, and runs one wi
   })
 })
 
-test('a character the key map has no key for fails the call before a session opens', async (context) => {
+test('names every character the key map has no key for, and lets a mapped one through', async () => {
+  const keyMap = await walkedMap('english-letters', 'en-US', 'english')
+  const note = (text: string) =>
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard: 'en-US',
+        steps: [{type: 'type', text}],
+        out: device.out,
+      },
+      true,
+      keyMap,
+    )
+  expect({mapped: note('A&\u20ac 1'), keyless: note('a\u00e9b\u20a9')}).toEqual(
+    {
+      mapped: undefined,
+      keyless:
+        "The iOS keyboard cannot drive step 1 (type): '\u00e9' has no key on any page thumbjar can see",
+    },
+  )
+})
+
+test('skips the test for a character no mapped page types, naming it, before a session opens', async (context) => {
   device.keyboard = 'en-US'
   device.keyMap = await walkedMap('english-letters', 'en-US', 'english')
-  // A skip fails the test, so a step skipped as unsupported never passes as one that failed before a session.
-  const skip = vi.fn((reason?: string | boolean) => {
-    throw new Error(String(reason))
+  // The note reaches the test through `skip`, which ends the test, so it is read here as a throw.
+  const skip = vi.fn((note?: string | boolean) => {
+    throw new Error(String(note))
   })
+  const calls = driverRuns.length
   await expect(
     runSteps({...context, skip}, [
       {type: 'compose', letters: 'foo', commit: 'space'},
       {type: 'type', text: 'a😀'},
     ]),
   ).rejects.toThrow(
-    'The iOS keyboard has no key for "😀" on any page thumbjar can see.',
+    "The iOS keyboard cannot drive step 2 (type): '😀' has no key on any page thumbjar can see",
   )
-  expect(driverRuns.at(-1)?.state).toEqual('faulted')
+  // The steps are checked before the call is recorded, so a skipped test has no call to read.
+  expect(driverRuns.length).toEqual(calls)
   expect(device.remote.mock.calls).toEqual([])
 })
 
@@ -3209,16 +3233,16 @@ test('runs a type step with U+0020 on every keyboard and U+3000 on one that comp
   ])
 })
 
-test('a U+3000 on a keyboard that does not compose fails the call before a session opens', async (context) => {
+test('skips the test for a U+3000 on a keyboard that does not compose, before a session opens', async (context) => {
   device.keyboard = 'en-US'
   device.keyMap = await walkedMap('english-letters', 'en-US', 'english')
-  const skip = vi.fn((reason?: string | boolean) => {
-    throw new Error(String(reason))
+  const skip = vi.fn((note?: string | boolean) => {
+    throw new Error(String(note))
   })
   await expect(
     runSteps({...context, skip}, [{type: 'type', text: 'a b\u3000'}]),
   ).rejects.toThrow(
-    'The iOS keyboard has no key for "\u3000" on any page thumbjar can see.',
+    String.raw`The iOS keyboard cannot drive step 1 (type): '\u3000' has no key on any page thumbjar can see`,
   )
   expect(device.remote.mock.calls).toEqual([])
 })

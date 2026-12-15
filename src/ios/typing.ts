@@ -21,10 +21,8 @@ import {
   type StepTaps,
 } from '../gboard/typing.ts'
 import {
-  graphemes,
   hasCharacter,
   invalidateKeyMap,
-  KeyUnavailableError,
   READ_TAP_INPUT,
   type KeyMap,
   type TapInput,
@@ -461,22 +459,6 @@ export async function runOnSimulator(
     )
   }
   try {
-    const missing =
-      keyMap &&
-      options.steps
-        .flatMap((step) => (step.type === 'type' ? graphemes(step.text) : []))
-        .find(
-          (character) =>
-            !iosSpaceTypes(character, options.keyboard) &&
-            !hasCharacter(keyMap.pages, character),
-        )
-    if (missing !== undefined) {
-      const error = new KeyUnavailableError(
-        `The iOS keyboard has no key for ${JSON.stringify(missing)} on any page thumbjar can see.`,
-      )
-      records.push(...failedStepRecords(options.steps, 0, String(error), []))
-      throw withStepRecords(error, records)
-    }
     browser = await remote({
       // The Appium `thumbjar run` found or started, and the simulator it prepared, both from the session.
       ...appiumEndpoint(options.appiumUrl),
@@ -805,12 +787,20 @@ export async function runOnSimulator(
 
 /**
  * Why the simulator cannot drive the case, naming each step it cannot drive, or `undefined` when it can drive
- * every step. A `type` step needs the key map `thumbjar run` prepares into the out directory, `mapped`.
+ * every step. A `type` step needs the key map `thumbjar run` prepares into the out directory, `mapped`, and
+ * with `keyMap` its `text` is checked against that map's keys: the preparation walks the whole keyboard
+ * before the first test, so a character no page of it types has no key the run could still find.
  */
 export function simulatorUnsupportedNote(
   options: ResolvedRunOptions,
   mapped: boolean,
+  keyMap?: KeyMap,
 ): string | undefined {
+  const keys = keyMap && {
+    types: (character: string) =>
+      iosSpaceTypes(character, options.keyboard) ||
+      hasCharacter(keyMap.pages, character),
+  }
   return cannotDriveNote('The iOS keyboard', options.steps, (step) => {
     if (
       step.type === 'page' ||
@@ -823,7 +813,7 @@ export function simulatorUnsupportedNote(
       ? !mapped
         ? 'iOS simulator types `text` through the key map `thumbjar run` prepares, and this run has none'
         : // The same rules as Android for which text a keyboard can type, with every character mapped.
-          unsupportedReason(step, options.keyboard, true)
+          unsupportedReason(step, options.keyboard, true, keys)
       : step.commit === 'none'
         ? 'iOS simulator does not support uncommitted composition'
         : composes(options.keyboard) && step.letters === ''

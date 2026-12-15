@@ -160,3 +160,31 @@ test('Scenario: Another error in the read of a failed step stays a diagnostic, a
     attempts: ['attempt 1', 'attempt 2'],
   })
 })
+
+test('Scenario: A page exception in the read after a missing key ends the call on it, not skipped', async (context) => {
+  globalThis.gboardDevice.pageExceptionReads = [1]
+  const running = runSteps(context, [{type: 'type', text: '\u20ac'}]).catch(
+    (error: unknown) => error,
+  )
+  await vi.runAllTimersAsync()
+  const error = (await running) as Error
+
+  expect({
+    cause: String(error.cause),
+    run: driverRuns.at(-1),
+    attempts: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('attempt'),
+    ),
+  }).toEqual({
+    cause:
+      "Error: '\u20ac' has no key on any page thumbjar can see. Pages searched: letters, capitals, symbols",
+    run: {
+      test: 'Scenario: A page exception in the read after a missing key ends the call on it, not skipped',
+      fails: false,
+      state: 'page-exception',
+      pageException:
+        'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed',
+    },
+    attempts: ['attempt 1'],
+  })
+})

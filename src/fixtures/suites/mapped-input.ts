@@ -191,21 +191,6 @@ if (!provided || provided.keyboard !== suiteSession().keyboard) {
     })
   }
 
-  test('rejects an unavailable character before sending input', async (context) => {
-    const run = runSteps(context, [{type: 'type', text: 'a€'}]).catch(
-      (error: Error) => error.message,
-    )
-    await vi.runAllTimersAsync()
-    expect(await run).toContain(
-      'Gboard has no key for "€" on any page thumbjar can see.',
-    )
-    expect(
-      gboardDevice.calls
-        .filter((call) => call.startsWith('tap '))
-        .every((call) => call === 'tap field'),
-    ).toBe(true)
-  })
-
   test('a mismatched key fails once and removes its cached map', async (context) => {
     const map = provided!
     gboardDevice.typedByLabel = [{Dash: '_'}]

@@ -10,16 +10,17 @@ import {
 import {
   followKeyRoute,
   graphemes,
+  hasCharacter,
   invalidateKeyMap,
   isKeyMapCache,
-  pageIdentity,
-  hasCharacter,
+  KeylessCharacterError,
   KeyUnavailableError,
-  StaleKeyMapError,
+  pageIdentity,
   READ_TAP_INPUT,
   readKeyMap,
   routeToCharacter,
   routeToPage,
+  StaleKeyMapError,
   typedSince,
   verifyTyped,
   walkKeyboard,
@@ -462,8 +463,10 @@ export async function prepareMappedText(
   }
   const unavailable = missing()
   if (unavailable !== undefined) {
-    throw new KeyUnavailableError(
-      `Gboard has no key for ${JSON.stringify(unavailable)} on any page thumbjar can see.`,
+    // The search is over, so no page thumbjar can reach types it. The call skips its test on this.
+    throw new KeylessCharacterError(
+      unavailable,
+      map.pages.map(({name}) => name),
     )
   }
 }

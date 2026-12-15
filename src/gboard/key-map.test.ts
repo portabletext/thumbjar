@@ -6,7 +6,7 @@ import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
 import {runAbortable} from '../device/util.ts'
 import {fixtureKeyMap} from '../fixtures/suites/key-map-fixture.ts'
-import {walkKeyboard} from '../key-map.ts'
+import {KeylessCharacterError, walkKeyboard} from '../key-map.ts'
 import {FIELD_RECT, fieldRect} from './field.ts'
 import {
   androidKeyboardWalk,
@@ -247,16 +247,18 @@ test('Japanese editor scratch reset reopens the IME after Chrome hides it on blu
   expect(click).toHaveBeenCalledTimes(1)
 })
 
-test('a character on no discovered page is named as missing from every page thumbjar can see', async () => {
+test('a character on no discovered page is named, with the pages searched for it', async () => {
   const {device} = discovery(fixture('en-keyboard'))
-  await expect(
-    prepareMappedText(
-      device,
-      structuredClone(fixtureKeyMap),
-      ['a！'],
-      '/nonexistent',
-    ),
-  ).rejects.toThrow('Gboard has no key for "！" on any page thumbjar can see.')
+  const error = await prepareMappedText(
+    device,
+    structuredClone(fixtureKeyMap),
+    ['a！'],
+    '/nonexistent',
+  ).catch((thrown: unknown) => thrown)
+  expect(error).toBeInstanceOf(KeylessCharacterError)
+  expect((error as KeylessCharacterError).message).toEqual(
+    "'！' has no key on any page thumbjar can see. Pages searched: letters, capitals, symbols",
+  )
 })
 
 test('a tap that produces no input fails once and leaves the cached map alone', async () => {

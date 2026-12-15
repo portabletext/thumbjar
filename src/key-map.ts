@@ -7,6 +7,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import {basename, dirname, resolve} from 'node:path'
+import {pyRepr} from './device/util.ts'
 
 export type Key = {
   id: string
@@ -113,6 +114,33 @@ export function routeToPage(
 }
 
 export class KeyUnavailableError extends Error {}
+
+/**
+ * A character the keyboard has no key for, on any page the backend mapped. The case is skipped rather
+ * than failed: `driveSteps` turns it into the test's skip note.
+ */
+export class KeylessCharacterError extends KeyUnavailableError {
+  readonly character: string
+  /** The pages the backend searched, which the note names. */
+  readonly searched: string[]
+  constructor(character: string, searched: string[]) {
+    super(keylessReason(character, searched))
+    this.character = character
+    this.searched = searched
+  }
+}
+
+/**
+ * Why a keyboard cannot type `character`, naming it, and the pages `searched` for it where they are worth
+ * naming: Android searches the pages it can reach, while iOS maps the whole keyboard before the first test.
+ */
+export function keylessReason(character: string, searched?: string[]): string {
+  return `${pyRepr(character)} has no key on any page thumbjar can see${
+    searched === undefined
+      ? ''
+      : `. Pages searched: ${searched.join(', ') || 'none'}`
+  }`
+}
 
 export type KeyWalkStrandedDetail = {
   currentPage: string
