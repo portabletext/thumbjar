@@ -17,7 +17,7 @@ npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html --port 900
 
 - `--device`: `android` or `ios`.
 - `--keyboard`: the regional BCP-47 tag to prepare, such as `en-US` or `ja-JP`.
-- `--page`: the built page, relative to the working directory. `run` serves its directory and every case opens this file.
+- `--page`: the built page, relative to the working directory. `run` serves its directory and every case opens this file. For `run`, local assets must resolve within the page's directory, which `run` serves; root-relative URLs resolve from that directory.
 - `--layout`: the Gboard layout name on Android, for a keyboard that offers more than one.
 - `--port`: the HTTP port for the page server (default `8765`). `run` sets `THUMBJAR_PAGE_PORT` to this port for your command. On Android, it also forwards the port with `adb reverse` so Chrome on the device reaches `localhost`; on iOS, the simulator reaches the host's `localhost` directly.
 - Everything after `--` is your command, run once the device is ready. It can be any command: `vitest run`, `node --test`, or a script of your own.
@@ -72,7 +72,7 @@ When `thumbjar run` booted the device itself, closed it cleanly, and the first r
 - `run` started the Appium server itself, so `out/appium.log` is that server's own log. Against an Appium you started yourself, `run` has no log to read and does not retry.
 - That log holds no `POST /session` Appium answered with a 2xx. A run that had to walk the keyboard for its key map opens a Safari session of its own first, so a success there rules this out.
 - The run ran something. Under a runner whose adapter writes `tests.jsonl` that means at least one test; without one, at least one call in `calls.jsonl`. Neither means the command failed before it ran anything, which a fresh simulator would not fix.
-- Everything it ran ended on a driver fault. Under a runner that is every test, by its own state and the state of its last call, as it has been since 1.2.1: a skipped test and a test that passed without a device call both stop the retry. Without a runner's records it is every call. On iOS a driver fault means a failure before the first step, so one `inconclusive` call is enough to say a session did open.
+- Everything it ran ended on a driver fault. Under a runner that is every test, by its own state and the state of its last call: a skipped test and a test that passed without a device call both stop the retry. Without a runner's records it is every call. On iOS a driver fault means a failure before the first step, so one `inconclusive` call is enough to say a session did open.
 
 `run` never retries a command that failed on a reachable device, a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
 

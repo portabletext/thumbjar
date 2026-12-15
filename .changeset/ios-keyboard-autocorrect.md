@@ -4,4 +4,4 @@
 
 fix: type with autocorrect and predictive text on in the iOS Simulator
 
-iOS tests used to type with autocorrect and predictive text off, so a misspelled word stayed as typed where a person's phone would correct it. Both are now on, and a test fails before it types if the simulator doesn't turn them on.
+iOS tests type with autocorrect and predictive text on, as a person's phone does, so a misspelled word is corrected as it would be there. Before, WebDriverAgent turned both off whatever the session asked for. A test fails before it types if the simulator doesn't turn them on.

@@ -2,9 +2,9 @@
 'thumbjar': major
 ---
 
-feat!: replace thumbjar/testing with Vitest's startVitest and rename the iOS simulator variables
+feat!: replace `thumbjar/testing` with Vitest's `startVitest` and rename the iOS simulator variables
 
-`thumbjar/testing` is gone. Where you called `runSuite` to run one test file inside another test, call Vitest's own `startVitest` and read the file's state from it:
+`thumbjar/testing` is removed. Where you called `runSuite` to run one test file inside another test, call Vitest's own `startVitest` and read the file's state from it:
 
 ```ts
 // Before
@@ -33,5 +33,3 @@ expect(state).toBe('failed')
 ```
 
 The iOS simulator is selected with `THUMBJAR_IOS_UDID` and `THUMBJAR_IOS_VERSION`. Rename `UDID` to `THUMBJAR_IOS_UDID` and `IOS_VERSION` to `THUMBJAR_IOS_VERSION` where you set them; thumbjar ignores the old names.
-
-`thumbjar --help` prints the usage and exits 0.
