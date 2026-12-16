@@ -21,6 +21,14 @@ const USAGE = `Usage:
       Either way it closes only a device it booted, and stops itself after 195 minutes, the retry included.
 
       npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html -- vitest run tests/ja.test.ts
+  thumbjar run --device <android|ios> --keyboard <tag> --url <url> [--server <command>] [--layout <name>] -- <command...>
+      The same run on the page at <url>, http or https, in place of a page file. With --server, start <command>
+      through the shell in this directory first, its output in out/http.log, and stop it when the run ends; the run
+      fails when something already answers at <url>, or when <command> exits before <url> answers. Without it,
+      <url> must answer already. A localhost <url>'s port is forwarded to an Android device.
+
+      npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ \
+        --server 'vite --host 127.0.0.1 --port 5173 --strictPort' -- vitest run
   thumbjar setup <android|ios> [--with-kvm]
       Prepare this host for the platform you test on. Anything already in place is left as it is.
       android: check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open,
@@ -132,7 +140,9 @@ async function runCommand(args: string[]): Promise<number> {
       keyboard: {type: 'string'},
       layout: {type: 'string'},
       page: {type: 'string'},
-      port: {type: 'string', default: RUN_PORT},
+      url: {type: 'string'},
+      server: {type: 'string'},
+      port: {type: 'string'},
     },
   })
   // The command is the tokens after the first `--`, so a flag of its own is never read as the run's and a
@@ -141,7 +151,8 @@ async function runCommand(args: string[]): Promise<number> {
   const terminator = tokens.find((token) => token.kind === 'option-terminator')
   const command =
     terminator === undefined ? [] : args.slice(terminator.index + 1)
-  const {device, keyboard, page} = values
+  const {device, keyboard, page, url, server} = values
+  const port = values.port ?? RUN_PORT
   if (
     command.length === 0 ||
     // Every positional is the command's: a word before `--` belongs to no flag and to no command.
@@ -149,13 +160,18 @@ async function runCommand(args: string[]): Promise<number> {
     device === undefined ||
     (device !== 'android' && device !== 'ios') ||
     keyboard === undefined ||
-    page === undefined ||
+    // One page: a file the run serves, or a URL, http or https, that a server answers on.
+    (page === undefined) === (url === undefined) ||
+    (url !== undefined && !webUrl(url)) ||
+    // --server serves the URL and --port is in it, so neither goes with --page or without --url.
+    (server !== undefined && (url === undefined || server.trim() === '')) ||
+    (url !== undefined && values.port !== undefined) ||
     // --layout names a Gboard layout, which only Android has, so `--device ios --layout` is a usage error
     // rather than an option the run accepts and never acts on.
     (device === 'ios' && values.layout !== undefined) ||
-    !/^\d+$/.test(values.port) ||
-    Number(values.port) < 1 ||
-    Number(values.port) > 65535
+    !/^\d+$/.test(port) ||
+    Number(port) < 1 ||
+    Number(port) > 65535
   ) {
     usage()
   }
@@ -165,13 +181,23 @@ async function runCommand(args: string[]): Promise<number> {
     {
       ...keyboardOptions,
       device,
-      page: resolve(page),
-      // The port as the server prints it, which `run` waits for: `08765` is 8765.
-      port: String(Number(values.port)),
+      ...(url === undefined
+        ? {
+            page: resolve(page!),
+            // The port as the server prints it, which `run` waits for: `08765` is 8765.
+            port: String(Number(port)),
+          }
+        : {url, ...(server === undefined ? {} : {server})}),
       command: command as [string, ...string[]],
     },
     {boot: true},
   )
+}
+
+/** Whether `text` is an absolute http or https URL. */
+function webUrl(text: string): boolean {
+  const parsed = URL.parse(text)
+  return parsed?.protocol === 'http:' || parsed?.protocol === 'https:'
 }
 
 function usage(): never {

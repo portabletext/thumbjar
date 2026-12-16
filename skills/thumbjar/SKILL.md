@@ -39,6 +39,8 @@ npx thumbjar setup android --with-kvm  # Linux CI only: open /dev/kvm via sudo -
 npx thumbjar setup ios                 # macOS: create thumbjar simulator, install pinned Appium + XCUITest
 npx thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> \
   [--layout <name>] [--port 8765] -- <command...>
+npx thumbjar run --device <android|ios> --keyboard <tag> --url <url> \
+  [--server '<command>'] [--layout <name>] -- <command...>   # a page a dev server serves
 npx thumbjar serve <dir> [--port 8765] # serve a built page directory, to open the page yourself
 ```
 

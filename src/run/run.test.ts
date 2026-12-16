@@ -3719,6 +3719,497 @@ describe('thumbjar run waits for its page server to listen', () => {
   }, 15_000)
 })
 
+describe('thumbjar run on a page at --url, with and without --server', () => {
+  const left = (files: Record<string, string> | undefined) =>
+    Object.keys(files ?? {})
+
+  /**
+   * A dev server for `--server`: it writes its pid to the file it is given, says it started, and answers 200 for
+   * every request on the port it is given, logging each.
+   */
+  const SERVER = `import {writeFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+const [pidFile, port] = process.argv.slice(2)
+writeFileSync(pidFile, String(process.pid))
+console.log('dev server starting')
+createServer((request, response) => {
+  console.log(request.method + ' ' + request.url)
+  response.end('<!doctype html>')
+}).listen(Number(port), '127.0.0.1')
+`
+
+  /** A server on `port` that answers 200 to everything, for as long as the test runs. */
+  const answering = async (port: string) => {
+    const server = createServer((_request, response) => response.end())
+    await new Promise<void>((listening) =>
+      server.listen(Number(port), '127.0.0.1', listening),
+    )
+    onTestFinished(() => {
+      server.close()
+      server.closeAllConnections()
+    })
+  }
+
+  test('starts the --server command through the shell, waits for the URL, opens it on the device and stops the server after the command', async () => {
+    const port = freePort()
+    const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
+    onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
+    const server = join(kept, 'server.mjs')
+    const pidFile = join(kept, 'server.pid')
+    writeFileSync(server, SERVER)
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      served: true,
+      session: true,
+      httpLog: true,
+      url: 'http://localhost:PORT/app/',
+      // `&&` keeps the shell as the server's parent, so only stopping the whole group stops the server.
+      pageServer: `node ${server} ${pidFile} PORT && echo exited`,
+    })
+    const pid = Number(readFileSync(pidFile, 'utf8'))
+    expect({
+      status: result.status,
+      served: result.served,
+      serverStopped: result.serverStopped,
+      serverAlive: processAlive(pid),
+      httpLog: result.httpLog,
+      prep: result.calls[0],
+      command: result.calls.filter((call) => call.startsWith('command')),
+      pageUrl: (result.session as {pageUrl?: string}).pageUrl,
+      phases: result.phases.slice(0, 2),
+    }).toEqual({
+      status: 0,
+      served: `node ${server} ${pidFile} PORT && echo exited`,
+      serverStopped: true,
+      serverAlive: false,
+      httpLog: 'dev server starting\nGET /app/\n',
+      prep: `pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:${port}/app/ --out-dir out --booted 1700000000`,
+      command: ['command vitest run tests/en.test.ts'],
+      pageUrl: `http://localhost:${port}/app/`,
+      phases: ['device: emulator-5556 booted in 20s', 'http server'],
+    })
+  })
+
+  test('fails before it starts the --server command when something already answers at the URL', async () => {
+    const port = freePort()
+    await answering(port)
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      served: true,
+      prepFiles: true,
+      url: 'http://localhost:PORT/',
+      pageServer: 'node -e 0',
+    })
+    expect({
+      status: result.status,
+      served: result.served,
+      calls: result.calls,
+      phases: result.phases.slice(1),
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      served: undefined,
+      calls: [],
+      phases: [
+        'http server',
+        `PREP FAILED: something already answers at http://localhost:${port}/, and --server starts its own server there: stop the one that answers, or leave out --server to test it`,
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      files: ['phases.log', 'timing.txt'],
+    })
+  })
+
+  test('fails, naming the exit and http.log, when the --server command exits before the URL answers', async () => {
+    const port = freePort()
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      served: true,
+      prepFiles: true,
+      httpLog: true,
+      url: 'http://localhost:PORT/',
+      pageServer: 'echo "Port PORT is already in use" >&2; exit 3',
+    })
+    expect({
+      status: result.status,
+      calls: result.calls,
+      httpLog: result.httpLog,
+      phases: result.phases.slice(1),
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      calls: [],
+      httpLog: `Port ${port} is already in use\n`,
+      phases: [
+        'http server',
+        `PREP FAILED: the page server exited with status 3 before http://localhost:${port}/ answered, see http.log`,
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      files: ['http.log', 'phases.log', 'timing.txt'],
+    })
+  })
+
+  test('fails, naming the page and http.log, when the --server command listens but has no page at the URL', async () => {
+    const port = freePort()
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      served: true,
+      prepFiles: true,
+      url: 'http://localhost:PORT/missing.html',
+      pageServer: `node ${fileURLToPath(new URL('../prepare/serve.ts', import.meta.url))} DIR/dist PORT`,
+    })
+    expect({
+      status: result.status,
+      serverStopped: result.serverStopped,
+      calls: result.calls,
+      phases: result.phases.slice(1),
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      serverStopped: true,
+      calls: [],
+      phases: [
+        'http server',
+        `PREP FAILED: no test page at http://localhost:${port}/missing.html, see http.log`,
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      files: ['http.log', 'phases.log', 'timing.txt'],
+    })
+  })
+
+  test('fails on the exit, not on the missing page, when the --server command listens and then exits before the page is ready', async () => {
+    const port = freePort()
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      served: true,
+      prepFiles: true,
+      httpLog: true,
+      url: 'http://localhost:PORT/',
+      // Answers 503, which the page check retries, until it exits.
+      pageServer: `node -e "require('node:http').createServer((q, r) => { r.statusCode = 503; r.end() }).listen(PORT, '127.0.0.1', () => console.log('listening')); setTimeout(() => process.exit(4), 1500)"`,
+    })
+    expect({
+      status: result.status,
+      calls: result.calls,
+      httpLog: result.httpLog,
+      phases: result.phases.slice(1),
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      calls: [],
+      httpLog: 'listening\n',
+      phases: [
+        'http server',
+        `PREP FAILED: the page server exited with status 4 before http://localhost:${port}/ answered, see http.log`,
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      files: ['http.log', 'phases.log', 'timing.txt'],
+    })
+  })
+
+  test('fails when the --server command never takes a connection within its start limit, and stops it', async () => {
+    const port = freePort()
+    const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
+    onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
+    const shellFile = join(kept, 'shell.pid')
+    const childFile = join(kept, 'child.pid')
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      served: true,
+      prepFiles: true,
+      httpLog: true,
+      url: 'http://localhost:PORT/',
+      serverStartSeconds: 1,
+      pageServer: `echo $$ > ${shellFile}; sleep 60 & echo $! > ${childFile}; echo starting; wait`,
+    })
+    expect({
+      status: result.status,
+      serverStopped: result.serverStopped,
+      shellAlive: processAlive(Number(readFileSync(shellFile, 'utf8'))),
+      childAlive: processAlive(Number(readFileSync(childFile, 'utf8'))),
+      httpLog: result.httpLog,
+      calls: result.calls,
+      phases: result.phases.slice(1),
+    }).toEqual({
+      status: 1,
+      serverStopped: true,
+      shellAlive: false,
+      childAlive: false,
+      httpLog: 'starting\n',
+      calls: [],
+      phases: [
+        'http server',
+        `PREP FAILED: nothing answered at http://localhost:${port}/ within 1s of starting the page server, see http.log`,
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+    })
+  }, 15_000)
+
+  /** A `--server` command through the shell that records its shell's and its server's pids, and answers the page 200 for every server (`always`), none (`never`) or the first only (`first`), 503 otherwise. */
+  const shellServer = (kept: string, answers: 'always' | 'never' | 'first') => {
+    const server = join(kept, 'server.mjs')
+    writeFileSync(
+      server,
+      `import {appendFileSync, existsSync, readFileSync} from 'node:fs'
+import {createServer} from 'node:http'
+const [pids, port, answers] = process.argv.slice(2)
+// Whether an earlier server of this test, whose pids the file holds, is still running.
+const earlier = existsSync(pids) ? readFileSync(pids, 'utf8').trim().split('\\n') : []
+const alive = earlier.filter((pid) => { try { process.kill(Number(pid), 0); return true } catch { return false } })
+appendFileSync(pids, process.pid + '\\n')
+createServer((request, response) => { response.statusCode = answers === 'always' || (answers === 'first' && earlier.length === 0) ? 200 : 503; response.end() })
+  .listen(Number(port), '127.0.0.1', () => console.log('earlier alive: ' + alive.length))
+`,
+    )
+    return {
+      pids: join(kept, 'server.pids'),
+      shells: join(kept, 'shell.pids'),
+      command: (port: string) =>
+        `echo $$ >> ${join(kept, 'shell.pids')}; node ${server} ${join(kept, 'server.pids')} ${port} ${answers} && echo exited`,
+    }
+  }
+
+  const free = (port: string) =>
+    new Promise<boolean>((resolve) => {
+      const probe = createServer()
+      probe.once('error', () => resolve(false))
+      probe.listen(Number(port), '127.0.0.1', () =>
+        probe.close(() => resolve(true)),
+      )
+    })
+
+  const pidsOf = (file: string) =>
+    readFileSync(file, 'utf8').trim().split('\n').map(Number)
+
+  test('stops the shell and its server, and frees the port, when a stop arrives while the run polls the --server for its page', async () => {
+    const port = freePort()
+    const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
+    onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
+    const server = shellServer(kept, 'never')
+    const result = await controlledRun(
+      {
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device: fakeDevice(),
+        port,
+        served: true,
+        prepFiles: true,
+        url: 'http://localhost:PORT/',
+        pageServer: server.command('PORT'),
+      },
+      {stopAt: 'server polling', signal: 'SIGINT'},
+    )
+    expect({
+      status: result.status,
+      serverStopped: result.serverStopped,
+      calls: result.calls,
+      alive: [...pidsOf(server.pids), ...pidsOf(server.shells)].filter(
+        processAlive,
+      ),
+      portFree: await free(port),
+    }).toEqual({
+      status: 1,
+      serverStopped: true,
+      calls: [],
+      alive: [],
+      portFree: true,
+    })
+  }, 15_000)
+
+  test('stops the shell and its child when a stop arrives while the run waits for a --server command that has not opened its port', async () => {
+    const port = freePort()
+    const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
+    onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
+    const shellFile = join(kept, 'shell.pid')
+    const childFile = join(kept, 'child.pid')
+    const result = await controlledRun(
+      {
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device: fakeDevice(),
+        port,
+        served: true,
+        prepFiles: true,
+        url: 'http://localhost:PORT/',
+        pageServer: `echo $$ > ${shellFile}; sleep 60 & echo $! > ${childFile}; wait`,
+      },
+      {stopAt: 'server startup', readyFile: childFile, signal: 'SIGINT'},
+    )
+    expect({
+      status: result.status,
+      serverStopped: result.serverStopped,
+      calls: result.calls,
+      shellAlive: processAlive(Number(readFileSync(shellFile, 'utf8'))),
+      childAlive: processAlive(Number(readFileSync(childFile, 'utf8'))),
+    }).toEqual({
+      status: 1,
+      serverStopped: true,
+      calls: [],
+      shellAlive: false,
+      childAlive: false,
+    })
+  }, 15_000)
+
+  test('stops the first attempt’s shell and server, and frees its port, before the retry starts its own', async () => {
+    const port = freePort()
+    const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
+    onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
+    const server = shellServer(kept, 'always')
+    const result = await controlledRun({
+      keyboard: 'ja-JP',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      retry: {device: fakeDevice(), prep: 0},
+      port,
+      served: true,
+      httpLog: true,
+      url: 'http://localhost:PORT/',
+      pageServer: server.command('PORT'),
+    })
+    // Each server says how many earlier ones were still running when it started: none, and the retry reached it.
+    expect({
+      status: result.status,
+      httpLog: result.httpLog,
+      servers: pidsOf(server.pids).length,
+      alive: [...pidsOf(server.pids), ...pidsOf(server.shells)].filter(
+        processAlive,
+      ),
+      portFree: await free(port),
+    }).toEqual({
+      status: 0,
+      httpLog: 'earlier alive: 0\n',
+      servers: 2,
+      alive: [],
+      portFree: true,
+    })
+  }, 30_000)
+
+  test('stops the shell and server of an interrupted retry too, and the first attempt’s was already gone', async () => {
+    const port = freePort()
+    const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
+    onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
+    const server = shellServer(kept, 'first')
+    const result = await controlledRun(
+      {
+        keyboard: 'ja-JP',
+        prep: 3,
+        prepFailure: NEVER_LOADED,
+        tests: 0,
+        getState: 'device',
+        device: fakeDevice(),
+        retry: {device: fakeDevice(), prep: 0},
+        port,
+        served: true,
+        httpLog: true,
+        url: 'http://localhost:PORT/',
+        pageServer: server.command('PORT'),
+      },
+      {stopAt: 'retry server polling', signal: 'SIGINT'},
+    )
+    expect({
+      status: result.status,
+      serverStopped: result.serverStopped,
+      httpLog: result.httpLog,
+      servers: pidsOf(server.pids).length,
+      alive: [...pidsOf(server.pids), ...pidsOf(server.shells)].filter(
+        processAlive,
+      ),
+      portFree: await free(port),
+    }).toEqual({
+      status: 1,
+      serverStopped: true,
+      httpLog: 'earlier alive: 0\n',
+      servers: 2,
+      alive: [],
+      portFree: true,
+    })
+  }, 30_000)
+
+  test('starts nothing for --url without --server, and runs the command on the page that already answers', async () => {
+    const port = freePort()
+    await answering(port)
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      served: true,
+      prepFiles: true,
+      url: 'http://localhost:PORT/',
+    })
+    expect({
+      status: result.status,
+      served: result.served,
+      prep: result.calls[0],
+      command: result.calls.filter((call) => call.startsWith('command')),
+      http: left(result.files).includes('http.log'),
+    }).toEqual({
+      status: 0,
+      served: undefined,
+      prep: `pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:${port}/ --out-dir out --booted 1700000000`,
+      command: ['command vitest run tests/en.test.ts'],
+      http: false,
+    })
+  })
+
+  test('fails before the prep and the command for --url without --server when nothing answers there', async () => {
+    const port = freePort()
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice(),
+      port,
+      prepFiles: true,
+      url: 'http://localhost:PORT/',
+    })
+    expect({
+      status: result.status,
+      calls: result.calls,
+      phases: result.phases.slice(1),
+      files: left(result.files),
+    }).toEqual({
+      status: 1,
+      calls: [],
+      phases: [
+        'http server',
+        `PREP FAILED: no test page at http://localhost:${port}/`,
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
+      files: ['phases.log', 'timing.txt'],
+    })
+  })
+})
+
 describe('thumbjar run stopped while its page check waits for the page', () => {
   const left = (files: Record<string, string> | undefined) =>
     Object.keys(files ?? {})
@@ -4405,6 +4896,15 @@ async function controlledRun(
      */
     server?: 'late' | 'exits'
     /**
+     * Run on this page URL, as `--url` gives it, in place of `--page` and `--port`. `PORT` in it is the free port
+     * the test took, and `DIR` the run's directory.
+     */
+    url?: string
+    /** The `--server` command for `url`, with `PORT` and `DIR` as in `url`. */
+    pageServer?: string
+    /** How long the `--server` command gets before its port takes a connection, in seconds. */
+    serverStartSeconds?: number
+    /**
      * The device a second choice gets, the fresh emulator of a retry, with its prep's status and failure. Without it a
      * second choice fails the test.
      */
@@ -4471,6 +4971,8 @@ async function controlledRun(
     reported?: boolean
     /** Answer the port the run served on and its phase lines as written, before the default port is normalised. */
     raw?: boolean
+    /** Answer what the page server wrote to `http.log`, or `undefined` when the run wrote none. */
+    httpLog?: boolean
   },
   interruption?: {
     /** `retry command` holds the retry's command only, after a first run that went through to its end. */
@@ -4482,6 +4984,11 @@ async function controlledRun(
       | 'device choice'
       | 'page check'
       | 'page listening'
+      | 'server polling'
+      | 'retry server polling'
+      | 'server startup'
+    /** For `server startup`, a file the `--server` command writes once it is running, before it would open its port. */
+    readyFile?: string
     /** The signal the run gets once the stage is held, or `none` to hold it until the run's own deadline stops it. */
     signal?: 'SIGTERM' | 'SIGINT' | 'none'
     /** The run's own deadline, in seconds, `RUN_WORST_SECONDS` unless given. */
@@ -4753,6 +5260,58 @@ async function controlledRun(
             output.mockRestore()
             process.argv = argv
           }
+        } else if (command === '/bin/sh' && args[0] === '-c') {
+          // The `--server` command, which runs as written, through the shell.
+          served = args[1]!
+            .replaceAll(directory, 'DIR')
+            .replaceAll(port, 'PORT')
+          serverSignal = settings.signal
+          if (
+            interruption?.stopAt === 'server polling' ||
+            (interruption?.stopAt === 'retry server polling' && choices > 1)
+          ) {
+            // The stop arrives while the run polls the live server for its page, once the server has said it started.
+            settings.signal?.addEventListener(
+              'abort',
+              () => {
+                heldStageAborted = true
+                holdingStage = false
+              },
+              {once: true},
+            )
+            const logFile = join(out, 'http.log')
+            void vi
+              .waitFor(() =>
+                expect(readFileSync(logFile, 'utf8')).not.toEqual(''),
+              )
+              .then(() => {
+                holdingStage = true
+                reached.resolve()
+              })
+              .catch((error: unknown) => failure.reject(error))
+          }
+          if (interruption?.stopAt === 'server startup') {
+            // The stop arrives while the run waits for a command that has started but not opened its port, which its file shows.
+            settings.signal?.addEventListener(
+              'abort',
+              () => {
+                heldStageAborted = true
+                holdingStage = false
+              },
+              {once: true},
+            )
+            const readyFile = interruption.readyFile!
+            void vi
+              .waitFor(() =>
+                expect(readFileSync(readyFile, 'utf8')).toMatch(/\n$/),
+              )
+              .then(() => {
+                holdingStage = true
+                reached.resolve()
+              })
+              .catch((error: unknown) => failure.reject(error))
+          }
+          return realExecute(command, args, settings)
         } else if (args[1] === 'serve') {
           expect([args[0], ...args.slice(3)]).toEqual([
             processes.entry('bin'),
@@ -4955,7 +5514,10 @@ async function controlledRun(
               : interruption.stopAt === 'retry prepare'
                 ? args[1] === 'prepare' && choices > 1
                 : interruption.stopAt === 'page check' ||
-                    interruption.stopAt === 'page listening'
+                    interruption.stopAt === 'page listening' ||
+                    interruption.stopAt === 'server polling' ||
+                    interruption.stopAt === 'server startup' ||
+                    interruption.stopAt === 'retry server polling'
                   ? false
                   : command !== 'adb' &&
                     args[1] !== 'serve' &&
@@ -5018,16 +5580,27 @@ async function controlledRun(
     }
 
     const page = options.page ?? 'dist/index.html'
+    const filled = (text: string) =>
+      text.replaceAll('PORT', port).replaceAll('DIR', directory)
     running = run(
       {
         device: options.iosBackend === undefined ? 'android' : 'ios',
         keyboard: options.keyboard ?? 'en-US',
         ...(options.layout === undefined ? {} : {layout: options.layout}),
-        page: join(options.throughSymlink ? directory : real, page),
-        port,
+        ...(options.url === undefined
+          ? {page: join(options.throughSymlink ? directory : real, page), port}
+          : {
+              url: filled(options.url),
+              ...(options.pageServer === undefined
+                ? {}
+                : {server: filled(options.pageServer)}),
+            }),
         command: (options.command ?? COMMAND) as [string, ...string[]],
       },
       {
+        ...(options.serverStartSeconds === undefined
+          ? {}
+          : {serverStartSeconds: options.serverStartSeconds}),
         ...((interruption?.runSeconds ?? options.runSeconds) === undefined
           ? {}
           : {runSeconds: interruption?.runSeconds ?? options.runSeconds}),
@@ -5121,6 +5694,13 @@ async function controlledRun(
           }
         : {}),
       ...(options.realRecorder ? {recorder, recorderSignals} : {}),
+      ...(options.httpLog
+        ? {
+            httpLog: existsSync(join(out, 'http.log'))
+              ? readFileSync(join(out, 'http.log'), 'utf8')
+              : undefined,
+          }
+        : {}),
       ...(options.session
         ? {
             // Relative to out, so the answer says where in the out directory the run put it.

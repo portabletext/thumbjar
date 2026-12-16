@@ -212,6 +212,112 @@ test.each([
     ],
     why: '--layout on ios, before the keyboard it would be resolved against',
   },
+  {
+    args: [
+      'run',
+      '--device',
+      'android',
+      '--keyboard',
+      'en-US',
+      '--page',
+      'dist/index.html',
+      '--url',
+      'http://localhost:5173/',
+      '--',
+      'x',
+    ],
+    why: 'both --page and --url, two pages for one run',
+  },
+  {
+    args: [
+      'run',
+      '--device',
+      'android',
+      '--keyboard',
+      'en-US',
+      '--page',
+      'dist/index.html',
+      '--server',
+      'vite',
+      '--',
+      'x',
+    ],
+    why: '--server with --page, which the run serves itself',
+  },
+  {
+    args: [
+      'run',
+      '--device',
+      'android',
+      '--keyboard',
+      'en-US',
+      '--server',
+      'vite',
+      '--',
+      'x',
+    ],
+    why: '--server without --url, so no URL to wait for',
+  },
+  {
+    args: [
+      'run',
+      '--device',
+      'android',
+      '--keyboard',
+      'en-US',
+      '--url',
+      'http://localhost:5173/',
+      '--port',
+      '5173',
+      '--',
+      'x',
+    ],
+    why: '--port with --url, whose port is in the URL',
+  },
+  {
+    args: [
+      'run',
+      '--device',
+      'android',
+      '--keyboard',
+      'en-US',
+      '--url',
+      'file:///tmp/index.html',
+      '--',
+      'x',
+    ],
+    why: 'a --url that is not http or https',
+  },
+  {
+    args: [
+      'run',
+      '--device',
+      'android',
+      '--keyboard',
+      'en-US',
+      '--url',
+      'localhost:5173',
+      '--',
+      'x',
+    ],
+    why: 'a --url without its scheme',
+  },
+  {
+    args: [
+      'run',
+      '--device',
+      'android',
+      '--keyboard',
+      'en-US',
+      '--url',
+      'http://localhost:5173/',
+      '--server',
+      '',
+      '--',
+      'x',
+    ],
+    why: 'an empty --server',
+  },
 ])('`thumbjar $args` is a usage error: $why', ({args}) => {
   expect(thumbjar(...args)).toEqual({
     status: 2,
@@ -228,6 +334,9 @@ test('the usage names the run flags and the command after `--`', () => {
   })
   expect(result.stdout).toContain(
     'thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> [--layout <name>] [--port 8765] -- <command...>',
+  )
+  expect(result.stdout).toContain(
+    'thumbjar run --device <android|ios> --keyboard <tag> --url <url> [--server <command>] [--layout <name>] -- <command...>',
   )
 })
 
@@ -268,6 +377,60 @@ registerHooks({load(url,context,next){if(url.endsWith('/run/run.ts'))return {for
       {status: 0, port: '"8765"'},
       {status: 0, port: '"9123"'},
       {status: 0, port: '"8765"'},
+    ])
+  } finally {
+    rmSync(directory, {recursive: true, force: true})
+  }
+})
+
+test('`thumbjar run --url` hands the run the URL and the server command, and no port or page', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'thumbjar-url-'))
+  try {
+    // Replaces the run with a stand-in that prints the page options bin.ts dispatched to it.
+    const hooks = join(directory, 'hooks.mjs')
+    writeFileSync(
+      hooks,
+      `import {registerHooks} from 'node:module'
+registerHooks({load(url,context,next){if(url.endsWith('/run/run.ts'))return {format:'module',shortCircuit:true,source:'export async function run(options){process.stdout.write(JSON.stringify({page:options.page,port:options.port,url:options.url,server:options.server}));return 0}'};return next(url,context)}})
+`,
+    )
+    const dispatched = [
+      [],
+      ['--server', 'vite --host 127.0.0.1 --port 5173 --strictPort'],
+    ].map((flags) => {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          hooks,
+          BIN,
+          'run',
+          '--device',
+          'android',
+          '--keyboard',
+          'en-US',
+          '--url',
+          'http://localhost:5173/',
+          ...flags,
+          '--',
+          'x',
+        ],
+        {encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL'},
+      )
+      return {
+        status: result.status,
+        options: JSON.parse(result.stdout || 'null') as unknown,
+      }
+    })
+    expect(dispatched).toEqual([
+      {status: 0, options: {url: 'http://localhost:5173/'}},
+      {
+        status: 0,
+        options: {
+          url: 'http://localhost:5173/',
+          server: 'vite --host 127.0.0.1 --port 5173 --strictPort',
+        },
+      },
     ])
   } finally {
     rmSync(directory, {recursive: true, force: true})
