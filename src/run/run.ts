@@ -10,16 +10,18 @@ import {
   writeFileSync,
 } from 'node:fs'
 import {dirname, join} from 'node:path'
+import {setTimeout as delay} from 'node:timers/promises'
 import {stripVTControlCharacters} from 'node:util'
 import {
   COMMAND_KILL_SECONDS,
   RUN_COMMAND_KILL_SECONDS,
   DIAGNOSTICS_SECONDS,
   RUN_SERVER_KILL_SECONDS,
+  RUN_SERVER_START_SECONDS,
   RUN_DEADLINE_SECONDS,
 } from '../device/budget.ts'
 import {pageUrl as projectPageUrl} from '../device/page-url.ts'
-import {httpReady} from '../prepare/http.ts'
+import {accepts, httpReady} from '../prepare/http.ts'
 import {
   Deadline,
   entry,
@@ -63,17 +65,74 @@ export type RunOptions = {
   /** The keyboard tag to prepare, and its layout where the platform has one. */
   keyboard: string
   layout?: string
-  /** The page the run serves the directory of, absolute. */
-  page: string
-  port: string
   /** The command the run starts once the device is ready, and waits for. */
   command: [string, ...string[]]
+} & RunPage
+
+/**
+ * The page every case opens: a `page` file whose directory the run serves on `port`, or a `url` that `server`, a
+ * shell command the run starts and stops, serves, or that answers already when there is no `server`.
+ */
+type RunPage =
+  | {
+      /** The page the run serves the directory of, absolute. */
+      page: string
+      port: string
+      url?: never
+      server?: never
+    }
+  | {url: string; server?: string; page?: never; port?: never}
+
+/**
+ * The page server a run starts, how it knows the server listens, and the one status the page must answer with,
+ * any below 400 when there is none.
+ */
+type PageServer = {
+  command: string
+  args: string[]
+  /** `banner`: the line `thumbjar serve` prints once it listens. `port`: the URL's port accepts a connection. */
+  listens: {banner: string} | 'port'
+}
+
+/** The page `options` name: its URL, the server the run starts for it if any, and the status that is the page. */
+function servedPage(
+  options: RunPage,
+  binary: string,
+): {url: string; server: PageServer | undefined; status: number | undefined} {
+  if (options.url === undefined) {
+    const {page, port} = options
+    return {
+      url: projectPageUrl(page, port),
+      server: {
+        command: process.execPath,
+        args: [binary, 'serve', dirname(page), '--port', port],
+        listens: {banner: `Serving HTTP on 127.0.0.1 port ${port} `},
+      },
+      // The server answers 200 for a file it has and 404 for one it does not, so anything but 200 is no page.
+      status: 200,
+    }
+  }
+  return {
+    url: options.url,
+    server:
+      options.server === undefined
+        ? undefined
+        : // Run as written, as a line typed into a shell in the working directory.
+          {command: '/bin/sh', args: ['-c', options.server], listens: 'port'},
+    status: undefined,
+  }
+}
+
+/** The port of `url`, the scheme's default when it names none. */
+function urlPort(url: string): string {
+  const {port, protocol} = new URL(url)
+  return port !== '' ? port : protocol === 'https:' ? '443' : '80'
 }
 
 /**
- * Prepares the device `options.device`'s backend picks, serves the directory of `options.page`, then runs
- * `options.command` with `THUMBJAR_SESSION` naming the device it prepared. With `boot`, as `thumbjar run`
- * passes it, that boots the `thumbjar` AVD or the `thumbjar` simulator when none is running, and the run closes
+ * Prepares the device `options.device`'s backend picks, serves the directory of `options.page` or starts
+ * `options.server` for `options.url`, then runs `options.command` with `THUMBJAR_SESSION` naming the device it
+ * prepared. With `boot`, as `thumbjar run` passes it, that boots the `thumbjar` AVD or the `thumbjar` simulator when none is running, and the run closes
  * it however it ends, and the run empties the out directory before it writes anything, so it holds this run's
  * files only; a symlinked one it leaves as it is but for the records it reads its own verdict back from. Without
  * it, it runs on adb's default device and leaves the out directory as it found it.
@@ -214,6 +273,8 @@ export async function run(
 /** What a caller of `run` can replace, which only its tests do, apart from `boot`. */
 type Dependencies = {
   pageUrlSeconds?: number
+  /** How long a `--server` command gets before its port takes a connection, `RUN_SERVER_START_SECONDS` unless given. */
+  serverStartSeconds?: number
   runSeconds?: number
   boot?: boolean
   /** Parts of a platform's backend to use instead of its own. */
@@ -537,8 +598,8 @@ async function stages(
   stop: ReturnType<typeof termination>,
   opened: Opened,
 ): Promise<number> {
-  const {device: deviceKind, keyboard, layout, page, port, command} = options
-  const env = runEnvironment(port)
+  const {device: deviceKind, keyboard, layout, command} = options
+  const env = runEnvironment(options.port ?? urlPort(options.url))
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {env, ...options})
   const serverStop = new AbortController()
@@ -652,6 +713,122 @@ async function stages(
   let turns: TurnServer | undefined
   // The command as a reader of the account knows it, which `--` separated from the run's own flags.
   const shownCommand = command.join(' ')
+  /**
+   * Starts `pageServer` with its output in `http.log` and waits until it listens, the server ending first or the
+   * run being stopped. A server on the URL's port must then also answer the page, with `status` as `httpReady`
+   * takes it, and ending first fails that wait too. Answers why it failed, or `undefined` once it is ready. It runs
+   * until the attempt ends.
+   */
+  const startServer = async (
+    pageServer: PageServer,
+    url: string,
+    status: number | undefined,
+  ): Promise<string | undefined> => {
+    const startSeconds =
+      dependencies.serverStartSeconds ?? RUN_SERVER_START_SECONDS
+    const ended = new AbortController()
+    const {listens} = pageServer
+    const httpOutput = (chunk: Buffer) =>
+      appendFileSync(join(out, 'http.log'), chunk)
+    writeFileSync(join(out, 'http.log'), '')
+    // The server's own line, which a chunk may split, says it is listening; the page is asked for only after it.
+    const listening = Promise.withResolvers<boolean>()
+    let settled = false
+    void listening.promise.then(() => {
+      settled = true
+    })
+    let said = ''
+    let exited: number | undefined
+    server = execute(pageServer.command, pageServer.args, {
+      killAfter: RUN_SERVER_KILL_SECONDS,
+      signal: AbortSignal.any([stop.signal, serverStop.signal]),
+      stdout: (chunk) => {
+        httpOutput(chunk)
+        if (listens !== 'port') {
+          said += chunk.toString()
+          if (said.includes(listens.banner)) {
+            listening.resolve(true)
+          }
+        }
+      },
+      stderr: httpOutput,
+    })
+      .then((result) => {
+        exited = result.status
+      })
+      .catch(() => {})
+      .finally(() => {
+        ended.abort()
+        listening.resolve(false)
+      })
+    let timedOut = false
+    if (listens === 'port') {
+      // A dev server prints nothing thumbjar can rely on, so it listens once its port takes a connection.
+      const started = Date.now()
+      void (async () => {
+        while (!settled) {
+          if (await accepts(url, stop.signal)) {
+            listening.resolve(true)
+            return
+          }
+          if (Date.now() - started >= startSeconds * 1000) {
+            timedOut = true
+            listening.resolve(false)
+            return
+          }
+          await delay(250, undefined, {signal: stop.signal})
+        }
+      })().catch(() => {})
+    }
+    const stopped = Promise.withResolvers<never>()
+    const onStop = () => stopped.reject(stop.signal.reason)
+    stop.signal.addEventListener('abort', onStop, {once: true})
+    if (stop.signal.aborted) {
+      onStop()
+    }
+    let isListening: boolean
+    try {
+      isListening = await Promise.race([listening.promise, stopped.promise])
+    } finally {
+      stop.signal.removeEventListener('abort', onStop)
+      // Settled before anyone awaits it when the race was won by the listening line.
+      stopped.promise.catch(() => {})
+    }
+    const exitedBefore = () =>
+      `PREP FAILED: the page server ${exited === undefined ? 'stopped' : `exited with status ${exited}`} before ${url} answered, see http.log`
+    if (isListening) {
+      if (listens !== 'port') {
+        return undefined
+      }
+      // The port takes a connection, which a server that then fails to start may have done: its exit still ends the
+      // wait for the page.
+      let ready = false
+      try {
+        ready = await httpReady(
+          url,
+          AbortSignal.any([stop.signal, ended.signal]),
+          status === undefined ? {} : {status},
+        )
+      } catch (error) {
+        if (stop.signal.aborted || !ended.signal.aborted) {
+          throw error
+        }
+      }
+      if (ready) {
+        return undefined
+      }
+      return ended.signal.aborted
+        ? exitedBefore()
+        : `PREP FAILED: no test page at ${url}, see http.log`
+    }
+    if (listens !== 'port') {
+      return 'PREP FAILED: the page server stopped before it listened, see http.log'
+    }
+    if (timedOut) {
+      return `PREP FAILED: nothing answered at ${url} within ${startSeconds}s of starting the page server, see http.log`
+    }
+    return exitedBefore()
+  }
   try {
     // `--device` decides which backend drives the stages, and how the run reads its own `timing.txt`.
     const backend: Backend = {
@@ -702,57 +879,40 @@ async function stages(
       skipped()
       return 1
     }
-    const pageUrl = projectPageUrl(page, port)
+    const served = servedPage(options, binary)
+    const pageUrl = served.url
     await log('http server', QUIET)
-    const httpOutput = (chunk: Buffer) =>
-      appendFileSync(join(out, 'http.log'), chunk)
-    writeFileSync(join(out, 'http.log'), '')
-    // The server's own line, which a chunk may split, says it is listening; the page is asked for only after it.
-    const listening = Promise.withResolvers<boolean>()
-    const banner = `Serving HTTP on 127.0.0.1 port ${port} `
-    let said = ''
-    server = execute(
-      process.execPath,
-      [binary, 'serve', dirname(page), '--port', port],
-      {
-        killAfter: RUN_SERVER_KILL_SECONDS,
-        signal: AbortSignal.any([stop.signal, serverStop.signal]),
-        stdout: (chunk) => {
-          httpOutput(chunk)
-          said += chunk.toString()
-          if (said.includes(banner)) {
-            listening.resolve(true)
-          }
-        },
-        stderr: httpOutput,
-      },
-    )
-      .catch(() => {})
-      .finally(() => listening.resolve(false))
-    const stopped = Promise.withResolvers<never>()
-    const onStop = () => stopped.reject(stop.signal.reason)
-    stop.signal.addEventListener('abort', onStop, {once: true})
-    if (stop.signal.aborted) {
-      onStop()
+    if (served.server !== undefined) {
+      // A server the run starts must be the one the device reaches: with something else already answering at the
+      // URL, a server that failed to listen there would go unnoticed and the run would test the other one.
+      if (
+        served.server.listens === 'port' &&
+        (await accepts(pageUrl, stop.signal))
+      ) {
+        await failed(
+          `PREP FAILED: something already answers at ${pageUrl}, and --server starts its own server there: stop the one that answers, or leave out --server to test it`,
+        )
+        skipped()
+        return 1
+      }
+      const failure = await startServer(served.server, pageUrl, served.status)
+      if (failure !== undefined) {
+        await failed(failure)
+        skipped()
+        return 1
+      }
     }
-    let isListening: boolean
-    try {
-      isListening = await Promise.race([listening.promise, stopped.promise])
-    } finally {
-      stop.signal.removeEventListener('abort', onStop)
-      // Settled before anyone awaits it when the race was won by the listening line.
-      stopped.promise.catch(() => {})
-    }
-    if (!isListening) {
+    if (
+      served.server?.listens !== 'port' &&
+      !(await httpReady(
+        pageUrl,
+        stop.signal,
+        served.status === undefined ? {} : {status: served.status},
+      ))
+    ) {
       await failed(
-        'PREP FAILED: the page server stopped before it listened, see http.log',
+        `PREP FAILED: no test page at ${pageUrl}${served.server === undefined ? '' : ', see http.log'}`,
       )
-      skipped()
-      return 1
-    }
-    // The server answers 200 for a file it has and 404 for one it does not, so anything but 200 is no page.
-    if (!(await httpReady(pageUrl, stop.signal, {status: 200}))) {
-      await failed(`PREP FAILED: no test page at ${pageUrl}, see http.log`)
       skipped()
       return 1
     }

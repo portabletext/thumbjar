@@ -250,8 +250,9 @@ describe('the run step timeout', () => {
       guideJobs: jobTimeouts(guide).map((minutes) => minutes <= 360),
     }).toEqual({
       runStepMinutes: 200,
-      // The Android job's run step and the iOS job's, which share the cap.
-      workflow: ['200', '200'],
+      // The Android job's run steps, on the page it serves and on the page Vite serves, and the iOS job's,
+      // which share the cap.
+      workflow: ['200', '200', '200', '200'],
       guide: ['200', '200'],
       // One entry per job, Android's and iOS's, so a job whose cap the pattern misses fails here.
       workflowJobs: [true, true],

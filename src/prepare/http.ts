@@ -1,5 +1,6 @@
 import {request as httpRequest} from 'node:http'
 import {request as httpsRequest} from 'node:https'
+import {connect} from 'node:net'
 import {setTimeout as delay} from 'node:timers/promises'
 import {
   HTTP_ATTEMPTS,
@@ -73,4 +74,37 @@ export async function httpReady(
     await delay(HTTP_RETRY_SECONDS * 1000, undefined, {signal})
   }
   return false
+}
+
+/**
+ * Whether `url`'s host takes a connection on its port, the scheme's default when it names none, within one HTTP
+ * attempt's time. Asks once and never retries: whether something listens there, not whether it serves a page.
+ */
+export async function accepts(
+  url: string,
+  signal: AbortSignal,
+): Promise<boolean> {
+  signal.throwIfAborted()
+  const {hostname, port, protocol} = new URL(url)
+  const result = await new Promise<boolean>((resolve) => {
+    const socket = connect({
+      // `[::1]` is a hostname to the URL and an address to the socket.
+      host: hostname.replace(/^\[(.*)\]$/, '$1'),
+      port: Number(port !== '' ? port : protocol === 'https:' ? 443 : 80),
+      signal: AbortSignal.any([
+        signal,
+        AbortSignal.timeout(HTTP_ATTEMPT_SECONDS * 1000),
+      ]),
+    })
+    socket.once('connect', () => {
+      socket.destroy()
+      resolve(true)
+    })
+    socket.once('error', () => {
+      socket.destroy()
+      resolve(false)
+    })
+  })
+  signal.throwIfAborted()
+  return result
 }

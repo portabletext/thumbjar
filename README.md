@@ -116,6 +116,15 @@ npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html \
 
 `thumbjar run` serves the page's directory, prepares and boots the `thumbjar` AVD or simulator (and starts Appium on iOS), runs the command after `--`, writes diagnostics and `verdict.json` to `out/`, and closes any device it booted. The command is yours: `vitest run`, `node --test` or a script of your own, and `thumbjar run` exits with its status. See [docs/running.md](docs/running.md).
 
+To test a page a dev server serves, with no build, give `thumbjar run` its URL and the command that serves it. `thumbjar run` starts the server, waits for the page and stops the server when the run ends:
+
+```sh
+npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ \
+  --server 'vite --host 127.0.0.1 --port 5173 --strictPort' -- vitest run tests/android/en-US.test.ts
+```
+
+See [a page from a dev server](docs/running.md#a-page-from-a-dev-server) for Vite.
+
 ## CI on GitHub Actions
 
 Run the same commands as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS). See [docs/ci.md](docs/ci.md) for full workflows, timeouts and time budgets.

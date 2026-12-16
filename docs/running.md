@@ -13,13 +13,17 @@ In CI on GitHub Actions, run `thumbjar setup` and `thumbjar run` as plain steps 
 ```sh
 npx thumbjar run --device android --keyboard ja-JP --page dist/index.html -- vitest run tests/ja-JP.test.ts
 npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html --port 9000 -- vitest run tests/ios/
+npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ \
+  --server 'vite --host 127.0.0.1 --port 5173 --strictPort' -- vitest run tests/en-US.test.ts
 ```
 
 - `--device`: `android` or `ios`.
 - `--keyboard`: the regional BCP-47 tag to prepare, such as `en-US` or `ja-JP`.
 - `--page`: the built page, relative to the working directory. `run` serves its directory and every case opens this file. For `run`, local assets must resolve within the page's directory, which `run` serves; root-relative URLs resolve from that directory.
+- `--url`: the page's `http` or `https` URL, in place of `--page`, for a page a server of your own serves, such as a Vite dev server (see [a page from a dev server](#a-page-from-a-dev-server)). The page must answer with a status below 400; a redirect is not followed. Without `--server`, it must already answer when `run` reaches it.
+- `--server`: with `--url`, the command that serves it. `run` starts it through the shell in the working directory, with its output in `out/http.log`, waits until the URL answers and stops it, with every process it started, when the run ends.
 - `--layout`: the Gboard layout name on Android, for a keyboard that offers more than one.
-- `--port`: the HTTP port for the page server (default `8765`). `run` sets `THUMBJAR_PAGE_PORT` to this port for your command. On Android, it also forwards the port with `adb reverse` so Chrome on the device reaches `localhost`; on iOS, the simulator reaches the host's `localhost` directly.
+- `--port`: with `--page`, the HTTP port for the page server (default `8765`). `run` sets `THUMBJAR_PAGE_PORT` to this port for your command, or to the URL's port with `--url`. On Android, it also forwards the port with `adb reverse` so Chrome on the device reaches `localhost`; on iOS, the simulator reaches the host's `localhost` directly.
 - Everything after `--` is your command, run once the device is ready. It can be any command: `vitest run`, `node --test`, or a script of your own.
 
 <picture>
@@ -36,6 +40,29 @@ Your command has no time limit of its own. The whole `thumbjar run` invocation, 
 If one of those three is still in `out/` when an attempt is about to start your command, because something there could not be removed or moved, `run` does not start it. It logs `RECORDS NOT CLEARED` with the file and the error that left it, and exits with `1` without touching anything else. The records are appended to, so running your command over one would report an earlier run's or attempt's work as this one's. A run stopped or timed out before that writes no `verdict.json` or step summary from such a record.
 
 `run` exits with `1` if preparation fails or if it could not close a device it booted; otherwise it exits with your command's own exit code (or the retry's after a retry).
+
+### A page from a dev server
+
+`run` can test a page Vite, or any other dev server, serves, with no build step. Give it the page's URL with `--url` and the command that serves it with `--server`:
+
+```sh
+npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ \
+  --server 'vite --host 127.0.0.1 --port 5173 --strictPort' -- vitest run tests/en-US.test.ts
+```
+
+Before your command starts, `run` starts the server, waits up to 120 seconds for the URL's port to take a connection, then checks that the page answers. It fails before preparing the device, with the reason in `phases.log` and the server's output in `out/http.log`, when:
+
+- something already answers at the URL before the server starts. The device would reach that server and not yours, so stop it, or leave out `--server` to test it.
+- the server exits before the URL answers, for instance because the port is taken.
+- the URL answers with 400 or above, or never answers.
+
+For Vite:
+
+- Keep `--strictPort`: without it Vite moves to the next free port when the one you gave is taken, and the URL no longer reaches it.
+- Pass `--host 127.0.0.1` and keep `localhost` in the URL. `run` forwards a `localhost` URL's port to an Android device, while Vite's own default address can resolve to IPv6 only.
+- A page reload during a test drops the page's connection and fails the run; `run` does not reload it again. Vite reloads the page when you edit a file the page uses, and when it finds a dependency it had not optimized yet. It finds the dependencies your page imports from its HTML at startup, so list any other in `optimizeDeps.include` in your Vite config.
+- To test the built page instead of the dev one, serve the build with `--server 'vite preview --host 127.0.0.1 --port 4173 --strictPort'` and `--url http://localhost:4173/`.
+- Vite's live reload reaches the device over the page's own port, which `run` forwards. If you move it to another port with `server.hmr`, that port needs its own forwarding on Android (`adb reverse`).
 
 ### What you see
 
@@ -82,7 +109,7 @@ When `thumbjar run` booted the device itself, closed it cleanly, and the first r
 npx thumbjar serve dist --port 8765
 ```
 
-Serves a directory over HTTP (`127.0.0.1`, default port `8765`) with one log line per request. `thumbjar run` serves your page itself, so this is for serving the page on its own, to open it in a browser for instance.
+Serves a directory over HTTP (`127.0.0.1`, default port `8765`) with one log line per request. `thumbjar run --page` serves your page itself, so this is for serving the page on its own, to open it in a browser for instance.
 
 ## Artifacts
 
@@ -108,7 +135,7 @@ Each `jar(context).run()` writes to `out/<project>/<test name>/<n>/` under the w
 - `thumbjar-keys.json`: active keyboard map used by `.type(text)`.
 - `thumbjar-session.json`: the device the run prepared, which every case types on; see [the device session](#the-device-session).
 - `timing.txt` and `phases.log`: stage timestamps, device check verdicts and retry markers.
-- `http.log`, `vitest.log`, `final.png`: page server log, your command's output and post-command screenshot.
+- `http.log`, `vitest.log`, `final.png`: page server log (the `--server` command's output with `--url`; none for `--url` alone), your command's output and post-command screenshot.
 - `prepare.log`: preparation output (written in interactive terminals; printed to stdout off a terminal).
 - `attempt-1/`: first attempt's files when `thumbjar run` retried on a fresh device.
 

@@ -198,6 +198,8 @@ export const HTTP_RETRY_SECONDS = 1
 /** How long the command `thumbjar run` started gets to stop once the run's own deadline or a signal ends it. */
 export const RUN_COMMAND_KILL_SECONDS = 10
 export const RUN_SERVER_KILL_SECONDS = 0
+/** How long the `--server` command `thumbjar run` started gets for the page URL's port to take a connection. */
+export const RUN_SERVER_START_SECONDS = 120
 
 /**
  * How long `thumbjar run` waits for the emulator it booted to come online, finish booting and take the settings it

@@ -20,11 +20,14 @@ npx thumbjar run --device android --keyboard ja-JP --page dist/index.html \
   -- vitest run tests/android/ja-JP.test.ts
 npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html --port 9000 \
   -- vitest run tests/ios/
+npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ \
+  --server 'vite --host 127.0.0.1 --port 5173 --strictPort' -- vitest run tests/android/en-US.test.ts
 ```
 
-Build the page first. `thumbjar run` prepares one device for one keyboard and runs the command after `--` on it: it empties `out/` under the working directory, selects or boots the device, serves the directory of `--page` on `--port` (default `8765`), prepares the browser and keyboard, writes `out/thumbjar-session.json` and starts your command with `THUMBJAR_SESSION` naming it, then collects diagnostics and closes any device it booted.
+Build the page first, or serve it from a dev server with `--url` and `--server`. `thumbjar run` prepares one device for one keyboard and runs the command after `--` on it: it empties `out/` under the working directory, selects or boots the device, serves the directory of `--page` on `--port` (default `8765`) or starts `--server` and waits for `--url`, prepares the browser and keyboard, writes `out/thumbjar-session.json` and starts your command with `THUMBJAR_SESSION` naming it, then collects diagnostics and closes any device it booted.
 
-- **Flags:** `--device android|ios`, `--keyboard <regional BCP-47 tag>`, `--page <built file>`, optional `--layout <name>` (Gboard layouts on Android) and `--port`. The command after `--` is any command: `vitest run <files>`, `node --test`, or a script of your own.
+- **Flags:** `--device android|ios`, `--keyboard <regional BCP-47 tag>`, `--page <built file>` or `--url <http(s) URL>`, optional `--layout <name>` (Gboard layouts on Android), `--port` (with `--page`) and `--server '<command>'` (with `--url`). The command after `--` is any command: `vitest run <files>`, `node --test`, or a script of your own.
+- **Dev server (`--url` + `--server`):** `run` starts the command through the shell, waits for the URL, and fails before the prep if something already answers at the URL, if the command exits first, or if the page answers 400 or above; its output is in `out/http.log`. For Vite pass `--host 127.0.0.1 --port <p> --strictPort` and use `http://localhost:<p>/`. A page reload during a test (an edited file, or a dependency Vite found late: list it in `optimizeDeps.include`) fails the run. Full rules: `docs/running.md` "A page from a dev server".
 - **Exit status:** `1` on preparation failure, 195-minute deadline expiry, or failure to close a booted device; otherwise your command's (or the retry's) exit code. Never treat exit status alone as a pass; read `out/verdict.json` ([results.md](results.md)).
 - **Duration:** booting and preparation take minutes (Android `ja-JP` prep cap is ~32 min; a cold iOS WebDriverAgent build takes several minutes inside the 25-min test timeout), and each test gets up to 661 s (Android) or 1500 s (iOS). The command itself has no cap of its own: the 195-minute whole-run deadline bounds it, leaving it ~154 min on Android and ~94 min on iOS. Run with a generous timeout or in the background rather than killing it early.
 
