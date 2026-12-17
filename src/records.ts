@@ -160,6 +160,57 @@ export type TestRecord = {
   calls: string[]
   /** A sentence per chain the test left open: never run, or run and never finished. */
   openChains?: string[]
+  /** The page exception the test declared with `expectPageException`, and what became of it. */
+  expectation?: Expectation
+}
+
+/** A RegExp as a record holds it. */
+export type PagePattern = {source: string; flags: string}
+
+/**
+ * A page exception a `test.fails` test declared for one call. `matched` when that call ended on a page
+ * exception whose message the pattern matches, `missing` when it completed without one, `not run` when
+ * the test or its call was skipped, and `rejected` for everything else: another exception, another
+ * ending, a chain that never ran or was never awaited, a call made after it, or a declaration the test
+ * should not have made. `diagnostic` says why, for every decision but `matched` and `not run`.
+ */
+export type Expectation = {
+  pattern: PagePattern
+  /** The id of the declared call, once it settled. */
+  callId?: string
+  decision: 'matched' | 'missing' | 'rejected' | 'not run'
+  diagnostic?: string
+}
+
+/**
+ * Whether `message` matches `pattern`, the same way for the runner that decides and for the report that
+ * reads the decision back: a new RegExp each time, without `g` or `y`, so no `lastIndex` carries over.
+ * A pattern that is not a valid RegExp as stored never matches.
+ */
+export function matchesPattern(pattern: unknown, message: unknown): boolean {
+  if (
+    typeof pattern !== 'object' ||
+    pattern === null ||
+    typeof (pattern as PagePattern).source !== 'string' ||
+    typeof (pattern as PagePattern).flags !== 'string' ||
+    typeof message !== 'string'
+  ) {
+    return false
+  }
+  const {source, flags} = pattern as PagePattern
+  try {
+    // The stored pattern as written, so a malformed one (`gg`, a repeated flag, a bad source) is refused
+    // rather than repaired by the removal below.
+    new RegExp(source, flags)
+    return new RegExp(source, flags.replaceAll(/[gy]/g, '')).test(message)
+  } catch {
+    return false
+  }
+}
+
+/** `pattern` as a RegExp literal, for a sentence. */
+export function patternText({source, flags}: PagePattern): string {
+  return `/${source}/${flags}`
 }
 
 /** Append `record` to `<out>/calls.jsonl`, for a call that has settled. */

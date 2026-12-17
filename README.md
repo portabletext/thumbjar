@@ -162,7 +162,7 @@ npx skills add portabletext/thumbjar
 
 - [Host setup](docs/host.md): `thumbjar setup <android|ios>`, KVM on Linux, pinned emulator and Appium install.
 - [Setting up the page](docs/page.md): `connectJar`, the field, starting text and recorded events.
-- [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file and testing that a test fails.
+- [Configuring Vitest](docs/vitest.md): `jarProject`, global setup, the setup file, expecting a page exception and testing that a test fails.
 - [Writing cases](docs/cases.md): `jar(context)`, `openJar`, steps, platform differences, keyboard maps, `Run` and retries.
 - [Running tests](docs/running.md): `thumbjar run`, `thumbjar serve`, device selection, whole-run retries and `out/` artifacts (`verdict.json`).
 - [iOS Simulator](docs/ios.md): iOS simulator tips, focus fallback and the device session tests read.

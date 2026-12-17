@@ -149,8 +149,11 @@ describe(jar.name, () => {
     expect(await submittedSteps(chain)).toEqual([{type: 'enter'}])
   })
 
-  test('the module exports only `jar`', async () => {
-    expect(Object.keys(await import('./jar.ts'))).toEqual(['jar'])
+  test('the module exports only `expectPageException` and `jar`', async () => {
+    expect(Object.keys(await import('./jar.ts')).sort()).toEqual([
+      'expectPageException',
+      'jar',
+    ])
   })
 
   test('runs once, and fails a test whose chain never ran', async () => {

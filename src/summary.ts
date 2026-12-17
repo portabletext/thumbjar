@@ -39,18 +39,22 @@ const DEVICE_UNCONFIRMED_NOTE =
 /**
  * A test's outcome from its final result and the last driver call it made, the call that ended it. An
  * inconclusive call, a lost device and a driver fault are counted apart from a failure, since none says
- * anything about the page.
+ * anything about the page. A page exception fails the test, unless the test declared it with
+ * `expectPageException` and it matched.
  */
 export function testOutcome({
   passed,
   fails,
   state,
+  accepted = false,
 }: {
   passed: boolean
   /** Whether the test is marked `test.fails`. */
   fails: boolean
   /** The state of the test's last driver call, the call that ended it. */
   state: CallState | undefined
+  /** Whether that call's page exception is the one the test declared, and matched. */
+  accepted?: boolean
 }): Outcome {
   if (state === 'inconclusive') {
     return 'inconclusive'
@@ -62,7 +66,7 @@ export function testOutcome({
     // A call that timed out or never cleaned up failed no assertion either.
     return 'driver fault'
   }
-  if (!passed || state === 'page-exception') {
+  if (!passed || (state === 'page-exception' && !accepted)) {
     return 'failed'
   }
   return fails ? 'expected failure' : 'passed'
@@ -97,7 +101,7 @@ export function tapsBlock(testName: string, taps: CallTaps): string {
 /**
  * How many tests of `file` ended in each outcome, a table row per test, then each note whose condition
  * one of `calls` meets, the mistap retries among them, and the taps of each failed test.
- * A test that did not run has no `outcome`.
+ * A test that did not run has no `outcome`, unless its page exception declaration was refused: that is `failed`.
  */
 export function summaryLines(
   file: string,
@@ -105,9 +109,14 @@ export function summaryLines(
     name: string
     /** In milliseconds. */
     duration?: number | undefined
+    /** Why the page exception the test declared was not met, preferred over everything else for a failed test. */
+    diagnostic?: string | undefined
     /** The test's first error, preferred over `pageException` and `reason` in the Failure column. */
     errorMessage?: string | undefined
-    /** The exception from the test's last driver call, preferred over `reason`. */
+    /**
+     * The exception from the test's last driver call, preferred over `reason`. An expected failure on the
+     * exception the test declared shows it too.
+     */
     pageException?: string | undefined
     /** Why the test's last driver call ended inconclusive, offline or faulted. */
     reason?: string | undefined
@@ -133,9 +142,15 @@ export function summaryLines(
         test.outcome === 'failed' ||
         test.outcome === 'inconclusive' ||
         test.outcome === 'device offline' ||
-        test.outcome === 'driver fault'
+        test.outcome === 'driver fault' ||
+        test.outcome === 'expected failure'
           ? (stripVTControlCharacters(
-              test.errorMessage ?? test.pageException ?? test.reason ?? '',
+              (test.outcome === 'expected failure'
+                ? test.pageException
+                : ((test.outcome === 'failed' ? test.diagnostic : undefined) ??
+                  test.errorMessage ??
+                  test.pageException ??
+                  test.reason)) ?? '',
             ).split(/\r\n|[\n\r\u2028\u2029]/)[0] ?? '')
           : ''
       return `| ${[

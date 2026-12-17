@@ -1,6 +1,6 @@
 // The Vitest adapter's bookkeeping: once a test file's tests have ended, it writes one line per test to
-// `<out>/tests.jsonl`, naming the calls each test made, and fails the file for a `test.fails` test that
-// says nothing about the editor.
+// `<out>/tests.jsonl`, naming the calls each test made and the page exception it expected, and fails the
+// file for a `test.fails` test that says nothing about the editor.
 //
 // Only the runner knows a test's state, whether it is marked `test.fails`, how long it took and what it
 // failed on. The calls are the core's, which wrote `calls.jsonl` as each settled. `thumbjar run` reads the
@@ -18,12 +18,23 @@ import {
   taskCallIds,
 } from '../driver.ts'
 import {flushCalls} from '../open-jar.ts'
-import {appendTest, RECORD_VERSION, type TestRecord} from '../records.ts'
+import {
+  appendTest,
+  RECORD_VERSION,
+  type Expectation,
+  type TestRecord,
+} from '../records.ts'
 import {readSession} from '../session.ts'
 import {tapsBlock} from '../summary.ts'
+import {decide, isAcceptedRun} from './expectation.ts'
 
 // oxlint-disable-next-line no-empty-pattern -- Vitest reads a hook's first argument as the fixtures it uses and takes only an object pattern, and this hook uses none
 afterAll(({}, file) => {
+  // Each declared page exception decided once the file's tests ended, before the records that carry the
+  // decisions and the gates that read them.
+  const expectations = new Map(
+    leafTests(file.tasks).map((test) => [test, decide(test)]),
+  )
   // Once the file's tests ended, so a test's final state is known and an expected failure prints nothing.
   for (const test of leafTests(file.tasks)) {
     const taps = lastDriverRun(test)?.taps
@@ -75,6 +86,7 @@ afterAll(({}, file) => {
         ...(openChainSentences(test).length === 0
           ? {}
           : {openChains: openChainSentences(test)}),
+        ...expectationField(expectations.get(test)),
       } satisfies TestRecord)
     }
   } catch (error) {
@@ -86,8 +98,22 @@ afterAll(({}, file) => {
       `${unstopped.join(', ')} outlived SIGKILL and may still have touched the device during later tests, so no result in this file can be trusted.`,
     )
   }
+  // A declaration that was not met fails the file even when `test.fails` passed the test on another
+  // error. A call that completed is the test's own unexpected pass, which Vitest already fails.
+  const unmet = [...expectations]
+    .filter(
+      ([test, expectation]) =>
+        expectation?.decision === 'rejected' ||
+        (expectation?.decision === 'missing' && test.result?.state === 'pass'),
+    )
+    .map(([, expectation]) => expectation!.diagnostic)
+  if (unmet.length > 0) {
+    throw new Error(unmet.join(' '))
+  }
+  // A page exception its test declared with `expectPageException` and matched is that test's expected
+  // failure. Every other one fails the file.
   const pageExceptions = driverRuns.filter(
-    (run) => run.state === 'page-exception',
+    (run) => run.state === 'page-exception' && !isAcceptedRun(run),
   )
   if (pageExceptions.length > 0) {
     throw new Error(
@@ -150,6 +176,13 @@ afterAll(({}, file) => {
     )
   }
 })
+
+/** The `expectation` field of a test's record, for a test that declared a page exception. */
+function expectationField(
+  expectation: Expectation | undefined,
+): Pick<TestRecord, 'expectation'> {
+  return expectation === undefined ? {} : {expectation}
+}
 
 /** A test's state as a record holds it. A skipped or todo test, or one skipped as it ran, ran nothing. */
 function testState(test: RunnerTestCase): TestRecord['state'] {

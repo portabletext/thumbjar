@@ -138,7 +138,7 @@ A step that fails while running ends the attempt; see [Failed steps](#failed-ste
 
 A page step awaits the handler registered under `name` in `connectJar({actions})`. `args` must be JSON; omitting `args` passes `null`. The driver evaluates the action in Chrome (Android) or Safari (iOS) and waits up to 10 seconds for its promise. Resolve the handler once your editor has rendered: the driver reads the page and the keyboard sees the DOM as soon as it settles.
 
-An unknown action fails with `Unknown page action: <name>`, and a throwing handler fails with its error. Both are page exceptions: they are never retried, and the setup file fails the test file. On Android, cases containing a page step skip the unexpected-digit mistap check because an action can insert any text.
+An unknown action fails with `Unknown page action: <name>`, and a throwing handler fails with its error. Both are page exceptions: they are never retried, and the setup file fails the test file unless a `test.fails` test expected the exception with [`expectPageException`](vitest.md#expecting-a-page-exception). On Android, cases containing a page step skip the unexpected-digit mistap check because an action can insert any text.
 
 ## Starting from existing content
 

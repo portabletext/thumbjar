@@ -98,7 +98,7 @@ To start from existing content, type it on the keyboard, render it on load, or l
 
 `.run()` returns `{text, selection, state, events, steps}` (`selection` in grapheme clusters; event selections in UTF-16 offsets). Both Chrome and Safari may leave a trailing non-breaking space (`\u00a0`) in a plain `contenteditable`; normalise `\u00a0` rather than loosening the assertion.
 
-Page exceptions (unknown action or throwing handler) fail the test file and never retry. Assertions never retry on either platform (see `docs/cases.md#retries` for Android driver retries).
+Page exceptions (unknown action or throwing handler) fail the test file and never retry, unless a `test.fails` test expected that exception with `expectPageException` (see `docs/vitest.md#expecting-a-page-exception`). Assertions never retry on either platform (see `docs/cases.md#retries` for Android driver retries).
 
 For known-bug tests using `test.fails`, thumbjar's setup file fails the whole file if the test left an open `jar(context)` chain, made no driver call, or ended on infrastructure (`inconclusive`, `device offline`, `driver fault` or incomplete).
 
