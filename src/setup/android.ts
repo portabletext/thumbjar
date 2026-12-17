@@ -16,6 +16,7 @@ import {COMMAND_KILL_SECONDS, KILL_GRACE_SECONDS} from '../device/budget.ts'
 import {packagedJar} from '../device/u2-jar.ts'
 import {errorRepr} from '../device/util.ts'
 import {execute} from '../process.ts'
+import {androidSdk} from '../run/sdk.ts'
 import {emulatorMismatch} from './emulator-check.ts'
 import {
   TIMED_STAGES_SECONDS as EMULATOR_INSTALL_SECONDS,
@@ -51,6 +52,20 @@ export function avdHome(): string {
     process.env.ANDROID_AVD_HOME ||
       join(process.env.ANDROID_USER_HOME || join(homedir(), '.android'), 'avd'),
   )
+}
+
+/** The value of `key` in an AVD's `config.ini`, such as `image.sysdir.1`, or `undefined` when it has none. */
+export function avdConfigValue(
+  config: string,
+  key: string,
+): string | undefined {
+  const escaped = key.replaceAll('.', '\\.')
+  return new RegExp(`^${escaped}\\s*=\\s*(.*)$`, 'm').exec(config)?.[1]?.trim()
+}
+
+/** The AVD an emulator runs, from what `adb emu avd name` printed: its first line. */
+export function avdName(output: string): string | undefined {
+  return output.split(/\r?\n/)[0]?.trim()
 }
 
 /**
@@ -125,12 +140,7 @@ export async function setupAndroid(
   }
   const imagePin = systemImagePin(host)
   const image = imagePin.name
-  const sdk =
-    process.env.ANDROID_HOME ||
-    process.env.ANDROID_SDK_ROOT ||
-    (host === 'darwin-arm64'
-      ? join(homedir(), 'Library', 'Android', 'sdk')
-      : join(homedir(), 'Android', 'Sdk'))
+  const sdk = androidSdk(platform)
   const imageDirectory = join(sdk, ...image.split(';'))
   const installedRevision = imageRevision(imageDirectory)
   const imageMatches = installedRevision === String(imagePin.revision)
@@ -220,11 +230,11 @@ export async function setupAndroid(
   }
   if (avdExists) {
     const found = existsSync(config)
-      ? /^image\.sysdir\.1\s*=\s*(.*)$/m.exec(readFileSync(config, 'utf8'))?.[1]
+      ? avdConfigValue(readFileSync(config, 'utf8'), 'image.sysdir.1')
       : undefined
     const mismatch =
-      found?.trim() !== sysdir
-        ? `AVD ${AVD} is on ${found?.trim() || 'no system image'}, not ${image}.`
+      found !== sysdir
+        ? `AVD ${AVD} is on ${found || 'no system image'}, not ${image}.`
         : imageMatches
           ? undefined
           : installedRevision === undefined
