@@ -31,6 +31,7 @@ import {
 } from '../device/budget.ts'
 import {processAlive} from '../process.test-support.ts'
 import * as processes from '../process.ts'
+import type {RanOn} from '../verdict.ts'
 import type {Backend, StageContext} from './backend.ts'
 import {DeviceError, type Device} from './backend.ts'
 import {retryAfter as iosRetryAfter} from './ios/retry.ts'
@@ -1980,6 +1981,8 @@ function fakeSimulator() {
 function fakeIosBackend(
   options: {
     prepareFailure?: string
+    /** What the prepared simulator runs, as the real stage reads it. */
+    ranOn?: RanOn
     /** The device check's verdict, which it writes to `timing.txt` as the real one does. */
     check?: 'device' | 'lost'
     /** The diagnostics find a failed test stage in which no test opened a session. */
@@ -1997,7 +2000,9 @@ function fakeIosBackend(
       prepare: async (context: StageContext) => {
         stages.push(`prepare ${context.keyboard} ${context.pageUrl}`)
         if (options.prepareFailure === undefined) {
-          return {status: 0}
+          return options.ranOn === undefined
+            ? {status: 0}
+            : {status: 0, ranOn: options.ranOn}
         }
         await context.log(options.prepareFailure)
         return {
@@ -2614,6 +2619,97 @@ describe('the verdict and the job summary thumbjar run builds from the records',
         artifacts: [],
       },
     ])
+  })
+
+  test("puts what thumbjar prepare read from an Android device on the run's entries, leaving out what is not text", async () => {
+    const ranOn = {
+      os: 'Android 16 (API 36)',
+      build:
+        'google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys',
+      model: 'sdk_gphone64_x86_64',
+      keyboard: '15.1.08.726012951-preload-x86_64',
+      browser: '133.0.6943.137',
+      imageTag: 'google_apis_playstore',
+      imageRevision: '7',
+    }
+    const result = await controlledRun({
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      reported: true,
+      ranOn: JSON.stringify({...ranOn, appium: 4, unknown: 'x'}),
+    })
+
+    expect({
+      ranOn: (result.verdict as {tests: Array<{ranOn?: unknown}>}).tests.map(
+        (test) => test.ranOn,
+      ),
+      ranOnLine: result.summary
+        ?.split('\n')
+        .filter((line) => line.startsWith('Ran on:')),
+    }).toEqual({
+      ranOn: [ranOn],
+      ranOnLine: [
+        'Ran on: Android 16 (API 36), sdk_gphone64_x86_64, google_apis_playstore revision 7, Gboard 15.1.08.726012951-preload-x86_64, Chrome 133.0.6943.137',
+      ],
+    })
+  })
+
+  test('puts no ranOn on the entries of an Android run whose prep wrote no ran-on.json, and no Ran on line', async () => {
+    const result = await controlledRun({
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      reported: true,
+    })
+
+    expect({
+      ranOn: (result.verdict as {tests: object[]}).tests.map((test) =>
+        Object.hasOwn(test, 'ranOn'),
+      ),
+      ranOnLine: result.summary
+        ?.split('\n')
+        .filter((line) => line.startsWith('Ran on:')),
+    }).toEqual({ranOn: [false], ranOnLine: []})
+  })
+
+  test('puts what the prepared device ran on every entry and under the summary table', async () => {
+    const ranOn = {
+      os: 'iOS 26.2',
+      build: '23C54',
+      model: 'iPhone 17',
+      keyboard: 'en_US@sw=QWERTY;hw=Automatic',
+      appium: '4.0.0',
+    }
+    const result = await controlledRun({
+      prep: 0,
+      tests: 1,
+      getState: 'device',
+      reported: true,
+      device: fakeSimulator(),
+      iosBackend: fakeIosBackend({check: 'device', ranOn}),
+    })
+
+    expect({
+      tests: (result.verdict as {tests: unknown[]}).tests,
+      ranOnLine: result.summary
+        ?.split('\n')
+        .filter((line) => line.startsWith('Ran on:')),
+    }).toEqual({
+      tests: [
+        {
+          project: '',
+          platform: 'ios',
+          file: '',
+          name: 'the command the run started',
+          outcome: 'failed',
+          reason: 'the command exited with status 1',
+          artifacts: [],
+          ranOn,
+        },
+      ],
+      ranOnLine: ['Ran on: iOS 26.2 (23C54), iPhone 17, Appium 4.0.0'],
+    })
   })
 })
 
@@ -4880,6 +4976,8 @@ async function controlledRun(
     files?: Record<string, string>
     /** Work in a symlink to the run's directory, and pass the page as an absolute path through it. */
     throughSymlink?: boolean
+    /** What the fake prep writes to `out/ran-on.json`, as `thumbjar prepare` does from its reads. */
+    ranOn?: string
     /** The device the run chooses, as `thumbjar run` would with `boot`, instead of adb's default device. */
     device?: FakeDevice
     /** The iOS backend's own stages, which also make the run an iOS one. */
@@ -5409,6 +5507,9 @@ async function controlledRun(
           )
           if (options.prepFiles) {
             writeFileSync(join(out, 'boot-logcat.txt'), `prep ${preps}\n`)
+          }
+          if (options.ranOn !== undefined) {
+            writeFileSync(join(out, 'ran-on.json'), options.ranOn)
           }
           if (attempt.prepFailure !== undefined) {
             appendFileSync(

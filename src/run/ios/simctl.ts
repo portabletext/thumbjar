@@ -110,6 +110,48 @@ export function iosVersion(runtime: string): string | undefined {
   return found === null ? undefined : found[1]!.replaceAll('-', '.')
 }
 
+/** The build of `runtime` in what `xcrun simctl list runtimes -j` answered, `23C54`, or `undefined` when it lists none. */
+export function runtimeBuild(
+  listed: string,
+  runtime: string,
+): string | undefined {
+  const found = listedEntries(listed, 'runtimes').find(
+    (each) => each.identifier === runtime,
+  )?.buildversion
+  return typeof found === 'string' && found !== '' ? found : undefined
+}
+
+/**
+ * The name of the device type `identifier` in what `xcrun simctl list devicetypes -j` answered, `iPhone 17 Pro`, or
+ * `undefined` when it lists none.
+ */
+export function deviceTypeName(
+  listed: string,
+  identifier: string,
+): string | undefined {
+  const found = listedEntries(listed, 'devicetypes').find(
+    (each) => each.identifier === identifier,
+  )?.name
+  return typeof found === 'string' && found !== '' ? found : undefined
+}
+
+function listedEntries(
+  listed: string,
+  key: 'runtimes' | 'devicetypes',
+): Record<string, unknown>[] {
+  try {
+    const entries = (JSON.parse(listed) as Record<string, unknown>)[key]
+    return Array.isArray(entries)
+      ? entries.filter(
+          (each): each is Record<string, unknown> =>
+            typeof each === 'object' && each !== null,
+        )
+      : []
+  } catch {
+    return []
+  }
+}
+
 function compareVersions(a: string, b: string): number {
   const left = a.split('.').map(Number)
   const right = b.split('.').map(Number)

@@ -49,17 +49,39 @@ const KEEP_ALIVE_SECONDS = 1800
 
 /** Whether a server already answers `/status`, so this run neither starts nor stops one. */
 export async function appiumAnswers(signal?: AbortSignal): Promise<boolean> {
+  return (await appiumStatus(signal, false)) !== undefined
+}
+
+/**
+ * The server's answer to `/status`, its version among it when `read` and the body names one, or `undefined` when
+ * nothing answers with 200.
+ */
+export async function appiumStatus(
+  signal?: AbortSignal,
+  read = true,
+): Promise<{version?: string} | undefined> {
   const timeout = AbortSignal.timeout(APPIUM_STATUS_SECONDS * 1000)
   try {
     const response = await fetch(`${APPIUM_URL}/status`, {
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     })
-    // The body goes unread, so the connection closes instead of waiting on it.
-    await response.body?.cancel()
-    return response.ok
+    if (!response.ok || !read) {
+      // The body goes unread, so the connection closes instead of waiting on it.
+      await response.body?.cancel()
+      return response.ok ? {} : undefined
+    }
+    const version = statusVersion(await response.json().catch(() => undefined))
+    return version === undefined ? {} : {version}
   } catch {
-    return false
+    return undefined
   }
+}
+
+/** The version a `/status` body names, `value.build.version` as Appium answers it. */
+export function statusVersion(body: unknown): string | undefined {
+  const version = (body as {value?: {build?: {version?: unknown}}} | null)
+    ?.value?.build?.version
+  return typeof version === 'string' && version !== '' ? version : undefined
 }
 
 /** The arguments `thumbjar run` starts Appium with, logging to `log`. */

@@ -2,7 +2,7 @@
 // logcat recorder, the device check and the diagnostics after the tests. The stages around them are in run.ts.
 
 import {spawn} from 'node:child_process'
-import {appendFileSync, readFileSync, writeFileSync} from 'node:fs'
+import {appendFileSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {
   COMMAND_KILL_SECONDS,
@@ -12,6 +12,8 @@ import {
   RUN_COMMAND_KILL_SECONDS,
 } from '../device/budget.ts'
 import {entry} from '../process.ts'
+import {RAN_ON_FILE} from '../records.ts'
+import {parseRanOn, type RanOn} from '../verdict.ts'
 import type {Backend} from './backend.ts'
 import {chooseDevice} from './device.ts'
 import {retryAfter} from './retry.ts'
@@ -23,6 +25,9 @@ export const android: Backend = {
   choose: ({boot, signal}) => chooseDevice({boot, signal}),
 
   prepare: async (context) => {
+    // Run-owned, like the records: this run reads only what its own prep wrote. A file an earlier run left that
+    // will not go is not read, since nothing says whose it is.
+    const cleared = clearRanOn(context.out)
     const phases = join(context.out, 'phases.log')
     const earlier = read(phases).length
     const prepared = await context.execute(
@@ -50,7 +55,8 @@ export const android: Backend = {
       },
     )
     if (prepared.status === 0) {
-      return {status: 0}
+      const ranOn = cleared ? readRanOn(context.out) : undefined
+      return {status: 0, ...(ranOn === undefined ? {} : {ranOn})}
     }
     // The prep logs its own PHASE lines to the same file, so the last reason in them is the one it failed with.
     const failure = read(phases)
@@ -141,6 +147,25 @@ export const android: Backend = {
   },
 
   retryAfter,
+}
+
+/** Removes the `ran-on.json` an earlier run left in `out`, and answers whether none is left to read. */
+function clearRanOn(out: string): boolean {
+  try {
+    rmSync(join(out, RAN_ON_FILE), {force: true})
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** What `thumbjar prepare` wrote to `ran-on.json`, or `undefined` when it wrote nothing readable. */
+function readRanOn(out: string): RanOn | undefined {
+  try {
+    return parseRanOn(JSON.parse(readFileSync(join(out, RAN_ON_FILE), 'utf8')))
+  } catch {
+    return undefined
+  }
 }
 
 function read(file: string): Buffer {

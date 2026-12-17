@@ -144,6 +144,7 @@ Each `jar(context).run()` writes to `out/<project>/<test name>/<n>/` under the w
 - `emulator.log`: emulator output when `run` booted the AVD.
 - `logcat.txt`, `boot-logcat.txt`, `logcat-crash.txt`, `chrome-exit-info.txt`: device logs and Chrome exit info.
 - `diagnose.txt`, `gboard-setup.log`, `ja-setup.log`, `ja-dictionary.log`, `en-warmup.log`, `en-warmup.jsonl`: preparation diagnostics.
+- `ran-on.json`: what the device runs, read during preparation, which `run` copies into each `verdict.json` entry as `ranOn`.
 
 **iOS only:**
 
@@ -169,16 +170,32 @@ Each line is one `write` through `O_APPEND`, so several worker processes append 
 
 Start here when inspecting a run. After your command exits, `thumbjar run` reads `calls.jsonl` and `tests.jsonl` and writes `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by project and test file, with the platform recorded on each entry. A run under Vitest lists its tests. A command run under a runner thumbjar has no adapter for writes no `tests.jsonl`, and the verdict then lists one entry per device call, with an empty `project` and `file`, plus one named `the command the run started` when the command exited non-zero. Under `thumbjar run`, the records are the attempt's own: `run` clears `out/` before the first attempt, and the global setup leaves what it finds there, so a command that runs Vitest twice keeps every record.
 
-Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step) and `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`). A test that did not run has no `outcome`.
+Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step), `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`) and `ranOn`. A test that did not run has no `outcome`.
+
+`ranOn` holds the versions the run's device had, read from the device after `run` prepared it and before your command started. Each field is a string. A field thumbjar could not read is absent, and so is a field the platform does not have (— below). An entry has no `ranOn` when nothing could be read. Each entry keeps the `ranOn` of the run that wrote it, so entries in one `verdict.json` can differ when their files last ran on different devices.
+
+| Field           | Android                                                             | iOS                                                                                                   |
+| --------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `os`            | `Android 16 (API 36)`                                               | `iOS 26.2`                                                                                            |
+| `build`         | The build fingerprint                                               | The simulator runtime's build, `23C54`                                                                |
+| `model`         | `sdk_gphone64_x86_64`                                               | The simulator's device type, `iPhone 17`                                                              |
+| `keyboard`      | Gboard's version                                                    | The simulator's keyboards, space-separated: `en_US@sw=QWERTY;hw=Automatic`                            |
+| `browser`       | Chrome's version                                                    | —                                                                                                     |
+| `imageTag`      | The system image tag of the `thumbjar` AVD, `google_apis_playstore` | —                                                                                                     |
+| `imageRevision` | That system image's revision, `7`                                   | —                                                                                                     |
+| `appium`        | —                                                                   | The Appium server's version                                                                           |
+| `driver`        | —                                                                   | The XCUITest driver's version, only when `run` started the Appium that `thumbjar setup ios` installed |
+
+The step summary has a `Ran on:` line under its table with these values, except the fingerprint and the iOS keyboards.
 
 For `inconclusive`, `device offline` and `driver fault`, `reason` is the driver's own reason (or the thrown driver error / timeout abort reason), never a secondary error from the test body. For `failed`, `reason` is the page exception or the first assertion error.
 
-An example from a 2.0.0 run of one file with a passed and an inconclusive test:
+An example from a 2.1.1 run of one file with a passed and an inconclusive test:
 
 ```json
 {
   "version": 1,
-  "thumbjar": "2.0.0",
+  "thumbjar": "2.1.1",
   "counts": {
     "passed": 1,
     "failed": 0,
@@ -198,7 +215,16 @@ An example from a 2.0.0 run of one file with a passed and an inconclusive test:
       "artifacts": [
         "en-US/typing-foo/1/typing-foo-keyboard.xml",
         "en-US/typing-foo/1/typing-foo.json"
-      ]
+      ],
+      "ranOn": {
+        "os": "Android 16 (API 36)",
+        "build": "google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys",
+        "model": "sdk_gphone64_x86_64",
+        "keyboard": "15.1.08.726012951-preload-x86_64",
+        "browser": "133.0.6943.137",
+        "imageTag": "google_apis_playstore",
+        "imageRevision": "7"
+      }
     },
     {
       "project": "en-US",
@@ -221,7 +247,16 @@ An example from a 2.0.0 run of one file with a passed and an inconclusive test:
         "en-US/enter-after-foo/1/enter-after-foo-fail.xml",
         "en-US/enter-after-foo/1/enter-after-foo-keyboard.xml",
         "en-US/enter-after-foo/1/enter-after-foo.json"
-      ]
+      ],
+      "ranOn": {
+        "os": "Android 16 (API 36)",
+        "build": "google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys",
+        "model": "sdk_gphone64_x86_64",
+        "keyboard": "15.1.08.726012951-preload-x86_64",
+        "browser": "133.0.6943.137",
+        "imageTag": "google_apis_playstore",
+        "imageRevision": "7"
+      }
     }
   ]
 }

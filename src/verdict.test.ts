@@ -106,6 +106,45 @@ describe(writeVerdict.name, () => {
     )
   })
 
+  test("keeps an earlier run's entry with what that run ran on, and writes this run's with its own", () => {
+    mkdirSync(outDir)
+    writeFileSync(join(root, 'test', 'b.test.ts'), '')
+    const earlierRun = {os: 'Android 16 (API 36)', keyboard: '15.0.04'}
+    const thisRun = {os: 'Android 16 (API 36)', keyboard: '15.1.08'}
+    writeVerdict({
+      outDir,
+      root,
+      project: 'device',
+      file: 'test/a.test.ts',
+      tests: [{...entry('test/a.test.ts', 'device'), ranOn: earlierRun}],
+      thumbjar: '0.0.0',
+    })
+    writeVerdict({
+      outDir,
+      root,
+      project: 'device',
+      file: 'test/b.test.ts',
+      tests: [{...entry('test/b.test.ts', 'device'), ranOn: thisRun}],
+      thumbjar: '0.0.0',
+    })
+    expect(read().tests.map(({file, ranOn}) => ({file, ranOn}))).toEqual([
+      {file: 'test/a.test.ts', ranOn: earlierRun},
+      {file: 'test/b.test.ts', ranOn: thisRun},
+    ])
+  })
+
+  test('writes no ranOn on an entry that came without one', () => {
+    write()
+    expect(Object.keys(read().tests[0]!)).toEqual([
+      'project',
+      'platform',
+      'file',
+      'name',
+      'outcome',
+      'artifacts',
+    ])
+  })
+
   test('takes over a lock its holder left behind long ago', () => {
     mkdirSync(outDir)
     const lock = join(outDir, 'verdict.json.lock')

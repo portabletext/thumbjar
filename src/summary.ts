@@ -3,6 +3,7 @@
 
 import {stripVTControlCharacters} from 'node:util'
 import type {CallRecord, CallState, CallTaps} from './records.ts'
+import type {RanOn} from './verdict.ts'
 
 export const OUTCOMES = [
   'passed',
@@ -117,6 +118,8 @@ export function summaryLines(
     tapsName?: string
   }>,
   calls: SummaryCall[],
+  /** What the run ran on and on which platform, a line under the table. */
+  ranOn?: {platform: CallRecord['platform']; ranOn: RanOn},
 ): string {
   const counts = OUTCOMES.map(
     (outcome) =>
@@ -171,9 +174,12 @@ export function summaryLines(
       ? [DEVICE_UNCONFIRMED_NOTE]
       : []),
   ]
+  const ranOnLine =
+    ranOn === undefined ? undefined : ranOnText(ranOn.platform, ranOn.ranOn)
   return [
     `\`${file}\`: ${counts.join(', ')}`,
     table,
+    ...(ranOnLine === undefined ? [] : [`Ran on: ${ranOnLine}`]),
     ...notes,
     ...tests.flatMap((test) =>
       test.taps === undefined
@@ -184,6 +190,39 @@ export function summaryLines(
     .map((line) => `${line}\n`)
     .concat('')
     .join('\n')
+}
+
+/**
+ * `ranOn` as the summary's one line: `Android 16 (API 36), sdk_gphone64_x86_64, google_apis_playstore revision 9,
+ * Gboard 15.1.08, Chrome 141.0.7390.122` or `iOS 26.2 (23C54), iPhone 17 Pro, Appium 4.0.0, XCUITest 13.1.3`. The
+ * fingerprint and the iOS keyboards stay in `verdict.json`, being too long for the line.
+ */
+function ranOnText(
+  platform: CallRecord['platform'],
+  ranOn: RanOn,
+): string | undefined {
+  const image =
+    ranOn.imageTag === undefined
+      ? ranOn.imageRevision === undefined
+        ? undefined
+        : `system image revision ${ranOn.imageRevision}`
+      : `${ranOn.imageTag}${ranOn.imageRevision === undefined ? '' : ` revision ${ranOn.imageRevision}`}`
+  const parts = [
+    ranOn.os === undefined
+      ? undefined
+      : platform === 'ios' && ranOn.build !== undefined
+        ? `${ranOn.os} (${ranOn.build})`
+        : ranOn.os,
+    ranOn.model,
+    image,
+    platform === 'android' && ranOn.keyboard !== undefined
+      ? `Gboard ${ranOn.keyboard}`
+      : undefined,
+    ranOn.browser === undefined ? undefined : `Chrome ${ranOn.browser}`,
+    ranOn.appium === undefined ? undefined : `Appium ${ranOn.appium}`,
+    ranOn.driver === undefined ? undefined : `XCUITest ${ranOn.driver}`,
+  ].filter((part) => part !== undefined)
+  return parts.length > 0 ? tableCell(parts.join(', ')) : undefined
 }
 
 function tableCell(value: string): string {

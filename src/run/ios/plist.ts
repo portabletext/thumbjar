@@ -53,6 +53,24 @@ export async function readPlistKey(
   }
 }
 
+/**
+ * The string `key` holds in `file`, trimmed, or `undefined` when the file or the key is not there or the value is
+ * empty. `-extract <key> raw` prints a string as it is, where `readPlistKey` cannot read one: `plutil -convert json`
+ * refuses a plist whose root is not a dictionary or an array.
+ */
+export async function readPlistString(
+  run: Run,
+  options: {plist: string; key: string; signal: AbortSignal},
+): Promise<string | undefined> {
+  const result = await run(
+    PLUTIL,
+    ['-extract', options.key, 'raw', '-o', '-', options.plist],
+    {...bounded, signal: options.signal},
+  )
+  const text = result.stdout.trim()
+  return result.status === 0 && text !== '' ? text : undefined
+}
+
 /** The strings of a plist array, for a key such as `AppleKeyboards`, or `undefined` when it holds something else. */
 export function plistStrings(value: unknown): string[] | undefined {
   return Array.isArray(value) && value.every((each) => typeof each === 'string')

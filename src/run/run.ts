@@ -32,6 +32,7 @@ import {
 import {VERDICT_INPUTS} from '../records.ts'
 import {SESSION_FILE, writeSession} from '../session.ts'
 import {serveTurns, type TurnServer} from '../turn.ts'
+import type {RanOn} from '../verdict.ts'
 import {withAdb} from './adb-path.ts'
 import {android} from './android.ts'
 import {
@@ -612,6 +613,8 @@ async function stages(
   let notCleared = dependencies.notCleared
   // Whether this attempt has reported, so a stop after the normal path's report never reports again.
   let reported = false
+  // What the prepared device runs, which the report puts on every entry of this attempt.
+  let ranOn: RanOn | undefined
   const timing = (line: string, print = false) => {
     const text = `${line}\n`
     appendFileSync(join(out, 'timing.txt'), text)
@@ -691,7 +694,12 @@ async function stages(
       return
     }
     try {
-      const summary = writeReport({out, status, platform: deviceKind})
+      const summary = writeReport({
+        out,
+        status,
+        platform: deviceKind,
+        ...(ranOn === undefined ? {} : {ranOn}),
+      })
       const summaryFile = process.env.GITHUB_STEP_SUMMARY
       if (summary !== undefined && summaryFile) {
         appendFileSync(summaryFile, summary)
@@ -958,6 +966,7 @@ async function stages(
     }
     const prepareStarted = Date.now()
     const prepared = await backend.prepare(context)
+    ranOn = prepared.ranOn
     if (prepared.status !== 0) {
       const {failure} = prepared
       opened.failure =

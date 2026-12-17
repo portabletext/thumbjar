@@ -1,6 +1,12 @@
 import {describe, expect, test} from 'vitest'
 import type {execute} from '../../process.ts'
-import {chooseSimulator, iosVersion, listSimulators} from './simctl.ts'
+import {
+  chooseSimulator,
+  deviceTypeName,
+  iosVersion,
+  listSimulators,
+  runtimeBuild,
+} from './simctl.ts'
 
 /** `xcrun simctl list devices -j` as macOS 15 with Xcode 16.4 answered it, cut to the devices that matter. */
 const LISTED = {
@@ -25,6 +31,7 @@ const LISTED = {
         udid: 'BBBB2222-0000-0000-0000-000000000003',
         state: 'Booted',
         isAvailable: true,
+        deviceTypeIdentifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
       },
     ],
     'com.apple.CoreSimulator.SimRuntime.watchOS-11-4': [
@@ -91,6 +98,87 @@ describe(listSimulators.name, () => {
     await expect(listSimulators(garbage, signal())).rejects.toThrow(
       '`xcrun simctl list devices -j` did not answer JSON',
     )
+  })
+})
+
+/**
+ * `xcrun simctl list runtimes -j`, cut to the fields thumbjar reads, with the versions and builds a macOS runner's
+ * `xcrun simctl list runtimes` printed: `iOS 26.1 (26.1 - 23B86)`, `iOS 26.2 (26.2 - 23C54)`, `tvOS 26.2 (26.2 - 23K51)`.
+ */
+const RUNTIMES = JSON.stringify({
+  runtimes: [
+    {
+      buildversion: '23B86',
+      platform: 'iOS',
+      identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-26-1',
+      version: '26.1',
+      name: 'iOS 26.1',
+    },
+    {
+      buildversion: '23C54',
+      platform: 'iOS',
+      identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-26-2',
+      version: '26.2',
+      name: 'iOS 26.2',
+    },
+    {
+      buildversion: '23K51',
+      platform: 'tvOS',
+      identifier: 'com.apple.CoreSimulator.SimRuntime.tvOS-26-2',
+      version: '26.2',
+      name: 'tvOS 26.2',
+    },
+  ],
+})
+
+describe(runtimeBuild.name, () => {
+  test("names the build of the simulator's own runtime", () => {
+    expect(
+      runtimeBuild(RUNTIMES, 'com.apple.CoreSimulator.SimRuntime.iOS-26-2'),
+    ).toBe('23C54')
+  })
+
+  test('names none for a runtime it does not list, or an answer that is not JSON', () => {
+    expect({
+      unlisted: runtimeBuild(
+        RUNTIMES,
+        'com.apple.CoreSimulator.SimRuntime.iOS-18-4',
+      ),
+      garbage: runtimeBuild(
+        'not json',
+        'com.apple.CoreSimulator.SimRuntime.iOS-26-2',
+      ),
+    }).toEqual({unlisted: undefined, garbage: undefined})
+  })
+})
+
+describe(deviceTypeName.name, () => {
+  const types = JSON.stringify({
+    devicetypes: [
+      {
+        productFamily: 'iPhone',
+        identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
+        name: 'iPhone 17 Pro',
+      },
+      {
+        productFamily: 'iPhone',
+        identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+        name: 'iPhone 17',
+      },
+    ],
+  })
+
+  test('names the device type the simulator was created on', () => {
+    expect({
+      iPhone17: deviceTypeName(
+        types,
+        'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+      ),
+      unlisted: deviceTypeName(
+        types,
+        'com.apple.CoreSimulator.SimDeviceType.iPad-Air-11-inch-M3',
+      ),
+    }).toEqual({iPhone17: 'iPhone 17', unlisted: undefined})
   })
 })
 

@@ -76,7 +76,60 @@ export type Verdict = {
      * page source, screenshot and step JSON.
      */
     artifacts: string[]
+    /** What the run that wrote this entry ran on, as it read it from the device. */
+    ranOn?: RanOn
   }>
+}
+
+/**
+ * The versions a run ran on, read from the device, the simulator or the Appium server once the device was
+ * prepared. A field is left out when its read failed or the platform has no such thing.
+ */
+export type RanOn = {
+  /** Android's release and API level, `Android 16 (API 36)`, or the simulator's runtime, `iOS 26.2`. */
+  os?: string
+  /** Android's build fingerprint, or the simulator runtime's build, `23C54`. */
+  build?: string
+  /** The device model, `sdk_gphone64_x86_64`, or the simulator's device type, `iPhone 17 Pro`. */
+  model?: string
+  /** Gboard's version on Android, or the keyboards enabled on the simulator. */
+  keyboard?: string
+  /** Chrome's version on Android. */
+  browser?: string
+  /** The system image tag and revision of the `thumbjar` AVD, `google_apis_playstore` and `9`. */
+  imageTag?: string
+  imageRevision?: string
+  /** The version of the Appium server the iOS run drove Safari through. */
+  appium?: string
+  /** The XCUITest driver's version, for an Appium server the run started. */
+  driver?: string
+}
+
+const RAN_ON_FIELDS = [
+  'os',
+  'build',
+  'model',
+  'keyboard',
+  'browser',
+  'imageTag',
+  'imageRevision',
+  'appium',
+  'driver',
+] as const satisfies ReadonlyArray<keyof RanOn>
+
+/** The {@link RanOn} fields of `value` that hold text, or `undefined` when it has none. */
+export function parseRanOn(value: unknown): RanOn | undefined {
+  if (!isRecord(value)) {
+    return undefined
+  }
+  const ranOn: RanOn = {}
+  for (const field of RAN_ON_FIELDS) {
+    const text = value[field]
+    if (typeof text === 'string' && text.trim() !== '') {
+      ranOn[field] = text.trim()
+    }
+  }
+  return Object.keys(ranOn).length > 0 ? ranOn : undefined
 }
 
 type VerdictTest = Verdict['tests'][number]

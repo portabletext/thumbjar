@@ -167,7 +167,7 @@ describe(runOverheadWorstSeconds.name, () => {
 })
 
 describe(iosOverheadWorstSeconds.name, () => {
-  test('adds the simulator it gets ready and closes, the time the command gets to stop, the device check and the screenshot, each with its own time to stop', () => {
+  test('adds the simulator it gets ready and closes, the time the command gets to stop, the device check, the screenshot and the reads of what it ran on, each with its own time to stop', () => {
     expect({
       overhead: iosOverheadWorstSeconds(),
       parts: {
@@ -175,14 +175,16 @@ describe(iosOverheadWorstSeconds.name, () => {
         commandStop: RUN_COMMAND_KILL_SECONDS,
         check: SIMCTL_SECONDS + COMMAND_KILL_SECONDS,
         screenshot: DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS,
+        ranOn: COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS,
       },
     }).toEqual({
-      overhead: 6064,
+      overhead: 6079,
       parts: {
         simulator: 5678,
         commandStop: 10,
         check: 305,
         screenshot: 65,
+        ranOn: 15,
       },
     })
   })
@@ -199,7 +201,7 @@ describe('what the deadline leaves the command', () => {
       iosTests: Math.floor(ios / IOS_TEST_TIMEOUT_SECONDS),
     }).toEqual({
       android: 9239,
-      ios: 5636,
+      ios: 5621,
       androidTests: 13,
       iosTests: 3,
     })

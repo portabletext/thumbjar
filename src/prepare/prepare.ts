@@ -51,7 +51,7 @@ import {
   termination,
   within,
 } from '../process.ts'
-import {diagnose} from './diagnose.ts'
+import {diagnose, writeRanOn, type Readings} from './diagnose.ts'
 import {httpReady} from './http.ts'
 
 export const prepDeadlines = {
@@ -426,12 +426,13 @@ export async function prepare(
           `settle done after ${Math.floor((Date.now() - start) / 1000)}s quiet=${quiet}`,
         )
         log('diagnose start')
+        const readings: Readings = {}
         try {
           await within(
             prepDeadlines.diagnose.seconds,
             prepDeadlines.diagnose.killAfter,
             signal,
-            (diagnoseSignal) => diagnose(out, diagnoseSignal, env),
+            (diagnoseSignal) => diagnose(out, diagnoseSignal, env, readings),
           )
         } catch (error) {
           signal.throwIfAborted()
@@ -439,6 +440,8 @@ export async function prepare(
             throw error
           }
           log(`diagnose rc=${error.status}`)
+        } finally {
+          writeRanOn(out, readings)
         }
         log('chrome flags')
         if (
