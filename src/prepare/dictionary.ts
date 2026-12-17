@@ -37,6 +37,7 @@ import {
   selectGboard,
 } from '../gboard/scratch-keyboard.ts'
 import {closeChrome} from '../gboard/typing.ts'
+import {versionName} from './diagnose.ts'
 
 const GBOARD = 'com.google.android.inputmethod.latin'
 // The status `wait` exits with when no load line came by its deadline. `prepare` exits with it too, as
@@ -236,9 +237,9 @@ async function deviceTime(): Promise<number> {
 async function gboardVersion(): Promise<string> {
   try {
     return (
-      /versionName=(\S+)/.exec(
+      versionName(
         await adbOutput(['shell', 'dumpsys', 'package', GBOARD], ADB_SECONDS),
-      )?.[1] ?? 'of unknown version'
+      ) ?? 'of unknown version'
     )
   } catch (error) {
     return `of unknown version (${errorRepr(error)})`

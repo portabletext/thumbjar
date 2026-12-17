@@ -14,7 +14,8 @@ import {
   writeKeyMap,
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
-import {avdHome} from '../setup/android.ts'
+import {avdHome, avdName} from '../setup/android.ts'
+import {versionName} from './diagnose.ts'
 import {readPageModule} from './page-module.ts'
 
 const PACKAGE = 'com.google.android.inputmethod.latin'
@@ -34,9 +35,9 @@ async function prepareKeys(
   requestedLayout?: string,
 ): Promise<void> {
   const details = await adb(['shell', 'dumpsys', 'package', PACKAGE])
-  const version = /versionName=(\S+)/.exec(details)?.[1]
+  const version = versionName(details)
   const avd = await adb(['emu', 'avd', 'name']).then(
-    (output) => output.trim().split(/\r?\n/)[0],
+    (output) => avdName(output.trim()),
     () => undefined,
   )
   const layout =

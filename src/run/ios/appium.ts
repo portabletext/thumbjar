@@ -4,6 +4,7 @@
 // otherwise starts the one `thumbjar setup ios` installs under ~/.thumbjar/appium and stops it when the run ends. It
 // never installs anything itself: a run that finds neither says so and fails its preparation, after the boot.
 
+import {existsSync, readFileSync} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
@@ -24,6 +25,20 @@ export function appiumBinary(): string {
 /** The `APPIUM_HOME` `thumbjar setup ios` installs the XCUITest driver into, where that Appium finds it. */
 export function appiumHome(): string {
   return join(homedir(), '.thumbjar/appium/home')
+}
+
+/** The version in a package's `package.json`, or `undefined` when the package is not installed there. */
+export function installedVersion(directory: string): string | undefined {
+  const file = join(directory, 'package.json')
+  if (!existsSync(file)) {
+    return undefined
+  }
+  try {
+    return (JSON.parse(readFileSync(file, 'utf8')) as {version?: string})
+      .version
+  } catch {
+    return undefined
+  }
 }
 
 /**

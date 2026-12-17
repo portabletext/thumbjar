@@ -80,3 +80,8 @@ function lines(text: string, pattern: RegExp, count: number) {
     .slice(0, count)
   return selected.length ? `${selected.join('\n')}\n` : ''
 }
+
+/** The `versionName` a package's `dumpsys package` lists first, or `undefined` when it lists none. */
+export function versionName(dumpsys: string): string | undefined {
+  return /versionName=(\S+)/.exec(dumpsys)?.[1]
+}

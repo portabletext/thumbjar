@@ -6,6 +6,7 @@ import {remote} from 'webdriverio'
 import {composing} from '../composition.ts'
 import {phase} from '../device/util.ts'
 import {readKeyMap, writeKeyMap, type KeyMap} from '../key-map.ts'
+import {simulatorDirectory} from '../run/ios/simctl.ts'
 import {PAGE_LOAD_MS, SESSION_START_MS} from './budget.ts'
 import {safariCapabilities, simulatorOf} from './capabilities.ts'
 import {
@@ -208,14 +209,7 @@ function simulator(env: NodeJS.ProcessEnv): string {
       'Set THUMBJAR_IOS_UDID to the simulator to type on, see the thumbjar README.',
     )
   }
-  return join(
-    homedir(),
-    'Library',
-    'Developer',
-    'CoreSimulator',
-    'Devices',
-    udid,
-  )
+  return simulatorDirectory(udid)
 }
 
 /** The number of keyboards enabled in the simulator, the length of `AppleKeyboards` in its global preferences. */

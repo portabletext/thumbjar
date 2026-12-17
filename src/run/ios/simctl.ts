@@ -11,15 +11,19 @@ import type {execute} from '../../process.ts'
 export const XCRUN = '/usr/bin/xcrun'
 
 /**
- * The directory holding `udid`'s preference plists, the ones the keyboards go into while the device is shut down.
- * `devices` is where CoreSimulator keeps the simulators' own files, which only a test replaces.
+ * The directory CoreSimulator keeps `udid`'s own files in, its `device.plist` among them. `devices` is where it keeps
+ * every simulator's, which only a test replaces.
  */
-export function simulatorPreferences(udid: string, devices?: string): string {
+export function simulatorDirectory(udid: string, devices?: string): string {
   return join(
     devices ?? join(homedir(), 'Library/Developer/CoreSimulator/Devices'),
     udid,
-    'data/Library/Preferences',
   )
+}
+
+/** The directory holding `udid`'s preference plists, the ones the keyboards go into while the device is shut down. */
+export function simulatorPreferences(udid: string, devices?: string): string {
+  return join(simulatorDirectory(udid, devices), 'data/Library/Preferences')
 }
 
 /** The simulator `thumbjar setup ios` creates, and `thumbjar run` boots when `THUMBJAR_IOS_UDID` names none. */

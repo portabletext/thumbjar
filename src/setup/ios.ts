@@ -3,12 +3,13 @@
 // into `~/.thumbjar/appium`. Appium goes there, not into `~/.appium`, so setup never changes the Appium the user
 // installed themselves. Each item already in place is only checked, so a second run changes nothing.
 
-import {existsSync, readFileSync} from 'node:fs'
+import {existsSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {COMMAND_KILL_SECONDS} from '../device/budget.ts'
 import {execute} from '../process.ts'
+import {installedVersion} from '../run/ios/appium.ts'
 import pin from './appium-pin.json' with {type: 'json'}
 import {duration, onPath} from './tools.ts'
 
@@ -442,20 +443,6 @@ function unusableSimulator(
     return `is ${article} ${family}, and thumbjar types on an iPhone`
   }
   return undefined
-}
-
-/** The version in a package's `package.json`, or `undefined` when the package is not installed there. */
-function installedVersion(directory: string): string | undefined {
-  const file = join(directory, 'package.json')
-  if (!existsSync(file)) {
-    return undefined
-  }
-  try {
-    return (JSON.parse(readFileSync(file, 'utf8')) as {version?: string})
-      .version
-  } catch {
-    return undefined
-  }
 }
 
 /** `webdriverio` as the project in the working directory resolves it, which is where thumbjar's driver loads it. */

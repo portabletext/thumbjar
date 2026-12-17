@@ -8,21 +8,28 @@ const IN_SDK = {
 } as const
 
 /**
- * Finds `adb` or `emulator` the way `thumbjar setup android` finds the Android SDK: at `ANDROID_HOME`, else
- * `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` elsewhere. The SDK's own tool comes
- * first, then the one on PATH, as an absolute path. `inSdk` is where the SDK's would be, for the message when neither is there.
+ * The Android SDK `thumbjar setup android` installs into and `thumbjar run` boots from: `ANDROID_HOME`, else
+ * `ANDROID_SDK_ROOT`, else `~/Library/Android/sdk` on macOS and `~/Android/Sdk` elsewhere.
  */
-export function androidTool(
-  name: keyof typeof IN_SDK,
-  platform: NodeJS.Platform,
-): {path: string | undefined; inSdk: string} {
-  const sdk =
+export function androidSdk(platform: NodeJS.Platform): string {
+  return (
     process.env.ANDROID_HOME ||
     process.env.ANDROID_SDK_ROOT ||
     (platform === 'darwin'
       ? join(homedir(), 'Library', 'Android', 'sdk')
       : join(homedir(), 'Android', 'Sdk'))
-  const inSdk = resolve(sdk, ...IN_SDK[name])
+  )
+}
+
+/**
+ * Finds `adb` or `emulator` in the {@link androidSdk}, else on PATH, as an absolute path. `inSdk` is where the SDK's
+ * would be, for the message when neither is there.
+ */
+export function androidTool(
+  name: keyof typeof IN_SDK,
+  platform: NodeJS.Platform,
+): {path: string | undefined; inSdk: string} {
+  const inSdk = resolve(androidSdk(platform), ...IN_SDK[name])
   return {
     path: executable(inSdk) ? inSdk : onPath(name, process.env.PATH),
     inSdk,

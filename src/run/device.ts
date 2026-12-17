@@ -11,7 +11,7 @@ import {
   EMULATOR_SIGNAL_EXIT_SECONDS,
 } from '../device/budget.ts'
 import {Deadline, execute, killGroup, within} from '../process.ts'
-import {AVD, avdHome} from '../setup/android.ts'
+import {AVD, avdHome, avdName as avdNameIn} from '../setup/android.ts'
 import {DeviceError, type Device} from './backend.ts'
 import {androidTool} from './sdk.ts'
 
@@ -371,9 +371,7 @@ async function devices(
 /** The AVD an emulator runs, from its console, or `undefined` when the console does not say. */
 async function avdName(adb: string, serial: string, signal: AbortSignal) {
   const result = await read(adb, ['-s', serial, 'emu', 'avd', 'name'], signal)
-  return result.status === 0
-    ? result.stdout.split(/\r?\n/)[0]?.trim()
-    : undefined
+  return result.status === 0 ? avdNameIn(result.stdout) : undefined
 }
 
 function groupAlive(pid: number) {
