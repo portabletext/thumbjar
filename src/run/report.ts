@@ -13,7 +13,12 @@ import {
   type TestRecord,
 } from '../records.ts'
 import {summaryLines, testOutcome, type Outcome} from '../summary.ts'
-import {verdictTest, writeVerdict, type Verdict} from '../verdict.ts'
+import {
+  verdictTest,
+  writeVerdict,
+  type RanOn,
+  type Verdict,
+} from '../verdict.ts'
 
 // Resolved by the package's own name, so it is found from `src` and from `dist` alike.
 const {version} = createRequire(import.meta.url)('thumbjar/package.json') as {
@@ -47,6 +52,7 @@ export function writeReport({
   out,
   status,
   platform,
+  ranOn,
 }: {
   out: string
   /** The status the command the run started exited with. */
@@ -57,13 +63,18 @@ export function writeReport({
    * which is a run that failed before it prepared a device.
    */
   platform?: CallRecord['platform']
+  /** What the prepared device ran, which every entry of this run carries. */
+  ranOn?: RanOn
 }): string | undefined {
   const calls = readCalls(out)
   const tests = readTests(out)
-  const entries =
+  const entries = (
     tests === undefined
       ? callEntries(calls, status, platform)
       : testEntries(tests, calls)
+  ).map((each) =>
+    ranOn === undefined ? each : {...each, entry: {...each.entry, ranOn}},
+  )
   if (entries.length === 0) {
     return undefined
   }
@@ -93,6 +104,9 @@ export function writeReport({
       outcome: entry.outcome,
     })),
     calls,
+    ranOn === undefined
+      ? undefined
+      : {platform: entries[0]!.entry.platform, ranOn},
   )
 }
 

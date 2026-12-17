@@ -29,6 +29,9 @@ export const TESTS_FILE = 'tests.jsonl'
 /** The file `thumbjar run` builds from the records once the command it started has exited. */
 export const VERDICT_FILE = 'verdict.json'
 
+/** What the device of an Android run ran on, which `thumbjar prepare` writes for `thumbjar run` to read. */
+export const RAN_ON_FILE = 'ran-on.json'
+
 /**
  * What a run reads back to decide its verdict, and so what one invocation must never find another's: the
  * append-only records and the verdict built from them, which merges into whatever it finds. Everything

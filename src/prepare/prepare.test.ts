@@ -54,6 +54,9 @@ const SETTLE_AND_DIAGNOSE = [
   'adb logcat -d -b events',
   'adb shell getprop ro.build.fingerprint',
   'adb shell getprop ro.build.version.sdk',
+  'adb shell getprop ro.build.version.release',
+  'adb shell getprop ro.product.model',
+  'adb emu avd name',
   'adb shell getprop persist.sys.locale',
   'adb shell settings get system system_locales',
   'adb shell ime list -s',
@@ -103,6 +106,51 @@ test('prepares with no timeout, setsid or pnpm on PATH', async () => {
     ).toEqual(0)
   } finally {
     server.kill()
+  }
+}, 60_000)
+
+test("writes what the device runs to ran-on.json from diagnose's reads, with the thumbjar AVD's system image", () => {
+  const directory = mkdtempSync(join(tmpdir(), 'thumbjar-ran-on-'))
+  try {
+    const avds = join(directory, 'avd')
+    const sdk = join(directory, 'sdk')
+    const image = join(
+      sdk,
+      'system-images/android-36/google_apis_playstore/x86_64',
+    )
+    mkdirSync(join(avds, 'thumbjar.avd'), {recursive: true})
+    mkdirSync(image, {recursive: true})
+    writeFileSync(
+      join(avds, 'thumbjar.avd', 'config.ini'),
+      'image.sysdir.1=system-images/android-36/google_apis_playstore/x86_64/\ntag.id=google_apis_playstore\n',
+    )
+    writeFileSync(join(image, 'source.properties'), 'Pkg.Revision=7\n')
+    writeFileSync(join(image, 'system.img'), '')
+    const result = prepareIn(directory, {
+      keyboard: 'en-US',
+      playStore: 'disabled',
+      env: {ANDROID_AVD_HOME: avds, ANDROID_HOME: sdk},
+    })
+    expect({
+      status: result.status,
+      ranOn: JSON.parse(
+        readFileSync(join(directory, 'out/ran-on.json'), 'utf8'),
+      ) as unknown,
+    }).toEqual({
+      status: 0,
+      ranOn: {
+        os: 'Android 16 (API 36)',
+        build:
+          'google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys',
+        model: 'sdk_gphone64_x86_64',
+        keyboard: '15.1.08.726012951-preload-x86_64',
+        browser: '133.0.6943.137',
+        imageTag: 'google_apis_playstore',
+        imageRevision: '7',
+      },
+    })
+  } finally {
+    rmSync(directory, {recursive: true, force: true})
   }
 }, 60_000)
 
@@ -1106,6 +1154,13 @@ case "$*" in
   "shell cat /proc/sys/kernel/random/boot_id") echo 62cd1ade-9b02-4723-ba9e-2749dda3d074 ;;
   "shell echo \\$(date +%s) \\$(cat /proc/uptime)") echo '1793515008 40.00 31.20' ;;
   "shell getprop sys.boot_completed") echo 1 ;;
+  "shell getprop ro.build.fingerprint") echo 'google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys' ;;
+  "shell getprop ro.build.version.sdk") echo 36 ;;
+  "shell getprop ro.build.version.release") echo 16 ;;
+  "shell getprop ro.product.model") echo sdk_gphone64_x86_64 ;;
+  "emu avd name") printf 'thumbjar\r\nOK\r\n' ;;
+  "shell dumpsys package com.google.android.inputmethod.latin") printf '%s\n' '    versionCode=163542536 minSdk=26 targetSdk=35' '    versionName=15.1.08.726012951-preload-x86_64' ;;
+  "shell dumpsys package com.android.chrome") echo '    versionName=133.0.6943.137' ;;
   "logcat -d -v epoch -b main") printf '%s\\n' '--------- beginning of main' '         1793514994.898   668   799 I ArtService: Dexopt result' ;;
   "logcat -S -b main") printf '%s\\n' 'size/num main' 'Total 1560142/9812' 'Now 1102028/6947' ;;
   "shell pm disable-user --user 0 com.android.vending")

@@ -14,11 +14,15 @@ import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {
   COMMAND_KILL_SECONDS,
+  COMMAND_READ_SECONDS,
   SIMCTL_SECONDS,
   SIMULATOR_APP_POLL_SECONDS,
   SIMULATOR_APP_SECONDS,
 } from '../../device/budget.ts'
+import {within} from '../../process.ts'
 import {readCalls, readTests} from '../../records.ts'
+import APPIUM from '../../setup/appium-pin.json' with {type: 'json'}
+import {parseRanOn, type RanOn} from '../../verdict.ts'
 import type {Backend, StageContext} from '../backend.ts'
 import {
   appiumAnswers,
@@ -26,14 +30,22 @@ import {
   appiumBinary,
   appiumHome,
   appiumReady,
+  appiumStatus,
   APPIUM_URL,
+  installedVersion,
 } from './appium.ts'
 import {chooseDevice} from './device.ts'
 import {keyboardsChanged, keyboardsFor} from './keyboards.ts'
-import {plistStrings, readPlistKey} from './plist.ts'
+import {plistStrings, readPlistKey, readPlistString} from './plist.ts'
 import {retryAfter} from './retry.ts'
 import {noSessionOpened} from './session.ts'
-import {simulatorPreferences, XCRUN} from './simctl.ts'
+import {
+  deviceTypeName,
+  runtimeBuild,
+  simulatorDirectory,
+  simulatorPreferences,
+  XCRUN,
+} from './simctl.ts'
 
 /** Safari's bundle identifier, the defaults domain TipKit reads its switch out of as Safari launches. */
 const SAFARI = 'com.apple.mobilesafari'
@@ -67,11 +79,15 @@ export function iosBackend(waits: Waits = {}): Backend {
       if (changed !== undefined) {
         return fail(changed)
       }
+      let startedAppium = false
       for (const stage of [
         noHardwareKeyboard,
         noSafariTips,
         (context: StageContext) => openSimulatorApp(context, waits),
-        (context: StageContext) => startAppium(context, waits),
+        (context: StageContext) =>
+          startAppium(context, waits, () => {
+            startedAppium = true
+          }),
         // Last, since it drives Safari through the Appium the stage above left listening.
         mapKeyboard,
       ]) {
@@ -80,7 +96,8 @@ export function iosBackend(waits: Waits = {}): Backend {
           return fail(failure)
         }
       }
-      return {status: 0}
+      const ranOn = await iosRanOn(context, found, startedAppium)
+      return {status: 0, ...(ranOn === undefined ? {} : {ranOn})}
     },
 
     check: async (context) => {
@@ -324,6 +341,7 @@ async function openSimulatorApp(
 async function startAppium(
   context: StageContext,
   waits: Waits,
+  started: () => void,
 ): Promise<string | undefined> {
   if (await appiumAnswers(context.signal)) {
     await context.log(`device: Appium already answers at ${APPIUM_URL}`, {
@@ -358,6 +376,7 @@ async function startAppium(
     failed = error
   })
   const running = context.keep(server)
+  started()
   await context.log(`device: starting Appium, its log in ${log}`, {quiet: true})
   if (
     await appiumReady({
@@ -431,6 +450,82 @@ async function keyMapper(): Promise<
       `thumbjar needs the optional \`webdriverio\` peer dependency to drive Safari, see the thumbjar README: ${reason(error)}`,
     )
   }
+}
+
+/**
+ * What the prepared simulator runs: its iOS version from the runtime device selection chose, that runtime's build,
+ * its device type's name, the keyboards it came up with, and the Appium server's version, with the XCUITest
+ * driver's for a server this run started from the `thumbjar setup ios` install. Each read has its own field, left
+ * out when the read fails, and all of them together get {@link COMMAND_READ_SECONDS}, so recording them never
+ * fails or holds up the run. A stop while they run ends the preparation as it does in every stage.
+ */
+async function iosRanOn(
+  context: StageContext,
+  keyboards: string[] | undefined,
+  startedAppium: boolean,
+): Promise<RanOn | undefined> {
+  const version = context.env.THUMBJAR_IOS_VERSION
+  const list = async (
+    what: 'runtimes' | 'devicetypes',
+    signal: AbortSignal,
+  ) => {
+    const listed = await context.execute(
+      XCRUN,
+      ['simctl', 'list', what, '-j'],
+      {
+        seconds: COMMAND_READ_SECONDS,
+        killAfter: COMMAND_KILL_SECONDS,
+        signal,
+      },
+    )
+    return listed.status === 0 ? listed.stdout : undefined
+  }
+  const deviceType = (signal: AbortSignal) => {
+    return readPlistString(context.execute, {
+      plist: join(simulatorDirectory(udidOf(context)), 'device.plist'),
+      key: 'deviceType',
+      signal,
+    })
+  }
+  const settled = <Value>(promise: Promise<Value>) =>
+    promise.catch(() => undefined)
+  const ranOn = await within(
+    COMMAND_READ_SECONDS,
+    COMMAND_KILL_SECONDS,
+    context.signal,
+    async (signal) => {
+      const [runtimes, types, identifier, status] = await Promise.all([
+        version === undefined ? undefined : settled(list('runtimes', signal)),
+        settled(list('devicetypes', signal)),
+        settled(deviceType(signal)),
+        settled(appiumStatus(signal)),
+      ])
+      return parseRanOn({
+        os: version === undefined ? undefined : `iOS ${version}`,
+        build:
+          version === undefined || runtimes === undefined
+            ? undefined
+            : runtimeBuild(
+                runtimes,
+                `com.apple.CoreSimulator.SimRuntime.iOS-${version.replaceAll('.', '-')}`,
+              ),
+        model:
+          identifier === undefined || types === undefined
+            ? undefined
+            : deviceTypeName(types, identifier),
+        keyboard: keyboards?.join(' '),
+        appium: status?.version,
+        driver: startedAppium
+          ? installedVersion(
+              join(appiumHome(), 'node_modules', APPIUM.driver.package),
+            )
+          : undefined,
+      })
+    },
+  ).catch(() => undefined)
+  // The reads above turn their failures, a stop included, into missing fields, so the stop is read here.
+  context.signal.throwIfAborted()
+  return ranOn
 }
 
 /** `error`'s message, the reason a preparation failure names. */

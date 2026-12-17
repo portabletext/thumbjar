@@ -3,6 +3,7 @@
 
 import type {ChildProcess} from 'node:child_process'
 import type {execute} from '../process.ts'
+import type {RanOn} from '../verdict.ts'
 
 /** The device `thumbjar run` runs on, which its backend chooses. */
 export type Device = {
@@ -57,6 +58,8 @@ export type Prepared = {
   failure?: string
   /** The lines it adds to `timing.txt` after a failure, which {@link Backend.retryAfter} then reads. */
   timing?: string[]
+  /** What the prepared device runs, as far as it could be read, which every verdict entry of the run carries. */
+  ranOn?: RanOn
 }
 
 /** What a stage of the run gets: where it writes, what it prepares for, and how it says what it is doing. */

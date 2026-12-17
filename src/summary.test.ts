@@ -129,6 +129,58 @@ describe(summaryLines.name, () => {
     )
   })
 
+  test('prints what an Android run ran on under the table, leaving the fingerprint to verdict.json', () => {
+    expect(
+      summaryLines('a.test.ts', [{name: 'foo', outcome: 'passed'}], [], {
+        platform: 'android',
+        ranOn: {
+          os: 'Android 16 (API 36)',
+          build:
+            'google/sdk_gphone64_x86_64/emu64xa:16/BE2A.250530.026.D1/13818094:user/release-keys',
+          model: 'sdk_gphone64_x86_64',
+          keyboard: '15.1.08.726012951-preload-x86_64',
+          browser: '133.0.6943.137',
+          imageTag: 'google_apis_playstore',
+          imageRevision: '7',
+        },
+      }),
+    ).toEqual(
+      '`a.test.ts`: 1 passed, 0 failed, 0 expected failure, 0 inconclusive, 0 device offline, 0 driver fault\n\n| # | Test | Outcome | Duration | Failure |\n| --- | --- | --- | --- | --- |\n| 1 | foo | passed |  |  |\n\nRan on: Android 16 (API 36), sdk_gphone64_x86_64, google_apis_playstore revision 7, Gboard 15.1.08.726012951-preload-x86_64, Chrome 133.0.6943.137\n\n',
+    )
+  })
+
+  test('prints what an iOS run ran on, its build beside the runtime and its keyboards left to verdict.json', () => {
+    expect(
+      summaryLines('a.test.ts', [{name: 'foo', outcome: 'passed'}], [], {
+        platform: 'ios',
+        ranOn: {
+          os: 'iOS 26.2',
+          build: '23C54',
+          model: 'iPhone 17',
+          keyboard: 'en_US@sw=QWERTY;hw=Automatic',
+          appium: '4.0.0',
+          driver: '13.1.3',
+        },
+      }),
+    ).toEqual(
+      '`a.test.ts`: 1 passed, 0 failed, 0 expected failure, 0 inconclusive, 0 device offline, 0 driver fault\n\n| # | Test | Outcome | Duration | Failure |\n| --- | --- | --- | --- | --- |\n| 1 | foo | passed |  |  |\n\nRan on: iOS 26.2 (23C54), iPhone 17, Appium 4.0.0, XCUITest 13.1.3\n\n',
+    )
+  })
+
+  test('prints no Ran on line when nothing was read, or nothing the line shows', () => {
+    const plain =
+      '`a.test.ts`: 1 passed, 0 failed, 0 expected failure, 0 inconclusive, 0 device offline, 0 driver fault\n\n| # | Test | Outcome | Duration | Failure |\n| --- | --- | --- | --- | --- |\n| 1 | foo | passed |  |  |\n\n'
+    expect({
+      none: summaryLines('a.test.ts', [{name: 'foo', outcome: 'passed'}], []),
+      keyboardsOnly: summaryLines(
+        'a.test.ts',
+        [{name: 'foo', outcome: 'passed'}],
+        [],
+        {platform: 'ios', ranOn: {keyboard: 'en_US@sw=QWERTY;hw=Automatic'}},
+      ),
+    }).toEqual({none: plain, keyboardsOnly: plain})
+  })
+
   test('prints the duration of a passed test in seconds', () => {
     expect(
       summaryLines(

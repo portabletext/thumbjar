@@ -299,8 +299,9 @@ export const SIMULATOR_START_WORST_SECONDS =
 /**
  * The longest everything `thumbjar run` does around the command takes on iOS when every stage hangs to its
  * bound: getting the simulator ready and closing it, the command's own time to stop, the device check and the
- * screenshot after it, each with the time it gets to stop, plus one kill grace for each of the three `execute`
- * calls the simulator's own stages do not already count. What the deadline leaves over is the command's own.
+ * screenshot after it, and the reads of what it ran on, which share one bound, each with the time it gets to stop,
+ * plus one kill grace for each of the three `execute` calls the simulator's own stages do not already count.
+ * What the deadline leaves over is the command's own.
  *
  * @internal
  */
@@ -310,6 +311,7 @@ export function iosOverheadWorstSeconds(): number {
     3 * KILL_GRACE_SECONDS +
     RUN_COMMAND_KILL_SECONDS +
     (SIMCTL_SECONDS + COMMAND_KILL_SECONDS) +
-    (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS)
+    (DIAGNOSTICS_SECONDS + COMMAND_KILL_SECONDS) +
+    (COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS)
   )
 }

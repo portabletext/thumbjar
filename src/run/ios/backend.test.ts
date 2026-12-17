@@ -52,6 +52,46 @@ const SESSION = `2026-12-08 23:17:53:938 [HTTP] --> POST /session {"capabilities
 2026-12-08 23:19:10:512 [HTTP] <-- POST /session 200 76505 ms - 565
 `
 
+const IPHONE_17 = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
+
+/**
+ * `xcrun simctl list runtimes -j`, cut to the fields thumbjar reads, with the version and build a macOS runner's
+ * `xcrun simctl list runtimes` printed: `iOS 26.2 (26.2 - 23C54) - com.apple.CoreSimulator.SimRuntime.iOS-26-2`.
+ */
+const RUNTIMES = {
+  runtimes: [
+    {
+      buildversion: '23C54',
+      platform: 'iOS',
+      identifier: 'com.apple.CoreSimulator.SimRuntime.iOS-26-2',
+      version: '26.2',
+      isAvailable: true,
+      name: 'iOS 26.2',
+    },
+  ],
+}
+
+/** `xcrun simctl list devicetypes -j`, cut to the fields thumbjar reads, for the iPhone 17 CI creates its simulator on. */
+const DEVICE_TYPES = {
+  devicetypes: [
+    {
+      productFamily: 'iPhone',
+      identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
+      name: 'iPhone 17 Pro',
+    },
+    {productFamily: 'iPhone', identifier: IPHONE_17, name: 'iPhone 17'},
+  ],
+}
+
+/** Appium 4's answer to `GET /status`. */
+const STATUS = {
+  value: {
+    ready: true,
+    message: 'The server is ready to accept new connections',
+    build: {version: '4.0.0'},
+  },
+}
+
 const DEVELOPER = '/Applications/Xcode_16.4.app/Contents/Developer'
 const SIMULATOR_APP = `${DEVELOPER}/Applications/Simulator.app`
 
@@ -71,7 +111,10 @@ const JAPANESE = {
 describe('the iOS prepare stage', () => {
   test('turns the hardware keyboard off, opens the selected Xcode’s Simulator.app on the device, and leaves the Appium that already answers alone', async () => {
     const host = fixture({appiumAnswers: true})
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
     expect({calls: host.calls, started: host.started}).toEqual({
       calls: [
         'plutil -extract AppleKeyboards xml1 -o - .GlobalPreferences.plist',
@@ -82,6 +125,10 @@ describe('the iOS prepare stage', () => {
         'xcode-select -p',
         `open -a ${SIMULATOR_APP} --args -CurrentDeviceUDID ${UDID}`,
         `pgrep -f ${SIMULATOR_APP}`,
+        // What the prepared simulator runs, read once it is ready: the iOS version is the one device selection chose.
+        'xcrun simctl list runtimes -j',
+        'xcrun simctl list devicetypes -j',
+        'plutil -extract deviceType raw -o - device.plist',
       ],
       started: [],
     })
@@ -89,7 +136,10 @@ describe('the iOS prepare stage', () => {
 
   test('takes Safari’s one-time tips away before Appium is there to launch Safari', async () => {
     const host = fixture({appiumAnswers: false, appiumInstalled: true})
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
     // TipKit reads the switch as Safari launches, and Appium's first session launches Safari, so a write made
     // after Appium was up would reach Safari one launch too late and the tip would still take the first tap.
     expect(host.calledBeforeAppium()).toContain(
@@ -194,7 +244,10 @@ describe('the iOS prepare stage', () => {
 
   test('starts the Appium thumbjar setup installed when nothing answers, and hands it to the run to stop', async () => {
     const host = fixture({appiumAnswers: false, appiumInstalled: true})
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
     expect({
       started: host.started,
       kept: host.kept.length,
@@ -212,10 +265,59 @@ describe('the iOS prepare stage', () => {
 
   test('starts that Appium with the APPIUM_HOME thumbjar setup ios installed the XCUITest driver into', async () => {
     const host = fixture({appiumAnswers: false, appiumInstalled: true})
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
     expect(host.startedHomes).toEqual([
       join(host.home, '.thumbjar/appium/home'),
     ])
+  })
+
+  test('records the XCUITest driver thumbjar setup ios installed when the run started that Appium', async () => {
+    const host = fixture({
+      appiumAnswers: false,
+      appiumInstalled: true,
+      driverInstalled: '13.1.3',
+    })
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: {...host.ranOn, driver: '13.1.3'},
+    })
+  })
+
+  test('records no driver for an Appium that already answered, whose driver the run cannot know', async () => {
+    const host = fixture({appiumAnswers: true, driverInstalled: '13.1.3'})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
+  })
+
+  test('ends the preparation as a stop does when the run is stopped while it reads what the simulator runs', async () => {
+    const host = fixture({appiumAnswers: true})
+    const stop = new AbortController()
+    const prepare = iosBackend(WAITS).prepare({
+      ...host.context,
+      signal: stop.signal,
+      execute: (command, args, options) => {
+        if (args[1] === 'list' && args[2] === 'runtimes') {
+          stop.abort(new Error('the run was stopped'))
+          return Promise.reject(options.signal?.reason)
+        }
+        return host.context.execute(command, args, options)
+      },
+    })
+    await expect(prepare).rejects.toThrow('the run was stopped')
+  })
+
+  test('leaves out the Appium version when its `/status` names none, and still prepares', async () => {
+    const host = fixture({appiumAnswers: true, status: {value: {ready: true}}})
+    const {appium: _, ...rest} = host.ranOn
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: rest,
+    })
   })
 
   test('fails pointing at thumbjar setup when nothing answers and Appium is not installed, without starting anything', async () => {
@@ -265,7 +367,10 @@ describe('the iOS key map stage', () => {
   test('maps the simulator keyboard into the out directory, so the tests never walk it', async () => {
     const host = fixture({appiumAnswers: true})
 
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
 
     const cacheFile = host.cacheFile(RUNTIME, 'en-US', 'english')
     const map = readKeyMap(join(host.out, 'thumbjar-keys.json'))
@@ -310,7 +415,10 @@ describe('the iOS key map stage', () => {
     // at it whether or not the page loaded, so the field can arrive after the navigation answered.
     const host = fixture({appiumAnswers: true, field: 'after the navigation'})
 
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
 
     expect({
       pages: readKeyMap(join(host.out, 'thumbjar-keys.json'))?.pages.length,
@@ -356,7 +464,10 @@ describe('the iOS key map stage', () => {
   test('maps the keyboard the project types on, reached with the globe', async () => {
     const host = fixture({appiumAnswers: true, ...JAPANESE})
 
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
 
     const map = readKeyMap(join(host.out, 'thumbjar-keys.json'))
     expect({
@@ -407,7 +518,10 @@ describe('the iOS key map stage', () => {
     }
     writeKeyMap(cacheFile, map)
 
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
 
     expect({
       written: readKeyMap(join(host.out, 'thumbjar-keys.json')),
@@ -436,7 +550,10 @@ describe('the iOS key map stage', () => {
       pages: [{id: 'letters', name: 'romaji letters', keys: []}],
     })
 
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
 
     const written = readKeyMap(join(host.out, 'thumbjar-keys.json'))
     expect({
@@ -468,7 +585,10 @@ describe('the iOS key map stage', () => {
       pages: [{id: 'letters', name: 'romaji letters', keys: []}],
     })
 
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
 
     const written = readKeyMap(join(host.out, 'thumbjar-keys.json'))
     expect({
@@ -498,7 +618,10 @@ describe('the iOS key map stage', () => {
       ].join('\n'),
     )
 
-    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
 
     expect(readKeyMap(join(host.out, 'thumbjar-keys.json'))?.layout).toBe(
       'romaji',
@@ -748,7 +871,10 @@ async function walksAgainAfter(
   host: ReturnType<typeof fixture>,
   live: IosTypingSession,
 ) {
-  expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+  expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+    status: 0,
+    ranOn: host.ranOn,
+  })
   const map = readKeyMap(join(host.out, 'thumbjar-keys.json'))!
   const cached = existsSync(map.cacheFile!)
   const stale = await typeIosText(
@@ -768,7 +894,10 @@ async function walksAgainAfter(
   host.remote.mockClear()
   host.onPages(['romaji-letters'])
 
-  expect(await iosBackend(WAITS).prepare(host.context)).toEqual({status: 0})
+  expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+    status: 0,
+    ranOn: host.ranOn,
+  })
 
   const walked: KeyMap | undefined = readKeyMap(
     join(host.out, 'thumbjar-keys.json'),
@@ -805,6 +934,10 @@ type Fixture = {
   pages?: Page[]
   /** When the key map page's field comes up in the simulated Safari, with the navigation unless given. */
   field?: FieldLoad
+  /** What Appium answers `/status` with, {@link STATUS} unless given. */
+  status?: unknown
+  /** The XCUITest driver `thumbjar setup ios` installed, with this version, when given. */
+  driverInstalled?: string
 }
 
 /**
@@ -824,6 +957,20 @@ function fixture(given: Fixture = {}) {
     })
     writeFileSync(appium, '#!/bin/sh\n')
     chmodSync(appium, given.appiumRuns === false ? 0o644 : 0o755)
+  }
+  if (given.driverInstalled !== undefined) {
+    const driver = join(
+      home,
+      '.thumbjar/appium/home/node_modules/appium-xcuitest-driver',
+    )
+    mkdirSync(driver, {recursive: true})
+    writeFileSync(
+      join(driver, 'package.json'),
+      JSON.stringify({
+        name: 'appium-xcuitest-driver',
+        version: given.driverInstalled,
+      }),
+    )
   }
   vi.stubEnv('HOME', home)
   // The key map stage reads the simulator's runtime and keyboards with plutil on PATH, and walks its keyboard
@@ -858,7 +1005,9 @@ function fixture(given: Fixture = {}) {
   let answering = given.appiumAnswers === true
   vi.stubGlobal('fetch', () =>
     answering
-      ? Promise.resolve(new Response('{}', {status: 200}))
+      ? Promise.resolve(
+          new Response(JSON.stringify(given.status ?? STATUS), {status: 200}),
+        )
       : Promise.reject(new Error('ECONNREFUSED')),
   )
   onTestFinished(() => {
@@ -901,6 +1050,7 @@ function fixture(given: Fixture = {}) {
           name: 'thumbjar',
           udid: UDID,
           state: given.booted === false ? 'Shutdown' : 'Booted',
+          deviceTypeIdentifier: IPHONE_17,
         },
       ],
     },
@@ -914,11 +1064,19 @@ function fixture(given: Fixture = {}) {
       const [action, key] = args
       calls.push(
         action === '-extract'
-          ? `plutil ${action} ${key} xml1 -o - ${args.at(-1)!.split('/').at(-1)}`
+          ? `plutil ${action} ${key} ${args[2]} -o - ${args.at(-1)!.split('/').at(-1)}`
           : shown,
       )
       if (action === '-extract') {
         const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
+        if (key === 'deviceType') {
+          // A string root: `raw` prints it as it is, and the xml1 read of it cannot be converted to JSON.
+          return Promise.resolve(
+            args[2] === 'raw'
+              ? {status: 0, stdout: `${IPHONE_17}\n`, stderr: ''}
+              : {status: 1, stdout: '', stderr: 'unsupported root'},
+          )
+        }
         return Promise.resolve(
           given.keyboards === null
             ? {status: 1, stdout: '', stderr: 'no value at that key path'}
@@ -949,6 +1107,20 @@ function fixture(given: Fixture = {}) {
       return Promise.resolve({
         status: given.simulatorApp === false ? 1 : 0,
         stdout: '',
+        stderr: '',
+      })
+    }
+    if (args[1] === 'list' && args[2] === 'runtimes') {
+      return Promise.resolve({
+        status: 0,
+        stdout: JSON.stringify(RUNTIMES),
+        stderr: '',
+      })
+    }
+    if (args[1] === 'list' && args[2] === 'devicetypes') {
+      return Promise.resolve({
+        status: 0,
+        stdout: JSON.stringify(DEVICE_TYPES),
         stderr: '',
       })
     }
@@ -1003,6 +1175,14 @@ function fixture(given: Fixture = {}) {
   return {
     out,
     appium,
+    /** What the fixture's prepared simulator runs, as simctl, its keyboards and Appium's `/status` say. */
+    ranOn: {
+      os: 'iOS 26.2',
+      build: '23C54',
+      model: 'iPhone 17',
+      keyboard: keyboards.join(' '),
+      appium: '4.0.0',
+    },
     calls,
     started,
     startedHomes,

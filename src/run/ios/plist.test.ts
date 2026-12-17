@@ -11,7 +11,12 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, onTestFinished, test} from 'vitest'
 import {execute} from '../../process.ts'
-import {plistStrings, readPlistKey, writePlistKey} from './plist.ts'
+import {
+  plistStrings,
+  readPlistKey,
+  readPlistString,
+  writePlistKey,
+} from './plist.ts'
 
 // The real `plutil` is macOS only, so these run against a stand-in on PATH that behaves as it does: a JSON store of
 // the plist, with the one refusal this module exists for. Its wording and exit status are what macOS 15's plutil
@@ -40,6 +45,12 @@ if (args[0] === '-extract') {
   if (!(key in plist)) fail(file + ': Could not extract value, error: No value at that key path or invalid key path: ' + key)
   if (format === 'json' && data(plist)) {
     fail(file + ': invalid object in plist for destination format')
+  }
+  // raw prints a string as it is, with a newline, and refuses a value that is not a string, an integer or a boolean.
+  if (format === 'raw') {
+    if (typeof plist[key] === 'object') fail(file + ': Could not extract value, error: Value at that key path cannot be printed raw')
+    process.stdout.write(String(plist[key]) + '\\n')
+    process.exit(0)
   }
   const text = JSON.stringify({[key]: plist[key]})
   if (out === '-') process.stdout.write(text)
@@ -149,6 +160,35 @@ describe(readPlistKey.name, () => {
         signal: AbortSignal.timeout(20_000),
       }),
     ]).toEqual([undefined, undefined])
+  })
+})
+
+describe(readPlistString.name, () => {
+  test('reads a string key, which the JSON read cannot, and answers nothing for a missing, empty or non-string key', async () => {
+    const {run, directory, plist} = fixture({
+      deviceType: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+      empty: '  ',
+      AppleKeyboards: ['en_US@sw=QWERTY;hw=Automatic'],
+    })
+    const read = (file: string, key: string) =>
+      readPlistString(run, {
+        plist: file,
+        key,
+        signal: AbortSignal.timeout(20_000),
+      })
+    expect([
+      await read(plist, 'deviceType'),
+      await read(plist, 'empty'),
+      await read(plist, 'absent'),
+      await read(plist, 'AppleKeyboards'),
+      await read(join(directory, 'absent.plist'), 'deviceType'),
+    ]).toEqual([
+      'com.apple.CoreSimulator.SimDeviceType.iPhone-17',
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ])
   })
 })
 
