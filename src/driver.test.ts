@@ -192,6 +192,578 @@ describe('an exception in the page', () => {
       ],
     })
   }, 30_000)
+
+  test('passes the file of a test that expects the exception with `expectPageException`, and reports an expected failure', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/page-throws-expected.ts',
+      setupFiles: [
+        'src/fixtures/suites/page-throws-once.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out},
+    })
+    // A fresh read of the records, as `thumbjar run` makes once the command has exited.
+    const summary = report(out)
+    const exception = `Uncaught in \`${FIELD_BOUNDARY.slice(0, 60)}\`: Error: getSnapshot failed`
+    const calls = readCalls(out)
+
+    expect({
+      result,
+      calls: calls.map(({outcome, state, pageException, artifacts}) => ({
+        outcome,
+        state,
+        pageException,
+        // One attempt: the driver never retries a page exception.
+        attempts: [...new Set(artifacts.map((file) => file.split('/').at(-2)))],
+      })),
+      tests: readTests(out)?.map(({state, fails, expectation}) => ({
+        state,
+        fails,
+        expectation,
+      })),
+      verdict: (
+        JSON.parse(readFileSync(join(out, 'verdict.json'), 'utf8')) as {
+          counts: unknown
+          tests: Array<{outcome?: string; reason?: string}>
+        }
+      ).tests.map(({outcome, reason}) => ({outcome, reason})),
+      summary: summary
+        ?.split('\n')
+        .filter((line) => line.startsWith('`') || line.startsWith('| 1 '))
+        // The duration, which varies.
+        .map((line) => line.replace(/ \| [\d.]+ s \| /, ' | ')),
+    }).toEqual({
+      result: {
+        file: 'passed',
+        errors: [],
+        tests: [
+          {
+            name: 'Scenario: The editor throws the exception the test expects',
+            state: 'passed',
+          },
+        ],
+      },
+      calls: [
+        {
+          outcome: 'failed',
+          state: 'page-exception',
+          pageException: exception,
+          attempts: ['1'],
+        },
+      ],
+      tests: [
+        {
+          state: 'passed',
+          fails: true,
+          expectation: {
+            pattern: {source: 'getSnapshot failed', flags: ''},
+            callId: calls[0]?.id,
+            decision: 'matched',
+          },
+        },
+      ],
+      verdict: [{outcome: 'expected failure', reason: exception}],
+      summary: [
+        '`src/fixtures/suites/page-throws-expected.ts`: 0 passed, 0 failed, 1 expected failure, 0 inconclusive, 0 device offline, 0 driver fault',
+        `| 1 | Scenario: The editor throws the exception the test expects | expected failure | ${exception.replaceAll('`', "'")} |`,
+      ],
+    })
+  }, 30_000)
+})
+
+describe('a page exception a test declares with `expectPageException`', () => {
+  test('accepts only the matching exception on the declared call that ends the test, and fails the file and the report on every other ending', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/expected-page-exceptions.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    const snapshot =
+      'Uncaught in `window.__thumbjar.state()`: Error: getSnapshot failed'
+    const thrown = (message: string) =>
+      `Uncaught in \`window.__thumbjar.action("load")\`: ${message}`
+    const expected = (name: string) =>
+      `"${name}" expected a page exception matching /getSnapshot failed/.`
+    const calls = readCalls(out)
+    const decisions = readTests(out)?.map(({name, expectation}) => [
+      name,
+      expectation?.decision,
+      expectation?.callId === undefined
+        ? undefined
+        : calls.find((call) => call.id === expectation.callId)?.state,
+      expectation?.diagnostic,
+    ])
+
+    expect({result, decisions, verdict: verdictOutcomes(out)}).toEqual({
+      result: {
+        file: 'failed',
+        errors: [
+          [
+            `${expected('Scenario: The page throws another exception')} The page threw ${thrown('Error: boom')}.`,
+            `${expected('Scenario: A healthy call, then an unrelated assertion')} The call completed without a page exception.`,
+            `${expected('Scenario: A caught exception on another call, then a healthy declared call')} The call completed without a page exception.`,
+            `${expected('Scenario: The declared exception, caught, then another call')} Another call was made after it; the expected call ends the test.`,
+            `${expected('Scenario: A declared chain that never runs, and a second declaration')} \`expectPageException\` was called 2 times; a test declares one.`,
+            `${expected('Scenario: A declaration outside test.fails, caught')} \`expectPageException\` only goes in a \`test.fails\` test.`,
+          ].join(' '),
+        ],
+        tests: [
+          {
+            name: 'Scenario: A healthy call, then the declared one, whose exception the read after a failed tap finds',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: The page throws another exception',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: A healthy call, then an unrelated assertion',
+            state: 'passed',
+          },
+          // `test.fails` reports the healthy body as an unexpected pass.
+          {
+            name: 'Scenario: A healthy call the test passes on',
+            state: 'failed',
+          },
+          {
+            name: 'Scenario: A caught exception on another call, then a healthy declared call',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: The declared exception, caught, then another call',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: A declared chain that never runs, and a second declaration',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: A declaration outside test.fails, caught',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: A declared case the keyboard cannot drive',
+            state: 'skipped',
+            note: "Gboard cannot drive step 1 (compose): committing with a candidate needs a Japanese keyboard such as 'ja-JP'",
+          },
+        ],
+      },
+      decisions: [
+        [
+          'Scenario: A healthy call, then the declared one, whose exception the read after a failed tap finds',
+          'matched',
+          'page-exception',
+          undefined,
+        ],
+        [
+          'Scenario: The page throws another exception',
+          'rejected',
+          'page-exception',
+          `${expected('Scenario: The page throws another exception')} The page threw ${thrown('Error: boom')}.`,
+        ],
+        [
+          'Scenario: A healthy call, then an unrelated assertion',
+          'missing',
+          'complete',
+          `${expected('Scenario: A healthy call, then an unrelated assertion')} The call completed without a page exception.`,
+        ],
+        [
+          'Scenario: A healthy call the test passes on',
+          'missing',
+          'complete',
+          `${expected('Scenario: A healthy call the test passes on')} The call completed without a page exception.`,
+        ],
+        [
+          'Scenario: A caught exception on another call, then a healthy declared call',
+          'missing',
+          'complete',
+          `${expected('Scenario: A caught exception on another call, then a healthy declared call')} The call completed without a page exception.`,
+        ],
+        [
+          'Scenario: The declared exception, caught, then another call',
+          'rejected',
+          'page-exception',
+          `${expected('Scenario: The declared exception, caught, then another call')} Another call was made after it; the expected call ends the test.`,
+        ],
+        [
+          'Scenario: A declared chain that never runs, and a second declaration',
+          'rejected',
+          undefined,
+          `${expected('Scenario: A declared chain that never runs, and a second declaration')} \`expectPageException\` was called 2 times; a test declares one.`,
+        ],
+        [
+          'Scenario: A declaration outside test.fails, caught',
+          'rejected',
+          undefined,
+          `${expected('Scenario: A declaration outside test.fails, caught')} \`expectPageException\` only goes in a \`test.fails\` test.`,
+        ],
+        [
+          'Scenario: A declared case the keyboard cannot drive',
+          'not run',
+          undefined,
+          undefined,
+        ],
+      ],
+      verdict: [
+        {
+          name: 'Scenario: A healthy call, then the declared one, whose exception the read after a failed tap finds',
+          outcome: 'expected failure',
+          reason: snapshot,
+        },
+        {
+          name: 'Scenario: The page throws another exception',
+          outcome: 'failed',
+          reason: `${expected('Scenario: The page throws another exception')} The page threw ${thrown('Error: boom')}.`,
+        },
+        {
+          name: 'Scenario: A healthy call, then an unrelated assertion',
+          outcome: 'failed',
+          reason: `${expected('Scenario: A healthy call, then an unrelated assertion')} The call completed without a page exception.`,
+        },
+        {
+          name: 'Scenario: A healthy call the test passes on',
+          outcome: 'failed',
+          reason: `${expected('Scenario: A healthy call the test passes on')} The call completed without a page exception.`,
+        },
+        {
+          name: 'Scenario: A caught exception on another call, then a healthy declared call',
+          outcome: 'failed',
+          reason: `${expected('Scenario: A caught exception on another call, then a healthy declared call')} The call completed without a page exception.`,
+        },
+        {
+          name: 'Scenario: The declared exception, caught, then another call',
+          outcome: 'failed',
+          reason: `${expected('Scenario: The declared exception, caught, then another call')} Another call was made after it; the expected call ends the test.`,
+        },
+        {
+          name: 'Scenario: A declared chain that never runs, and a second declaration',
+          outcome: 'failed',
+          reason: `${expected('Scenario: A declared chain that never runs, and a second declaration')} \`expectPageException\` was called 2 times; a test declares one.`,
+        },
+        {
+          name: 'Scenario: A declaration outside test.fails, caught',
+          outcome: 'failed',
+          reason: `${expected('Scenario: A declaration outside test.fails, caught')} \`expectPageException\` only goes in a \`test.fails\` test.`,
+        },
+        {
+          name: 'Scenario: A declared case the keyboard cannot drive',
+          outcome: undefined,
+          reason: undefined,
+        },
+      ],
+    })
+  }, 60_000)
+})
+
+describe('a page exception a test declares with `expectPageException` on iOS', () => {
+  test('matches or rejects the recorded exception, and rejects a call whose cleanup finishes only after its test ended', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/ios-expected-page-exceptions.ts',
+      setupFiles: [
+        'src/fixtures/suites/ios-simulator.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {device: 'ios', keyboard: 'en-US', out},
+    })
+    const calls = readCalls(out)
+    const missing = (action: string) =>
+      `Uncaught in \`window.__thumbjar.action("${action}", null)\`: Error: ${action === 'missing' ? 'Unknown page action: missing' : 'boom'}\naction@http://localhost:8765/editor.html:1:1`
+    const expected = (name: string) =>
+      `"${name}" expected a page exception matching /Unknown page action: missing/.`
+
+    expect({
+      result,
+      decisions: readTests(out)?.map(({name, expectation}) => [
+        name,
+        expectation?.decision,
+        expectation?.diagnostic,
+      ]),
+      calls: calls.map(({state, pageException}) => [state, pageException]),
+      verdict: verdictOutcomes(out),
+    }).toEqual({
+      result: {
+        file: 'failed',
+        errors: [
+          [
+            `${expected('Scenario: The page action throws another exception')} The page threw ${missing('boom')}.`,
+            `${expected('Scenario: The call is still cleaning up when the test times out')} Its call never finished.`,
+          ].join(' '),
+        ],
+        tests: [
+          {
+            name: 'Scenario: The page action throws the exception the test expects',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: The page action throws another exception',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: The call is still cleaning up when the test times out',
+            state: 'passed',
+          },
+          {
+            name: 'Scenario: The cleanup finishes before the file ends',
+            state: 'passed',
+          },
+        ],
+      },
+      decisions: [
+        [
+          'Scenario: The page action throws the exception the test expects',
+          'matched',
+          undefined,
+        ],
+        [
+          'Scenario: The page action throws another exception',
+          'rejected',
+          `${expected('Scenario: The page action throws another exception')} The page threw ${missing('boom')}.`,
+        ],
+        [
+          'Scenario: The call is still cleaning up when the test times out',
+          'rejected',
+          `${expected('Scenario: The call is still cleaning up when the test times out')} Its call never finished.`,
+        ],
+        [
+          'Scenario: The cleanup finishes before the file ends',
+          undefined,
+          undefined,
+        ],
+      ],
+      calls: [
+        ['page-exception', missing('missing')],
+        ['page-exception', missing('boom')],
+        ['page-exception', missing('missing')],
+      ],
+      verdict: [
+        {
+          name: 'Scenario: The page action throws the exception the test expects',
+          outcome: 'expected failure',
+          reason: missing('missing'),
+        },
+        {
+          name: 'Scenario: The page action throws another exception',
+          outcome: 'failed',
+          reason: `${expected('Scenario: The page action throws another exception')} The page threw ${missing('boom')}.`,
+        },
+        {
+          name: 'Scenario: The call is still cleaning up when the test times out',
+          outcome: 'failed',
+          reason: `${expected('Scenario: The call is still cleaning up when the test times out')} Its call never finished.`,
+        },
+        {
+          name: 'Scenario: The cleanup finishes before the file ends',
+          outcome: 'passed',
+        },
+      ],
+    })
+  }, 30_000)
+})
+
+describe('a page exception a test declares with `expectPageException`, in a test that runs more than once', () => {
+  test('refuses it for `retry` and `repeats`, and fails the file and the report', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/expected-page-exceptions-repeated.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    const names = [
+      'Scenario: A repeat ends on the declared exception',
+      'Scenario: A retry ends on the declared exception',
+      'Scenario: A repeat whose teardown makes another call',
+    ]
+    // The record's name carries the suite the test is in.
+    const nested = (name: string) =>
+      name.includes('teardown')
+        ? `with a teardown that makes a call > ${name}`
+        : name
+    const refusal = (name: string) =>
+      `"${name}" expected a page exception matching /getSnapshot failed/. \`expectPageException\` can't be used in a test that runs more than once (retry or repeats); remove retry/repeats from this test.`
+
+    expect({
+      result,
+      decisions: readTests(out)?.map(({name, expectation}) => [
+        name,
+        expectation?.decision,
+        expectation?.diagnostic,
+      ]),
+      verdict: verdictOutcomes(out),
+    }).toEqual({
+      result: {
+        file: 'failed',
+        errors: [names.map(refusal).join(' ')],
+        tests: names.map((name) => ({name, state: 'passed'})),
+      },
+      decisions: names.map((name) => [nested(name), 'rejected', refusal(name)]),
+      verdict: names.map((name) => ({
+        name: nested(name),
+        outcome: 'failed',
+        reason: refusal(name),
+      })),
+    })
+  }, 30_000)
+})
+
+describe('a declaration made wrongly in a test that then skips', () => {
+  test('fails the file and records the refusal, though the test ended skipped', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/expected-page-exceptions-skipped.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    const refusal = (name: string, sentence: string) =>
+      `"${name}" expected a page exception matching /getSnapshot failed/. ${sentence}`
+    const repeat =
+      "`expectPageException` can't be used in a test that runs more than once (retry or repeats); remove retry/repeats from this test."
+    const cases: Array<[string, string]> = [
+      ['Scenario: A retry count, caught, then skipped', repeat],
+      ['Scenario: A retry object, caught, then skipped', repeat],
+      ['Scenario: A repeat, caught, then skipped', repeat],
+      [
+        'Scenario: A declaration outside test.fails, caught, then skipped',
+        '`expectPageException` only goes in a `test.fails` test.',
+      ],
+      [
+        'Scenario: A second declaration, caught, then skipped',
+        '`expectPageException` was called 2 times; a test declares one.',
+      ],
+    ]
+    expect({
+      file: result.file,
+      errors: result.errors,
+      decisions: readTests(out)?.map(({name, expectation}) => [
+        name,
+        expectation?.decision,
+        expectation?.diagnostic,
+      ]),
+    }).toEqual({
+      file: 'failed',
+      errors: [cases.map(([name, s]) => refusal(name, s)).join(' ')],
+      decisions: cases.map(([name, s]) => [name, 'rejected', refusal(name, s)]),
+    })
+    // The report keeps each refusal: a refused test that skipped is failed with the sentence, never counted passed.
+    const reportOut = writeReport({out, status: 1})
+    const verdict = JSON.parse(
+      readFileSync(join(out, 'verdict.json'), 'utf8'),
+    ) as {tests: Array<{name: string; outcome?: string; reason?: string}>}
+    expect(
+      verdict.tests.map(({name, outcome, reason}) => ({name, outcome, reason})),
+    ).toEqual(
+      cases.map(([name, s]) => ({
+        name,
+        outcome: 'failed',
+        reason: refusal(name, s),
+      })),
+    )
+    expect(reportOut).toContain(`${cases.length} failed`)
+    expect(reportOut).toContain('0 passed')
+  }, 30_000)
+})
+
+describe('a valid declaration in a test that skips', () => {
+  test('is judged by its call: a completed call is missing, a caught match is rejected, and the file and the report fail', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/expected-page-exceptions-skip-after-call.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    const refusal = (name: string, sentence: string) =>
+      `"${name}" expected a page exception matching /getSnapshot failed/. ${sentence}`
+    const cases: Array<[string, 'missing' | 'rejected', string]> = [
+      [
+        'Scenario: A completed call, then a skip',
+        'missing',
+        'The call completed without a page exception, and its test was skipped.',
+      ],
+      [
+        'Scenario: The declared exception, caught, then a skip',
+        'rejected',
+        'The test caught the exception and was skipped; its body did not fail.',
+      ],
+    ]
+    expect({
+      file: result.file,
+      decisions: readTests(out)?.map(({name, expectation}) => [
+        name,
+        expectation?.decision,
+        expectation?.diagnostic,
+      ]),
+    }).toEqual({
+      file: 'failed',
+      decisions: cases.map(([name, decision, s]) => [
+        name,
+        decision,
+        refusal(name, s),
+      ]),
+    })
+    const reportOut = writeReport({out, status: 1})
+    const verdict = JSON.parse(
+      readFileSync(join(out, 'verdict.json'), 'utf8'),
+    ) as {tests: Array<{name: string; outcome?: string; reason?: string}>}
+    expect(
+      verdict.tests.map(({name, outcome, reason}) => ({name, outcome, reason})),
+    ).toEqual(
+      cases.map(([name, , s]) => ({
+        name,
+        outcome: 'failed',
+        reason: refusal(name, s),
+      })),
+    )
+    expect(reportOut).toContain(`${cases.length} failed`)
+  }, 30_000)
+
+  test('stays `not run` and passes the file when its call was skipped for a case the keyboard cannot drive', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/expected-page-exceptions-unsupported.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    expect(result.file).toBe('passed')
+    expect(
+      readTests(out)?.map(({expectation}) => expectation?.decision),
+    ).toEqual(['not run'])
+    writeReport({out, status: 0})
+    const verdict = JSON.parse(
+      readFileSync(join(out, 'verdict.json'), 'utf8'),
+    ) as {tests: Array<{outcome?: string}>}
+    expect(verdict.tests.map(({outcome}) => outcome)).toEqual([undefined])
+  }, 30_000)
 })
 
 describe('an adb process that outlives SIGKILL', () => {

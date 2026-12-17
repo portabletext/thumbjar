@@ -85,9 +85,43 @@ The device a chain types on does not come from here. `thumbjar run` writes the d
 `jarProject` adds a setup file of its own, which runs in `afterAll` after each test file. It:
 
 - prints the keys sent and page events recorded for each failed test;
-- appends one line per test to `out/tests.jsonl`: its name, file, state, `test.fails`, duration, first error and the ids of the device calls it made;
-- fails the file when an `adb` process outlived `SIGKILL` (Android) or when the page threw while the driver typed;
+- appends one line per test to `out/tests.jsonl`: its name, file, state, `test.fails`, duration, first error, the ids of the device calls it made and the page exception it expected;
+- fails the file when an `adb` process outlived `SIGKILL` (Android) or when the page threw while the driver typed, unless a `test.fails` test expected that exception (see [Expecting a page exception](#expecting-a-page-exception));
 - fails the file when a `test.fails` test left an unrun or unawaited `jar(context)` chain, made no driver call, or ended inconclusive, with the device offline, on a driver fault or without finishing (`test.fails` accepts any error as expected, so this stops infrastructure errors from passing as page bugs).
+
+## Expecting a page exception
+
+A known bug can make the page throw while the driver types. To pin it, declare the exception in a `test.fails` test with `expectPageException`:
+
+```ts
+import {expectPageException} from 'thumbjar/vitest'
+import {test} from 'vitest'
+
+test.fails('Enter in an empty list item', async (context) => {
+  await expectPageException(context, /NotFoundError.*removeChild/)
+    .page('load', '')
+    .thumb.enter()
+    .run()
+})
+```
+
+`expectPageException(context, message)` takes a RegExp and builds the same chain as `jar(context)`. `.run()` rejects with the call's original error, which is usually the page's exception but can be another, such as a tap error, when the exception was found only after it. The helper does not read the rejection. It matches the page exception recorded for the call; let the rejection propagate, so `test.fails` counts it. The test is an expected failure when that call ends on a recorded page exception whose text matches `message`. The text is what `verdict.json` gives as `reason` for a failed run, such as ``Uncaught in `…`: NotFoundError: Failed to execute 'removeChild' on 'Node'…``: where the page threw, then the error's name and message. The verdict and the job summary show it for the expected failure too.
+
+When the bug is fixed, the call completes and the test body passes. Vitest fails a `test.fails` test whose body passes, and the verdict lists it as `failed`. Remove `.fails` and assert on what the page should do.
+
+The setup file fails the test file when:
+
+- the page threw an exception that does not match, or the call ended without one: a driver fault, an inconclusive call or a timeout;
+- the test caught the exception and made another call, or caught it and passed;
+- the call had not finished when the test ended, such as one a timeout cut off: it stays rejected even if its cleanup finishes later;
+- the call completed and the test then failed on something else, such as an assertion;
+- the chain was never run with `.run()`, or what `.run()` returned was never awaited;
+- `expectPageException` was called more than once in a test, or in a test without `.fails`;
+- the test runs more than once: a test that uses `expectPageException` must not use `retry` or `repeats`.
+
+A skip does not undo these: a declared call that completed, or ended on a matching exception the test caught, still fails the file when the test then skips. Only a valid declaration whose call observed nothing is left undecided (`not run`): its chain never ran, or its call was skipped for a case the keyboard cannot drive. The refusals above fail the file even when the test catches the error and skips.
+
+Make the expected call the last awaited statement of the test, and match enough of the text to tell this exception from any other the page could throw. A `test.fails` test that does not call `expectPageException` gets no exception accepted: the setup file fails its file when the page throws.
 
 Every `jar(context).run()` call appends its own line to `out/calls.jsonl` as it settles. After your command exits, `thumbjar run` reads both files and writes [`out/verdict.json`](running.md#verdictjson) and the `$GITHUB_STEP_SUMMARY` table from them, so the verdict covers every worker of the run rather than one file at a time.
 

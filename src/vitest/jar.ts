@@ -3,10 +3,17 @@
 // note the core carries, and a chain the test left open fails it.
 
 import type {TestContext} from 'vitest'
-import type {Jar} from '../chain.ts'
+import type {ChainState, Jar} from '../chain.ts'
 import {GUARDED_INSPECTION} from '../device/util.ts'
-import {recordOpenChain} from '../driver.ts'
+import {recordOpenChain, type DriverRun} from '../driver.ts'
 import {driveChain, UnsupportedStepsError} from '../open-jar.ts'
+import type {CallRecord} from '../records.ts'
+import {
+  declarationCount,
+  declare,
+  REPEAT_REFUSAL,
+  runsMoreThanOnce,
+} from './expectation.ts'
 
 export type {Jar, Keys, Thumb} from '../chain.ts'
 
@@ -33,6 +40,77 @@ export function jar(context: TestContext): Jar {
       '`jar` takes the context Vitest passes to the test: `test(name, async (context) => { await jar(context)…run() })`',
     )
   }
+  return openChain(context).chain
+}
+
+/**
+ * Start a chain, as {@link jar} does, whose call a `test.fails` test expects to end on a page exception
+ * whose message matches `message`. Only that exception on that call is the test's expected failure: any
+ * other ending, a call made after it, or a chain left open fails the test file, and a call that completes
+ * lets the test pass, which `test.fails` reports as an unexpected pass. One per test, ending it.
+ *
+ * @example
+ * ```ts
+ * import {expectPageException} from 'thumbjar/vitest'
+ * import {test} from 'vitest'
+ *
+ * test.fails('Enter in an empty list item', async (context) => {
+ *   await expectPageException(context, /NotFoundError.*removeChild/)
+ *     .page('load', '')
+ *     .thumb.enter()
+ *     .run()
+ * })
+ * ```
+ *
+ * @public
+ */
+export function expectPageException(
+  context: TestContext,
+  message: RegExp,
+): Jar {
+  if (!isTestContext(context)) {
+    throw new Error(
+      '`expectPageException` takes the context Vitest passes to the test: `test.fails(name, async (context) => { await expectPageException(context, /message/)…run() })`',
+    )
+  }
+  if (!(message instanceof RegExp)) {
+    throw new TypeError(
+      '`expectPageException` takes the message it expects as a RegExp, such as `/removeChild/`',
+    )
+  }
+  const pattern = {source: message.source, flags: message.flags}
+  const misuse = !context.task.fails
+    ? '`expectPageException` only goes in a `test.fails` test.'
+    : runsMoreThanOnce(context.task)
+      ? REPEAT_REFUSAL
+      : declarationCount(context) > 0
+        ? '`expectPageException` was called again; a test declares one.'
+        : undefined
+  // A declaration made wrongly is recorded before it throws, so the setup file fails the file on it even
+  // when `test.fails` takes the error as its expected failure or the test catches it.
+  if (misuse !== undefined) {
+    declare(
+      context,
+      pattern,
+      {ran: false, awaited: false, settled: false},
+      misuse,
+    )
+    throw new Error(misuse)
+  }
+  const {chain, state, settled} = openChain(context)
+  settled.to = declare(context, pattern, state, undefined)
+  return chain
+}
+
+/** The chain `jar` and `expectPageException` answer, and the state the test's end reads. */
+function openChain(context: TestContext): {
+  chain: Jar
+  state: ChainState
+  settled: {to?: (record: CallRecord, run: DriverRun | undefined) => void}
+} {
+  const settled: {
+    to?: (record: CallRecord, run: DriverRun | undefined) => void
+  } = {}
   // The core's own chain, which the test's signal aborts and whose calls the driver reads back by Vitest's
   // test object. The core rejects a case the keyboard cannot drive with the note it carries; only the
   // runner can end a test as skipped, which is what `context.skip` does with it. Every other error is the
@@ -50,6 +128,7 @@ export function jar(context: TestContext): Jar {
       }
       throw error
     },
+    settled: (record, run) => settled.to?.(record, run),
   })
   // `test.fails` takes this error as its expected failure; the setup file fails the file for that test.
   context.onTestFinished(() => {
@@ -80,7 +159,7 @@ export function jar(context: TestContext): Jar {
         : `${sentence} End it with \`.run()\` and await what it returns.`,
     )
   })
-  return chain
+  return {chain, state, settled}
 }
 
 /**

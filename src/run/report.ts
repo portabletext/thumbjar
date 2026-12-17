@@ -7,9 +7,11 @@
 
 import {createRequire} from 'node:module'
 import {
+  matchesPattern,
   readCalls,
   readTests,
   type CallRecord,
+  type Expectation,
   type TestRecord,
 } from '../records.ts'
 import {summaryLines, testOutcome, type Outcome} from '../summary.ts'
@@ -90,19 +92,22 @@ export function writeReport({
   }
   return summaryLines(
     summaryFile(entries),
-    entries.map(({entry, duration, errorMessage, call, tapsName}) => ({
-      name: entry.name,
-      ...(duration === undefined ? {} : {duration}),
-      ...(errorMessage === undefined ? {} : {errorMessage}),
-      ...(call?.pageException === undefined
-        ? {}
-        : {pageException: call.pageException}),
-      ...(call?.reason === undefined ? {} : {reason: call.reason}),
-      ...(tapsName === undefined || call?.taps === undefined
-        ? {}
-        : {taps: call.taps, tapsName}),
-      outcome: entry.outcome,
-    })),
+    entries.map(
+      ({entry, duration, errorMessage, diagnostic, call, tapsName}) => ({
+        name: entry.name,
+        ...(duration === undefined ? {} : {duration}),
+        ...(diagnostic === undefined ? {} : {diagnostic}),
+        ...(errorMessage === undefined ? {} : {errorMessage}),
+        ...(call?.pageException === undefined
+          ? {}
+          : {pageException: call.pageException}),
+        ...(call?.reason === undefined ? {} : {reason: call.reason}),
+        ...(tapsName === undefined || call?.taps === undefined
+          ? {}
+          : {taps: call.taps, tapsName}),
+        outcome: entry.outcome,
+      }),
+    ),
     calls,
     ranOn === undefined
       ? undefined
@@ -117,7 +122,9 @@ type Entry = {
   root: string
   duration?: number
   errorMessage?: string
-  /** The last call of the test, which ended it. */
+  /** Why the page exception the test declared was not met. */
+  diagnostic?: string
+  /** The call that decides the test's outcome: its last, or a page exception it did not declare. */
   call?: CallRecord
   /** The test's own name without its suites, which heads its taps block, for a failed test. */
   tapsName?: string
@@ -139,18 +146,30 @@ function testEntries(tests: TestRecord[], calls: CallRecord[]): Entry[] {
       const call = byId.get(id)
       return call === undefined ? [] : [call]
     })
-    // The call that ended the test, which decides its outcome and what the verdict says about the device.
-    const last = made.at(-1)
+    const {accepted, diagnostic} = expectationOf(test, byId)
+    // The call that decides the test's outcome and what the verdict says about the device: a page
+    // exception the test did not declare, which fails it wherever it came, else the call that ended it.
+    const last =
+      made.find(
+        (call) => call.state === 'page-exception' && !accepted?.includes(call),
+      ) ?? made.at(-1)
     // A test that neither passed nor failed ran nothing to have an outcome: skipped, todo, or skipped as
-    // it ran for a case the keyboard cannot drive.
+    // it ran for a case the keyboard cannot drive. Unless its declaration was refused, which fails it
+    // whatever its state: a test that caught the refusal and skipped is still a failed declaration.
     const outcome: Outcome | undefined =
       test.state === 'not run'
-        ? undefined
-        : testOutcome({
-            passed: test.state === 'passed',
-            fails: test.fails === true,
-            state: last?.state,
-          })
+        ? diagnostic === undefined
+          ? undefined
+          : 'failed'
+        : unmet(
+            testOutcome({
+              passed: test.state === 'passed',
+              fails: test.fails === true,
+              state: last?.state,
+              accepted: last !== undefined && accepted?.includes(last) === true,
+            }),
+            diagnostic,
+          )
     return {
       entry: verdictTest({
         project: test.project,
@@ -163,18 +182,119 @@ function testEntries(tests: TestRecord[], calls: CallRecord[]): Entry[] {
           : {errorMessage: test.errorMessage}),
         call: last,
         artifacts: [...new Set(made.flatMap((call) => call.artifacts))].sort(),
+        diagnostic,
       }),
       root: test.root,
       ...(test.duration === undefined ? {} : {duration: test.duration}),
       ...(test.errorMessage === undefined
         ? {}
         : {errorMessage: test.errorMessage}),
+      ...(diagnostic === undefined ? {} : {diagnostic}),
       ...(last === undefined ? {} : {call: last}),
       ...(test.state === 'failed' && last?.taps !== undefined
         ? {tapsName: test.shortName ?? test.name}
         : {}),
     }
   })
+}
+
+/**
+ * The call whose page exception `test` declared with `expectPageException` and matched, read back from the
+ * records rather than taken on the adapter's word: the decision is `matched`, the test passed under
+ * `test.fails`, and the call it names is the test's own last one and ended on a page exception the
+ * pattern matches. Otherwise why the declaration was not met, for a test that made one.
+ */
+function expectationOf(
+  test: TestRecord,
+  byId: Map<string, CallRecord>,
+): {accepted?: CallRecord[]; diagnostic?: string} {
+  // Read at the data boundary: a record written by anything but this adapter may hold any JSON here.
+  const expectation: unknown = test.expectation
+  if (expectation === undefined) {
+    return {}
+  }
+  if (!isExpectation(expectation)) {
+    return {
+      diagnostic: `"${test.name}" recorded a page exception expectation that is not well formed.`,
+    }
+  }
+  if (expectation.decision === 'not run') {
+    // Only a test whose declared call observed nothing has nothing to decide: it is recorded as not run
+    // and claimed no call, or its last claimed call is `unsupported`. One recorded as run, or whose last
+    // call completed or threw, contradicts itself, and is not read as one that never declared.
+    if (test.state !== 'not run') {
+      return {
+        diagnostic: `"${test.name}" recorded a page exception expectation that its test's state contradicts: the decision is \`not run\` for a test that ran.`,
+      }
+    }
+    const last = test.calls.at(-1)
+    const record = last === undefined ? undefined : byId.get(last)
+    return last === undefined || record?.outcome === 'unsupported'
+      ? {}
+      : {
+          diagnostic: `"${test.name}" recorded a page exception expectation that its calls contradict: the decision is \`not run\` for a test whose call observed the page.`,
+        }
+  }
+  if (expectation.decision !== 'matched') {
+    return {
+      diagnostic:
+        expectation.diagnostic ??
+        `The page exception "${test.name}" expected was ${expectation.decision}.`,
+    }
+  }
+  // The final claimed call, looked up before unknown ids are dropped: a record that is missing cannot
+  // establish that the expected call ended the test, nor that no other call threw.
+  const call = byId.get(test.calls.at(-1) ?? '')
+  return test.state === 'passed' &&
+    test.fails === true &&
+    test.calls.every((id) => byId.has(id)) &&
+    call !== undefined &&
+    call.id === expectation.callId &&
+    call.state === 'page-exception' &&
+    matchesPattern(expectation.pattern, call.pageException)
+    ? {accepted: [call]}
+    : {
+        diagnostic: `"${test.name}" recorded a matched page exception that its calls do not show.`,
+      }
+}
+
+const DECISIONS: readonly unknown[] = [
+  'matched',
+  'missing',
+  'rejected',
+  'not run',
+]
+
+/** Whether `value` has the shape of an {@link Expectation}, which only the adapter's own writer promises. */
+function isExpectation(value: unknown): value is Expectation {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false
+  }
+  const {pattern, callId, decision, diagnostic} = value as Record<
+    string,
+    unknown
+  >
+  return (
+    typeof pattern === 'object' &&
+    pattern !== null &&
+    typeof (pattern as Record<string, unknown>).source === 'string' &&
+    typeof (pattern as Record<string, unknown>).flags === 'string' &&
+    (callId === undefined || typeof callId === 'string') &&
+    DECISIONS.includes(decision) &&
+    (diagnostic === undefined || typeof diagnostic === 'string')
+  )
+}
+
+/**
+ * `outcome`, or `failed` when the page exception the test declared was not met and the outcome would
+ * otherwise say the test did what it should. An inconclusive call, a lost device or a driver fault keeps
+ * its own outcome, which says nothing about the page either way.
+ */
+function unmet(outcome: Outcome, diagnostic: string | undefined): Outcome {
+  return diagnostic !== undefined &&
+    (outcome === 'passed' || outcome === 'expected failure')
+    ? 'failed'
+    : outcome
 }
 
 /**

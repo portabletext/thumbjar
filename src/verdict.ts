@@ -41,7 +41,7 @@ export type Verdict = {
     file: string
     /** The test's name with the names of its suites. */
     name: string
-    /** The outcome the job summary counts the test by. Absent for a test that did not run. */
+    /** The outcome the job summary counts the test by. Absent for a test that did not run, unless its page exception declaration was refused. */
     outcome?: Outcome
     /**
      * Why it ended so, for a test that did not pass. For `inconclusive`, `device offline` and `driver
@@ -153,6 +153,7 @@ export function verdictTest({
   errorMessage,
   call,
   artifacts,
+  diagnostic,
 }: {
   project: string
   platform: VerdictTest['platform']
@@ -163,8 +164,13 @@ export function verdictTest({
   /** The test's last driver call, which ended it. */
   call: EndingCall | undefined
   artifacts: string[]
+  /** Why the page exception the test declared was not met, the reason of a failed test. */
+  diagnostic?: string | undefined
 }): VerdictTest {
-  const reason = reasonFor(outcome, errorMessage, call)
+  const reason =
+    outcome === 'failed' && diagnostic !== undefined
+      ? diagnostic
+      : reasonFor(outcome, errorMessage, call)
   return {
     project,
     platform,
@@ -230,6 +236,9 @@ function reasonFor(
       return call?.state === 'page-exception'
         ? (call.pageException ?? errorMessage)
         : errorMessage
+    // An expected failure on a page exception is one the test declared, and matched.
+    case 'expected failure':
+      return call?.state === 'page-exception' ? call.pageException : undefined
     default:
       return undefined
   }

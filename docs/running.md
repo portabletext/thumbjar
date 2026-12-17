@@ -163,7 +163,7 @@ A command that runs several test workers has them take turns on the device, in t
 A run writes what happened as it happens, in two append-only files, and builds everything it reports from them.
 
 - `calls.jsonl`: one line per `.run()` call, appended by the worker that made it the moment the call settles. Each holds the call's id, name, artifact directory, start and end, platform and keyboard, a one-word `outcome` (`passed`, `failed`, `unsupported` or `driver fault`) with a `note` saying why, and the driver's own state, taps and first diverging step. A case the keyboard cannot drive is an `unsupported` call: one the pre-device check stopped never touched the device and has no state, while one Gboard's search for a `type` character's key stopped is `skipped`, with the state and artifacts of the search it did on the device.
-- `tests.jsonl`: one line per test, appended by the runner's adapter when a test file ends. Only the runner knows a test's name, file, state, `test.fails`, duration and first error; each line names the ids of the calls that test made.
+- `tests.jsonl`: one line per test, appended by the runner's adapter when a test file ends. Only the runner knows a test's name, file, state, `test.fails`, duration and first error; each line names the ids of the calls that test made. A test that called `expectPageException` also has an `expectation`: the `pattern` (`source` and `flags`), the `callId` of the declared call, a `decision` (`matched`, `missing`, `rejected` or `not run`) and, unless matched or not run, a `diagnostic` saying why.
 
 Each line is one `write` through `O_APPEND`, so several worker processes append to one file without a lock and without losing each other's lines. A reader skips a line it cannot parse, as a killed worker can leave half of one; a complete record another worker appended behind such a fragment is still read, so one worker dying loses no other worker's call or test.
 
@@ -171,7 +171,7 @@ Each line is one `write` through `O_APPEND`, so several worker processes append 
 
 Start here when inspecting a run. After your command exits, `thumbjar run` reads `calls.jsonl` and `tests.jsonl` and writes `out/verdict.json` (synchronised via `verdict.json.lock`), keyed by project and test file, with the platform recorded on each entry. A run under Vitest lists its tests. A command run under a runner thumbjar has no adapter for writes no `tests.jsonl`, and the verdict then lists one entry per device call, with an empty `project` and `file`, plus one named `the command the run started` when the command exited non-zero. Under `thumbjar run`, the records are the attempt's own: `run` clears `out/` before the first attempt, and the global setup leaves what it finds there, so a command that runs Vitest twice keeps every record.
 
-Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step), `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`) and `ranOn`. A test that did not run has no `outcome`.
+Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name`, `outcome`, `reason` (for non-passing tests), `firstDivergingStep` (first step whose status was not `'done'`), `taps` (keys tapped and events recorded per step), `artifacts` (files written before the test file ended; on a timed-out test, files written during later cleanup still exist in `out/` even if absent from `artifacts`) and `ranOn`. A test that did not run has no `outcome`, unless it declared an `expectPageException` that was refused: that test is `failed`, with the refusal as its `reason`.
 
 `ranOn` holds the versions the run's device had, read from the device after `run` prepared it and before your command started. Each field is a string. A field thumbjar could not read is absent, and so is a field the platform does not have (— below). An entry has no `ranOn` when nothing could be read. Each entry keeps the `ranOn` of the run that wrote it, so entries in one `verdict.json` can differ when their files last ran on different devices.
 
@@ -189,7 +189,7 @@ Each entry records `project`, `platform` (`"android"` or `"ios"`), `file`, `name
 
 The step summary has a `Ran on:` line under its table with these values, except the fingerprint and the iOS keyboards.
 
-For `inconclusive`, `device offline` and `driver fault`, `reason` is the driver's own reason (or the thrown driver error / timeout abort reason), never a secondary error from the test body. For `failed`, `reason` is the page exception or the first assertion error.
+For `inconclusive`, `device offline` and `driver fault`, `reason` is the driver's own reason (or the thrown driver error / timeout abort reason), never a secondary error from the test body. For `failed`, `reason` is the page exception or the first assertion error, or why a page exception the test expected with `expectPageException` was not met. For an `expected failure` on an expected page exception, `reason` is that exception.
 
 An example from a 2.1.1 run of one file with a passed and an inconclusive test:
 

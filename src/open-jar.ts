@@ -115,6 +115,15 @@ export function driveChain(options: {
   task?: object
   ended?: (error: unknown) => never
   reported?: boolean
+  /**
+   * Handed the record of this chain's call when the call settles, with the driver's own record of the call
+   * where it made one, before the promise the caller holds settles and before `ended`. The Vitest adapter
+   * reads it to tell whether the call ended on the page exception a test expects. A flush or the exit
+   * backstop does not call it. A call that settles after its line was flushed still reaches it, with a
+   * record built then, which can differ from the line already written; the adapter's snapshot, frozen when
+   * the test ends, keeps such a late call from changing what the test's expectation decided.
+   */
+  settled?: (record: CallRecord, run: DriverRun | undefined) => void
 }): {chain: Jar; state: ChainState} {
   const signal = options.signal ?? new AbortController().signal
   // The driver reads a call back by this object's identity, so the runner's own test object is passed
@@ -148,9 +157,11 @@ export function driveChain(options: {
     // One line per call, whoever gets there first: `delete` answers whether this is still owed, so a
     // call a flush or the exit backstop already wrote is not written again when it then settles.
     const settled = (record: () => CallRecord) => {
+      const written = record()
       if (unwrittenCalls.delete(unwritten)) {
-        appendCall(session.out, record())
+        appendCall(session.out, written)
       }
+      options.settled?.(written, call)
     }
     return await driveSteps(
       {
