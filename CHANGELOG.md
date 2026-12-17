@@ -1,5 +1,15 @@
 # thumbjar
 
+## 2.1.0
+
+### Minor Changes
+
+- [#122](https://github.com/portabletext/thumbjar/pull/122) [`6965fac`](https://github.com/portabletext/thumbjar/commit/6965fac35fd5c6ed41ac37cdc5dc0a64b1d2866b) Thanks [@christianhg](https://github.com/christianhg)! - feat: test a page a dev server serves with `thumbjar run --url`
+
+  `thumbjar run --url http://localhost:5173/ --server 'vite --host 127.0.0.1 --port 5173 --strictPort'` starts Vite, waits until the page answers, and stops Vite when the run ends, so the page needs no build step. Without `--server`, `--url` tests a page that is already being served.
+
+  The run fails before it prepares the device when the page does not answer, and with `--server` also when something else already answers at the URL or the server exits first.
+
 ## 2.0.0
 
 ### Major Changes
