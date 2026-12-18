@@ -222,6 +222,85 @@ test('Japanese symbol search probes the clipped wanted cells before unrelated ge
   expect(result.panelComplete).toBe(false)
 })
 
+// Gboard labels many symbol cells by name, not glyph. CI's 一般 grid typed `)` from 右かっこ only after
+// probing the sixteen cells before it, which ran the symbol search past its deadline.
+test('Japanese symbol search probes the cell named for a wanted symbol first', async () => {
+  const pad = fixture('ci4-ja-search-pad')
+  const general = fixture('ja-rich-symbols')
+  const {backend, click, swipe, state} = discovery(pad)
+  const probes: string[] = []
+  click.mockImplementation((x, y) => {
+    const key = keyboardGrid(state.xml).find(
+      ({center}) => center[0] === x && center[1] === y,
+    )
+    if (key?.label === '記号キーボード') {
+      state.xml = general
+    } else if (key?.label === '文字キーボード') {
+      state.xml = pad
+    } else {
+      probes.push(key?.label ?? '')
+      state.text = key?.label === '右かっこ' ? ')' : (key?.label ?? '')
+    }
+    return Promise.resolve()
+  })
+  const result = await walkKeyboard(backend, {
+    wanted: [')'],
+    defer: (key) =>
+      key.kind !== 'cell' &&
+      !['記号キーボード', '文字キーボード'].includes(key.label),
+  })
+  expect(
+    result.pages
+      .flatMap(({keys}) => keys)
+      .filter((key) => key.effect === 'types')
+      .map(({label, typed}) => [label, typed]),
+  ).toEqual([['右かっこ', ')']])
+  expect(probes).toEqual(['右かっこ'])
+  expect(swipe).not.toHaveBeenCalled()
+})
+
+test('Japanese symbol search goes on probing when the cell named for a wanted symbol types another', async () => {
+  const pad = fixture('ci4-ja-search-pad')
+  const general = fixture('ja-rich-symbols')
+  const {backend, click, state} = discovery(pad)
+  const probes: string[] = []
+  const typed: Record<string, string> = {右かっこ: '(', 左かっこ: ')'}
+  click.mockImplementation((x, y) => {
+    const key = keyboardGrid(state.xml).find(
+      ({center}) => center[0] === x && center[1] === y,
+    )
+    if (key?.label === '記号キーボード') {
+      state.xml = general
+    } else if (key?.label === '文字キーボード') {
+      state.xml = pad
+    } else {
+      probes.push(key?.label ?? '')
+      state.text = typed[key?.label ?? ''] ?? key?.label ?? ''
+    }
+    return Promise.resolve()
+  })
+  const result = await walkKeyboard(backend, {
+    wanted: [')'],
+    defer: (key) =>
+      key.kind !== 'cell' &&
+      !['記号キーボード', '文字キーボード'].includes(key.label),
+  })
+  expect(
+    result.pages
+      .flatMap(({keys}) => keys)
+      .flatMap((key) =>
+        key.effect === 'types' && ['右かっこ', '左かっこ'].includes(key.label)
+          ? [[key.label, key.typed]]
+          : [],
+      ),
+  ).toEqual([
+    ['右かっこ', '('],
+    ['左かっこ', ')'],
+  ])
+  expect(probes[0]).toBe('右かっこ')
+  expect(probes.at(-1)).toBe('左かっこ')
+})
+
 test('Japanese editor scratch reset reopens the IME after Chrome hides it on blur', async () => {
   // CI 4 showed the keyboard before search and lost it in the read after
   // reset. Logcat shows null input, editable input, then the pending hide.

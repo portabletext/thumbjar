@@ -189,6 +189,18 @@ async function visibleKey(
   )
 }
 
+/**
+ * What a symbol cell Gboard labels by name types, as device runs observed it on the 一般 tab of the
+ * 記号キーボード panel. A name only orders the search: a cell counts once its tap typed the character.
+ */
+const SYMBOL_NAMES: Record<string, string> = {
+  '節記号': '§',
+  '感嘆符': '!',
+  'サーカムフレックス アクセント': '^',
+  '左かっこ': '(',
+  '右かっこ': ')',
+}
+
 export const isRichPanelSwitch = (key: Key): boolean =>
   key.label === '記号キーボード' || key.label === '絵文字キーボード'
 
@@ -249,7 +261,7 @@ export function androidKeyboardWalk(
     matchesWanted(key, character) {
       return (
         key.kind === 'cell' &&
-        key.label === (character === '§' ? '節記号' : character)
+        (key.label === character || SYMBOL_NAMES[key.label] === character)
       )
     },
     async clear() {
