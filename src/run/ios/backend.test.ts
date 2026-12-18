@@ -29,6 +29,11 @@ import type {execute} from '../../process.ts'
 import {CALLS_FILE, RECORD_VERSION, type CallRecord} from '../../records.ts'
 import type {StageContext} from '../backend.ts'
 import {iosBackend} from './backend.ts'
+import {
+  LIVE_SAFARI_LIST,
+  NO_SAFARI_LIST,
+  TERMINATED_SAFARI_LIST,
+} from './launchctl.test-support.ts'
 
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
@@ -125,6 +130,7 @@ describe('the iOS prepare stage', () => {
         'defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false',
         `defaults write com.apple.iphonesimulator DevicePreferences ${UDID} -dict-add`,
         `xcrun simctl spawn ${UDID} defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true`,
+        `xcrun simctl spawn ${UDID} launchctl list`,
         'xcode-select -p',
         `open -a ${SIMULATOR_APP} --args -CurrentDeviceUDID ${UDID}`,
         `pgrep -f ${SIMULATOR_APP}`,
@@ -757,6 +763,254 @@ describe('the iOS key map stage', () => {
   })
 })
 
+describe('the Safari guard after the tips switch', () => {
+  const WRITE = `xcrun simctl spawn ${UDID} defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true`
+  const LIST = `xcrun simctl spawn ${UDID} launchctl list`
+  const TERMINATE = `xcrun simctl terminate ${UDID} com.apple.mobilesafari`
+  const OPEN = `open -a ${SIMULATOR_APP} --args -CurrentDeviceUDID ${UDID}`
+  // The diagnostics a failed preparation takes list the processes too, after their screenshot: not the guard's.
+  const guardCalls = (calls: readonly string[]) => {
+    const shot = calls.findIndex((call) => call.includes('simctl io'))
+    return (shot < 0 ? calls : calls.slice(0, shot)).filter(
+      (call) =>
+        call === WRITE ||
+        call === LIST ||
+        call === TERMINATE ||
+        call === OPEN ||
+        call.startsWith('xcode-select'),
+    )
+  }
+  // Measured: `simctl terminate` after Safari exited (scratch run 50326666037, en-US).
+  const ABSENT =
+    'An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=3):\nSimulator device failed to terminate com.apple.mobilesafari.\nfound nothing to terminate\nUnderlying error (domain=NSPOSIXErrorDomain, code=3):\n\tThe request to terminate "com.apple.mobilesafari" failed. found nothing to terminate\n\tfound nothing to terminate\n'
+
+  test('stops a Safari that is listed with a live PID, after the write and before Simulator.app', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      processes: {stdout: LIVE_SAFARI_LIST},
+    })
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
+    expect(guardCalls(host.calls)).toEqual([
+      WRITE,
+      LIST,
+      TERMINATE,
+      'xcode-select -p',
+      OPEN,
+    ])
+  })
+
+  test('runs both commands with the simctl bounds and the run’s signal', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      processes: {stdout: LIVE_SAFARI_LIST},
+    })
+    await iosBackend(WAITS).prepare(host.context)
+    const bound = {
+      seconds: 300,
+      killAfter: 5,
+      signal: host.context.signal,
+    }
+    expect({
+      list: host.bounds[LIST],
+      terminate: host.bounds[TERMINATE],
+    }).toEqual({list: bound, terminate: bound})
+  })
+
+  test('stops nothing when Safari is not listed', async () => {
+    const host = fixture({appiumAnswers: true})
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+    expect(guardCalls(host.calls)).toEqual([
+      WRITE,
+      LIST,
+      'xcode-select -p',
+      OPEN,
+    ])
+  })
+
+  test('stops nothing when the list after an earlier terminate shows the Safari row gone', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      processes: {stdout: TERMINATED_SAFARI_LIST},
+    })
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+    expect(host.calls).not.toContain(TERMINATE)
+  })
+
+  test('stops nothing for a Safari row with a `-` PID', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      processes: {
+        stdout: `${NO_SAFARI_LIST}-\t0\tUIKitApplication:com.apple.mobilesafari[7c17][rb-legacy]\n`,
+      },
+    })
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+    expect(host.calls).not.toContain(TERMINATE)
+  })
+
+  test('stops nothing for WebKit daemons alone', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      processes: {
+        stdout:
+          'PID\tStatus\tLabel\n-\t0\tcom.apple.webkit.webpushd\n-\t0\tcom.apple.webkit.adattributiond\n812\t0\tcom.apple.webkit.networking\n',
+      },
+    })
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+    expect(host.calls).not.toContain(TERMINATE)
+  })
+
+  test.each([
+    [
+      'a non-zero status',
+      {status: 1, stderr: 'Unable to boot'},
+      'status 1: Unable to boot',
+    ],
+    ['a status 3', {status: 3, stderr: ''}, 'status 3'],
+  ])(
+    'fails naming the list, and runs nothing after it, on %s',
+    async (_, processes, text) => {
+      const host = fixture({appiumAnswers: true, processes})
+      const prepared = await iosBackend(WAITS).prepare(host.context)
+      expect(prepared.status).toBe(1)
+      expect(prepared.failure).toContain(
+        'PREP FAILED: `xcrun simctl spawn <udid> launchctl list` exited with ',
+      )
+      expect(prepared.failure).toContain(text)
+      expect(guardCalls(host.calls)).toEqual([WRITE, LIST])
+    },
+  )
+
+  test('fails when the list timed out, naming the command, and runs nothing after it', async () => {
+    const host = fixture({
+      appiumAnswers: true,
+      processes: {status: 124, stderr: 'timed out after 300 s'},
+    })
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+    expect({status: prepared.status, failure: prepared.failure}).toEqual({
+      status: 1,
+      failure:
+        'PREP FAILED: `xcrun simctl spawn <udid> launchctl list` exited with status 124: timed out after 300 s',
+    })
+    expect(guardCalls(host.calls)).toEqual([WRITE, LIST])
+  })
+
+  test.each([
+    ['nothing at all', ''],
+    ['a list with no header', '-\t0\tcom.apple.progressd\n'],
+    ['some other text', 'launchctl: unknown subcommand\n'],
+  ])('fails on unrecognised list output: %s', async (_, stdout) => {
+    const host = fixture({appiumAnswers: true, processes: {stdout}})
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+    expect({status: prepared.status, failure: prepared.failure}).toEqual({
+      status: 1,
+      failure:
+        'PREP FAILED: `xcrun simctl spawn <udid> launchctl list` printed unrecognised launchctl list output',
+    })
+    expect(guardCalls(host.calls)).toEqual([WRITE, LIST])
+  })
+
+  test('does not list when the write failed', async () => {
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(1)
+    expect(guardCalls(host.calls)).toEqual([WRITE])
+  })
+
+  test.each([
+    ['status 0', {status: 0, stderr: ''}],
+    [
+      'status 3 with “found nothing to terminate”, in any case',
+      {status: 3, stderr: ABSENT},
+    ],
+  ])('goes on after a terminate with %s', async (_, terminate) => {
+    const host = fixture({
+      appiumAnswers: true,
+      processes: {stdout: LIVE_SAFARI_LIST},
+      terminate,
+    })
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
+    expect(guardCalls(host.calls)).toEqual([
+      WRITE,
+      LIST,
+      TERMINATE,
+      'xcode-select -p',
+      OPEN,
+    ])
+  })
+
+  test.each([
+    [
+      'status 3 with other stderr',
+      {status: 3, stderr: 'Invalid device state'},
+      'status 3: Invalid device state',
+    ],
+    ['status 3 with no stderr', {status: 3, stderr: ''}, 'status 3'],
+    [
+      'status 1',
+      {status: 1, stderr: 'Unable to terminate'},
+      'status 1: Unable to terminate',
+    ],
+    [
+      'status 1 that says “found nothing to terminate”',
+      {status: 1, stderr: ABSENT},
+      'status 1: ',
+    ],
+    [
+      'a timeout',
+      {status: 124, stderr: 'timed out after 300 s'},
+      'status 124: timed out after 300 s',
+    ],
+  ])(
+    'fails naming the terminate on %s, and starts nothing after it',
+    async (_, terminate, text) => {
+      const host = fixture({
+        appiumAnswers: true,
+        processes: {stdout: LIVE_SAFARI_LIST},
+        terminate,
+      })
+      const prepared = await iosBackend(WAITS).prepare(host.context)
+      expect(prepared.status).toBe(1)
+      expect(prepared.failure).toContain(
+        'PREP FAILED: `xcrun simctl terminate <udid> com.apple.mobilesafari` exited with ',
+      )
+      expect(prepared.failure).toContain(text)
+      expect(guardCalls(host.calls)).toEqual([WRITE, LIST, TERMINATE])
+    },
+  )
+
+  test.each([
+    ['the list', 'launchctl', [WRITE]],
+    ['the terminate', 'terminate', [WRITE, LIST]],
+  ])(
+    'ends the preparation as a stop does when the run is stopped during %s',
+    async (_, word, before) => {
+      const host = fixture({
+        appiumAnswers: true,
+        processes: {stdout: LIVE_SAFARI_LIST},
+      })
+      const stop = new AbortController()
+      const prepare = iosBackend(WAITS).prepare({
+        ...host.context,
+        signal: stop.signal,
+        execute: (command, args, options) => {
+          if (args[1] === word || args[3] === word) {
+            stop.abort(new Error('the run was stopped'))
+            return Promise.reject(options.signal?.reason)
+          }
+          return host.context.execute(command, args, options)
+        },
+      })
+      await expect(prepare).rejects.toThrow('the run was stopped')
+      expect(guardCalls(host.calls)).toEqual(before)
+    },
+  )
+})
+
 describe('the diagnostics a failed iOS preparation leaves', () => {
   test('takes a screenshot, the simulator’s process list and its Safari and inspector log, so a failed attach can be read from the artifacts', async () => {
     // The Dec 14 prep failures left no picture of the simulator and nothing of its own log, so "the remote
@@ -1161,6 +1415,18 @@ type Fixture = {
   /** What `simctl spawn defaults write` of Safari's TipKit switch exits with, `0` unless given. */
   tipsStatus?: number
   /**
+   * What `simctl spawn launchctl list` answers the Safari guard with: {@link NO_SAFARI_LIST} exiting 0 unless given.
+   * `throws` is what `execute` rejects with, as it does for a stopped run.
+   */
+  processes?: {
+    status?: number
+    stdout?: string
+    stderr?: string
+    throws?: string
+  }
+  /** What `simctl terminate` of Safari exits with and prints, nothing and `0` unless given. */
+  terminate?: {status?: number; stderr?: string}
+  /**
    * What each of the prep-failure diagnostics exits with, keyed by the file it writes, `0` unless given.
    * `throws` is what `execute` itself rejects with, as it does once the run's stop or the shared deadline
    * reached the capture rather than the child. `unwritable` takes the capture's own file away while the
@@ -1257,6 +1523,8 @@ function fixture(given: Fixture = {}) {
     vi.unstubAllGlobals()
   })
   const calls: string[] = []
+  /** The bounds and signal each command was given, by the command line `calls` holds. */
+  const bounds: Record<string, unknown> = {}
   const started: string[] = []
   const startedHomes: (string | undefined)[] = []
   const kept: ChildProcess[] = []
@@ -1361,6 +1629,7 @@ function fixture(given: Fixture = {}) {
       return Promise.resolve({status: 0, stdout: '', stderr: ''})
     }
     calls.push(shown)
+    bounds[shown] = options
     if (tool === 'xcode-select') {
       return Promise.resolve({status: 0, stdout: `${DEVELOPER}\n`, stderr: ''})
     }
@@ -1426,6 +1695,25 @@ function fixture(given: Fixture = {}) {
         status: given.screenshotStatus ?? 0,
         stdout: '',
         stderr: '',
+      })
+    }
+    // The Safari guard reads the answer; the diagnostics hand `execute` a callback for it instead.
+    if (args[3] === 'launchctl' && options.stdout === undefined) {
+      const told = given.processes
+      if (told?.throws !== undefined) {
+        return Promise.reject(new Error(told.throws))
+      }
+      return Promise.resolve({
+        status: told?.status ?? 0,
+        stdout: told?.stdout ?? NO_SAFARI_LIST,
+        stderr: told?.stderr ?? '',
+      })
+    }
+    if (args[1] === 'terminate') {
+      return Promise.resolve({
+        status: given.terminate?.status ?? 0,
+        stdout: '',
+        stderr: given.terminate?.stderr ?? '',
       })
     }
     if (args[3] === 'launchctl' || args[3] === 'log') {
@@ -1500,6 +1788,7 @@ function fixture(given: Fixture = {}) {
       appium: '4.0.0',
     },
     calls,
+    bounds,
     started,
     startedHomes,
     home,

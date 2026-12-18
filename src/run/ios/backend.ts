@@ -36,6 +36,7 @@ import {
 } from './appium.ts'
 import {chooseDevice} from './device.ts'
 import {keyboardsChanged, keyboardsFor} from './keyboards.ts'
+import {hasProcessList, safariRunning} from './launchctl.ts'
 import {plistStrings, readPlistKey, readPlistString} from './plist.ts'
 import {prepDiagnostics} from './prep-diagnostics.ts'
 import {retryAfter} from './retry.ts'
@@ -268,30 +269,71 @@ async function noHardwareKeyboard(
  * `-com.apple.TipKit.HideAllTips 1` launch argument stands for (WWDC23 session 10229). TipKit reads it as the app
  * launches, out of the app's own defaults, so the domain is Safari's bundle identifier and the write only counts
  * when it is in before the launch. Appium launches Safari itself, so before Appium is the moment there is.
+ *
+ * Once the switch is written, a Safari that is already running is stopped. A simulator that is reused keeps
+ * running between runs, and the Safari on it may have launched before the switch was there, which is a Safari
+ * that still shows the tip and that a later session attaches to. The guard reads the simulator's process list
+ * first, which is cheap (2 to 13 seconds in the device probe), and runs `simctl terminate` only when the list has
+ * a Safari with a live PID: terminating a Safari that is not running can take minutes right after a boot. A
+ * list that cannot be read, or that is not a process list, fails the preparation, because it cannot show that no
+ * Safari is running. A terminate that finds Safari gone by then (status 3, "found nothing to terminate") is fine.
  */
 async function noSafariTips(
   context: StageContext,
 ): Promise<string | undefined> {
-  const args = [
-    'simctl',
-    'spawn',
-    udidOf(context),
-    'defaults',
-    'write',
-    SAFARI,
-    HIDE_ALL_TIPS,
-    '-bool',
-    'true',
-  ]
-  const written = await context.execute(XCRUN, args, {
+  const udid = udidOf(context)
+  const bounds = {
     seconds: SIMCTL_SECONDS,
     killAfter: COMMAND_KILL_SECONDS,
     signal: context.signal,
-  })
-  return written.status === 0
+  }
+  const written = await context.execute(
+    XCRUN,
+    [
+      'simctl',
+      'spawn',
+      udid,
+      'defaults',
+      'write',
+      SAFARI,
+      HIDE_ALL_TIPS,
+      '-bool',
+      'true',
+    ],
+    bounds,
+  )
+  if (written.status !== 0) {
+    return `\`xcrun simctl spawn <udid> defaults write ${SAFARI} ${HIDE_ALL_TIPS} -bool true\` exited with status ${written.status}${
+      written.stderr.trim() ? `: ${written.stderr.trim()}` : ''
+    }`
+  }
+  const listed = await context.execute(
+    XCRUN,
+    ['simctl', 'spawn', udid, 'launchctl', 'list'],
+    bounds,
+  )
+  if (listed.status !== 0) {
+    return `\`xcrun simctl spawn <udid> launchctl list\` exited with status ${listed.status}${
+      listed.stderr.trim() ? `: ${listed.stderr.trim()}` : ''
+    }`
+  }
+  if (!hasProcessList(listed.stdout)) {
+    return '`xcrun simctl spawn <udid> launchctl list` printed unrecognised launchctl list output'
+  }
+  if (!safariRunning(listed.stdout)) {
+    return undefined
+  }
+  const stopped = await context.execute(
+    XCRUN,
+    ['simctl', 'terminate', udid, SAFARI],
+    bounds,
+  )
+  const gone =
+    stopped.status === 3 && /found nothing to terminate/i.test(stopped.stderr)
+  return stopped.status === 0 || gone
     ? undefined
-    : `\`xcrun simctl spawn <udid> defaults write ${SAFARI} ${HIDE_ALL_TIPS} -bool true\` exited with status ${written.status}${
-        written.stderr.trim() ? `: ${written.stderr.trim()}` : ''
+    : `\`xcrun simctl terminate <udid> ${SAFARI}\` exited with status ${stopped.status}${
+        stopped.stderr.trim() ? `: ${stopped.stderr.trim()}` : ''
       }`
 }
 
