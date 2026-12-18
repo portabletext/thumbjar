@@ -373,6 +373,47 @@ test('a tap that produces no input fails once and leaves the cached map alone', 
   expect(map.panelComplete).toBe(true)
 })
 
+test('a tap the page recorded only a keydown for still typed nothing', async () => {
+  // The tap-input readback runs on the page's own log, which holds the field's keydown entries; a key
+  // that reached the page and typed nothing is still a tap that typed nothing.
+  const xml = fixture('en-keyboard')
+    .replaceAll(
+      /content-desc="([A-Z])"/g,
+      (_, letter: string) => `content-desc="${letter.toLowerCase()}"`,
+    )
+    .replace('content-desc="Shift enabled"', 'content-desc="Shift"')
+  const events: Array<Record<string, unknown>> = []
+  const window = {
+    __thumbjar: {state: () => ({text: '', events: [...events]})},
+  }
+  vi.mocked(cdpEval).mockImplementation((expression) =>
+    Promise.resolve(new Function('window', `return ${expression}`)(window)),
+  )
+  const device = {
+    dumpHierarchy: () => Promise.resolve(xml),
+    click: vi.fn(() => {
+      events.push({
+        type: 'keydown',
+        key: 'Unidentified',
+        keyCode: 229,
+        text: '',
+      })
+      return Promise.resolve()
+    }),
+  } as unknown as Device
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-key-only-'))
+  await expect(
+    typeMappedText(
+      device,
+      structuredClone(fixtureKeyMap),
+      'q',
+      (key) => device.click(...key.center),
+      out,
+    ),
+  ).rejects.toThrow('Gboard typed nothing for the "q" tap.')
+  expect(device.click).toHaveBeenCalledTimes(1)
+})
+
 test('prepareMappedText removes the scratch iframe even when the attempt aborts during the search', async () => {
   // Without a finally, throwIfAborted() in the catch skipped the frame?.remove()
   // cdpEval. CI would then leave an overlay iframe stealing focus from the page.

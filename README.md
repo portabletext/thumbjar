@@ -6,7 +6,7 @@
 
 Test rich text editors against a real Android or iOS keyboard.
 
-Write a Vitest test that types on a real phone keyboard into your page and get back what your editor ended up with. thumbjar taps Gboard keys in an Android emulator, or the iOS keyboard in the iOS Simulator, and returns the text, the selection and every input and composition event to your test.
+Write a Vitest test that types on a real phone keyboard into your page and get back what your editor ended up with. thumbjar taps Gboard keys in an Android emulator, or the iOS keyboard in the iOS Simulator, and returns the text, the selection and the field's `keydown`, input and composition events to your test.
 
 Rich text editors break on mobile keyboards in ways desktop tests never see. Real phone keyboards compose words, offer conversion candidates, autocorrect and react when the page mutates the DOM mid-composition. Synthetic events from Playwright or jsdom skip all of that. thumbjar lets you catch those bugs in a test instead of by hand.
 

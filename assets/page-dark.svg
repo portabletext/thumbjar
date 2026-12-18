@@ -34,7 +34,7 @@
   <!-- connectJar -->
   <rect fill="#161b22" stroke="#e6edf3" stroke-width="2" x="150" y="680" width="920" height="250" rx="12"/>
   <text font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3" x="190" y="740" font-size="36" font-weight="700">It records, and it answers the driver</text>
-  <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#9198a1" x="190" y="796" font-size="27">beforeinput · input · compositionstart/update/end</text>
+  <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#9198a1" x="190" y="796" font-size="27">keydown · beforeinput · input · composition events</text>
   <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#e6edf3" x="190" y="852" font-size="29">getText() · getState() · events</text>
   <text font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#e6edf3" x="190" y="900" font-size="29">actions[name](args)</text>
 

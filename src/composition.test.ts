@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest'
-import {composing, trailingEnds} from './composition.ts'
+import {composing, lastComposition, trailingEnds} from './composition.ts'
 
 describe(composing.name, () => {
   test('answers no for a log with no composition in it', () => {
@@ -124,5 +124,85 @@ describe(trailingEnds.name, () => {
     expect(
       trailingEnds([{type: 'compositionend', data: '', text: ''}], 0),
     ).toEqual(0)
+  })
+
+  describe('with keydown in the log', () => {
+    const late = {type: 'compositionend', data: '', text: '今日'}
+    const key = {type: 'keydown', key: 'Unidentified', keyCode: 229}
+    const refused =
+      "iOS closed a composition after the next step's key reached the page; thumbjar can't attribute that end"
+
+    test('counts nothing when the next step starts with a key and no late end follows it', () => {
+      expect(trailingEnds([...committed, key], committed.length)).toEqual(0)
+    })
+
+    test('counts nothing for a key followed by events of its own step', () => {
+      expect(
+        trailingEnds(
+          [...committed, key, {type: 'compositionstart'}, late],
+          committed.length,
+        ),
+      ).toEqual(0)
+    })
+
+    test('counts the late ends before a key and leaves the key to the next step', () => {
+      expect(trailingEnds([...committed, late, key], committed.length)).toEqual(
+        1,
+      )
+    })
+
+    test("refuses a late end behind the next step's key, which it cannot give to either step", () => {
+      expect(() =>
+        trailingEnds([...committed, key, late], committed.length),
+      ).toThrow(new Error(refused))
+    })
+
+    test('refuses a late end behind a key after the ends it already counted', () => {
+      expect(() =>
+        trailingEnds([...committed, late, key, key, late], committed.length),
+      ).toThrow(new Error(refused))
+    })
+
+    test('refuses a late end at the cut when a key sits between it and the end it closes again', () => {
+      // A step that recorded only a key read the page before the late end arrived; the step after it
+      // reads the end, with that key between it and the composition it closes.
+      expect(() =>
+        trailingEnds([...committed, key, late], committed.length + 1),
+      ).toThrow(new Error(refused))
+    })
+
+    test('counts nothing for a key at the cut with no composition before it', () => {
+      const typed = [{type: 'beforeinput'}, {type: 'input', text: '今日'}]
+      expect(trailingEnds([...typed, key, late], typed.length + 1)).toEqual(0)
+    })
+  })
+})
+
+describe(lastComposition.name, () => {
+  const composed = {
+    events: [
+      {type: 'compositionstart'},
+      {type: 'compositionend', data: '今日', text: '今日'},
+    ],
+  }
+
+  test('passes over a record of only keys after the composition', () => {
+    const keys = {events: [{type: 'keydown', key: 'Enter'}]}
+    expect(lastComposition([composed, keys])).toBe(composed)
+  })
+
+  test('passes over a record with no events, as a page step that only reads pushes', () => {
+    expect(lastComposition([composed, {events: []}])).toBe(composed)
+  })
+
+  test('answers the later of two records that hold a composition', () => {
+    const later = {events: [{type: 'keydown'}, {type: 'compositionend'}]}
+    expect(lastComposition([composed, later])).toBe(later)
+  })
+
+  test('answers nothing when no record holds a composition', () => {
+    expect(
+      lastComposition([{events: [{type: 'keydown'}, {type: 'input'}]}]),
+    ).toBeUndefined()
   })
 })

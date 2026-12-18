@@ -24,27 +24,55 @@ export function composing(events: Array<{type: string}>): boolean {
  * reaches the page a moment after the first, which can be after a reader has already read the page. A
  * reader that cut the log at `start` would split that one composition across the cut, so this says how
  * far past `start` the cut has to move for it to stay whole.
+ *
+ * The next step's taps start from the cut without waiting for that second end, so its `keydown` can
+ * reach the page first. An end behind such a key belongs to the composition before the key, and moving
+ * it back would carry the next step's key with it, so this throws rather than give it to either step.
  */
 export function trailingEnds(
   events: Array<{type: string; data?: unknown; text?: unknown}>,
   start: number,
 ): number {
-  const closed = events[start - 1]
+  let before = start - 1
+  while (events[before]?.type === 'keydown') {
+    before -= 1
+  }
+  const closed = events[before]
   // An end right after an end is the only shape this answers for: the text it leaves the field with is
   // what says it wrote nothing, and the end that closed the composition is what that text is read from.
   if (closed?.type !== 'compositionend' || typeof closed.text !== 'string') {
     return 0
   }
+  const closesAgain = (event: (typeof events)[number] | undefined) =>
+    event?.type === 'compositionend' &&
+    event.data === '' &&
+    event.text === closed.text
   let ends = 0
-  for (;;) {
-    const event = events[start + ends]
-    if (
-      event?.type !== 'compositionend' ||
-      event.data !== '' ||
-      event.text !== closed.text
-    ) {
-      return ends
+  if (before === start - 1) {
+    while (closesAgain(events[start + ends])) {
+      ends += 1
     }
-    ends += 1
   }
+  let next = start + ends
+  while (events[next]?.type === 'keydown') {
+    next += 1
+  }
+  if (next > before + 1 + ends && closesAgain(events[next])) {
+    throw new Error(
+      "iOS closed a composition after the next step's key reached the page; thumbjar can't attribute that end",
+    )
+  }
+  return ends
+}
+
+/**
+ * The last of `records` that holds a composition event: the record a {@link trailingEnds} end closes the
+ * composition of. A record of only keys or of nothing at all holds no composition for it to close.
+ */
+export function lastComposition<Record extends {events: Array<{type: string}>}>(
+  records: Record[],
+): Record | undefined {
+  return records.findLast((record) =>
+    record.events.some((event) => event.type.startsWith('composition')),
+  )
 }
