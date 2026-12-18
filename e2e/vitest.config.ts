@@ -16,31 +16,38 @@ export default defineConfig({
       process.env.GITHUB_ACTIONS === 'true'
         ? ['default', 'github-actions']
         : ['default'],
+    // SCRATCH (gestures probe P0): each project also holds its gesture file, which the scratch workflow selects.
     projects: [
       jarProject({
         device: 'android',
         keyboard: 'en-US',
-        include: ['tests/en-US.test.ts'],
+        include: ['tests/en-US.test.ts', 'tests/gestures-en-US.test.ts'],
       }),
       jarProject({
         device: 'android',
         keyboard: 'ja-JP',
-        include: ['tests/ja-JP.test.ts'],
+        include: ['tests/ja-JP.test.ts', 'tests/gestures-ja-JP.test.ts'],
       }),
       jarProject({
         device: 'android',
         keyboard: 'ru-RU',
-        include: ['tests/ru-RU.test.ts'],
+        include: ['tests/ru-RU.test.ts', 'tests/gestures-ru-RU.test.ts'],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'en-US',
-        include: ['tests/ios-en-US.test.ts'],
+        include: [
+          'tests/ios-en-US.test.ts',
+          'tests/ios-gestures-en-US.test.ts',
+        ],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'ja-JP',
-        include: ['tests/ios-ja-JP.test.ts'],
+        include: [
+          'tests/ios-ja-JP.test.ts',
+          'tests/ios-gestures-ja-JP.test.ts',
+        ],
       }),
     ],
   },

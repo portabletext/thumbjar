@@ -36,6 +36,7 @@ import type {
   Run,
   StepRecord,
 } from '../steps.ts'
+import {iosNative, runTouch, type TouchBackend} from '../touch.ts'
 import {SESSION_START_MS} from './budget.ts'
 import {
   appiumEndpoint,
@@ -458,6 +459,57 @@ export async function runOnSimulator(
       `the keys ${keys.join(' ')} typed nothing in step ${position}: the page recorded no input from them; something may be covering the iOS keyboard`,
     )
   }
+  /** SCRATCH (gestures probe P0): the probe's touch on iOS. */
+  function iosTouch(keys: string[]): TouchBackend {
+    return {
+      platform: 'ios',
+      evaluate: async (expression) => {
+        const serialized = await whenConnected(
+          `const value = ${expression}; return value === null || value === undefined ? null : JSON.stringify(value)`,
+        )
+        return JSON.parse(String(serialized))
+      },
+      source: async () => {
+        await native()
+        return (await browser.execute('mobile: source', {
+          format: 'xml',
+        })) as string
+      },
+      native: iosNative,
+      unit: () => 1,
+      screen: async () => {
+        await native()
+        return await browser.getWindowRect()
+      },
+      keyboardVisible: (xml) =>
+        Promise.resolve({
+          keyboardInSource: xml.includes('<XCUIElementTypeKeyboard'),
+        }),
+      markSent: (label) => {
+        keys.push(label)
+      },
+      touch: async ([x, y], holdMs) => {
+        await native()
+        if (holdMs === undefined) {
+          await browser.execute('mobile: tap', {x, y})
+        } else {
+          await browser.execute('mobile: touchAndHold', {
+            x,
+            y,
+            duration: holdMs / 1000,
+          })
+        }
+      },
+      screenshot: async (base) => {
+        await native()
+        await browser.saveScreenshot(`${base}.png`)
+        recordArtifact(`${base}.png`)
+      },
+      write: writeArtifact,
+      pause,
+      log: phase,
+    }
+  }
   try {
     browser = await remote({
       // The Appium `thumbjar run` found or started, and the simulator it prepared, both from the session.
@@ -557,8 +609,21 @@ export async function runOnSimulator(
       const previousEvents = last.state.events.length
       const keys: string[] = []
       activeKeys = keys
+      let probe: Record<string, unknown> | undefined
       try {
-        if (step.type === 'page') {
+        if (
+          step.type === 'tapCaret' ||
+          step.type === 'tap' ||
+          step.type === 'longPress'
+        ) {
+          // SCRATCH (gestures probe P0): geometry in the web context, the touch in the native one.
+          probe = await runTouch(
+            iosTouch(keys),
+            step,
+            `${artifact}-step`,
+            index + 1,
+          )
+        } else if (step.type === 'page') {
           await pageAction(step.name, step.args ?? null)
         } else if (step.type === 'enter') {
           // No page event is required: a single-line field, a keydown handler or the keyboard itself may
@@ -621,6 +686,21 @@ export async function runOnSimulator(
           }
           for (const letter of word.letters) {
             await tap(letter)
+          }
+          if (step.commit === 'none') {
+            // SCRATCH (gestures probe P0): leave the word open and record what the page holds after it.
+            await pause(SETTLE_MS)
+            last = await boundary()
+            records.push({
+              type: step.type,
+              status: 'done',
+              textAfter: last.state.text,
+              selectionAfter: last.selection,
+              focusedAfter: last.focused,
+              events: recordedEvents(last.state.events, previousEvents),
+              keys: [...keys],
+            })
+            continue
           }
           await native()
           const candidate =
@@ -703,6 +783,7 @@ export async function runOnSimulator(
             : {}),
           events: recordedEvents(last.state.events, previousEvents),
           keys: [...keys],
+          ...(probe === undefined ? {} : {probe}),
         })
       } catch (error) {
         if (error instanceof PageExceptionError) {
@@ -805,7 +886,11 @@ export function simulatorUnsupportedNote(
     if (
       step.type === 'page' ||
       step.type === 'enter' ||
-      step.type === 'backspace'
+      step.type === 'backspace' ||
+      // SCRATCH (gestures probe P0)
+      step.type === 'tapCaret' ||
+      step.type === 'tap' ||
+      step.type === 'longPress'
     ) {
       return undefined
     }
@@ -814,8 +899,9 @@ export function simulatorUnsupportedNote(
         ? 'iOS simulator types `text` through the key map `thumbjar run` prepares, and this run has none'
         : // The same rules as Android for which text a keyboard can type, with every character mapped.
           unsupportedReason(step, options.keyboard, true, keys)
-      : step.commit === 'none'
-        ? 'iOS simulator does not support uncommitted composition'
+      : // SCRATCH (gestures probe P0): an open word is tapped and left open, for the caret tap on it.
+        step.commit === 'none'
+        ? undefined
         : composes(options.keyboard) && step.letters === ''
           ? 'iOS simulator: Japanese words need letters'
           : !composes(options.keyboard) && typeof step.commit === 'object'

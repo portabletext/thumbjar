@@ -57,6 +57,7 @@ import type {
   Step,
   StepRecord,
 } from '../steps.ts'
+import {androidNative, runTouch, type TouchBackend} from '../touch.ts'
 import {
   FIELD_FOCUSED,
   FIELD_RECT,
@@ -489,8 +490,9 @@ async function runSteps(
     }
     const beforeText = last.state.text
     let after: PageState
+    let probe: Record<string, unknown> | undefined
     try {
-      await runStep(
+      probe = await runStep(
         device,
         name,
         result,
@@ -534,6 +536,7 @@ async function runSteps(
       focusedAfter: last.focused,
       events: entry.events,
       keys: [...entry.keys],
+      ...(probe === undefined ? {} : {probe}),
     })
     eventsBefore = after.events.length
   }
@@ -612,7 +615,7 @@ async function runStep(
   hooks: AttemptHooks | undefined,
   sent: string[],
   keyMap: KeyMap | undefined,
-): Promise<void> {
+): Promise<Record<string, unknown> | undefined> {
   const tap = (label: string, center: [number, number], id?: string) => {
     sent.push(label)
     // A Shift tap types nothing, so a fault after it still leaves the page as it was.
@@ -627,7 +630,7 @@ async function runStep(
       return
     case 'compose':
     case 'type':
-      return compose(device, name, result, {
+      await compose(device, name, result, {
         letters: step.type === 'compose' ? step.letters : step.text,
         literal: step.type === 'type',
         keyMap,
@@ -643,6 +646,7 @@ async function runStep(
         out,
         tap,
       })
+      return
     case 'enter':
       await tapRole(device, 'enter', tap)
       await settle(device, name, out, position)
@@ -653,6 +657,54 @@ async function runStep(
       }
       await settle(device, name, out, position)
       return
+    // SCRATCH (gestures probe P0)
+    case 'tapCaret':
+    case 'tap':
+    case 'longPress':
+      return runTouch(
+        androidTouch(device, hooks, sent),
+        step,
+        `${out}/${name}`,
+        position,
+      )
+  }
+}
+
+/** SCRATCH (gestures probe P0): the probe's touch on Android, over CDP and u2. */
+function androidTouch(
+  device: Device,
+  hooks: AttemptHooks | undefined,
+  sent: string[],
+): TouchBackend {
+  return {
+    platform: 'android',
+    evaluate: (expression) => evalOnField(expression),
+    source: () => device.dumpHierarchy(),
+    native: androidNative,
+    unit: (geometry) => geometry.env.devicePixelRatio,
+    screen: async () => {
+      const [width, height] = await device.windowSize()
+      return {width, height}
+    },
+    keyboardVisible: async (xml) => {
+      const dump = await adb(['shell', 'dumpsys', 'input_method'])
+      return {
+        inputShown: dump.includes('mInputShown=true'),
+        inputViewShown: dump.includes('mIsInputViewShown=true'),
+        gboardInHierarchy: xml.includes(`package="${GBOARD}"`),
+      }
+    },
+    markSent: (label) => {
+      sent.push(label)
+      if (hooks !== undefined) {
+        hooks.inputSent = true
+      }
+    },
+    touch: ([x, y], holdMs) => device.touch(x, y, holdMs),
+    screenshot: (base) => device.screenshot(base),
+    write: writeArtifact,
+    pause: (milliseconds) => sleep(milliseconds / 1000),
+    log: phase,
   }
 }
 

@@ -42,6 +42,12 @@ export type Thumb = {
   enter(): Thumb
   /** Tap Backspace `times` times. */
   backspace(times?: number): Thumb
+  /** SCRATCH (gestures probe P0): tap the caret. */
+  tapCaret(): Thumb
+  /** SCRATCH (gestures probe P0): tap the middle of the grapheme at `at` in the field's DOM text. */
+  tap(at: number): Thumb
+  /** SCRATCH (gestures probe P0): long-press the middle of the grapheme at `at`. */
+  longPress(at: number): Thumb
   /** Call the action the page registered under `name`, with `args`, and switch back to the page side. */
   page(name: string, args?: Json): Jar
   /** Drive the chain's steps once and return what the page recorded. */
@@ -153,6 +159,9 @@ export function createChain(
     type: (text) => add({type: 'type', text}),
     enter: () => add({type: 'enter'}),
     backspace: (times = 1) => add({type: 'backspace', times}),
+    tapCaret: () => add({type: 'tapCaret'}),
+    tap: (at) => add({type: 'tap', at}),
+    longPress: (at) => add({type: 'longPress', at}),
     run: () => {
       open()
       state.ran = true

@@ -340,6 +340,18 @@ export class Device {
     }
   }
 
+  /**
+   * SCRATCH (gestures probe P0): a touch on the page at `x`, `y`, held `milliseconds` (the server's own
+   * 100 ms tap when left out). A touch is never replayed: the call runs with the server restart off, so a
+   * dead server fails it instead of touching twice. The server lifts the finger itself after the hold.
+   */
+  async touch(x: number, y: number, milliseconds?: number): Promise<void> {
+    const params = milliseconds === undefined ? [x, y] : [x, y, milliseconds]
+    if ((await this.rpc('click', params, HTTP_TIMEOUT, false)) === false) {
+      throw new TapNotInjectedError(`touch at ${x},${y} was not injected`)
+    }
+  }
+
   /** Swipe over `duration` seconds. uiautomator moves one step about every 5ms. */
   async swipe(
     fromX: number,

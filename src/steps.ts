@@ -51,6 +51,10 @@ export type Step =
   | {type: 'enter'}
   | {type: 'backspace'; times?: number}
   | {type: 'page'; name: string; args?: Json}
+  // SCRATCH (gestures probe P0): touch the page. `at` is the index of a grapheme in the field's DOM text.
+  | {type: 'tapCaret'}
+  | {type: 'tap'; at: number}
+  | {type: 'longPress'; at: number}
 
 /**
  * `done` when the step ran, `failed` when it threw, which ends the attempt, and `skipped` for a step that
@@ -96,6 +100,8 @@ export type StepRecord = {
   events: PageEvent[]
   /** The keys the driver tapped in the step, in order, the ones sent before it failed for a `failed` step. */
   keys: string[]
+  /** SCRATCH (gestures probe P0): what a touch step aimed at, sent and observed. */
+  probe?: Record<string, unknown>
 }
 
 /**

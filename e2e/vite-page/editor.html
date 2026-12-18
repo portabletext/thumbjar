@@ -31,6 +31,31 @@
           getSelection().selectAllChildren(field)
           getSelection().collapseToEnd()
         },
+        // SCRATCH (gestures probe P0): scroll the document to `to` CSS pixels, or with `{at}` put the grapheme
+        // at that index of the loaded text in the middle of the visual viewport. Programmatic: it moves no
+        // browser bar by itself.
+        scroll: (to) => {
+          if (to !== null && typeof to === 'object') {
+            const segment = [
+              ...new Intl.Segmenter(undefined, {
+                granularity: 'grapheme',
+              }).segment(field.textContent),
+            ][to.at]
+            const range = document.createRange()
+            range.setStart(field.firstChild, segment.index)
+            range.setEnd(
+              field.firstChild,
+              segment.index + segment.segment.length,
+            )
+            const viewport = window.visualViewport
+            const middle = viewport
+              ? viewport.offsetTop + viewport.height / 2
+              : innerHeight / 2
+            window.scrollBy(0, range.getBoundingClientRect().top - middle)
+          } else {
+            window.scrollTo(0, Number(to))
+          }
+        },
         plantBeforeinputBug: () => {
           planted = ''
           field.addEventListener('beforeinput', (event) => {
