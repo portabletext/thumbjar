@@ -268,15 +268,6 @@ async function noHardwareKeyboard(
  * `-com.apple.TipKit.HideAllTips 1` launch argument stands for (WWDC23 session 10229). TipKit reads it as the app
  * launches, out of the app's own defaults, so the domain is Safari's bundle identifier and the write only counts
  * when it is in before the launch. Appium launches Safari itself, so before Appium is the moment there is.
- *
- * A Safari that is already running keeps the tips it started with, so once the write is in, the stage ends it with
- * `simctl terminate`. One can be running on a reused simulator after an earlier run was interrupted or failed
- * before this stage, on a simulator someone set up by hand, or on one given through `THUMBJAR_IOS_UDID` that a
- * person had Safari open on. The next Safari launch then reads the switch: the key-map walk's session when the map
- * is not cached, and otherwise the first scenario's. A Safari that is not running is the normal case, and
- * `simctl terminate` then exits 3 saying it found nothing to terminate, which counts as done. The write comes
- * first and a failed write returns before the terminate, so no Safari is ended that could relaunch with the old
- * value. An interrupted run starts over from the write.
  */
 async function noSafariTips(
   context: StageContext,
@@ -297,27 +288,10 @@ async function noSafariTips(
     killAfter: COMMAND_KILL_SECONDS,
     signal: context.signal,
   })
-  if (written.status !== 0) {
-    return `\`xcrun simctl spawn <udid> defaults write ${SAFARI} ${HIDE_ALL_TIPS} -bool true\` exited with status ${written.status}${
-      written.stderr.trim() ? `: ${written.stderr.trim()}` : ''
-    }`
-  }
-  const terminated = await context.execute(
-    XCRUN,
-    ['simctl', 'terminate', udidOf(context), SAFARI],
-    {
-      seconds: SIMCTL_SECONDS,
-      killAfter: COMMAND_KILL_SECONDS,
-      signal: context.signal,
-    },
-  )
-  const nothingRunning =
-    terminated.status === 3 &&
-    terminated.stderr.toLowerCase().includes('found nothing to terminate')
-  return terminated.status === 0 || nothingRunning
+  return written.status === 0
     ? undefined
-    : `\`xcrun simctl terminate <udid> ${SAFARI}\` exited with status ${terminated.status}${
-        terminated.stderr.trim() ? `: ${terminated.stderr.trim()}` : ''
+    : `\`xcrun simctl spawn <udid> defaults write ${SAFARI} ${HIDE_ALL_TIPS} -bool true\` exited with status ${written.status}${
+        written.stderr.trim() ? `: ${written.stderr.trim()}` : ''
       }`
 }
 
