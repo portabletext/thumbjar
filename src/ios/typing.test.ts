@@ -848,6 +848,16 @@ test('an iOS session asks for no launch arguments of its own', async (context) =
   expect(options.capabilities).not.toHaveProperty('appium:processArguments')
 })
 
+test('an iOS session leaves Safari running for the next one', async (context) => {
+  device.keyboard = 'en-US'
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  const [options] = device.remote.mock.calls.at(-1)!
+  // Without `noReset` the driver ends Safari with the session and launches it again for the next, and a
+  // relaunched Safari sometimes does not register with Web Inspector. Safari keeps its site data across
+  // sessions as a result.
+  expect(options.capabilities['appium:noReset']).toBe(true)
+})
+
 test('an iOS session records that the first tap focused the field, with no Safari tip on screen', async (context) => {
   device.keyboard = 'en-US'
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])

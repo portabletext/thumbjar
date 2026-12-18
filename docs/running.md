@@ -103,6 +103,15 @@ When `thumbjar run` booted the device itself, closed it cleanly, and the first r
 
 `run` never retries a command whose tests or page failed on a reachable device (the one exception is the iOS no-session retry above), a run on a device it did not boot, a run whose device could not be closed, an interrupted run, or a retry itself.
 
+### What carries over between tests
+
+The browser is not reset between tests, so what one test stores in it can still be there for the next.
+
+- **iOS:** Safari keeps running from one test to the next. thumbjar does not clear its site data, so durable data (cookies, `localStorage`, IndexedDB and the cache) can survive shutdown and carry over to later tests and later runs on a simulator `thumbjar run` reuses or is given. `sessionStorage` belongs to a tab, so it may carry over while Safari's tab survives. Each test still opens its own session, loads its own page and attaches to it. If a run is killed in a way that skips its cleanup and leaves the simulator booted, Safari stays running and the next session attaches to it. A normal Ctrl-C or SIGTERM shuts down a simulator the run booted.
+- **Android:** Chrome keeps its data too. `thumbjar` force-stops Chrome when a call finishes, between the two attempts of a call that is retried, and during preparation, but it never clears its site data (see [cases.md](cases.md#platform-differences)). The data persists on both platforms; only how long the browser process lives differs.
+
+thumbjar has no option to clear this data. For a clean start, have your page clear the state it relies on when it loads. A different port gives the test its own `localStorage`, IndexedDB and cache, but not its own cookies, because cookies are shared across ports on the same host.
+
 ## thumbjar serve
 
 ```sh

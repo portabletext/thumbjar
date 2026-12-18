@@ -125,6 +125,8 @@ npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ 
 
 See [a page from a dev server](docs/running.md#a-page-from-a-dev-server) for Vite.
 
+The browser is not reset between tests: its site data (cookies, storage, cache) carries over, on iOS also to later runs on a reused simulator. See [what carries over between tests](docs/running.md#what-carries-over-between-tests).
+
 ## CI on GitHub Actions
 
 Run the same commands as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS). See [docs/ci.md](docs/ci.md) for full workflows, timeouts and time budgets.
