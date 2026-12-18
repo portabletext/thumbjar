@@ -951,6 +951,85 @@ describe('touchCancels and touchesSettled', () => {
       settled: 2,
     })
   })
+
+  test('a long press waits, after the native hold returns, for quiet frames the page renders after that, so it records the selection the lift leaves', async () => {
+    document.body.innerHTML = '<div contenteditable="true">hello world</div>'
+    const field = document.querySelector('div')!
+    const text = field.firstChild!
+    const render = frames()
+    const send = listeners(field, () =>
+      connect({field, getText: () => field.textContent}),
+    )
+    // Lay out what the grapheme read measures; jsdom lays nothing out.
+    const box = {left: 8, top: 8, right: 394, bottom: 70}
+    Range.prototype.getClientRects = () =>
+      [
+        {left: 81, top: 9, right: 90, bottom: 32, width: 9, height: 23},
+      ] as unknown as DOMRectList
+    document.elementFromPoint = () => field
+    field.getBoundingClientRect = () =>
+      ({...box, width: 386, height: 62}) as DOMRect
+    getSelection()!.collapse(text, 11)
+    const {touchGlyph, readGlyphExpression, TOUCHES, SETTLE} =
+      await import('./caret.ts')
+    // oxlint-disable-next-line typescript/no-implied-eval -- the drivers send these to the page as source the same way
+    const evaluate = (source: string): unknown =>
+      new Function(`return ${source}`)()
+    let released = false
+    let returned = false
+    const backend = {
+      read: (at: number) =>
+        Promise.resolve(evaluate(readGlyphExpression(at)) as GlyphRead),
+      frame: () =>
+        Promise.resolve({
+          webView: {left: 0, top: 0, right: 402, bottom: 874},
+          editables: [{left: 8, top: 70, right: 394, bottom: 132}],
+          webViewIsViewport: false,
+        }),
+      unit: () => 1,
+      markSent: () => {},
+      touch: () => {
+        // Chrome on Android cancels the touch about 490 ms into the 1000 ms hold, and the page renders the
+        // cancel's three quiet frames while the finger is still down.
+        getSelection()!.collapse(text, 8)
+        send('selectionchange')
+        send('pointercancel')
+        render(3)
+        returned = true
+        return Promise.resolve()
+      },
+      touches: () =>
+        Promise.resolve(
+          evaluate(TOUCHES) as {ends: number; cancels: number; settled: number},
+        ),
+      settle: () => Promise.resolve(evaluate(SETTLE) as number | null),
+      // Each wait of the driver's lets the page render a frame. The first after the hold returned brings the
+      // lift's selection change, as the browser delivers it after the native command answered.
+      pause: () => {
+        if (returned && !released) {
+          released = true
+          getSelection()!.setBaseAndExtent(text, 6, text, 11)
+          send('selectionchange')
+        }
+        render(1)
+        return Promise.resolve()
+      },
+      stopped: () => false,
+      log: () => {},
+    }
+
+    try {
+      await touchGlyph(backend, 8, true)
+    } finally {
+      delete (Range.prototype as Partial<Range>).getClientRects
+      delete (document as Partial<Document>).elementFromPoint
+    }
+
+    expect({released, selection: jar().selection()}).toEqual({
+      released: true,
+      selection: {text: 'hello world', anchor: 6, focus: 11},
+    })
+  })
 })
 
 describe('the grapheme read', () => {
