@@ -89,6 +89,11 @@ function stepShapeReason(step: Step): string | undefined {
     case 'enter':
     case 'tapCaret':
       return undefined
+    case 'tap':
+    case 'longPress':
+      return Number.isInteger(step.at) && step.at >= 0
+        ? undefined
+        : `\`at\` is ${pyRepr(step.at)}, not the index of a grapheme, an integer from 0`
     case 'backspace':
       return step.times === undefined ||
         (Number.isInteger(step.times) && step.times > 0)
@@ -109,7 +114,9 @@ function stepType(step: Step): Step['type'] | undefined {
     type === 'enter' ||
     type === 'backspace' ||
     type === 'page' ||
-    type === 'tapCaret'
+    type === 'tapCaret' ||
+    type === 'tap' ||
+    type === 'longPress'
     ? type
     : undefined
 }

@@ -39,6 +39,7 @@ On the finger side:
 - `.enter()` taps the keyboard's action key on Android or Return on iOS, waits 1.5 seconds, and records the page.
 - `.backspace(times = 1)` taps Delete `times` times, waits 1.5 seconds, and records the page.
 - `.tapCaret()` taps the screen where the field's caret is, so the keyboard sees a user's tap at the caret. See [Tapping the caret](#tapping-the-caret).
+- `.tap(at)` taps the middle of grapheme `at` of the field's text, and `.longPress(at)` holds a finger there for the platform's long press. The page decides where the caret or the selection lands. See [Tapping and long-pressing the text](#tapping-and-long-pressing-the-text).
 - `.page(name, args?)` runs a page action and switches back to the page side.
 
 Every method returns the same chain, so start each case with its own `jar(context)`. Each chain runs once; leaving a chain unrun or failing to await `.run()` fails the test.
@@ -77,6 +78,8 @@ console.log(run.text)
 | `.type(text)` characters                     | Any character on mapped text layouts, plus on-demand search of Gboard's rich-symbol tabs. Some full-width punctuation on `ja-JP` (such as `！`, `「`) has no key, and skips the test after the search. | Any character on the simulator keyboard's mapped pages, checked before opening Safari. On `ja-JP`, space commits any open composition with Return first and types `' '` (`空白`) or `'\u3000'` (`全角空白`), switching back to letters if needed. |
 | Keyboard settings                            | Uses Gboard defaults on the Play Store image.                                                                                                                                                          | Enables autocorrect and predictive text on every session (fails if WebDriverAgent does not apply them).                                                                                                                                           |
 | `.tapCaret()`                                | Taps the caret through uiautomator2. Gboard reads the field's text again on any selection change, a script's included, so the tap changes nothing it types after loaded text.                          | Taps the caret through WebDriverAgent. The keyboard reads the field's text only on a native selection change, so after loaded text it is what makes the next word follow that text (see [Tapping the caret](#tapping-the-caret)).                 |
+| `.tap(at)`                                   | Taps through uiautomator2. Chrome puts the caret at the boundary nearest the touch: `.tap(6)` on the `w` of `hello world` leaves it at 7.                                                              | Taps through WebDriverAgent. Safari puts the caret at an edge of the word under the touch: `.tap(6)` on the `w` of `hello world` leaves it at 6.                                                                                                  |
+| `.longPress(at)`                             | Selects the word: `.longPress(8)` on the `r` of `hello world` selects 6–11, and Chrome shows its text menu.                                                                                            | Places the caret, as on a real iPhone, and selects nothing: `.longPress(8)` on the `r` of `hello world` leaves the caret at 11 (see [Tapping and long-pressing the text](#tapping-and-long-pressing-the-text)).                                   |
 | Driver retries                               | Retries eligible faults and digit mistaps once (see [Retries](#retries)).                                                                                                                              | None; one attempt per `.run()`.                                                                                                                                                                                                                   |
 
 See [ios.md](ios.md) for iOS-specific notes on simulator tips, focus fallback and first-session WebDriverAgent builds.
@@ -100,6 +103,7 @@ If a key types something unexpected or the keyboard shows an unmapped page, the 
 - `{type: 'backspace', times?}` matches `.backspace(times)`.
 - `{type: 'page', name, args?}` matches `.page(name, args)`.
 - `{type: 'tapCaret'}` matches `.tapCaret()`.
+- `{type: 'tap', at}` matches `.tap(at)`, and `{type: 'longPress', at}` matches `.longPress(at)`.
 
 ```ts
 import type {Step} from 'thumbjar'
@@ -125,7 +129,7 @@ Before touching the device, `.run()` checks that every step is a step. A step th
 Malformed step 2 (backspace): `times` is 0, not a positive integer
 ```
 
-A step is malformed when it is not an object, when its `type` is not one of the six, or when a field it needs is missing or has the wrong value: `letters` outside lowercase `a` to `z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string.
+A step is malformed when it is not an object, when its `type` is not one of the eight, or when a field it needs is missing or has the wrong value: `letters` outside lowercase `a` to `z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string, a `tap` or `longPress` whose `at` is not a whole number from 0.
 
 `.keys(letters)` names keys by their lowercase letter, so `.keys('Hello')` is malformed. To type text with its case, use `.type(text)`.
 
@@ -210,6 +214,37 @@ A refusal because the driver has no reliable place to tap is the driver's own li
 
 After the tap, the step waits until the page sees a trusted touch end in the field. It has no deadline of its own: on Android the attempt's 180-second deadline stops the wait and the call ends `inconclusive`, and on iOS, which has no attempt deadline, the test's timeout stops it as it stops any step. The step's record then says `the tap was not observed in the field`. The step also fails when the selection after the tap is not the one the caret was read at, which ends the call `inconclusive`. The tap is input, so the call retries neither failure.
 
+## Tapping and long-pressing the text
+
+`.tap(at)` taps the screen on the middle of grapheme `at` of the field's text, and `.longPress(at)` holds a finger there for the platform's long press. `at` counts grapheme clusters from 0, as `selectionAfter` does, so `at` 3 of `café` is the `é` however it is encoded. The step does not say where the caret or the selection should land: the page and the platform decide, and the step's `selectionAfter` records what they did.
+
+```ts
+const run = await jar(context)
+  .page('load', 'hello world')
+  .thumb.tap(6)
+  .type('new ')
+  .run()
+
+// Android puts the caret after the `w` (7), iOS before it (6).
+expect(run.steps[1]?.selectionAfter).toEqual({anchor: 7, focus: 7})
+```
+
+On iOS, a long press in editable text places the caret, as on a real iPhone. Android selects the word. Apple's [iPhone User Guide](https://support.apple.com/guide/iphone/select-and-edit-text-iph1a9cae52c/18.0/ios/18.0) describes it: "Touch and hold to magnify the text, then move the insertion point by dragging it." A double tap selects a word on iOS; thumbjar has no double tap.
+
+Text may be selected before either step. Like `.tapCaret()`, each ends the place where `.pick` or `.space` may commit.
+
+The step refuses before touching the screen, with a reason naming why. These refusals are mistakes in the case and fail the test the way a [malformed step](#malformed-steps) does, without a retry (state `case-mistake`):
+
+- the field's text has no grapheme `at`, as `.tap(11)` on `hello world`;
+- the field is an `input` or a `textarea`, whose text the page cannot measure;
+- the grapheme's middle is outside the visual viewport, such as under the keyboard or scrolled out of view: scroll it into view in a page action first;
+- something else on the page covers the grapheme's middle;
+- the page bundles a `thumbjar/page` older than the driver, which does not count touches.
+
+These are the driver's own limits and end the call as a driver fault, as `.tapCaret()`'s do: the grapheme has no rectangle, or is drawn in two pieces as across a line break; the native hierarchy has no web view, or not exactly one node with the field's width; no edge of the field gives an origin; or the page changed between the driver's two reads of the grapheme.
+
+After the touch, the step waits until the page sees it end in the field: a tap ends with a trusted `pointerup`, an iOS long press too, and an Android long press with the `pointercancel` Chrome raises once it selected the word. It then waits until the page has rendered three frames in a row with no `selectionchange`, so the boundary after the step reads the selection the touch left. Neither wait has a deadline of its own: the attempt's deadline on Android or the test's timeout on iOS stops it, and the step's record says the touch was not observed, or the selection did not settle. The touch is input, so the call does not retry it. The step records `tap` or `longPress` in its `keys`.
+
 ## Run
 
 `.run()` returns a `Run`.
@@ -230,7 +265,7 @@ Each entry in `run.steps` has:
 - `textAfter`, `selectionAfter`, `focusedAfter`: the field state after the step.
 - `stateAfter`: the `getState` value after the step, when provided.
 - `events`: events recorded during the step.
-- `keys`: keys tapped by the driver, in order. A `.tapCaret()` that touched the screen records `caret`.
+- `keys`: keys tapped by the driver, in order. A touch on the page that reached the screen records its step: `caret` for `.tapCaret()`, `tap` for `.tap(at)` and `longPress` for `.longPress(at)`.
 
 ## Boundaries
 

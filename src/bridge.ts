@@ -24,4 +24,16 @@ export type Bridge = {
    * not in the event log, so a test never sees it.
    */
   touchEnds: () => number
+  /**
+   * How many trusted touches in the field the browser cancelled since the page loaded: each one's
+   * `pointercancel`, as Chrome on Android raises for a long press once it selected the word. A long press
+   * waits for an end or a cancel. Not in the event log.
+   */
+  touchCancels: () => number
+  /**
+   * How many of the touch ends and cancels above the page has seen the selection settle after: it rendered
+   * frames in a row with no trusted `selectionchange` since the ending and since any later `selectionchange`.
+   * The touch steps wait for it to reach the endings they saw. Not in the event log.
+   */
+  touchesSettled: () => number
 }

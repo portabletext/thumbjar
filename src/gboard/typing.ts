@@ -3,14 +3,18 @@
 
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import type {CaretRead} from '../caret-page.ts'
+import type {CaretRead, GlyphRead, Touches} from '../caret-page.ts'
 import {
   androidFrame,
   CARET_KEY,
   READ_CARET,
+  readGlyphExpression,
   tapCaret,
   TOUCH_ENDS,
+  TOUCHES,
+  touchGlyph,
   type CaretBackend,
+  type GlyphBackend,
 } from '../caret.ts'
 import {
   adb,
@@ -667,6 +671,46 @@ async function runStep(
       await tapCaret(androidCaret(device, hooks, sent))
       await device.screenshot(`${out}/${name}-after${position}`)
       return
+    case 'tap':
+    case 'longPress':
+      await touchGlyph(
+        androidGlyph(device, hooks, sent),
+        step.at,
+        step.type === 'longPress',
+      )
+      await device.screenshot(`${out}/${name}-after${position}`)
+      return
+  }
+}
+
+/**
+ * A tap or long press on a grapheme on Android: the page over CDP, Chrome's hierarchy over u2, and one u2
+ * touch that is never repeated.
+ */
+function androidGlyph(
+  device: Device,
+  hooks: AttemptHooks | undefined,
+  sent: string[],
+): GlyphBackend {
+  return {
+    read: async (at) =>
+      (await evalOnField(readGlyphExpression(at))) as GlyphRead,
+    frame: async () => androidFrame(await device.dumpHierarchy()),
+    unit: (read) => read.devicePixelRatio,
+    markSent: (label) => {
+      sent.push(label)
+      if (hooks !== undefined) {
+        hooks.inputSent = true
+      }
+    },
+    touch: ([x, y], holdMs) =>
+      holdMs === undefined
+        ? device.clickOnce(x, y)
+        : device.holdOnce(x, y, holdMs),
+    touches: async () => (await cdpEval(TOUCHES)) as Touches | null,
+    pause: (milliseconds) => sleep(milliseconds / 1000),
+    stopped: () => currentSignal()?.aborted ?? false,
+    log: phase,
   }
 }
 

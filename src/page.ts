@@ -38,6 +38,53 @@ const events: Array<Record<string, unknown>> = []
 // count it twice, and two quick touches are two.
 let touchEnds = 0
 
+// Trusted touches in a connected field that the browser cancelled instead, each counted by its
+// `pointercancel`: Chrome on Android cancels a long press once it selects the word, and raises no `pointerup`.
+let touchCancels = 0
+
+// How many of the touch endings counted above, ends and cancels together, the page has seen the selection
+// settle after: it rendered `SETTLE_FRAMES` frames in a row with no trusted `selectionchange` since. Each
+// ending, and each trusted `selectionchange`, leaves the latest ending unsettled and restarts the watch, so a
+// selection that moves after the touch ended, as the finger lifts after a long press, holds it back too.
+let touchesSettled = 0
+let quietFrames = 0
+let settling = false
+
+/**
+ * Frames the page renders with no `selectionchange` before it takes the selection a touch left as settled. On
+ * the P0 devices the last trusted `selectionchange` came at most 28 ms after the touch ended (iOS; Android
+ * within 4 ms), under two frames at 60 frames a second, and none came at all when the caret was already where
+ * the touch put it. A count of frames waits for the page's own rendering, however fast or slow it runs, rather
+ * than for a time.
+ */
+const SETTLE_FRAMES = 3
+
+/**
+ * Take the latest touch ending as unsettled and start watching the selection settle, or restart the watch
+ * already running.
+ */
+function unsettle() {
+  quietFrames = 0
+  touchesSettled = Math.max(
+    0,
+    Math.min(touchesSettled, touchEnds + touchCancels - 1),
+  )
+  if (settling) {
+    return
+  }
+  settling = true
+  const frame = () => {
+    quietFrames += 1
+    if (quietFrames < SETTLE_FRAMES) {
+      requestAnimationFrame(frame)
+      return
+    }
+    settling = false
+    touchesSettled = touchEnds + touchCancels
+  }
+  requestAnimationFrame(frame)
+}
+
 /**
  * Connect the page to the jar: the jar types into `field`, reads the page's text, state and recorded
  * input events at each step, and calls the page's actions. Call it once the field is in the document,
@@ -147,19 +194,38 @@ export function connectJar({
     field.addEventListener(type, listener)
     return [type, listener] as const
   })
+  const inField = (event: PointerEvent) =>
+    event.isTrusted &&
+    event.pointerType === 'touch' &&
+    event.target instanceof Node &&
+    field.contains(event.target)
   const onTouchEnd = (event: PointerEvent) => {
-    if (
-      event.isTrusted &&
-      event.pointerType === 'touch' &&
-      event.target instanceof Node &&
-      field.contains(event.target)
-    ) {
+    if (inField(event)) {
       touchEnds += 1
+      unsettle()
     }
   }
-  // Not logged: the caret tap waits for it, and a test never sees it.
+  const onTouchCancel = (event: PointerEvent) => {
+    if (inField(event)) {
+      touchCancels += 1
+      unsettle()
+    }
+  }
+  const onSelectionChange = (event: Event) => {
+    if (event.isTrusted) {
+      unsettle()
+    }
+  }
+  // Not logged: the touch steps wait for them, and a test never sees them.
   field.addEventListener('pointerup', onTouchEnd, {
     capture: true,
+    passive: true,
+  })
+  field.addEventListener('pointercancel', onTouchCancel, {
+    capture: true,
+    passive: true,
+  })
+  document.addEventListener('selectionchange', onSelectionChange, {
     passive: true,
   })
   const bridge: Bridge = {
@@ -180,6 +246,8 @@ export function connectJar({
       return selection ? {text: fieldText(field), ...selection} : null
     },
     touchEnds: () => touchEnds,
+    touchCancels: () => touchCancels,
+    touchesSettled: () => touchesSettled,
   }
   host.__thumbjar = bridge
   return () => {
@@ -187,6 +255,8 @@ export function connectJar({
       field.removeEventListener(type, listener)
     }
     field.removeEventListener('pointerup', onTouchEnd, {capture: true})
+    field.removeEventListener('pointercancel', onTouchCancel, {capture: true})
+    document.removeEventListener('selectionchange', onSelectionChange)
     if (host.__thumbjar === bridge) {
       delete host.__thumbjar
     }

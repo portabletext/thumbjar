@@ -49,6 +49,21 @@ export type Thumb = {
    * selection or did not arrive in the field.
    */
   tapCaret(): Thumb
+  /**
+   * Tap the middle of grapheme `at` of the field's text on the screen, counting graphemes from 0 as
+   * `selectionAfter` does. The page decides where the caret lands, which the step's `selectionAfter` records.
+   * The step fails without touching when the field has no grapheme `at`, the field is an `input` or a
+   * `textarea`, or the grapheme is not visible or something covers it, and fails when the touch did not end in
+   * the field.
+   */
+  tap(at: number): Thumb
+  /**
+   * Hold a finger on the middle of grapheme `at` of the field's text for the platform's long press, counting
+   * graphemes from 0. The page decides what it selects, which the step's `selectionAfter` records: on Android
+   * the word, on iOS nothing, as a long press in editable text on an iPhone places the caret. It fails as
+   * `.tap(at)` does.
+   */
+  longPress(at: number): Thumb
   /** Call the action the page registered under `name`, with `args`, and switch back to the page side. */
   page(name: string, args?: Json): Jar
   /** Drive the chain's steps once and return what the page recorded. */
@@ -161,6 +176,8 @@ export function createChain(
     enter: () => add({type: 'enter'}),
     backspace: (times = 1) => add({type: 'backspace', times}),
     tapCaret: () => add({type: 'tapCaret'}),
+    tap: (at) => add({type: 'tap', at}),
+    longPress: (at) => add({type: 'longPress', at}),
     run: () => {
       open()
       state.ran = true

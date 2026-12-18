@@ -1,8 +1,16 @@
-// The caret tap, shared by Android and iOS: where the field's caret is on the screen, why a finger may not go
-// there, and the tap itself, which ends once the page saw the touch end in the field and fails when the
-// selection moved. Each backend supplies the page reads, the native hierarchy and the tap.
+// Touches on the field, shared by Android and iOS: the caret tap, and the tap and long press on one grapheme of
+// the field's text. One path places each: where the target is on the screen, why a finger may not go there,
+// the touch itself, and the page's sight of the touch ending in the field. Each backend supplies the page
+// reads, the native hierarchy and the touch.
 
-import {readCaret, type CaretRead, type ClientRect} from './caret-page.ts'
+import {
+  readTarget,
+  type CaretRead,
+  type ClientRect,
+  type GlyphRead,
+  type TargetLine,
+  type Touches,
+} from './caret-page.ts'
 import {PageExceptionError} from './device/cdp.ts'
 import {isInstance} from './device/util.ts'
 import {parseXml, nodeBounds} from './gboard/hierarchy.ts'
@@ -29,14 +37,30 @@ export type NativeFrame = {
  */
 const TOUCH_END_POLL_MS = 100
 
-/** The page expression for {@link readCaret}: `null` while the page is not connected. */
-export const READ_CARET = `(${readCaret.toString()})()`
+/** The page expression that reads the caret, {@link readTarget}: `null` while the page is not connected. */
+export const READ_CARET = `(${readTarget.toString()})(null)`
+
+/** The page expression that reads grapheme `at` of the field's text: `null` while the page is not connected. */
+export function readGlyphExpression(at: number): string {
+  return `(${readTarget.toString()})(${JSON.stringify(at)})`
+}
 
 /** The bridge's count of trusted touch ends in the field, `null` while the page is not connected. */
 export const TOUCH_ENDS = '(window.__thumbjar?.touchEnds() ?? null)'
 
+/** The bridge's counts of touches in the field, `null` while the page is not connected. */
+export const TOUCHES =
+  '(window.__thumbjar === undefined ? null : {ends: window.__thumbjar.touchEnds(), cancels: window.__thumbjar.touchCancels(), settled: window.__thumbjar.touchesSettled()})'
+
 /** The caret tap's label in its step's `keys`. */
 export const CARET_KEY = 'caret'
+
+/**
+ * How long a long press holds the finger down. Long enough for both platforms' long press: on the P0 devices
+ * Chrome on Android selected the word and opened its menu 490 ms into a 1000 ms hold, and Safari on iOS saw the
+ * whole 1000 ms hold arrive, ending in a `pointerup` 1000 ms after its `pointerdown`.
+ */
+export const LONG_PRESS_MS = 1000
 
 /** The step's refusal or failure, with the reason the step record shows: a fault of the driver's. */
 export class CaretTapError extends Error {
@@ -52,51 +76,103 @@ export class CaretCaseError extends CaretTapError {
   override name = 'CaretCaseError'
 }
 
-/** A refusal of a page read or a mapping as the error it ends the step with. */
-function refusal({
-  refused,
-  caseMistake,
-}: {
-  refused: string
-  caseMistake: boolean
-}): CaretTapError {
-  const message = `the caret tap was refused: ${refused}`
+/** A refusal of a page read or a mapping as the error it ends the step with, `step` naming the step. */
+function refusal(
+  step: string,
+  {refused, caseMistake}: {refused: string; caseMistake: boolean},
+): CaretTapError {
+  const message = `${step} was refused: ${refused}`
   return caseMistake ? new CaretCaseError(message) : new CaretTapError(message)
+}
+
+/** Why a finger may not go to a target, and whether that is a mistake in the case. */
+type Refusal = {refused: string; caseMistake: boolean}
+
+function isRefusal(value: object): value is Refusal {
+  return 'refused' in value
+}
+
+/** What a read says about where a finger goes: the target's line, named, and the field and viewport around it. */
+type Target = {
+  /** The target as it reads in a refusal: `the caret`, or a grapheme by its index and text. */
+  name: string
+  line: TargetLine
+  field: ClientRect
+  viewport: ClientRect & {scale: number}
+  coveredBy?: string | undefined
 }
 
 /**
  * Where on the screen the finger goes for the caret `read` describes, in the screen units of `frame`, or why it
  * may not go there. `unit` is screen units per CSS pixel at scale 1: `devicePixelRatio` on Android, 1 on iOS.
- *
- * The caret must be inside the visual viewport, which excludes what the keyboard covers. The CSS point becomes
- * a screen point through an origin taken from the field's native bounds, on each axis from an edge the
- * hierarchy did not clip: either edge of a native box as long as the field's CSS box times the scale (iOS
- * reports a field's whole frame, off screen too), else an edge that is inside both the visual viewport and the
- * web view (Android clips a field to the web view). Failing both, a web view that is the viewport is the
- * origin itself. Safari's is not: after a scroll on iOS the page's content starts below the browser's bar, not
- * at the web view's top. With no origin the tap is refused, never guessed.
+ * It is {@link targetPoint} for the caret.
  */
 export function caretPoint(
   read: Extract<CaretRead, {caret: unknown}>,
   frame: NativeFrame,
   unit: number,
 ): {point: [number, number]} | {refused: string; caseMistake: boolean} {
-  const {caret, field, viewport} = read
-  const y = (caret.top + caret.bottom) / 2
+  return targetPoint(
+    {...read, name: 'the caret', line: read.caret},
+    frame,
+    unit,
+  )
+}
+
+/**
+ * Where on the screen the finger goes for the middle of grapheme `read` describes, in the screen units of
+ * `frame`, or why it may not go there. It is {@link targetPoint} for the grapheme.
+ */
+export function glyphPoint(
+  at: number,
+  read: Extract<GlyphRead, {glyph: unknown}>,
+  frame: NativeFrame,
+  unit: number,
+): {point: [number, number]} | {refused: string; caseMistake: boolean} {
+  return targetPoint(
+    {
+      ...read,
+      name: `grapheme ${at} (${JSON.stringify(read.grapheme)})`,
+      line: read.glyph,
+    },
+    frame,
+    unit,
+  )
+}
+
+/**
+ * Where on the screen the finger goes for the middle of `target`'s line, in the screen units of `frame`, or why
+ * it may not go there. `unit` is screen units per CSS pixel at scale 1: `devicePixelRatio` on Android, 1 on iOS.
+ *
+ * The middle must be inside the visual viewport, which excludes what the keyboard covers. The CSS point becomes
+ * a screen point through an origin taken from the field's native bounds, on each axis from an edge the
+ * hierarchy did not clip: either edge of a native box as long as the field's CSS box times the scale (iOS
+ * reports a field's whole frame, off screen too), else an edge that is inside both the visual viewport and the
+ * web view (Android clips a field to the web view). Failing both, a web view that is the viewport is the
+ * origin itself. Safari's is not: after a scroll on iOS the page's content starts below the browser's bar, not
+ * at the web view's top. With no origin the touch is refused, never guessed.
+ */
+function targetPoint(
+  target: Target,
+  frame: NativeFrame,
+  unit: number,
+): {point: [number, number]} | {refused: string; caseMistake: boolean} {
+  const {line, field, viewport} = target
+  const y = (line.top + line.bottom) / 2
   if (
-    caret.x < viewport.left ||
-    caret.x > viewport.right ||
+    line.x < viewport.left ||
+    line.x > viewport.right ||
     y < viewport.top ||
     y > viewport.bottom
   ) {
     return {
-      refused: `the caret is not visible: it is at ${round(caret.x)},${round(y)} and the visual viewport is ${describeBox(viewport)}, in CSS pixels`,
+      refused: `${target.name} is not visible: it is at ${round(line.x)},${round(y)} and the visual viewport is ${describeBox(viewport)}, in CSS pixels`,
       caseMistake: true,
     }
   }
-  if (read.coveredBy !== undefined) {
+  if (target.coveredBy !== undefined) {
     return {
-      refused: `the caret is covered by ${read.coveredBy}`,
+      refused: `${target.name} is covered by ${target.coveredBy}`,
       caseMistake: true,
     }
   }
@@ -147,7 +223,7 @@ export function caretPoint(
   }
   return {
     point: [
-      Math.round(x + (caret.x - viewport.left) * scale),
+      Math.round(x + (line.x - viewport.left) * scale),
       Math.round(top + (y - viewport.top) * scale),
     ],
   }
@@ -234,6 +310,69 @@ export type CaretBackend = {
   log(message: string): void
 }
 
+/** What a platform gives the tap and the long press on a grapheme of the field's text. */
+export type GlyphBackend = {
+  /** Grapheme `at` of the field's text, waiting for a page that is not connected. */
+  read(at: number): Promise<GlyphRead>
+  /** The browser's web view and editable nodes, from the native hierarchy. */
+  frame(): Promise<NativeFrame>
+  /** Screen units per CSS pixel at scale 1. */
+  unit(read: Extract<GlyphRead, {glyph: unknown}>): number
+  /** Mark the attempt's input sent and record `label` in the step's keys, before the touch. */
+  markSent(label: string): void
+  /**
+   * Touch `point` once, never repeated, held `holdMs` when given and else the platform's own tap, failing when
+   * the platform rejects it.
+   */
+  touch(point: [number, number], holdMs: number | undefined): Promise<void>
+  /** The bridge's counts of touches in the field, or `null` while the page is not connected. */
+  touches(): Promise<Touches | null>
+  /** Wait `milliseconds`, rejecting once the attempt's deadline or the test's abort stops the step. */
+  pause(milliseconds: number): Promise<void>
+  /** Whether the attempt's deadline or the test's abort has stopped the step. */
+  stopped(): boolean
+  log(message: string): void
+}
+
+/** The parts of a backend the shared steps of every touch use. */
+type Watch = Pick<CaretBackend, 'pause' | 'stopped'>
+
+/**
+ * Read where the finger goes, read the native hierarchy, map the target to the screen and read the page again,
+ * refusing without touching unless both reads agree, so the page cannot have moved between the hierarchy and
+ * the touch. `step` names the step in a refusal, and `same` says whether two reads agree.
+ */
+async function locate<Read extends object>(
+  step: string,
+  target: string,
+  read: () => Promise<Read | Refusal>,
+  frame: () => Promise<NativeFrame>,
+  point: (
+    read: Read,
+    frame: NativeFrame,
+  ) => {point: [number, number]} | Refusal,
+  same: (a: Read, b: Read) => boolean,
+): Promise<{read: Read; point: [number, number]}> {
+  const first = await read()
+  if (isRefusal(first)) {
+    throw refusal(step, first)
+  }
+  const mapped = point(first, await frame())
+  if (isRefusal(mapped)) {
+    throw refusal(step, mapped)
+  }
+  const again = await read()
+  if (isRefusal(again)) {
+    throw refusal(step, again)
+  }
+  if (!same(first, again)) {
+    throw new CaretTapError(
+      `${step} was refused: the page changed while the driver read the native hierarchy, so the place to tap may no longer be ${target}`,
+    )
+  }
+  return {read: again, point: mapped.point}
+}
+
 /**
  * Tap the field's caret: read it, read the native hierarchy, read the caret again and refuse without touching
  * unless both reads agree, so the page cannot have moved between the hierarchy and the tap. Then mark the input
@@ -241,31 +380,29 @@ export type CaretBackend = {
  * one the caret was read at.
  */
 export async function tapCaret(backend: CaretBackend): Promise<void> {
-  const read = await backend.read()
-  if ('refused' in read) {
-    throw refusal(read)
-  }
-  const frame = await backend.frame()
-  const target = caretPoint(read, frame, backend.unit(read))
-  if ('refused' in target) {
-    throw refusal(target)
-  }
-  const again = await backend.read()
-  if ('refused' in again) {
-    throw refusal(again)
-  }
-  if (!sameRead(read, again)) {
-    throw new CaretTapError(
-      'the caret tap was refused: the page changed while the driver read the native hierarchy, so the place to tap may no longer be the caret',
-    )
-  }
-  backend.log(
-    `caret at ${round(read.caret.x)},${round((read.caret.top + read.caret.bottom) / 2)} CSS, tapping ${target.point.join(',')}`,
+  const {read: caret, point} = await locate<
+    Extract<CaretRead, {caret: unknown}>
+  >(
+    'the caret tap',
+    'the caret',
+    () => backend.read(),
+    () => backend.frame(),
+    (read, frame) => caretPoint(read, frame, backend.unit(read)),
+    (a, b) => JSON.stringify(a) === JSON.stringify(b),
   )
-  const before = graphemeSelection(read.selection)
+  backend.log(
+    `caret at ${round(caret.caret.x)},${round((caret.caret.top + caret.caret.bottom) / 2)} CSS, tapping ${point.join(',')}`,
+  )
+  const before = graphemeSelection(caret.selection)
   backend.markSent()
-  await backend.tap(target.point)
-  await waitForTouchEnd(backend, read.touchEnds)
+  await backend.tap(point)
+  await observe(
+    backend,
+    () => backend.touchEnds(),
+    (count) => count > caret.touchEnds,
+    'the tap was not observed in the field: no touch ended in it before the step was stopped',
+    'the tap was not observed in the field: the page was not connected when the step was stopped',
+  )
   const after = await backend.selection()
   if (!sameSelection(before, after)) {
     throw new CaretTapError(
@@ -274,44 +411,91 @@ export async function tapCaret(backend: CaretBackend): Promise<void> {
   }
 }
 
-/** Whether two reads of the caret agree on everything the tap's point and its check come from. */
-function sameRead(
-  a: Extract<CaretRead, {caret: unknown}>,
-  b: Extract<CaretRead, {caret: unknown}>,
-): boolean {
-  return JSON.stringify(a) === JSON.stringify(b)
+/**
+ * Touch the middle of grapheme `at` of the field's text once: a tap, or with `hold` a long press held
+ * {@link LONG_PRESS_MS}. It reads the grapheme, the native hierarchy and the grapheme again, refusing without
+ * touching unless both reads agree. Then it marks the input sent, touches, and waits, for as long as the
+ * attempt lets the step run, until the page saw the touch end in the field and then saw the selection settle.
+ * Where the caret or the selection lands is the page's: the step's boundary records it.
+ *
+ * A tap ends with a `pointerup`. A long press ends with a `pointerup` too on iOS, and with a `pointercancel`
+ * on Android, where Chrome cancels the touch once it selected the word, so the long press waits for either.
+ */
+export async function touchGlyph(
+  backend: GlyphBackend,
+  at: number,
+  hold: boolean,
+): Promise<void> {
+  const name = hold ? 'longPress' : 'tap'
+  const step = `the ${hold ? 'long press' : 'tap'} at ${at}`
+  const {read: glyph, point} = await locate<
+    Extract<GlyphRead, {glyph: unknown}>
+  >(
+    step,
+    `grapheme ${at}`,
+    () => backend.read(at),
+    () => backend.frame(),
+    (read, frame) => glyphPoint(at, read, frame, backend.unit(read)),
+    // The counts move as earlier touches settle; the place to touch is what must not.
+    (a, b) =>
+      JSON.stringify({...a, touches: undefined}) ===
+      JSON.stringify({...b, touches: undefined}),
+  )
+  backend.log(
+    `grapheme ${at} at ${round(glyph.glyph.x)},${round((glyph.glyph.top + glyph.glyph.bottom) / 2)} CSS, ${hold ? `holding ${LONG_PRESS_MS} ms` : 'tapping'} at ${point.join(',')}`,
+  )
+  const seen = glyph.touches
+  const ended = (touches: Touches) =>
+    touches.ends > seen.ends || (hold && touches.cancels > seen.cancels)
+  backend.markSent(name)
+  await backend.touch(point, hold ? LONG_PRESS_MS : undefined)
+  const end = await observe(
+    backend,
+    () => backend.touches(),
+    ended,
+    `${step} was not observed in the field: no touch ended in it before the step was stopped`,
+    `${step} was not observed in the field: the page was not connected when the step was stopped`,
+  )
+  await observe(
+    backend,
+    () => backend.touches(),
+    (touches) => touches.settled >= end.ends + end.cancels,
+    `the selection after ${step} did not settle before the step was stopped`,
+    `the selection after ${step} was not observed: the page was not connected when the step was stopped`,
+  )
 }
 
 /**
- * Wait until the page counts a touch end past `seen`, for as long as the attempt lets the step run. When the
- * attempt's deadline or the test's abort stops the wait, the step fails saying the tap was not observed, with
- * what stopped it as the cause.
+ * Read `count` until `done` holds for what it answers, for as long as the attempt lets the step run, and
+ * answer that. When the attempt's deadline or the test's abort stops the wait, the step fails with
+ * `unobserved`, or `disconnected` when the page was not connected at the last read, and what stopped it as the
+ * cause.
  */
-async function waitForTouchEnd(
-  backend: CaretBackend,
-  seen: number,
-): Promise<void> {
-  let count: number | null = 0
+async function observe<Value>(
+  backend: Watch,
+  count: () => Promise<Value | null>,
+  done: (value: Value) => boolean,
+  unobserved: string,
+  disconnected: string,
+): Promise<Value> {
+  let value: Value | null | undefined
   try {
     for (;;) {
-      count = await backend.touchEnds()
-      if (count !== null && count > seen) {
-        return
+      value = await count()
+      if (value !== null && done(value)) {
+        return value
       }
       await backend.pause(TOUCH_END_POLL_MS)
     }
   } catch (stopped) {
     // A page exception is the editor's own result, and any other error while the step still ran, such as a
-    // lost device, is the driver's to classify: only a stop means the tap was not observed.
+    // lost device, is the driver's to classify: only a stop means the touch was not observed.
     if (isInstance(stopped, PageExceptionError) || !backend.stopped()) {
       throw stopped
     }
-    throw new CaretTapError(
-      count === null
-        ? 'the tap was not observed in the field: the page was not connected when the step was stopped'
-        : 'the tap was not observed in the field: no touch ended in it before the step was stopped',
-      {cause: stopped},
-    )
+    throw new CaretTapError(value === null ? disconnected : unobserved, {
+      cause: stopped,
+    })
   }
 }
 
