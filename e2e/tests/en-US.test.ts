@@ -35,6 +35,18 @@ test('Scenario: Typing kyou twice after existing text', async (context) => {
   expect(run.text).toBeOneOf(['xkyou kyou ', 'xkyou kyou ', 'xkyou kyou'])
 })
 
+test('Scenario: Typing the after existing text, after a tap on the caret', async (context) => {
+  const run = await jar(context)
+    .page('load', 'x')
+    .thumb.tapCaret()
+    .keys('the')
+    .space()
+    .run()
+
+  // Gboard reads the field's text on any selection change, so it types the same with or without the tap.
+  expect(run.text).toBeOneOf(['xthe ', 'xthe ', 'xthe'])
+})
+
 test('Scenario: Typing symbols and letters as text', async (context) => {
   const run = await jar(context).thumb.type('# **bold** (x)!').run()
 
