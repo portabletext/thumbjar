@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
-// The page side of the caret tap: one read, in the page, of where the field's caret is and whether a finger
-// may go there. It runs in Chrome over the DevTools Protocol and in Safari over WebDriver, both of which take
-// it as source text, so it uses nothing from outside its own body.
+// The page side of a touch on the field: one read, in the page, of where the finger goes, the field's caret or
+// the middle of one grapheme of its text, and whether it may go there. It runs in Chrome over the DevTools
+// Protocol and in Safari over WebDriver, both of which take it as source text, so it uses nothing from outside
+// its own body.
 
 import type {Bridge} from './bridge.ts'
 
@@ -13,55 +14,95 @@ export type ClientRect = {
   bottom: number
 }
 
-/**
- * What the page says about its caret: why a finger may not go there, or where it is. A refusal's `caseMistake`
- * says it is a mistake in the case, which a test author fixes, rather than a limit of the driver's.
- */
+/** Where a finger may go, which every read answers beside its target. */
+type Placement = {
+  /** The field's border box, in client pixels. */
+  field: ClientRect
+  /**
+   * The visual viewport in client pixels, and its scale. Its position is `pageLeft`/`pageTop` less the
+   * scroll, not `offsetLeft`/`offsetTop`: with the keyboard open, iOS Safari answered an `offsetTop` of 337
+   * while client rectangles kept starting at the top of the visible area.
+   */
+  viewport: ClientRect & {scale: number}
+  /** CSS pixels to device pixels, which are Android's screen units. */
+  devicePixelRatio: number
+  /** What is at the target's middle, when it is not the field or something in it. */
+  coveredBy?: string
+}
+
+/** A refusal. Its `caseMistake` says it is a mistake in the case, which a test author fixes, rather than a limit of the driver's. */
+type Refusal = {refused: string; caseMistake: boolean}
+
+/** A vertical line in client pixels: its x and its top and bottom. The finger goes to its middle. */
+export type TargetLine = {x: number; top: number; bottom: number}
+
+/** What the page says about its caret: why a finger may not go there, or where it is. */
 export type CaretRead =
-  | {refused: string; caseMistake: boolean}
-  | {
+  | Refusal
+  | (Placement & {
       /**
        * The field's text and its selection in UTF-16 offsets, as the bridge's `selection()` answers: the
        * selection the tap must leave as it is.
        */
       selection: {text: string | null; anchor: number; focus: number}
       /** The caret as a line: its x and the top and bottom of its line, in client pixels. */
-      caret: {x: number; top: number; bottom: number}
-      /** The field's border box, in client pixels. */
-      field: ClientRect
-      /**
-       * The visual viewport in client pixels, and its scale. Its position is `pageLeft`/`pageTop` less the
-       * scroll, not `offsetLeft`/`offsetTop`: with the keyboard open, iOS Safari answered an `offsetTop` of 337
-       * while client rectangles kept starting at the top of the visible area.
-       */
-      viewport: ClientRect & {scale: number}
-      /** CSS pixels to device pixels, which are Android's screen units. */
-      devicePixelRatio: number
-      /** What is at the caret, when it is not the field or something in it. */
-      coveredBy?: string
+      caret: TargetLine
       /** The bridge's count of trusted touch ends in the field, before the tap. */
       touchEnds: number
-    }
+    })
 
 /**
- * Read the caret of the field the page connected, or answer `null` while the page is not connected. It reads
- * the caret's rectangle from the selection's own collapsed range and never changes the selection.
- *
- * A collapsed range can have no rectangle, as Safari's has none at the edge of a text node. The caret is then
- * placed only on an empty line, at the start of the line's content box in its direction: its left edge when
- * it runs left to right, its right edge when it runs right to left, as long as the line's text starts there.
- * Anywhere else the caret's edge depends on bidi text, padding and nested inline boxes the page cannot see
- * from beside it, so the read refuses.
+ * The bridge's counts of the trusted touches that ended in the field: by a `pointerup`, by a `pointercancel`,
+ * and how many of those endings the page has since seen the selection settle after.
  */
-export function readCaret(): CaretRead | null {
+export type Touches = {ends: number; cancels: number; settled: number}
+
+/** What the page says about one grapheme of the field's text: why a finger may not go there, or where it is. */
+export type GlyphRead =
+  | Refusal
+  | (Placement & {
+      /** The field's text and its selection in UTF-16 offsets, or `null` when the selection is outside the field. */
+      selection: {text: string | null; anchor: number; focus: number} | null
+      /** The grapheme. */
+      grapheme: string
+      /** The line through the middle of the grapheme's rectangle, from its top to its bottom, in client pixels. */
+      glyph: TargetLine
+      /** The bridge's counts of touches before the touch. */
+      touches: Touches
+    })
+
+/**
+ * Read where a finger goes in the field the page connected, or answer `null` while the page is not connected:
+ * its caret when `at` is `null`, else the middle of grapheme `at` of the field's text. It never changes the
+ * selection.
+ *
+ * The caret's rectangle comes from the selection's own collapsed range. A collapsed range can have no
+ * rectangle, as Safari's has none at the edge of a text node. The caret is then placed only on an empty line,
+ * at the start of the line's content box in its direction: its left edge when it runs left to right, its right
+ * edge when it runs right to left, as long as the line's text starts there. Anywhere else the caret's edge
+ * depends on bidi text, padding and nested inline boxes the page cannot see from beside it, so the read
+ * refuses.
+ *
+ * A grapheme's rectangle comes from a range over its UTF-16 span in the field's text nodes, counted as the
+ * bridge's `selection()` counts them. A grapheme with no rectangle, or drawn in more than one, as one split
+ * across two lines is, has no one middle, so the read refuses it rather than pick one.
+ */
+export function readTarget(at: number | null): CaretRead | GlyphRead | null {
   const bridge = (window as {__thumbjar?: Bridge}).__thumbjar
   if (bridge === undefined) {
     return null
   }
-  if (typeof bridge.touchEnds !== 'function') {
+  if (
+    typeof bridge.touchEnds !== 'function' ||
+    (at !== null &&
+      (typeof bridge.touchCancels !== 'function' ||
+        typeof bridge.touchesSettled !== 'function'))
+  ) {
     return {
       refused:
-        "the page's `thumbjar/page` is older than the driver and does not count touches, so the tap's arrival could not be seen",
+        at === null
+          ? "the page's `thumbjar/page` is older than the driver and does not count touches, so the tap's arrival could not be seen"
+          : "the page's `thumbjar/page` is older than the driver and does not count touches, so the touch's arrival could not be seen",
       caseMistake: true,
     }
   }
@@ -70,13 +111,21 @@ export function readCaret(): CaretRead | null {
     field instanceof HTMLInputElement ||
     field instanceof HTMLTextAreaElement
   ) {
+    const kind =
+      field instanceof HTMLInputElement ? 'an `input`' : 'a `textarea`'
     return {
-      refused: `the field is ${field instanceof HTMLInputElement ? 'an `input`' : 'a `textarea`'}, and only a \`contenteditable\` field has a caret the page can measure`,
+      refused:
+        at === null
+          ? `the field is ${kind}, and only a \`contenteditable\` field has a caret the page can measure`
+          : `the field is ${kind}, and only a \`contenteditable\` field has text the page can measure`,
       caseMistake: true,
     }
   }
-  const selection = getSelection()
   const offsets = bridge.selection()
+  if (at !== null) {
+    return readGlyph(at)
+  }
+  const selection = getSelection()
   if (
     selection === null ||
     selection.rangeCount === 0 ||
@@ -101,19 +150,6 @@ export function readCaret(): CaretRead | null {
       caseMistake: false,
     }
   }
-  const box = field.getBoundingClientRect()
-  const visual = window.visualViewport ?? null
-  const viewport =
-    visual === null
-      ? {left: 0, top: 0, width: innerWidth, height: innerHeight, scale: 1}
-      : {
-          left: visual.pageLeft - scrollX,
-          top: visual.pageTop - scrollY,
-          width: visual.width,
-          height: visual.height,
-          scale: visual.scale,
-        }
-  const hit = document.elementFromPoint(caret.x, (caret.top + caret.bottom) / 2)
   return {
     selection: {
       text: offsets.text,
@@ -121,17 +157,124 @@ export function readCaret(): CaretRead | null {
       focus: offsets.focus,
     },
     caret,
-    field: {left: box.left, top: box.top, right: box.right, bottom: box.bottom},
-    viewport: {
-      left: viewport.left,
-      top: viewport.top,
-      right: viewport.left + viewport.width,
-      bottom: viewport.top + viewport.height,
-      scale: viewport.scale,
-    },
-    devicePixelRatio,
-    ...(hit !== null && field.contains(hit) ? {} : {coveredBy: describe(hit)}),
+    ...placement(caret),
     touchEnds: bridge.touchEnds(),
+  }
+
+  /** The grapheme `index` of the field's text, as a line through the middle of its one rectangle. */
+  function readGlyph(index: number): GlyphRead {
+    const text = field.textContent ?? ''
+    const graphemes = [
+      ...new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(text),
+    ]
+    const segment = graphemes[index]
+    if (segment === undefined) {
+      return {
+        refused: `the field's text has ${graphemes.length} grapheme${graphemes.length === 1 ? '' : 's'}, so there is no grapheme ${index}`,
+        caseMistake: true,
+      }
+    }
+    const range = textRange(
+      segment.index,
+      segment.index + segment.segment.length,
+    )
+    const rects =
+      range === undefined
+        ? []
+        : [...range.getClientRects()].filter((rect) => rect.height > 0)
+    const rect = rects[0]
+    if (rect === undefined || rects.length > 1) {
+      return {
+        refused:
+          rect === undefined
+            ? `grapheme ${index} (${JSON.stringify(segment.segment)}) has no rectangle on the page`
+            : `grapheme ${index} (${JSON.stringify(segment.segment)}) is drawn in ${rects.length} pieces, as across two lines, so it has no one middle to touch`,
+        caseMistake: false,
+      }
+    }
+    const glyph = {
+      x: (rect.left + rect.right) / 2,
+      top: rect.top,
+      bottom: rect.bottom,
+    }
+    return {
+      selection:
+        offsets === null || offsets.anchor === null || offsets.focus === null
+          ? null
+          : {text: offsets.text, anchor: offsets.anchor, focus: offsets.focus},
+      grapheme: segment.segment,
+      glyph,
+      ...placement(glyph),
+      touches: {
+        ends: bridge!.touchEnds(),
+        cancels: bridge!.touchCancels(),
+        settled: bridge!.touchesSettled(),
+      },
+    }
+  }
+
+  /**
+   * A range from UTF-16 offset `start` to `end` of the field's text, through its text nodes in order, which is
+   * how `textContent` and the bridge's selection count it, or `undefined` when the text nodes do not reach it.
+   */
+  function textRange(start: number, end: number) {
+    const walker = document.createTreeWalker(field, NodeFilter.SHOW_TEXT)
+    const range = document.createRange()
+    let offset = 0
+    let started = false
+    for (
+      let node = walker.nextNode();
+      node !== null;
+      node = walker.nextNode()
+    ) {
+      const length = (node as Text).length
+      if (!started && start < offset + length) {
+        range.setStart(node, start - offset)
+        started = true
+      }
+      if (started && end <= offset + length) {
+        range.setEnd(node, end - offset)
+        return range
+      }
+      offset += length
+    }
+    return undefined
+  }
+
+  /** The field's box, the visual viewport, the pixel ratio and what covers `line`'s middle, read now. */
+  function placement(line: {x: number; top: number; bottom: number}) {
+    const box = field.getBoundingClientRect()
+    const visual = window.visualViewport ?? null
+    const viewport =
+      visual === null
+        ? {left: 0, top: 0, width: innerWidth, height: innerHeight, scale: 1}
+        : {
+            left: visual.pageLeft - scrollX,
+            top: visual.pageTop - scrollY,
+            width: visual.width,
+            height: visual.height,
+            scale: visual.scale,
+          }
+    const hit = document.elementFromPoint(line.x, (line.top + line.bottom) / 2)
+    return {
+      field: {
+        left: box.left,
+        top: box.top,
+        right: box.right,
+        bottom: box.bottom,
+      },
+      viewport: {
+        left: viewport.left,
+        top: viewport.top,
+        right: viewport.left + viewport.width,
+        bottom: viewport.top + viewport.height,
+        scale: viewport.scale,
+      },
+      devicePixelRatio,
+      ...(hit !== null && field.contains(hit)
+        ? {}
+        : {coveredBy: describe(hit)}),
+    }
   }
 
   function rangeCaret(collapsed: Range) {

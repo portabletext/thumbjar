@@ -94,4 +94,4 @@ Once the field is ready, leave it to the keyboard. Writing the field's value bac
 
 A property that throws when read is recorded as `null`.
 
-`connectJar` also counts trusted touches that end in `field`, one per touch by its `pointerup`, which [`.tapCaret()`](cases.md#tapping-the-caret) waits for to know its tap arrived. The count is not an event: it is in no event list, and a page does not read it.
+`connectJar` also counts trusted touches that end in `field`, one per touch by its `pointerup`, which [`.tapCaret()`](cases.md#tapping-the-caret) waits for to know its tap arrived. It counts the touches the browser cancels in `field` apart, by their `pointercancel`, as Chrome raises for a long press once it selected the word, and how many of those endings it has since seen the selection settle after: three rendered frames in a row with no trusted `selectionchange` since the ending and since any later selection change. [`.tap(at)` and `.longPress(at)`](cases.md#tapping-and-long-pressing-the-text) wait for these. The counts are not events: they are in no event list, and a page does not read them.

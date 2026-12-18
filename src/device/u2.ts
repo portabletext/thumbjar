@@ -350,6 +350,22 @@ export class Device {
     }
   }
 
+  /**
+   * Press `x`, `y` and hold it `milliseconds` before the server lifts the finger, once. As with `clickOnce`, a
+   * server that dies during the call is not restarted to repeat it, so a press that may already have landed
+   * fails instead of landing twice. A rejected injection throws.
+   */
+  async holdOnce(x: number, y: number, milliseconds: number): Promise<void> {
+    if (
+      (await this.rpc('click', [x, y, milliseconds], HTTP_TIMEOUT, false)) ===
+      false
+    ) {
+      throw new TapNotInjectedError(
+        `press at ${x},${y} held ${milliseconds} ms was not injected`,
+      )
+    }
+  }
+
   /** Swipe over `duration` seconds. uiautomator moves one step about every 5ms. */
   async swipe(
     fromX: number,

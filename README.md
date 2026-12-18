@@ -98,7 +98,7 @@ test('kyou converts to 今日', async (context) => {
 })
 ```
 
-See [docs/cases.md](docs/cases.md#platform-differences) for steps, `.type(text)` and the few places where Android and iOS differ (such as uncommitted composition and driver retries). After a page step loads text, `.tapCaret()` taps the caret natively so the keyboard reads that text, as it does once a user taps into the field ([Tapping the caret](docs/cases.md#tapping-the-caret)).
+See [docs/cases.md](docs/cases.md#platform-differences) for steps, `.type(text)` and the few places where Android and iOS differ (such as uncommitted composition and driver retries). After a page step loads text, `.tapCaret()` taps the caret natively so the keyboard reads that text, as it does once a user taps into the field ([Tapping the caret](docs/cases.md#tapping-the-caret)). `.tap(at)` and `.longPress(at)` touch the middle of grapheme `at` of the field's text natively; on iOS a long press places the caret, as on a real iPhone, where Android selects the word ([Tapping and long-pressing the text](docs/cases.md#tapping-and-long-pressing-the-text)).
 
 ### 4. Build and run
 

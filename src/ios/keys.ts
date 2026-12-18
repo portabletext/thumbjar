@@ -40,13 +40,13 @@ field.value = ''`
 type Browser = Awaited<ReturnType<typeof remote>>
 
 /**
- * The keyboard's native source and taps at screen points, each after `native` switched the session to the native
- * context.
+ * The keyboard's native source, taps at screen points and presses held there, each after `native` switched the
+ * session to the native context.
  */
 export function nativeKeyboard(
   browser: Browser,
   native: () => Promise<void>,
-): IosKeys {
+): IosKeys & {holdAt(x: number, y: number, seconds: number): Promise<void>} {
   return {
     async source() {
       await native()
@@ -58,6 +58,10 @@ export function nativeKeyboard(
     async tapAt(x, y) {
       await native()
       await browser.execute('mobile: tap', {x, y})
+    },
+    async holdAt(x, y, seconds) {
+      await native()
+      await browser.execute('mobile: touchAndHold', {x, y, duration: seconds})
     },
   }
 }

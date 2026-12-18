@@ -6,7 +6,8 @@ export type PageEvent = {type: string; [key: string]: unknown}
 
 /**
  * Where the selection sat in the field, in grapheme clusters from the start of the field's text: its
- * `value` for a `textarea` or an `input` and its text content otherwise.
+ * `value` for a `textarea` or an `input` and its text content otherwise. A `tap` or `longPress` step's `at`
+ * counts graphemes the same way.
  */
 export type GraphemeSelection = {anchor: number; focus: number}
 
@@ -41,6 +42,12 @@ export type Json =
  * - `tapCaret` taps the field's caret natively, so the keyboard sees a user's tap there. It fails without
  *   touching when text is selected, the field has no caret, the field is an `input` or a `textarea`, or the
  *   caret is not visible, and it fails when the tap moved the selection or never arrived in the field.
+ * - `tap` taps the middle of grapheme `at` of the field's text natively, counting graphemes from 0, and
+ *   `longPress` holds a finger there for the platform's long press. The page decides where the caret or the
+ *   selection lands, which the step's `selectionAfter` records: on Android a long press selects the word, on
+ *   iOS it places the caret, as on a real iPhone. Either fails without touching when the field has no
+ *   grapheme `at`, the field is an `input` or a `textarea`, or the grapheme is not visible or something
+ *   covers it, and fails when the touch never ended in the field.
  *
  * @public
  */
@@ -55,6 +62,8 @@ export type Step =
   | {type: 'backspace'; times?: number}
   | {type: 'page'; name: string; args?: Json}
   | {type: 'tapCaret'}
+  | {type: 'tap'; at: number}
+  | {type: 'longPress'; at: number}
 
 /**
  * `done` when the step ran, `failed` when it threw, which ends the attempt, and `skipped` for a step that
@@ -98,7 +107,10 @@ export type StepRecord = {
   focusedAfter: boolean | null
   /** The events the page recorded between the boundary before the step and the boundary after it. */
   events: PageEvent[]
-  /** The keys the driver tapped in the step, in order, the ones sent before it failed for a `failed` step. */
+  /**
+   * The keys the driver tapped in the step, in order, the ones sent before it failed for a `failed` step. A
+   * touch on the page is recorded by its step: `caret`, `tap` or `longPress`.
+   */
   keys: string[]
 }
 

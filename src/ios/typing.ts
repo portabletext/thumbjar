@@ -1,13 +1,17 @@
 import {join} from 'node:path'
 import {remote} from 'webdriverio'
-import type {CaretRead} from '../caret-page.ts'
+import type {CaretRead, GlyphRead, Touches} from '../caret-page.ts'
 import {
   CARET_KEY,
   iosFrame,
   READ_CARET,
+  readGlyphExpression,
   tapCaret,
   TOUCH_ENDS,
+  TOUCHES,
+  touchGlyph,
   type CaretBackend,
+  type GlyphBackend,
 } from '../caret.ts'
 import {composing, trailingEnds} from '../composition.ts'
 import {PageExceptionError} from '../device/cdp.ts'
@@ -499,6 +503,47 @@ export async function runOnSimulator(
       log: phase,
     }
   }
+  /**
+   * A tap or long press on a grapheme on iOS: the page in the web context, Safari's hierarchy and the touch
+   * through `native`, the keyboard's own native source, taps and holds. The touch's label goes into the step's
+   * `keys` before the touch, which is what marks an iOS call's input sent.
+   */
+  function iosGlyph(
+    keys: string[],
+    native: ReturnType<typeof nativeKeyboard>,
+  ): GlyphBackend {
+    return {
+      read: async (at) =>
+        JSON.parse(
+          String(
+            await whenConnected(
+              `const read = ${readGlyphExpression(at)}; return read === null ? null : JSON.stringify(read)`,
+            ),
+          ),
+        ) as GlyphRead,
+      frame: async () => iosFrame(await native.source()),
+      unit: () => 1,
+      markSent: (label) => {
+        keys.push(label)
+      },
+      touch: ([x, y], holdMs) =>
+        holdMs === undefined
+          ? native.tapAt(x, y)
+          : native.holdAt(x, y, holdMs / 1000),
+      touches: async () => {
+        await web()
+        const serialized: unknown = await browser.execute(
+          `const touches = ${TOUCHES}; return touches === null ? null : JSON.stringify(touches)`,
+        )
+        return typeof serialized === 'string'
+          ? (JSON.parse(serialized) as Touches)
+          : null
+      },
+      pause,
+      stopped: () => context.signal.aborted,
+      log: phase,
+    }
+  }
   try {
     browser = await remote({
       // The Appium `thumbjar run` found or started, and the simulator it prepared, both from the session.
@@ -603,6 +648,12 @@ export async function runOnSimulator(
           await pageAction(step.name, step.args ?? null)
         } else if (step.type === 'tapCaret') {
           await tapCaret(iosCaret(keys, nativeKeys))
+        } else if (step.type === 'tap' || step.type === 'longPress') {
+          await touchGlyph(
+            iosGlyph(keys, nativeKeys),
+            step.at,
+            step.type === 'longPress',
+          )
         } else if (step.type === 'enter') {
           // No page event is required: a single-line field, a keydown handler or the keyboard itself may
           // consume Return. The boundary below records what the page did.
@@ -849,7 +900,9 @@ export function simulatorUnsupportedNote(
       step.type === 'page' ||
       step.type === 'enter' ||
       step.type === 'backspace' ||
-      step.type === 'tapCaret'
+      step.type === 'tapCaret' ||
+      step.type === 'tap' ||
+      step.type === 'longPress'
     ) {
       return undefined
     }
