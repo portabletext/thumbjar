@@ -34,7 +34,7 @@ Build the page first, or serve it from a dev server with `--url` and `--server`.
 ### Device selection
 
 - **Android:** 1) `ANDROID_SERIAL` (must be online in `adb devices`); 2) first running `thumbjar` AVD emulator; 3) boot the `thumbjar` AVD (headless on Linux without `DISPLAY`).
-- **iOS:** `THUMBJAR_IOS_UDID`, else a simulator named `thumbjar` (newest runtime if multiple). Reused only if already `Booted`, its `AppleKeyboards` are settled for `--keyboard`, and `keyboard-audio` is `false`; otherwise shut down, seeded and booted. Uses any Appium already answering `http://127.0.0.1:4723/status`, else starts `~/.thumbjar/appium` and stops it afterwards.
+- **iOS:** `THUMBJAR_IOS_UDID`, else a simulator named `thumbjar` (newest runtime if multiple). Reused only if already `Booted` (a run closes a simulator it booted itself, so two plain runs in a row don't reuse one), its `AppleKeyboards` are settled for `--keyboard`, and `keyboard-audio` is `false`; otherwise shut down, seeded and booted. Preparation still runs on a reused simulator. Uses any Appium already answering `http://127.0.0.1:4723/status`, else starts `~/.thumbjar/appium` and stops it afterwards.
 
 `run` closes only devices (and on iOS, Appium servers) that it started itself.
 

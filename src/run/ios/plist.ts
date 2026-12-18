@@ -1,9 +1,13 @@
 // Reading and writing one key of a simulator's preference plists with `plutil`.
 //
-// A read is two calls: `plutil -extract <key> xml1 -o -`, then `plutil -convert json -o - -` on that subtree. Never
-// `-extract <key> json` on the whole file: once iOS has written a `<data>` value anywhere in it, which its daemons do
-// to .GlobalPreferences.plist minutes after boot, that refuses the file with "invalid object in plist for destination
-// format", whatever the key's own type is. The extracted subtree holds no `<data>`, so it always converts.
+// A dictionary or array is read in two calls: `plutil -extract <key> xml1 -o -`, then `plutil -convert json -o - -` on
+// that subtree. Never `-extract <key> json` on the whole file: once iOS has written a `<data>` value anywhere in it,
+// which its daemons do to .GlobalPreferences.plist minutes after boot, that refuses the file with "invalid object in
+// plist for destination format", whatever the key's own type is. The extracted subtree holds no `<data>`, so it
+// converts. A scalar cannot take that path: `-convert json` refuses a root that is not an array or a dictionary
+// (measured on macOS 15.8.3, exit 1, "<stdin>: invalid object in plist for destination format"). A string is read
+// with `-extract <key> raw`, in readPlistString. A boolean is read from the xml1 subtree, in readPlistBoolean, because
+// `raw` prints the string "false" as it prints the boolean.
 
 import {existsSync} from 'node:fs'
 import {
@@ -23,8 +27,9 @@ const bounded = {
 }
 
 /**
- * The value of `key` in `file`, parsed from JSON, or `undefined` when the file or the key is not there. Both calls
- * run under `signal`.
+ * The array or dictionary `key` holds in `file`, parsed from JSON, or `undefined` when the file or the key is not
+ * there, or the value is a scalar, which `plutil -convert json` refuses: use `readPlistString` or
+ * `readPlistBoolean` for those. Both calls run under `signal`.
  */
 export async function readPlistKey(
   run: Run,
@@ -69,6 +74,30 @@ export async function readPlistString(
   )
   const text = result.stdout.trim()
   return result.status === 0 && text !== '' ? text : undefined
+}
+
+/**
+ * The boolean `key` holds in `file`, or `undefined` when the file or the key is not there or the value is not a
+ * boolean. Read from the xml1 subtree, `plutil -extract <key> xml1 -o -`, whose body is `<true/>` or `<false/>` for a
+ * boolean and another element for anything else: `raw` prints the string "false" as it prints the boolean, and
+ * `-expect bool` has no measurement behind it. The body must be exactly one of the two, whitespace aside.
+ */
+export async function readPlistBoolean(
+  run: Run,
+  options: {plist: string; key: string; signal: AbortSignal},
+): Promise<boolean | undefined> {
+  const result = await run(
+    PLUTIL,
+    ['-extract', options.key, 'xml1', '-o', '-', options.plist],
+    {...bounded, signal: options.signal},
+  )
+  if (result.status !== 0) {
+    return undefined
+  }
+  const body = /<plist[^>]*>\s*(<true\/>|<false\/>)\s*<\/plist>/.exec(
+    result.stdout,
+  )?.[1]
+  return body === undefined ? undefined : body === '<true/>'
 }
 
 /** The strings of a plist array, for a key such as `AppleKeyboards`, or `undefined` when it holds something else. */

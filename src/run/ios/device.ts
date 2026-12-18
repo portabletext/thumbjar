@@ -20,7 +20,12 @@ import {
   keyboardsFor,
   lastUsedForLanguage,
 } from './keyboards.ts'
-import {plistStrings, readPlistKey, writePlistKey} from './plist.ts'
+import {
+  plistStrings,
+  readPlistBoolean,
+  readPlistKey,
+  writePlistKey,
+} from './plist.ts'
 import {
   chooseSimulator,
   listSimulators,
@@ -88,7 +93,8 @@ export async function chooseDevice(
   // to write what is already there would cost a boot and lose whatever else is running on it. Settled is the same
   // test the run makes after a boot, so a device where iOS turned multilingual typing on or added a keyboard is
   // rewritten rather than reused into a run that would fail on it. A device seeded before thumbjar turned the
-  // clicks off reads back no `keyboard-audio` and goes through the writes again.
+  // clicks off reads back no `keyboard-audio` and goes through the writes again. The flag is a scalar, so it is read
+  // with `readPlistBoolean`: the JSON read refuses a scalar root, which kept this check false on every device.
   const seeded =
     simulator.state === 'Booted' &&
     keyboardsChanged(
@@ -101,7 +107,7 @@ export async function chooseDevice(
       ),
       keyboards,
     ) === undefined &&
-    (await readPlistKey(run, {
+    (await readPlistBoolean(run, {
       plist: join(prefs, SOUNDS),
       key: KEYBOARD_AUDIO,
       signal: options.signal,
