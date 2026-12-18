@@ -1,6 +1,7 @@
 // Reads the device project a test file runs in from Vitest's provided context, where `jarProject` puts it.
 // The key and its `version` stay internal: this function is the public way in.
 
+import {inspect} from 'node:util'
 import {inject} from 'vitest'
 import type {} from './context.ts'
 
@@ -25,14 +26,15 @@ export type JarTarget =
 
 /**
  * The device, keyboard and, on Android, layout of the `jarProject` project this test file runs in, so a
- * test can pick `test.fails`, `test.skip` or an expected value per platform. It reads them afresh on each
- * call and works at the top of a test file, while Vitest collects it, as well as inside a test.
+ * test can pick `test.fails`, `test.skip` or an expected value per platform. It works at the top of a test
+ * file, while Vitest collects it, as well as inside a test. Importing `thumbjar/vitest` reads nothing.
  *
- * The values are the project's. Its global setup has already checked them against the device, keyboard and
- * layout `thumbjar run` prepared. They say nothing about the physical device, such as its OS version or model.
+ * The values are the project's metadata in the provided context. Once thumbjar's global setup has passed,
+ * they match the device, keyboard and layout `thumbjar run` prepared. They say nothing about the physical
+ * device, such as its OS version or model.
  *
- * Throws outside a test file (in a config file or global setup), in a project without `jarProject`'s
- * metadata, or when that metadata is not one this thumbjar knows.
+ * Throws outside a test file (in a config file or global setup), and when the metadata is missing or is not
+ * one this thumbjar supports: not an object, an unknown version or device, or a keyboard or layout of the wrong kind.
  *
  * @example
  * ```ts
@@ -63,9 +65,12 @@ export function jarTarget(): JarTarget {
       '`jarTarget()` needs `thumbjar` in the provided context; define the project with `jarProject`.',
     )
   }
-  const metadata = (
-    typeof thumbjar === 'object' && thumbjar !== null ? thumbjar : {}
-  ) as {
+  if (typeof thumbjar !== 'object' || thumbjar === null) {
+    throw new Error(
+      `\`jarTarget()\` read \`thumbjar\` metadata ${shown(thumbjar)} in the provided context; it must be an object that \`jarProject\` provides.`,
+    )
+  }
+  const metadata = thumbjar as {
     version?: unknown
     device?: unknown
     keyboard?: unknown
@@ -103,7 +108,18 @@ export function jarTarget(): JarTarget {
   return {device, keyboard, layout}
 }
 
-/** A value read from the provided context, as a message names it. */
+/**
+ * A value read from the provided context, as a message names it. Vitest's `provide` takes any structured
+ * clone (a BigInt, a cycle, a Map), so this prints on one line, bounded, and never throws; strings stay quoted.
+ */
 function shown(value: unknown): string {
-  return value === undefined ? 'undefined' : JSON.stringify(value)
+  if (typeof value === 'string') {
+    return JSON.stringify(value)
+  }
+  return inspect(value, {
+    depth: 2,
+    breakLength: Infinity,
+    maxArrayLength: 10,
+    maxStringLength: 80,
+  })
 }

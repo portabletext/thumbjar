@@ -287,7 +287,13 @@ test('no module under src outside src/vitest imports Vitest', () => {
 })
 
 test('keeps the provided context out of the built public types', () => {
-  const offenders = globSync('dist/**/*.d.ts').flatMap((file) => {
+  const files = globSync('dist/**/*.d.ts')
+  // An empty glob would pass vacuously: the build must have run.
+  expect(files).not.toEqual([])
+  expect(readFileSync('dist/vitest/index.d.ts', 'utf8')).toMatch(
+    /\bjarTarget\b[\s\S]*\bJarTarget\b|\bJarTarget\b[\s\S]*\bjarTarget\b/,
+  )
+  const offenders = files.flatMap((file) => {
     const types = readFileSync(file, 'utf8')
     return [
       ...(/declare module ['"]vitest['"]/.test(types)

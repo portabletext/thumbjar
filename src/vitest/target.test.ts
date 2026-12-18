@@ -1,4 +1,4 @@
-import {execFile} from 'node:child_process'
+import {spawn} from 'node:child_process'
 import {
   mkdirSync,
   mkdtempSync,
@@ -9,7 +9,6 @@ import {
 import {tmpdir} from 'node:os'
 import {join, resolve} from 'node:path'
 import {pathToFileURL} from 'node:url'
-import {promisify} from 'node:util'
 import {expect, expectTypeOf, test} from 'vitest'
 import {jarProject, jarTarget, type JarTarget} from './index.ts'
 
@@ -26,6 +25,62 @@ test('reads the unit project’s device, typed by device', () => {
     expectTypeOf(target.layout).toEqualTypeOf<string | undefined>()
   }
 })
+
+/** The child's own deadline, below the test's timeout, so the test always gets to clean up. */
+const CHILD_DEADLINE_MS = 40_000
+
+/**
+ * Runs `node args` in its own process group and resolves to 0, or to a description of how it failed.
+ * At the deadline it kills the whole group, workers included, so nothing outlives the test.
+ */
+function runChild(
+  args: string[],
+  cwd: string,
+  deadlineMs: number,
+): Promise<0 | string> {
+  return new Promise((done) => {
+    const child = spawn(process.execPath, args, {
+      cwd,
+      env: {...process.env, CI: 'true'},
+      detached: true,
+      stdio: ['ignore', 'ignore', 'pipe'],
+    })
+    let stderr = ''
+    let timedOut = false
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString()
+    })
+    const killGroup = () => {
+      try {
+        // A negative pid is the process group, which the child leads.
+        process.kill(-(child.pid as number), 'SIGKILL')
+      } catch {
+        // The group is already gone.
+      }
+    }
+    const timer = setTimeout(() => {
+      timedOut = true
+      killGroup()
+    }, deadlineMs)
+    child.on('error', (error) => {
+      clearTimeout(timer)
+      killGroup()
+      done(`spawn failed: ${error.message}`)
+    })
+    child.on('close', (code) => {
+      clearTimeout(timer)
+      // Workers the child left behind are in its group.
+      killGroup()
+      done(
+        timedOut
+          ? `timed out after ${deadlineMs}ms: ${stderr}`
+          : code === 0
+            ? 0
+            : `exit ${code}: ${stderr}`,
+      )
+    })
+  })
+}
 
 /** The project, as a test file in it reads it at collection time and in a test. */
 type Reading =
@@ -212,8 +267,65 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         'threads',
         true,
       ),
+      // These two take their values from a global setup, below.
+      project('version-bigint', null, 'threads', true),
+      project('layout-cyclic', null, 'threads', true),
+      project('metadata-null', {thumbjar: null}, 'threads', true),
+      project('metadata-string', {thumbjar: 'android'}, 'threads', true),
+      project(
+        'no-version',
+        {thumbjar: {device: 'android', keyboard: 'en-US'}},
+        'threads',
+        true,
+      ),
+      project(
+        'no-device',
+        {thumbjar: {version: 2, keyboard: 'en-US'}},
+        'threads',
+        true,
+      ),
+      project(
+        'no-keyboard',
+        {thumbjar: {version: 2, device: 'android'}},
+        'threads',
+        true,
+      ),
+      project(
+        'layout-null',
+        {
+          thumbjar: {
+            version: 2,
+            device: 'android',
+            keyboard: 'en-US',
+            layout: null,
+          },
+        },
+        'threads',
+        true,
+      ),
     ]
     // A config file may import `thumbjar/vitest`, but reading the project there fails, saying where it works.
+    // Values the config cannot hold: JSON has no BigInt, and Vitest's config merge cannot take a cycle.
+    // A global setup provides them, which Vitest sends to the workers as structured clones.
+    const setup = join(directory, 'provide.ts')
+    writeFileSync(
+      setup,
+      [
+        'export default (project: {',
+        '  name: string',
+        '  provide: (key: string, value: unknown) => void',
+        '}) => {',
+        "  if (project.name === 'version-bigint') {",
+        "    project.provide('thumbjar', {version: 3n, device: 'android', keyboard: 'en-US'})",
+        '  } else {',
+        '    const layout: Record<string, unknown> = {}',
+        '    layout.self = layout',
+        "    project.provide('thumbjar', {version: 2, device: 'android', keyboard: 'en-US', layout})",
+        '  }',
+        '}',
+        '',
+      ].join('\n'),
+    )
     const config = join(directory, 'vitest.config.ts')
     writeFileSync(
       config,
@@ -231,15 +343,24 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         '}',
         `writeFileSync(${JSON.stringify(join(results, 'config.json'))}, JSON.stringify({src: read(fromSrc), dist: read(fromDist)}))`,
         '',
-        `export default {test: {projects: ${JSON.stringify(projects)}}}`,
+        `const setup = ${JSON.stringify(setup)}`,
+        `const projects: {test: {name: string}}[] = ${JSON.stringify(projects)}`,
+        'export default {',
+        '  test: {',
+        '    projects: projects.map((project) =>',
+        "      project.test.name in {'version-bigint': 1, 'layout-cyclic': 1}",
+        '        ? {test: {...project.test, globalSetup: [setup]}}',
+        '        : project,',
+        '    ),',
+        '  },',
+        '}',
         '',
       ].join('\n'),
     )
 
     // Its own process, as a consumer's `vitest` is: a config loaded in this worker would see this worker's state.
     const report = join(directory, 'report.json')
-    const run = await promisify(execFile)(
-      process.execPath,
+    const run = await runChild(
       [
         resolve('node_modules/vitest/vitest.mjs'),
         'run',
@@ -248,12 +369,11 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         '--reporter=json',
         `--outputFile=${report}`,
       ],
-      {cwd: directory, env: {...process.env, CI: 'true'}},
-    ).then(
-      () => 0,
-      (error: {code?: number; stderr?: string}) =>
-        `exit ${error.code}: ${error.stderr}`,
+      directory,
+      CHILD_DEADLINE_MS,
     )
+    // A child that timed out or failed says so here, before its missing report hides why.
+    expect(run).toBe(0)
     {
       const read = (name: string) =>
         JSON.parse(
@@ -322,6 +442,38 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
           'layout-number': {
             error:
               '`jarTarget()` read the layout 7 in the provided context; it must be a layout name.',
+          },
+          'version-bigint': {
+            error:
+              '`jarTarget()` read `thumbjar` metadata of version 3n in the provided context, which this thumbjar does not know; define the project with this thumbjar’s `jarProject`.',
+          },
+          'layout-cyclic': {
+            error:
+              '`jarTarget()` read the layout <ref *1> { self: [Circular *1] } in the provided context; it must be a layout name.',
+          },
+          'metadata-null': {
+            error:
+              '`jarTarget()` read `thumbjar` metadata null in the provided context; it must be an object that `jarProject` provides.',
+          },
+          'metadata-string': {
+            error:
+              '`jarTarget()` read `thumbjar` metadata "android" in the provided context; it must be an object that `jarProject` provides.',
+          },
+          'no-version': {
+            error:
+              '`jarTarget()` read `thumbjar` metadata of version undefined in the provided context, which this thumbjar does not know; define the project with this thumbjar’s `jarProject`.',
+          },
+          'no-device': {
+            error:
+              '`jarTarget()` read the device undefined in the provided context; a `jarProject` project types on "android" or "ios".',
+          },
+          'no-keyboard': {
+            error:
+              '`jarTarget()` read the keyboard undefined in the provided context; it must be a keyboard tag such as "en-US".',
+          },
+          'layout-null': {
+            error:
+              '`jarTarget()` read the layout null in the provided context; it must be a layout name.',
           },
         },
       })
