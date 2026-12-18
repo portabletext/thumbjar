@@ -14,7 +14,7 @@ import {
   type CaretBackend,
   type GlyphBackend,
 } from '../caret.ts'
-import {composing, trailingEnds} from '../composition.ts'
+import {composing, lastComposition, trailingEnds} from '../composition.ts'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {
@@ -282,14 +282,14 @@ export async function runOnSimulator(
    * where the step's own events start: past them, or at `previousEvents` when no record holds the end they
    * close, as for a composition the page closed before the run's first boundary.
    *
-   * The record that holds them is the last one that holds an event, which is where the rest of their
-   * composition is. It is not always the record before this step's: a step the page recorded nothing for,
-   * a page step that only reads, pushes a record with no events at all, and a late end that crosses it
+   * The record that holds them is the last one that holds a composition event, which is where the rest of
+   * their composition is. It is not always the record before this step's: a step the page recorded nothing
+   * for, a page step that only reads, pushes a record with no events at all, and a late end that crosses it
    * still belongs to the composition two steps back.
    */
   function closeTrailingEnds(events: PageEvent[], previousEvents: number) {
     const start = stepStart(events, previousEvents)
-    const composed = records.findLast((record) => record.events.length > 0)
+    const composed = lastComposition(records)
     if (start === previousEvents || !composed) {
       return previousEvents
     }
@@ -306,6 +306,18 @@ export async function runOnSimulator(
    */
   function recordedEvents(events: PageEvent[], previousEvents: number) {
     return events.slice(closeTrailingEnds(events, previousEvents))
+  }
+  /**
+   * The events of a step that failed, for its record: its {@link recordedEvents}, or every event since its
+   * boundary when the late end of a composition sits where neither step can be given it. The step fails
+   * with that refusal or with its own fault, and its record keeps what the page recorded either way.
+   */
+  function failedEvents(events: PageEvent[], previousEvents: number) {
+    try {
+      return recordedEvents(events, previousEvents)
+    } catch {
+      return events.slice(previousEvents)
+    }
   }
   /**
    * Whether the step still holds a composition open: the page recorded a `compositionstart` since
@@ -447,8 +459,9 @@ export async function runOnSimulator(
   }
   /**
    * Whether the page saw nothing of the taps a step has sent: read once, its text is still `text` and it
-   * has recorded no event past `events`. A page that is not connected cannot say, and is no reason to
-   * blame the keys.
+   * has recorded no event past `events` but `keydown`s it left alone. A key that arrived and typed nothing
+   * is as lost as one that never arrived, but a key the page cancelled is one the page consumed. A page
+   * that is not connected cannot say, and is no reason to blame the keys.
    *
    * Reading the page switches to the webview, where a query for a key, a candidate or a tip searches the
    * page and finds nothing, so this leaves the session native again. Every caller is on a native path.
@@ -459,7 +472,12 @@ export async function runOnSimulator(
     return (
       now !== null &&
       now.text === text &&
-      now.events.length === stepStart(now.events, previousEvents)
+      now.events
+        .slice(stepStart(now.events, previousEvents))
+        .every(
+          (event) =>
+            event.type === 'keydown' && event.defaultPrevented !== true,
+        )
     )
   }
   /**
@@ -823,9 +841,7 @@ export async function runOnSimulator(
           ...(after && Object.hasOwn(after.state, 'state')
             ? {stateAfter: after.state.state}
             : {}),
-          events: after
-            ? recordedEvents(after.state.events, previousEvents)
-            : [],
+          events: after ? failedEvents(after.state.events, previousEvents) : [],
         })
         records.push(...failed)
         throw withStepRecords(error, records)
@@ -833,19 +849,34 @@ export async function runOnSimulator(
     }
     // The last step's composition can still be closing when it reads its boundary, and no step after it
     // reads the page. One read of the events after the last step catches an end that landed behind that
-    // boundary and gives it to the step whose composition it closes. The read is not waited for and does
-    // not fail the run: a page that is gone or not connected answers nothing and leaves the run as read.
+    // boundary and gives it to the step whose composition it closes. The read is not waited for and a read
+    // that fails does not fail the run: a page that is gone or not connected answers nothing and leaves the
+    // run as read.
     // The test's abort during the read still ends the run with its reason.
     // An end that reaches the page after this read is outside the run, since nothing reads the page again.
+    // An end behind the last step's key fails that step as it would fail the next one, with the events
+    // the read found kept in its record.
     let trailing: PageEvent[] = []
     const recorded = last.state.events.length
     const after = await stateNow().catch(() => null)
     context.signal.throwIfAborted()
     if (after !== null && after.events.length > recorded) {
-      trailing = after.events.slice(
-        recorded,
-        closeTrailingEnds(after.events, recorded),
-      )
+      let cut: number
+      try {
+        cut = closeTrailingEnds(after.events, recorded)
+      } catch (error) {
+        const step = records.at(-1)
+        if (!step) {
+          throw error
+        }
+        Object.assign(step, {
+          status: 'failed',
+          reason: String(error),
+          events: [...step.events, ...failedEvents(after.events, recorded)],
+        })
+        throw withStepRecords(error, records)
+      }
+      trailing = after.events.slice(recorded, cut)
     }
     const run: Run = {
       steps: records,

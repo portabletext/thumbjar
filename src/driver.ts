@@ -150,7 +150,12 @@ export type DriverRun = {
   /** The keys the driver tapped in each step of the last attempt and the events the page recorded during it. */
   taps?: Array<{
     keys: string[]
-    events: Array<{type: string; inputType?: string; data?: string}>
+    events: Array<{
+      type: string
+      key?: string
+      inputType?: string
+      data?: string
+    }>
   }>
 }
 

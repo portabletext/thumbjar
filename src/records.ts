@@ -62,7 +62,12 @@ export type CallState =
 /** The keys one step of a call's last attempt sent and the events the page recorded during it. */
 export type CallTaps = Array<{
   keys: string[]
-  events: Array<{type: string; inputType?: string; data?: string}>
+  events: Array<{
+    type: string
+    key?: string
+    inputType?: string
+    data?: string
+  }>
 }>
 
 /** The first step of a call's last attempt that did not end `done`. `index` counts from 0. */

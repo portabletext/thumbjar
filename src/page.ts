@@ -21,6 +21,7 @@ export type ConnectJarOptions = {
 }
 
 const EVENT_TYPES = [
+  'keydown',
   'beforeinput',
   'input',
   'compositionstart',
@@ -89,9 +90,11 @@ function restartQuiet() {
  * Connecting again before `disconnect` throws, so a missing cleanup fails loudly instead of leaving the
  * jar reading an old field.
  *
- * The jar records the field's `beforeinput`, `input` and composition events with the field's text and
- * selection at each event, in one record for the page that each connection adds to. A field's text is its `value` for a `textarea` or an `input` and its
- * `textContent` otherwise.
+ * The jar records the field's `keydown`, `beforeinput`, `input` and composition events with the field's
+ * text and selection at each event, in one record for the page that each connection adds to. A field's
+ * text is its `value` for a `textarea` or an `input` and its `textContent` otherwise. It records the
+ * events its listener on the field sees: a listener on an ancestor that stops one while capturing, or
+ * one on the field that stops it before the jar's listener runs, hides it from the record.
  *
  * The page sets up the field's starting text itself, when it loads or in an action, and then leaves the
  * field to the keyboard. A page that controls it, writing its `value` back from its own state on each
@@ -149,6 +152,14 @@ export function connectJar({
         text: read(() => fieldText(field)),
         selection: read(() => fieldSelection(field)),
       }
+      if (type === 'keydown') {
+        const key = event instanceof KeyboardEvent ? event : undefined
+        entry.key = read(() => key?.key)
+        entry.keyCode = read(() => key?.keyCode)
+        entry.shiftKey = read(() => key?.shiftKey)
+        entry.isComposing = read(() => key?.isComposing)
+        entry.cancelable = read(() => event.cancelable)
+      }
       if (type === 'beforeinput' || type === 'input') {
         entry.isComposing = read(() =>
           event instanceof InputEvent ? event.isComposing : undefined,
@@ -179,6 +190,8 @@ export function connectJar({
         if (targetRanges !== undefined) {
           entry.targetRanges = targetRanges
         }
+      }
+      if (type === 'keydown' || type === 'beforeinput' || type === 'input') {
         // Trusted events run microtask checkpoints between listeners; a timer waits for the whole dispatch.
         setTimeout(() => {
           entry.defaultPrevented = read(() => event.defaultPrevented)

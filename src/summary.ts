@@ -82,6 +82,7 @@ export function tapsBlock(testName: string, taps: CallTaps): string {
     const events = step.events.map((event) =>
       [
         event.type,
+        event.key,
         event.inputType,
         event.data === undefined || event.data === null
           ? undefined

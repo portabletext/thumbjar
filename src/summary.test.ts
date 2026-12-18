@@ -32,6 +32,26 @@ describe(tapsBlock.name, () => {
     )
   })
 
+  test('prints the key of a keydown', () => {
+    expect(
+      tapsBlock('t', [
+        {
+          keys: ['Return'],
+          events: [
+            {type: 'keydown', key: 'Enter'},
+            {type: 'beforeinput', inputType: 'insertParagraph'},
+          ],
+        },
+      ]),
+    ).toEqual(
+      [
+        'Taps sent and page events for "t":',
+        '  step 1: sent Return',
+        '          page keydown Enter, beforeinput insertParagraph',
+      ].join('\n'),
+    )
+  })
+
   test('a step with no keys or no events says so', () => {
     expect(tapsBlock('t', [{keys: [], events: []}])).toEqual(
       [
