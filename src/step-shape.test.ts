@@ -31,6 +31,8 @@ describe(assertStepsWellFormed.name, () => {
         {type: 'page', name: 'load'},
         {type: 'page', name: 'load', args: {text: 'x'}},
         {type: 'tapCaret'},
+        {type: 'tap', at: 0},
+        {type: 'longPress', at: 8},
       ]),
     ).toEqual(undefined)
   })
@@ -62,6 +64,28 @@ describe(assertStepsWellFormed.name, () => {
       undefined,
       "Malformed step 1: unknown step type 'tapcaret'",
       'Malformed step 2 (backspace): `times` is 0, not a positive integer',
+    ])
+  })
+
+  test('a tap or a long press needs `at`, the index of a grapheme: an integer from 0', () => {
+    expect(
+      [
+        {type: 'tap'},
+        {type: 'tap', at: -1},
+        {type: 'tap', at: 1.5},
+        {type: 'tap', at: '3'},
+        {type: 'longPress', at: Number.NaN},
+        {type: 'longPress', at: null},
+        {type: 'longpress', at: 1},
+      ].map((step) => reasonOf(step as never)),
+    ).toEqual([
+      'Malformed step 1 (tap): `at` is None, not the index of a grapheme, an integer from 0',
+      'Malformed step 1 (tap): `at` is -1, not the index of a grapheme, an integer from 0',
+      'Malformed step 1 (tap): `at` is 1.5, not the index of a grapheme, an integer from 0',
+      "Malformed step 1 (tap): `at` is '3', not the index of a grapheme, an integer from 0",
+      'Malformed step 1 (longPress): `at` is NaN, not the index of a grapheme, an integer from 0',
+      'Malformed step 1 (longPress): `at` is None, not the index of a grapheme, an integer from 0',
+      "Malformed step 1: unknown step type 'longpress'",
     ])
   })
 

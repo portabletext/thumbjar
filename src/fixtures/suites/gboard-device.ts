@@ -172,6 +172,19 @@ const device = vi.hoisted(() => {
     caretTapArrives: true,
     /** The caret the next boundaries report after a caret tap, as a tap that moved it would. */
     caretTapMoves: undefined as number | undefined,
+    /**
+     * What the page answers for a grapheme it is asked to read, the Chrome hierarchy a tap or long press maps
+     * it through, and each touch on a grapheme: `tap at x,y` or `hold at x,y for ms`.
+     */
+    glyph: undefined as unknown,
+    glyphTouches: [] as string[],
+    /** How a touch on a grapheme ends on the page: a `pointerup`, a `pointercancel`, or not at all. */
+    glyphEnd: 'end' as 'end' | 'cancel' | 'none',
+    /** The bridge's counts of trusted touch cancels and of touch endings the page saw the selection settle after. */
+    touchCancels: 0,
+    touchesSettled: 0,
+    /** The selection the boundaries report after a touch on a grapheme, as Chrome's would. */
+    glyphSelection: undefined as {anchor: number; focus: number} | undefined,
   })
   return Object.assign(initial(), {
     reset() {
@@ -317,10 +330,12 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
             )
       device.staleLayout = undefined
       device.staleShift = undefined
-      // Chrome's hierarchy for the caret tap, between the page's read of the caret and the tap.
+      // Chrome's hierarchy for a touch on the page, between the page's read of its target and the touch.
       return device.caretDump !== '' &&
-        device.calls.at(-1) === 'read caret' &&
-        device.caretTaps.length === 0
+        ((device.calls.at(-1) === 'read caret' &&
+          device.caretTaps.length === 0) ||
+          (device.calls.at(-1) === 'read glyph' &&
+            device.glyphTouches.length === 0))
         ? Promise.resolve(device.caretDump)
         : dump
     },
@@ -353,7 +368,21 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
           )
         : Promise.resolve()
     },
+    holdOnce: (xCoordinate: number, yCoordinate: number, ms: number) => {
+      device.glyphTouches.push(
+        `hold at ${xCoordinate},${yCoordinate} for ${ms}`,
+      )
+      device.calls.push(`hold at ${xCoordinate},${yCoordinate}`)
+      endGlyphTouch()
+      return Promise.resolve()
+    },
     clickOnce: (xCoordinate: number, yCoordinate: number) => {
+      if (device.glyph !== undefined) {
+        device.glyphTouches.push(`tap at ${xCoordinate},${yCoordinate}`)
+        device.calls.push(`tap at ${xCoordinate},${yCoordinate}`)
+        endGlyphTouch()
+        return Promise.resolve()
+      }
       device.caretTaps.push(`${xCoordinate},${yCoordinate}`)
       device.calls.push(`tap caret at ${xCoordinate},${yCoordinate}`)
       if (device.caretTapArrives) {
@@ -805,7 +834,10 @@ function pageReply(expression: string): unknown {
   if (expression === 'typeof window.__thumbjar') {
     return 'object'
   }
-  if (expression.includes('function readCaret')) {
+  if (
+    expression.includes('function readTarget') &&
+    expression.endsWith('(null)')
+  ) {
     if (device.caret === undefined) {
       throw new Error('the test set no `caret` for the page to answer')
     }
@@ -814,6 +846,36 @@ function pageReply(expression: string): unknown {
   }
   if (expression === '(window.__thumbjar?.touchEnds() ?? null)') {
     return device.touchEnds
+  }
+  if (
+    expression.includes('function readTarget') &&
+    !expression.endsWith('(null)')
+  ) {
+    if (device.glyph === undefined) {
+      throw new Error('the test set no `glyph` for the page to answer')
+    }
+    device.calls.push('read glyph')
+    return typeof device.glyph === 'object' &&
+      device.glyph !== null &&
+      'glyph' in device.glyph
+      ? {
+          ...device.glyph,
+          touches: {
+            ends: device.touchEnds,
+            cancels: device.touchCancels,
+            settled: device.touchesSettled,
+          },
+        }
+      : device.glyph
+  }
+  if (
+    expression.startsWith('(window.__thumbjar === undefined ? null : {ends:')
+  ) {
+    return {
+      ends: device.touchEnds,
+      cancels: device.touchCancels,
+      settled: device.touchesSettled,
+    }
   }
   if (expression === 'location.href') {
     return 'http://localhost:8765/editor.html'
@@ -882,13 +944,29 @@ function pageReply(expression: string): unknown {
       device.caretTaps.length > 0 && device.caretTapMoves !== undefined
         ? device.caretTapMoves
         : text.length
-    const selection = {text, anchor: caret, focus: caret}
+    const selection =
+      device.glyphTouches.length > 0 && device.glyphSelection !== undefined
+        ? {text, ...device.glyphSelection}
+        : {text, anchor: caret, focus: caret}
     // Only an evaluation that reads the active element can answer whether the field has focus.
     return expression.includes('document.activeElement')
       ? {state, selection, focused: device.focused}
       : {state, selection}
   }
   return undefined
+}
+
+/** End a touch on a grapheme the way `device.glyphEnd` says, and let the page see the selection settle after it. */
+function endGlyphTouch() {
+  if (device.glyphEnd === 'none') {
+    return
+  }
+  if (device.glyphEnd === 'end') {
+    device.touchEnds += 1
+  } else {
+    device.touchCancels += 1
+  }
+  device.touchesSettled = device.touchEnds + device.touchCancels
 }
 
 declare global {

@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs'
 // @vitest-environment jsdom
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import type {Bridge} from './bridge.ts'
+import type {CaretRead, GlyphRead} from './caret-page.ts'
 
 // A page loads `thumbjar/page` once, so each test loads its own, with an empty event log.
 let page: typeof import('./page.ts')
@@ -596,26 +597,35 @@ test('disconnect removes the bridge and every listener, and the page can connect
   const field = document.querySelector('textarea')!
   const add = vi.spyOn(field, 'addEventListener')
   const remove = vi.spyOn(field, 'removeEventListener')
+  const addToDocument = vi.spyOn(document, 'addEventListener')
+  const removeFromDocument = vi.spyOn(document, 'removeEventListener')
   const disconnect = connectJar({field, getText: () => field.value})
   const bridge = jar()
   disconnect()
   field.dispatchEvent(new InputEvent('input', {inputType: 'insertText'}))
+  const onDocument = (calls: unknown[][]) =>
+    calls.filter(([type]) => type === 'selectionchange').map((call) => call[1])
 
   expect({
     bridge: '__thumbjar' in window,
     added: add.mock.calls.length,
     removed: remove.mock.calls,
+    removedFromDocument: onDocument(removeFromDocument.mock.calls),
     events: bridge.state().events,
   }).toEqual({
     bridge: false,
-    added: 6,
+    added: 7,
     removed: add.mock.calls.map(([type, listener]) => [
       type,
       listener,
-      ...(type === 'pointerup' ? [{capture: true}] : []),
+      ...(type === 'pointerup' || type === 'pointercancel'
+        ? [{capture: true}]
+        : []),
     ]),
+    removedFromDocument: onDocument(addToDocument.mock.calls),
     events: [],
   })
+  expect(onDocument(addToDocument.mock.calls)).toHaveLength(1)
   connect({field, getText: () => field.value})
   expect(jar().state()).toEqual({text: '', events: []})
 })
@@ -810,14 +820,330 @@ describe('touchEnds', () => {
   })
 })
 
-describe('readCaret', () => {
-  /** What `readCaret` answers in this document, as the drivers evaluate it: its source text. */
-  async function readCaretHere() {
-    const {readCaret} = await import('./caret-page.ts')
+describe('touchCancels and touchesSettled', () => {
+  /** Each pointer listener `connectJar` adds on `field`, and the `selectionchange` listener it adds on the document. */
+  function listeners(field: HTMLElement, connectField: () => void) {
+    const add = vi.spyOn(field, 'addEventListener')
+    const addToDocument = vi.spyOn(document, 'addEventListener')
+    connectField()
+    const of = (calls: unknown[][], type: string) =>
+      calls.find(([each]) => each === type)?.[1] as (event: Event) => void
+    const found = {
+      pointerup: of(add.mock.calls, 'pointerup'),
+      pointercancel: of(add.mock.calls, 'pointercancel'),
+      selectionchange: of(addToDocument.mock.calls, 'selectionchange'),
+    }
+    add.mockRestore()
+    addToDocument.mockRestore()
+    return (type: keyof typeof found, event: Partial<PointerEvent> = {}) =>
+      found[type]({
+        isTrusted: true,
+        target: field,
+        pointerType: 'touch',
+        type,
+        ...event,
+      } as unknown as Event)
+  }
+
+  /** Rendering frames run one at a time by the test, as `requestAnimationFrame` would run them. */
+  function frames() {
+    const queued: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      queued.push(callback)
+      return queued.length
+    })
+    return (count: number) => {
+      for (let frame = 0; frame < count; frame++) {
+        queued.shift()?.(0)
+      }
+    }
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  test('counts a trusted touch the browser cancelled in the field by its pointercancel, apart from the ends, and logs no event', () => {
+    document.body.innerHTML = '<div contenteditable="true"></div><p></p>'
+    const field = document.querySelector('div')!
+    frames()
+    const send = listeners(field, () =>
+      connect({field, getText: () => field.textContent}),
+    )
+    const before = {ends: jar().touchEnds(), cancels: jar().touchCancels()}
+    send('pointercancel')
+    send('pointercancel', {isTrusted: false})
+    send('pointercancel', {pointerType: 'mouse'})
+    send('pointercancel', {target: document.querySelector('p')!})
+
+    expect({
+      ends: jar().touchEnds() - before.ends,
+      cancels: jar().touchCancels() - before.cancels,
+      events: jar().state().events,
+    }).toEqual({ends: 0, cancels: 1, events: []})
+  })
+
+  test('counts a touch ending as settled once the page rendered three frames in a row with no trusted selectionchange', () => {
+    document.body.innerHTML = '<div contenteditable="true"></div>'
+    const field = document.querySelector('div')!
+    const render = frames()
+    const send = listeners(field, () =>
+      connect({field, getText: () => field.textContent}),
+    )
+    const before = jar().touchesSettled()
+    send('pointercancel')
+    render(2)
+    const afterTwo = jar().touchesSettled() - before
+    // Safari moves the caret a frame or two after the finger lifts: the watch starts again.
+    send('selectionchange')
+    render(2)
+    const afterChange = jar().touchesSettled() - before
+    // A script's selection change is not the browser's, and does not hold the watch back.
+    send('selectionchange', {isTrusted: false})
+    render(1)
+
+    expect({
+      afterTwo,
+      afterChange,
+      settled: jar().touchesSettled() - before,
+    }).toEqual({afterTwo: 0, afterChange: 0, settled: 1})
+  })
+
+  test('holds a settled touch back again when the selection changes after it, as when the finger lifts after a long press', () => {
+    document.body.innerHTML = '<div contenteditable="true"></div>'
+    const field = document.querySelector('div')!
+    const render = frames()
+    const send = listeners(field, () =>
+      connect({field, getText: () => field.textContent}),
+    )
+    const before = jar().touchesSettled()
+    send('pointercancel')
+    render(3)
+    const settled = jar().touchesSettled() - before
+    send('selectionchange')
+    const changed = jar().touchesSettled() - before
+    render(3)
+
+    expect({
+      settled,
+      changed,
+      again: jar().touchesSettled() - before,
+    }).toEqual({settled: 1, changed: 0, again: 1})
+  })
+
+  test('takes the touches that end while the watch runs into the same watch, and counts them all once it settles', () => {
+    document.body.innerHTML = '<div contenteditable="true"></div>'
+    const field = document.querySelector('div')!
+    const render = frames()
+    const send = listeners(field, () =>
+      connect({field, getText: () => field.textContent}),
+    )
+    const before = jar().touchesSettled()
+    send('pointerup')
+    render(1)
+    send('pointerup')
+    render(2)
+    const during = jar().touchesSettled() - before
+    render(1)
+
+    expect({during, settled: jar().touchesSettled() - before}).toEqual({
+      during: 0,
+      settled: 2,
+    })
+  })
+})
+
+describe('the grapheme read', () => {
+  /** What the read of grapheme `at` answers in this document, as the drivers evaluate it: its source text. */
+  async function readGlyphHere(at: number) {
+    const {readGlyphExpression} = await import('./caret.ts')
     // oxlint-disable-next-line typescript/no-implied-eval -- the drivers send it to the page as source the same way
-    return new Function(`return (${readCaret.toString()})()`)() as ReturnType<
-      typeof readCaret
-    >
+    return new Function(
+      `return ${readGlyphExpression(at)}`,
+    )() as GlyphRead | null
+  }
+
+  /** A rectangle as `getClientRects` answers, for the stubs below. */
+  function rect(left: number, top: number, right: number, bottom: number) {
+    return {
+      left,
+      top,
+      right,
+      bottom,
+      width: right - left,
+      height: bottom - top,
+    } as DOMRect
+  }
+
+  /**
+   * Lay the document out as far as the read reads it: a range has the rectangles `rects` answers for its UTF-16
+   * span in the field's text, the field its box, and its middle is the field. jsdom lays nothing out and has
+   * neither `Range.getClientRects` nor `elementFromPoint`.
+   */
+  function layOut(
+    field: HTMLElement,
+    rects: (start: number, end: number) => DOMRect[],
+  ) {
+    Range.prototype.getClientRects = function (this: Range) {
+      const before = document.createRange()
+      before.setStart(field, 0)
+      before.setEnd(this.startContainer, this.startOffset)
+      const start = before.toString().length
+      return rects(
+        start,
+        start + this.toString().length,
+      ) as unknown as DOMRectList
+    }
+    document.elementFromPoint = () => field
+    field.getBoundingClientRect = () => rect(8, 8, 394, 70)
+  }
+
+  afterEach(() => {
+    delete (Range.prototype as Partial<Range>).getClientRects
+    delete (document as Partial<Document>).elementFromPoint
+  })
+
+  test.for([
+    {
+      name: 'a combining é, two UTF-16 units over one glyph',
+      at: 3,
+      span: [3, 5],
+      // P0's iOS rectangle for the é of `café a👩‍👩‍👧b`.
+      box: [33, 13, 43, 36],
+      glyph: {x: 38, top: 13, bottom: 36},
+      grapheme: 'e\u0301',
+    },
+    {
+      name: 'a ZWJ family emoji, eight UTF-16 units over one glyph',
+      at: 6,
+      span: [7, 15],
+      box: [56, 13, 80, 36],
+      glyph: {x: 68, top: 13, bottom: 36},
+      grapheme: '👩\u200d👩\u200d👧',
+    },
+  ])(
+    'measures $name as the middle of its one rectangle, from a range over its UTF-16 span',
+    async ({at, span, box, glyph, grapheme}) => {
+      document.body.innerHTML =
+        '<div contenteditable="true">cafe\u0301 a<b>👩\u200d👩\u200d👧</b>b</div>'
+      const field = document.querySelector('div')!
+      connect({field, getText: () => field.textContent})
+      const spans: number[][] = []
+      layOut(field, (start, end) => {
+        spans.push([start, end])
+        return start === span[0] && end === span[1]
+          ? [rect(box[0]!, box[1]!, box[2]!, box[3]!)]
+          : []
+      })
+
+      const read = await readGlyphHere(at)
+
+      expect({
+        glyph: read !== null && 'glyph' in read ? read.glyph : read,
+        grapheme: read !== null && 'glyph' in read ? read.grapheme : read,
+        spans,
+      }).toEqual({glyph, grapheme, spans: [span]})
+    },
+  )
+
+  test('reads a selection of text, which the caret read refuses, and the counts of touches before the touch', async () => {
+    document.body.innerHTML = '<div contenteditable="true">hello world</div>'
+    const field = document.querySelector('div')!
+    connect({field, getText: () => field.textContent})
+    layOut(field, () => [rect(81, 9, 90, 32)])
+    getSelection()!.setBaseAndExtent(
+      field.firstChild!,
+      6,
+      field.firstChild!,
+      11,
+    )
+
+    const read = await readGlyphHere(8)
+
+    expect(read).toEqual({
+      selection: {text: 'hello world', anchor: 6, focus: 11},
+      grapheme: 'r',
+      glyph: {x: 85.5, top: 9, bottom: 32},
+      field: {left: 8, top: 8, right: 394, bottom: 70},
+      viewport: {left: 0, top: 0, right: 1024, bottom: 768, scale: 1},
+      devicePixelRatio: 1,
+      touches: {
+        ends: jar().touchEnds(),
+        cancels: jar().touchCancels(),
+        settled: jar().touchesSettled(),
+      },
+    })
+  })
+
+  test('refuses, as a mistake in the case, a grapheme past the last one, and a field that is an input or a textarea', async () => {
+    document.body.innerHTML = '<div contenteditable="true">hello world</div>'
+    const field = document.querySelector('div')!
+    const disconnect = connect({field, getText: () => field.textContent})
+    layOut(field, () => [rect(81, 9, 90, 32)])
+    const past = await readGlyphHere(11)
+    disconnect()
+    document.body.innerHTML = '<textarea>hello</textarea>'
+    const textarea = document.querySelector('textarea')!
+    connect({field: textarea, getText: () => textarea.value})
+    const area = await readGlyphHere(0)
+
+    expect({past, area}).toEqual({
+      past: {
+        refused:
+          "the field's text has 11 graphemes, so there is no grapheme 11",
+        caseMistake: true,
+      },
+      area: {
+        refused:
+          'the field is a `textarea`, and only a `contenteditable` field has text the page can measure',
+        caseMistake: true,
+      },
+    })
+  })
+
+  test('refuses a grapheme with no rectangle, or drawn across two lines, rather than pick a middle', async () => {
+    document.body.innerHTML = '<div contenteditable="true">hello world</div>'
+    const field = document.querySelector('div')!
+    connect({field, getText: () => field.textContent})
+    layOut(field, () => [])
+    const none = await readGlyphHere(2)
+    layOut(field, () => [rect(380, 9, 394, 32), rect(8, 32, 12, 55)])
+    const split = await readGlyphHere(2)
+
+    expect({none, split}).toEqual({
+      none: {
+        refused: 'grapheme 2 ("l") has no rectangle on the page',
+        caseMistake: false,
+      },
+      split: {
+        refused:
+          'grapheme 2 ("l") is drawn in 2 pieces, as across two lines, so it has no one middle to touch',
+        caseMistake: false,
+      },
+    })
+  })
+
+  test('refuses, as a mistake in the case, a page whose `thumbjar/page` does not count cancelled touches', async () => {
+    document.body.innerHTML = '<div contenteditable="true">x</div>'
+    const field = document.querySelector('div')!
+    connect({field, getText: () => field.textContent})
+    const bridge = jar() as Partial<Bridge>
+    delete bridge.touchCancels
+
+    expect(await readGlyphHere(0)).toEqual({
+      refused:
+        "the page's `thumbjar/page` is older than the driver and does not count touches, so the touch's arrival could not be seen",
+      caseMistake: true,
+    })
+  })
+})
+
+describe('the caret read', () => {
+  /** What the caret read answers in this document, as the drivers evaluate it: its source text. */
+  async function readCaretHere() {
+    const {READ_CARET} = await import('./caret.ts')
+    // oxlint-disable-next-line typescript/no-implied-eval -- the drivers send it to the page as source the same way
+    return new Function(`return ${READ_CARET}`)() as CaretRead | null
   }
 
   test('answers null while the page is not connected', async () => {

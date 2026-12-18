@@ -113,6 +113,16 @@ const device = vi.hoisted(() => ({
   onScreenTap: undefined as
     | ((point: {x: number; y: number}) => void)
     | undefined,
+  /**
+   * What the page answers for a grapheme it is asked to read, with the bridge's counts of touches, which a test
+   * moves as the page would.
+   */
+  glyph: undefined as unknown,
+  touches: {ends: 0, cancels: 0, settled: 0},
+  /** Called with each `mobile: touchAndHold`: its point and how many seconds it held. */
+  onScreenHold: undefined as
+    | ((hold: {x: number; y: number; duration: number}) => void)
+    | undefined,
 }))
 
 // The simulator `thumbjar run` prepared, as `openJar` reads it. Built when the call reads it, so a test
@@ -253,6 +263,9 @@ beforeEach(() => {
   device.caret = undefined
   device.caretSource = ''
   device.touchEnds = 0
+  device.glyph = undefined
+  device.touches = {ends: 0, cancels: 0, settled: 0}
+  device.onScreenHold = undefined
   device.onScreenTap = undefined
   device.globe = 'Next keyboard'
   device.layout = undefined
@@ -435,18 +448,30 @@ beforeEach(() => {
           ? device.onScreenTap
             ? device.onScreenTap(args[0] as {x: number; y: number})
             : tapKeyboard(args[0] as {x: number; y: number})
-          : typeof script === 'string' && script.includes('function readCaret')
-            ? caretAnswer()
-            : typeof script === 'string' && script.includes('touchEnds()')
-              ? device.touchEnds
-              : typeof script === 'function'
-                ? (script as (...args: unknown[]) => unknown)(...args)
+          : script === 'mobile: touchAndHold'
+            ? device.onScreenHold?.(
+                args[0] as {x: number; y: number; duration: number},
+              )
+            : typeof script === 'string' &&
+                script.includes('function readTarget') &&
+                script.includes('(null)')
+              ? caretAnswer()
+              : typeof script === 'string' &&
+                  script.includes('function readTarget')
+                ? glyphAnswer()
                 : typeof script === 'string' &&
-                    script.includes('__thumbjarAction')
-                  ? pageScript(script, args)
-                  : typeof script === 'string'
-                    ? readPage(script)
-                    : true,
+                    script.includes('touchCancels()')
+                  ? JSON.stringify(device.touches)
+                  : typeof script === 'string' && script.includes('touchEnds()')
+                    ? device.touchEnds
+                    : typeof script === 'function'
+                      ? (script as (...args: unknown[]) => unknown)(...args)
+                      : typeof script === 'string' &&
+                          script.includes('__thumbjarAction')
+                        ? pageScript(script, args)
+                        : typeof script === 'string'
+                          ? readPage(script)
+                          : true,
     $: element,
     $$: (selector: unknown) => ({
       map: () => (onScreen(selector) ? ['きょう'] : []),
@@ -513,6 +538,21 @@ function caretAnswer(): string {
   }
   device.calls.push('read caret')
   return JSON.stringify(device.caret)
+}
+
+/** The page's serialized answer to a read of a grapheme, with the bridge's counts of touches now. */
+function glyphAnswer(): string {
+  if (device.glyph === undefined) {
+    throw new Error('the test set no `device.glyph` for the page to answer')
+  }
+  device.calls.push('read glyph')
+  return JSON.stringify(
+    typeof device.glyph === 'object' &&
+      device.glyph !== null &&
+      'glyph' in device.glyph
+      ? {...device.glyph, touches: device.touches}
+      : device.glyph,
+  )
 }
 
 /** Tap the simulated keyboard, and put what the tap typed into the page with its events. */
