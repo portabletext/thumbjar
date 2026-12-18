@@ -35,6 +35,8 @@ export default defineConfig({
 
 Merge custom setup files with `mergeConfig(jarProject({...}), {test: {setupFiles: ['tests/setup.ts']}})`. Never add `retry`: `jarProject` sets `retry: 0`, `fileParallelism: false`, and test/hook timeouts of 661 s on Android and 1500 s on iOS.
 
+To vary a test by platform, read the project's device in the test file with `jarTarget()` from `thumbjar/vitest` instead of a `provide`/`inject` of your own: `const enterTest = jarTarget().device === 'ios' ? test.fails : test`. It works at the top of the file (collection time) and inside tests, and returns `{device: 'android', keyboard, layout?}` or `{device: 'ios', keyboard}`. The values are the project's, which global setup checked against what `thumbjar run` prepared; they say nothing about the physical device (OS version, model). It throws in a config file and in a project not defined with `jarProject`.
+
 ## Page (`thumbjar/page`)
 
 Bundle `connectJar` into the page under test:

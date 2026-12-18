@@ -6,6 +6,7 @@ import {regionalKeyboard, resolveKeyboard} from '../keyboard.ts'
 import type {} from './context.ts'
 
 export {expectPageException, jar} from './jar.ts'
+export {jarTarget, type JarTarget} from './target.ts'
 
 /**
  * The options both devices take.

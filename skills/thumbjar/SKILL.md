@@ -53,7 +53,7 @@ npx thumbjar serve <dir> [--port 8765] # serve a built page directory, to open t
 
 ## References
 
-- [references/writing-tests.md](references/writing-tests.md): `jarProject`, `connectJar`, `jar(context)` steps, Android vs iOS differences, assertions.
+- [references/writing-tests.md](references/writing-tests.md): `jarProject`, `jarTarget()`, `connectJar`, `jar(context)` steps, Android vs iOS differences, assertions.
 - [references/running.md](references/running.md): `thumbjar setup`, `thumbjar run` and its flags, device selection, retries, `thumbjar serve`.
 - [references/results.md](references/results.md): `out/` layout on Android and iOS, reading `verdict.json`, classifying failures.
 - [references/ci.md](references/ci.md): Android and iOS GitHub Actions steps, dispatching and downloading artifacts via `gh`.
