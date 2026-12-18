@@ -285,13 +285,13 @@ export const APPIUM_STATUS_SECONDS = 5
 
 /**
  * The longest `thumbjar run` takes to get a simulator ready and close it when none is booted: the device list, the
- * read of its keyboards, the shutdown, the plist writes, both boots with their `bootstatus`, the Simulator.app wait,
- * the Appium start and the shutdown at the end, each with its time to stop and kill grace.
+ * read of its keyboards, the shutdown, the plist writes, the stop of a running Safari, both boots with their
+ * `bootstatus`, the Simulator.app wait, the Appium start and the shutdown at the end, each with its time to stop and kill grace.
  *
  * @internal
  */
 export const SIMULATOR_START_WORST_SECONDS =
-  12 * (SIMCTL_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+  13 * (SIMCTL_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
   2 * (SIMULATOR_BOOT_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
   SIMULATOR_APP_SECONDS +
   APPIUM_START_SECONDS

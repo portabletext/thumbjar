@@ -14,6 +14,7 @@ import {get} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, onTestFinished, test, vi} from 'vitest'
+import {COMMAND_KILL_SECONDS, SIMCTL_SECONDS} from '../../device/budget.ts'
 import {PAGE_LOAD_MS} from '../../ios/budget.ts'
 import {typeIosText, type IosTypingSession} from '../../ios/key-map.ts'
 import {iosKeyMapDirectory} from '../../ios/keys.ts'
@@ -125,6 +126,7 @@ describe('the iOS prepare stage', () => {
         'defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false',
         `defaults write com.apple.iphonesimulator DevicePreferences ${UDID} -dict-add`,
         `xcrun simctl spawn ${UDID} defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true`,
+        `xcrun simctl terminate ${UDID} com.apple.mobilesafari`,
         'xcode-select -p',
         `open -a ${SIMULATOR_APP} --args -CurrentDeviceUDID ${UDID}`,
         `pgrep -f ${SIMULATOR_APP}`,
@@ -162,6 +164,108 @@ describe('the iOS prepare stage', () => {
       prepared: {status: 1, failure, timing: [failure]},
       rest: [],
     })
+  })
+
+  test('stops a Safari that is already running once the switch is written, so its next launch reads the switch', async () => {
+    const host = fixture({appiumAnswers: false, appiumInstalled: true})
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
+    const written = `xcrun simctl spawn ${UDID} defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true`
+    const terminated = `xcrun simctl terminate ${UDID} com.apple.mobilesafari`
+    // Written first, ended second, and both before Simulator.app and Appium, whose session launches Safari next.
+    expect(
+      host.calls.filter(
+        (call) =>
+          call === written ||
+          call === terminated ||
+          call.startsWith('xcode-select'),
+      ),
+    ).toEqual([written, terminated, 'xcode-select -p'])
+    expect(host.calledBeforeAppium()).toContain(terminated)
+  })
+
+  test('runs the stop with the write’s time limits and the run’s signal', async () => {
+    const host = fixture({appiumAnswers: true})
+    await iosBackend(WAITS).prepare(host.context)
+    expect(host.terminateOptions).toEqual({
+      seconds: SIMCTL_SECONDS,
+      killAfter: COMMAND_KILL_SECONDS,
+      signal: host.context.signal,
+    })
+  })
+
+  test('does not stop Safari when the switch could not be written', async () => {
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+    await iosBackend(WAITS).prepare(host.context)
+    expect(
+      host.calls.filter((call) => call.includes('simctl terminate')),
+    ).toEqual([])
+  })
+
+  test('passes when Safari was not running, as `simctl terminate` exits 3 saying it found nothing to terminate', async () => {
+    // Probe B, run 50121295733: 29 of 29 session starts, with no Safari running.
+    const host = fixture({
+      appiumAnswers: true,
+      terminate: {
+        status: 3,
+        stderr:
+          'An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=3):\nSimulator device failed to terminate com.apple.mobilesafari.\nfound nothing to terminate\nUnderlying error (domain=NSPOSIXErrorDomain, code=3):\n\tThe request to terminate "com.apple.mobilesafari" failed. found nothing to terminate\n\tfound nothing to terminate\n',
+      },
+    })
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: host.ranOn,
+    })
+  })
+
+  test.each([
+    [
+      'exits 3 with another message',
+      {status: 3, stderr: 'Unable to lookup in current state: Shutdown'},
+    ],
+    [
+      'says nothing to terminate with another status',
+      {status: 1, stderr: 'found nothing to terminate'},
+    ],
+    ['exits 1 with no message', {status: 1, stderr: ''}],
+  ])(
+    'fails the preparation with the command, its status and its stderr when the stop %s, and runs no later stage',
+    async (_, terminate) => {
+      const host = fixture({appiumAnswers: true, terminate})
+      const prepared = await iosBackend(WAITS).prepare(host.context)
+      const failure = `PREP FAILED: \`xcrun simctl terminate <udid> com.apple.mobilesafari\` exited with status ${terminate.status}${
+        terminate.stderr ? `: ${terminate.stderr}` : ''
+      }`
+      expect({
+        prepared,
+        later: host.calls.filter((call) => call.startsWith('xcode-select')),
+      }).toEqual({
+        prepared: {status: 1, failure, timing: [failure]},
+        later: [],
+      })
+    },
+  )
+
+  test('ends the preparation as a stop does when the run is stopped while Safari is being stopped', async () => {
+    const host = fixture({appiumAnswers: true})
+    const stop = new AbortController()
+    const prepare = iosBackend(WAITS).prepare({
+      ...host.context,
+      signal: stop.signal,
+      execute: (command, args, options) => {
+        if (args[1] === 'terminate') {
+          stop.abort(new Error('the run was stopped'))
+          return Promise.reject(options.signal?.reason)
+        }
+        return host.context.execute(command, args, options)
+      },
+    })
+    await expect(prepare).rejects.toThrow('the run was stopped')
+    expect(
+      host.calls.filter((call) => call.startsWith('xcode-select')),
+    ).toEqual([])
   })
 
   test('writes sim.txt with the simulator and the keyboards it came up with', async () => {
@@ -1160,6 +1264,8 @@ type Fixture = {
   simulatorApp?: boolean
   /** What `simctl spawn defaults write` of Safari's TipKit switch exits with, `0` unless given. */
   tipsStatus?: number
+  /** What `simctl terminate` of Safari exits with and says, `0` and nothing unless given. */
+  terminate?: {status: number; stderr: string}
   /**
    * What each of the prep-failure diagnostics exits with, keyed by the file it writes, `0` unless given.
    * `throws` is what `execute` itself rejects with, as it does once the run's stop or the shared deadline
@@ -1298,6 +1404,7 @@ function fixture(given: Fixture = {}) {
       ],
     },
   }
+  let terminateOptions: Parameters<typeof execute>[2] | undefined
   const run: typeof execute = (command, args, options) => {
     const tool = command.split('/').at(-1)!
     const shown = [tool, ...args]
@@ -1373,6 +1480,14 @@ function fixture(given: Fixture = {}) {
           ? {status: 0, stdout: JSON.stringify(listed), stderr: ''}
           : {status: given.listStatus, stdout: '', stderr: ''},
       )
+    }
+    if (args[1] === 'terminate') {
+      terminateOptions = options
+      return Promise.resolve({
+        status: given.terminate?.status ?? 0,
+        stdout: '',
+        stderr: given.terminate?.stderr ?? '',
+      })
     }
     if (args[3] === 'defaults') {
       return Promise.resolve({
@@ -1514,6 +1629,10 @@ function fixture(given: Fixture = {}) {
       'data/Library/Preferences/.GlobalPreferences.plist',
     ),
     calledBeforeAppium: () => beforeAppium ?? [],
+    /** The options `simctl terminate` ran with. */
+    get terminateOptions() {
+      return terminateOptions
+    },
     timing: () =>
       existsSync(join(out, 'timing.txt'))
         ? readFileSync(join(out, 'timing.txt'), 'utf8')
