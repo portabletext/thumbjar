@@ -1,5 +1,27 @@
 # thumbjar
 
+## 2.2.0
+
+### Minor Changes
+
+- [#126](https://github.com/portabletext/thumbjar/pull/126) [`b5038bd`](https://github.com/portabletext/thumbjar/commit/b5038bd9a9e4fa85d5b148e679b5d8662c344f5c) Thanks [@christianhg](https://github.com/christianhg)! - feat: pin a known page crash in a `test.fails` test with `expectPageException`
+
+  `expectPageException(context, /removeChild/)` from `thumbjar/vitest` starts a chain like `jar(context)`. When its call ends on a page exception whose message matches, the test is an expected failure, the test file passes, and the verdict and job summary show the message.
+
+  Use it only in a `test.fails` test, as the test's last awaited call. Any other ending fails the test file: an exception that does not match, another call after it, a call a timeout cut off, or a chain never run or awaited. A test that uses it must not use `retry` or `repeats`; the file fails and says so, even if the test catches the refusal and skips. A skip does not hide a call that finished: it is judged as if the test had ended there, and only a call skipped for a case the keyboard cannot drive, or a chain never run, leaves the declaration undecided. When the bug is fixed, the call completes and the test is reported as an unexpected pass, `failed` in the verdict.
+
+  A `test.fails` test without `expectPageException` fails its file when the page throws, as before.
+
+### Patch Changes
+
+- [#133](https://github.com/portabletext/thumbjar/pull/133) [`a411bcb`](https://github.com/portabletext/thumbjar/commit/a411bcbe476efe0b8aeca5691de4ec0fbce70ac3) Thanks [@christianhg](https://github.com/christianhg)! - fix: Japanese Gboard finds `)` and other named symbols without probing the whole panel
+
+  On the Japanese Gboard keyboard, typing `)`, `(`, `!` or `^` from the symbol panel now tries the key for that symbol first instead of testing the panel's keys in order.
+
+- [#134](https://github.com/portabletext/thumbjar/pull/134) [`af2ed53`](https://github.com/portabletext/thumbjar/commit/af2ed53b5b115445b3ac995c51d86aaf56b976c1) Thanks [@christianhg](https://github.com/christianhg)! - fix: thumbjar run reuses a booted iOS simulator it set up earlier
+
+  `thumbjar run` read `keyboard-audio` in a way plutil refuses for a boolean, so it never saw a simulator as seeded and shut down and rebooted one that was already set up. An already-booted simulator whose keyboards are settled and whose key clicks are off is now reused, with no shutdown or boot. Upgrading: such a simulator is reused where it was rebooted before. Preparation still runs on it.
+
 ## 2.1.2
 
 ### Patch Changes
