@@ -8,16 +8,23 @@ const read = (name: string) => readFile(new URL(name, source), 'utf8')
 
 let html = await read('page.html')
 
-const styles = (await read('style.css')).trim()
-html = html.replace('/* style.css */', () => styles)
+function fill(marker: string, content: string) {
+  const parts = html.split(marker)
+  if (parts.length !== 2) {
+    throw new Error(
+      `page.html needs ${marker} exactly once, found ${parts.length - 1}`,
+    )
+  }
+  html = parts.join(content)
+}
 
-const copyScript = (await read('copy.js')).trim()
-html = html.replace('/* copy.js */', () => copyScript)
+fill('/* style.css */', (await read('style.css')).trim())
+fill('/* copy.js */', (await read('copy.js')).trim())
 
-for (const match of html.matchAll(/<!-- code:(\w+):([\w.-]+) -->/g)) {
-  const [marker, lang, file] = match
+for (const [marker, body] of html.matchAll(/<!-- code:(.*?) -->/g)) {
+  const [, lang, file] = /^(\w+):([\w.-]+)$/.exec(body ?? '') ?? []
   if (!lang || !file) {
-    continue
+    throw new Error(`page.html has a malformed marker: ${marker}`)
   }
   const code = (await read(`${file}.txt`)).trimEnd()
   const highlighted = await codeToHtml(code, {
@@ -25,7 +32,7 @@ for (const match of html.matchAll(/<!-- code:(\w+):([\w.-]+) -->/g)) {
     themes: {light: 'github-light', dark: 'github-dark'},
     defaultColor: false,
   })
-  html = html.replace(marker, () => highlighted)
+  fill(marker, highlighted)
 }
 
 await writeFile(new URL('../site/index.html', source), html)
