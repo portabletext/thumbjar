@@ -180,7 +180,7 @@ const device = vi.hoisted(() => {
     glyphTouches: [] as string[],
     /** How a touch on a grapheme ends on the page: a `pointerup`, a `pointercancel`, or not at all. */
     glyphEnd: 'end' as 'end' | 'cancel' | 'none',
-    /** The bridge's counts of trusted touch cancels and of touch endings the page saw the selection settle after. */
+    /** The bridge's count of trusted touch cancels, and its latest settle mark, each settled at once. */
     touchCancels: 0,
     touchesSettled: 0,
     /** The selection the boundaries report after a touch on a grapheme, as Chrome's would. */
@@ -868,6 +868,11 @@ function pageReply(expression: string): unknown {
         }
       : device.glyph
   }
+  if (expression === '(window.__thumbjar?.settle() ?? null)') {
+    // The fake page renders its quiet frames at once after each mark.
+    device.touchesSettled += 1
+    return device.touchesSettled
+  }
   if (
     expression.startsWith('(window.__thumbjar === undefined ? null : {ends:')
   ) {
@@ -956,7 +961,7 @@ function pageReply(expression: string): unknown {
   return undefined
 }
 
-/** End a touch on a grapheme the way `device.glyphEnd` says, and let the page see the selection settle after it. */
+/** End a touch on a grapheme the way `device.glyphEnd` says. */
 function endGlyphTouch() {
   if (device.glyphEnd === 'none') {
     return
@@ -966,7 +971,6 @@ function endGlyphTouch() {
   } else {
     device.touchCancels += 1
   }
-  device.touchesSettled = device.touchEnds + device.touchCancels
 }
 
 declare global {

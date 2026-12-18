@@ -8,6 +8,7 @@ import {
   readGlyphExpression,
   tapCaret,
   TOUCH_ENDS,
+  SETTLE,
   TOUCHES,
   touchGlyph,
   type CaretBackend,
@@ -538,6 +539,11 @@ export async function runOnSimulator(
         return typeof serialized === 'string'
           ? (JSON.parse(serialized) as Touches)
           : null
+      },
+      settle: async () => {
+        await web()
+        const mark: unknown = await browser.execute(`return ${SETTLE}`)
+        return typeof mark === 'number' ? mark : null
       },
       pause,
       stopped: () => context.signal.aborted,

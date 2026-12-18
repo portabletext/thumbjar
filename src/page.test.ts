@@ -820,7 +820,7 @@ describe('touchEnds', () => {
   })
 })
 
-describe('touchCancels and touchesSettled', () => {
+describe('touchCancels, settle and settled', () => {
   /** Each pointer listener `connectJar` adds on `field`, and the `selectionchange` listener it adds on the document. */
   function listeners(field: HTMLElement, connectField: () => void) {
     const add = vi.spyOn(field, 'addEventListener')
@@ -883,72 +883,79 @@ describe('touchCancels and touchesSettled', () => {
     }).toEqual({ends: 0, cancels: 1, events: []})
   })
 
-  test('counts a touch ending as settled once the page rendered three frames in a row with no trusted selectionchange', () => {
+  test('answers a settle mark as settled once the page rendered three frames in a row after it with no trusted selectionchange', () => {
     document.body.innerHTML = '<div contenteditable="true"></div>'
     const field = document.querySelector('div')!
     const render = frames()
     const send = listeners(field, () =>
       connect({field, getText: () => field.textContent}),
     )
-    const before = jar().touchesSettled()
-    send('pointercancel')
+    const mark = jar().settle()
     render(2)
-    const afterTwo = jar().touchesSettled() - before
-    // Safari moves the caret a frame or two after the finger lifts: the watch starts again.
+    const afterTwo = jar().settled()
+    // Safari moves the caret a frame or two after the finger lifts: the count starts again.
     send('selectionchange')
     render(2)
-    const afterChange = jar().touchesSettled() - before
-    // A script's selection change is not the browser's, and does not hold the watch back.
+    const afterChange = jar().settled()
+    // A script's selection change is not the browser's, and does not hold the count back.
     send('selectionchange', {isTrusted: false})
     render(1)
 
-    expect({
-      afterTwo,
-      afterChange,
-      settled: jar().touchesSettled() - before,
-    }).toEqual({afterTwo: 0, afterChange: 0, settled: 1})
+    expect({afterTwo, afterChange, settled: jar().settled()}).toEqual({
+      afterTwo: mark - 1,
+      afterChange: mark - 1,
+      settled: mark,
+    })
   })
 
-  test('holds a settled touch back again when the selection changes after it, as when the finger lifts after a long press', () => {
+  test('does not count toward a mark the quiet frames the page rendered before it, as while the finger was still down', () => {
     document.body.innerHTML = '<div contenteditable="true"></div>'
     const field = document.querySelector('div')!
     const render = frames()
     const send = listeners(field, () =>
       connect({field, getText: () => field.textContent}),
     )
-    const before = jar().touchesSettled()
+    const first = jar().settle()
+    // Chrome cancels a long press halfway through the hold; the page renders quiet frames with the finger down.
     send('pointercancel')
     render(3)
-    const settled = jar().touchesSettled() - before
-    send('selectionchange')
-    const changed = jar().touchesSettled() - before
-    render(3)
+    const beforeMark = jar().settled()
+    const mark = jar().settle()
+    const atMark = jar().settled()
+    render(2)
+    const afterTwo = jar().settled()
+    render(1)
 
     expect({
-      settled,
-      changed,
-      again: jar().touchesSettled() - before,
-    }).toEqual({settled: 1, changed: 0, again: 1})
+      beforeMark,
+      atMark,
+      afterTwo,
+      settled: jar().settled(),
+    }).toEqual({
+      beforeMark: first,
+      atMark: first,
+      afterTwo: first,
+      settled: mark,
+    })
   })
 
-  test('takes the touches that end while the watch runs into the same watch, and counts them all once it settles', () => {
+  test('starts the count again on a touch that ends while it runs', () => {
     document.body.innerHTML = '<div contenteditable="true"></div>'
     const field = document.querySelector('div')!
     const render = frames()
     const send = listeners(field, () =>
       connect({field, getText: () => field.textContent}),
     )
-    const before = jar().touchesSettled()
-    send('pointerup')
+    const mark = jar().settle()
     render(1)
     send('pointerup')
     render(2)
-    const during = jar().touchesSettled() - before
+    const during = jar().settled()
     render(1)
 
-    expect({during, settled: jar().touchesSettled() - before}).toEqual({
-      during: 0,
-      settled: 2,
+    expect({during, settled: jar().settled()}).toEqual({
+      during: mark - 1,
+      settled: mark,
     })
   })
 
@@ -1149,7 +1156,7 @@ describe('the grapheme read', () => {
       touches: {
         ends: jar().touchEnds(),
         cancels: jar().touchCancels(),
-        settled: jar().touchesSettled(),
+        settled: jar().settled(),
       },
     })
   })

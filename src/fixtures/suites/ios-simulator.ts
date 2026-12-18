@@ -460,18 +460,22 @@ beforeEach(() => {
                   script.includes('function readTarget')
                 ? glyphAnswer()
                 : typeof script === 'string' &&
-                    script.includes('touchCancels()')
-                  ? JSON.stringify(device.touches)
-                  : typeof script === 'string' && script.includes('touchEnds()')
-                    ? device.touchEnds
-                    : typeof script === 'function'
-                      ? (script as (...args: unknown[]) => unknown)(...args)
-                      : typeof script === 'string' &&
-                          script.includes('__thumbjarAction')
-                        ? pageScript(script, args)
-                        : typeof script === 'string'
-                          ? readPage(script)
-                          : true,
+                    script.includes('__thumbjar?.settle()')
+                  ? settleMark()
+                  : typeof script === 'string' &&
+                      script.includes('touchCancels()')
+                    ? JSON.stringify(device.touches)
+                    : typeof script === 'string' &&
+                        script.includes('touchEnds()')
+                      ? device.touchEnds
+                      : typeof script === 'function'
+                        ? (script as (...args: unknown[]) => unknown)(...args)
+                        : typeof script === 'string' &&
+                            script.includes('__thumbjarAction')
+                          ? pageScript(script, args)
+                          : typeof script === 'string'
+                            ? readPage(script)
+                            : true,
     $: element,
     $$: (selector: unknown) => ({
       map: () => (onScreen(selector) ? ['きょう'] : []),
@@ -538,6 +542,12 @@ function caretAnswer(): string {
   }
   device.calls.push('read caret')
   return JSON.stringify(device.caret)
+}
+
+/** A new settle mark, which the fake page answers as settled at once, as if its quiet frames had run. */
+function settleMark(): number {
+  device.touches = {...device.touches, settled: device.touches.settled + 1}
+  return device.touches.settled
 }
 
 /** The page's serialized answer to a read of a grapheme, with the bridge's counts of touches now. */

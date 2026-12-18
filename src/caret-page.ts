@@ -52,8 +52,8 @@ export type CaretRead =
     })
 
 /**
- * The bridge's counts of the trusted touches that ended in the field: by a `pointerup`, by a `pointercancel`,
- * and how many of those endings the page has since seen the selection settle after.
+ * The bridge's counts of the trusted touches that ended in the field, by a `pointerup` and by a `pointercancel`,
+ * and the latest settle mark after which the page rendered its quiet frames.
  */
 export type Touches = {ends: number; cancels: number; settled: number}
 
@@ -96,7 +96,8 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
     typeof bridge.touchEnds !== 'function' ||
     (at !== null &&
       (typeof bridge.touchCancels !== 'function' ||
-        typeof bridge.touchesSettled !== 'function'))
+        typeof bridge.settle !== 'function' ||
+        typeof bridge.settled !== 'function'))
   ) {
     return {
       refused:
@@ -208,7 +209,7 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
       touches: {
         ends: bridge!.touchEnds(),
         cancels: bridge!.touchCancels(),
-        settled: bridge!.touchesSettled(),
+        settled: bridge!.settled(),
       },
     }
   }
