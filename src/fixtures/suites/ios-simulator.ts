@@ -101,6 +101,18 @@ const device = vi.hoisted(() => ({
   iosVersion: undefined as string | undefined,
   /** Where the Appium the session names listens. */
   appiumUrl: undefined as string | undefined,
+  /**
+   * What the page answers for its caret, `READ_CARET`, and the native hierarchy the caret tap maps it through.
+   * A read of the caret with no answer set fails, so a test that taps the caret says what the page holds.
+   */
+  caret: undefined as unknown,
+  caretSource: '',
+  /** The bridge's count of trusted touch ends in the field, which a tap away from the keyboard can raise. */
+  touchEnds: 0,
+  /** Called with each tap at a screen point that is not on the keyboard, where the page sees it. */
+  onScreenTap: undefined as
+    | ((point: {x: number; y: number}) => void)
+    | undefined,
 }))
 
 // The simulator `thumbjar run` prepared, as `openJar` reads it. Built when the call reads it, so a test
@@ -238,6 +250,10 @@ beforeEach(() => {
   device.udid = undefined
   device.iosVersion = undefined
   device.appiumUrl = undefined
+  device.caret = undefined
+  device.caretSource = ''
+  device.touchEnds = 0
+  device.onScreenTap = undefined
   device.globe = 'Next keyboard'
   device.layout = undefined
   device.tipOnGlobe = false
@@ -414,16 +430,23 @@ beforeEach(() => {
     // against the page's. Other scripts read the page's state.
     execute: (script: unknown, ...args: unknown[]) =>
       script === 'mobile: source'
-        ? keys().session.source()
+        ? device.caretSource || keys().session.source()
         : script === 'mobile: tap'
-          ? tapKeyboard(args[0] as {x: number; y: number})
-          : typeof script === 'function'
-            ? (script as (...args: unknown[]) => unknown)(...args)
-            : typeof script === 'string' && script.includes('__thumbjarAction')
-              ? pageScript(script, args)
-              : typeof script === 'string'
-                ? readPage(script)
-                : true,
+          ? device.onScreenTap
+            ? device.onScreenTap(args[0] as {x: number; y: number})
+            : tapKeyboard(args[0] as {x: number; y: number})
+          : typeof script === 'string' && script.includes('function readCaret')
+            ? caretAnswer()
+            : typeof script === 'string' && script.includes('touchEnds()')
+              ? device.touchEnds
+              : typeof script === 'function'
+                ? (script as (...args: unknown[]) => unknown)(...args)
+                : typeof script === 'string' &&
+                    script.includes('__thumbjarAction')
+                  ? pageScript(script, args)
+                  : typeof script === 'string'
+                    ? readPage(script)
+                    : true,
     $: element,
     $$: (selector: unknown) => ({
       map: () => (onScreen(selector) ? ['きょう'] : []),
@@ -481,6 +504,15 @@ export function keys() {
     {...device.options, cycle: device.cycle},
   )
   return device.keys
+}
+
+/** The page's serialized answer to a read of its caret. */
+function caretAnswer(): string {
+  if (device.caret === undefined) {
+    throw new Error('the test set no `device.caret` for the page to answer')
+  }
+  device.calls.push('read caret')
+  return JSON.stringify(device.caret)
 }
 
 /** Tap the simulated keyboard, and put what the tap typed into the page with its events. */

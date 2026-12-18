@@ -158,6 +158,20 @@ const device = vi.hoisted(() => {
     calls: [] as string[],
     /** Each page evaluation of the attempt once the field is focused: `focused`, `boundary` or `state`. */
     evaluations: [] as string[],
+    /**
+     * What the page answers for its caret, `READ_CARET`, and the Chrome hierarchy the caret tap maps it
+     * through. A read of the caret with no answer set fails, so a test that taps the caret says what the page
+     * holds.
+     */
+    caret: undefined as unknown,
+    caretDump: '',
+    /** The bridge's count of trusted touch ends in the field. */
+    touchEnds: 0,
+    /** Each `clickOnce`, the caret tap's, at its point, and whether its touch ends in the field. */
+    caretTaps: [] as string[],
+    caretTapArrives: true,
+    /** The caret the next boundaries report after a caret tap, as a tap that moved it would. */
+    caretTapMoves: undefined as number | undefined,
   })
   return Object.assign(initial(), {
     reset() {
@@ -303,7 +317,12 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
             )
       device.staleLayout = undefined
       device.staleShift = undefined
-      return dump
+      // Chrome's hierarchy for the caret tap, between the page's read of the caret and the tap.
+      return device.caretDump !== '' &&
+        device.calls.at(-1) === 'read caret' &&
+        device.caretTaps.length === 0
+        ? Promise.resolve(device.caretDump)
+        : dump
     },
     click: (xCoordinate: number, yCoordinate: number) => {
       device.taps += 1
@@ -333,6 +352,14 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
               new Error(`injected tap ${tap} was rejected`),
           )
         : Promise.resolve()
+    },
+    clickOnce: (xCoordinate: number, yCoordinate: number) => {
+      device.caretTaps.push(`${xCoordinate},${yCoordinate}`)
+      device.calls.push(`tap caret at ${xCoordinate},${yCoordinate}`)
+      if (device.caretTapArrives) {
+        device.touchEnds += 1
+      }
+      return Promise.resolve()
     },
     swipe: (fromX: number, fromY: number, toX: number, toY: number) => {
       swipe(fromX, fromY, toX, toY)
@@ -778,6 +805,16 @@ function pageReply(expression: string): unknown {
   if (expression === 'typeof window.__thumbjar') {
     return 'object'
   }
+  if (expression.includes('function readCaret')) {
+    if (device.caret === undefined) {
+      throw new Error('the test set no `caret` for the page to answer')
+    }
+    device.calls.push('read caret')
+    return device.caret
+  }
+  if (expression === '(window.__thumbjar?.touchEnds() ?? null)') {
+    return device.touchEnds
+  }
   if (expression === 'location.href') {
     return 'http://localhost:8765/editor.html'
   }
@@ -841,7 +878,11 @@ function pageReply(expression: string): unknown {
     if (expression === PAGE_STATE) {
       return state
     }
-    const selection = {text, anchor: text.length, focus: text.length}
+    const caret =
+      device.caretTaps.length > 0 && device.caretTapMoves !== undefined
+        ? device.caretTapMoves
+        : text.length
+    const selection = {text, anchor: caret, focus: caret}
     // Only an evaluation that reads the active element can answer whether the field has focus.
     return expression.includes('document.activeElement')
       ? {state, selection, focused: device.focused}

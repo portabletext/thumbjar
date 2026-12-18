@@ -1521,6 +1521,49 @@ describe('the retry of a `jar(context).run()` call', () => {
   }, 60_000)
 })
 
+describe('the caret tap on Android', () => {
+  test('taps once with input marked sent, fails a mistake in the case as the case’s own, and fails a moved selection or a touch that never arrived', async () => {
+    expect(
+      await runSuite({
+        root,
+        file: 'src/fixtures/suites/caret-tap.ts',
+        setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+        testTimeout: 15_000,
+        session: EN_CONTEXT,
+      }),
+    ).toEqual({
+      file: 'passed',
+      errors: [],
+      tests: [
+        {
+          name: 'Scenario: A caret tap taps the caret once with input marked sent, and records it after the page saw the touch end',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A caret tap refused for a mistake in the case sends no touch, fails the call as the case’s own, and is not retried',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A caret tap after typing, refused for a mistake in the case, still fails the call as the case’s own',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A caret tap refused because the driver has no reliable origin sends no touch and ends on a driver fault',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A caret tap that moved the selection fails the step, and the call, which sent input, ends inconclusive',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A caret tap whose touch never ends in the field waits until the attempt stops it, says the tap was not observed, and is not retried',
+          state: 'passed',
+        },
+      ],
+    })
+  }, 60_000)
+})
+
 describe('the step records of a `jar(context).run()` call', () => {
   test("hold the field's focus, read the page back into a failed step and record unavailable candidates", async () => {
     expect(

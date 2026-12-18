@@ -156,6 +156,31 @@ describe(Device.prototype.rpc.name, () => {
   })
 })
 
+describe(Device.prototype.clickOnce.name, () => {
+  test('a connection that drops fails the tap and restarts no server, so the tap is never sent twice', async () => {
+    const dropped = new HTTPError('Unable to connect to uiautomator2 server')
+    const device = await Device.connect()
+    server.requests = []
+    server.rpcErrors = {click: [dropped]}
+
+    const error = await strict(() => device.clickOnce(85, 1885))
+
+    expect({error, requests: server.requests}).toEqual({
+      error: dropped,
+      requests: ['click'],
+    })
+  })
+
+  test('a tap the system accepted is sent once', async () => {
+    const device = await Device.connect()
+    server.requests = []
+
+    await strict(() => device.clickOnce(85, 1885))
+
+    expect(server.requests).toEqual(['click'])
+  })
+})
+
 describe(Device.prototype.appCurrent.name, () => {
   test("under `jar(context).run()`, the adb server's `FAIL` for a lost device ends the read with it, reading no more", async () => {
     const fault = new AdbError('device offline')

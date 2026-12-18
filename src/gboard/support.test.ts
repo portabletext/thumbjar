@@ -3,8 +3,9 @@ import type {Step} from '../steps.ts'
 import {unsupportedNote, unsupportedReason} from './support.ts'
 
 describe(unsupportedReason.name, () => {
-  test('Gboard drives compose, enter, backspace and page on both keyboards', () => {
+  test('Gboard drives compose, enter, backspace, page and tapCaret on both keyboards', () => {
     const steps: Step[] = [
+      {type: 'tapCaret'},
       {type: 'compose', letters: 'kyou', commit: 'space'},
       {type: 'compose', letters: 'kyou', commit: 'none'},
       {type: 'compose', letters: '', commit: 'space'},
@@ -26,8 +27,10 @@ describe(unsupportedReason.name, () => {
         undefined,
         undefined,
         undefined,
+        undefined,
       ],
       ja: [
+        undefined,
         undefined,
         undefined,
         undefined,

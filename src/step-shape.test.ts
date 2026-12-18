@@ -30,6 +30,7 @@ describe(assertStepsWellFormed.name, () => {
         {type: 'backspace', times: 3},
         {type: 'page', name: 'load'},
         {type: 'page', name: 'load', args: {text: 'x'}},
+        {type: 'tapCaret'},
       ]),
     ).toEqual(undefined)
   })
@@ -47,6 +48,20 @@ describe(assertStepsWellFormed.name, () => {
       'Malformed step 1: True is not a step',
       "Malformed step 1: 'compose' is not a step",
       "Malformed step 1: unknown step type 'moveCaret'",
+    ])
+  })
+
+  test('a tapCaret step takes no field, and a misspelt one is an unknown type', () => {
+    expect([
+      reasonOf({type: 'tapCaret'}),
+      reasonOf({type: 'tapCaret', at: 3} as never),
+      reasonOf({type: 'tapcaret'} as never),
+      malformedReason([{type: 'tapCaret'}, {type: 'backspace', times: 0}]),
+    ]).toEqual([
+      undefined,
+      undefined,
+      "Malformed step 1: unknown step type 'tapcaret'",
+      'Malformed step 2 (backspace): `times` is 0, not a positive integer',
     ])
   })
 
