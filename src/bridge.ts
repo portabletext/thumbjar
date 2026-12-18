@@ -31,9 +31,15 @@ export type Bridge = {
    */
   touchCancels: () => number
   /**
-   * How many of the touch ends and cancels above the page has seen the selection settle after: it rendered
-   * frames in a row with no trusted `selectionchange` since the ending and since any later `selectionchange`.
-   * The touch steps wait for it to reach the endings they saw. Not in the event log.
+   * Take a new mark and start counting quiet frames again from now, answering the mark. The tap and the long
+   * press on a grapheme call it once the native touch returned and the page saw it end, and then wait until
+   * `settled()` reaches the mark. Not in the event log.
    */
-  touchesSettled: () => number
+  settle: () => number
+  /**
+   * The latest mark from `settle()` after which the page rendered three frames in a row with no trusted
+   * `selectionchange` and no touch ending: frames counted from the mark, so none rendered before it, as while
+   * the finger was still down, count. An observed quiet period, not a signal that the browser finished.
+   */
+  settled: () => number
 }

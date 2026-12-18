@@ -48,9 +48,18 @@ export function readGlyphExpression(at: number): string {
 /** The bridge's count of trusted touch ends in the field, `null` while the page is not connected. */
 export const TOUCH_ENDS = '(window.__thumbjar?.touchEnds() ?? null)'
 
-/** The bridge's counts of touches in the field, `null` while the page is not connected. */
+/**
+ * The bridge's counts of touches in the field and the latest settled mark, `null` while the page is not
+ * connected.
+ */
 export const TOUCHES =
-  '(window.__thumbjar === undefined ? null : {ends: window.__thumbjar.touchEnds(), cancels: window.__thumbjar.touchCancels(), settled: window.__thumbjar.touchesSettled()})'
+  '(window.__thumbjar === undefined ? null : {ends: window.__thumbjar.touchEnds(), cancels: window.__thumbjar.touchCancels(), settled: window.__thumbjar.settled()})'
+
+/**
+ * Take a new settle mark on the page, which starts its count of quiet frames again from now, and answer it:
+ * `null` while the page is not connected.
+ */
+export const SETTLE = '(window.__thumbjar?.settle() ?? null)'
 
 /** The caret tap's label in its step's `keys`. */
 export const CARET_KEY = 'caret'
@@ -325,8 +334,16 @@ export type GlyphBackend = {
    * the platform rejects it.
    */
   touch(point: [number, number], holdMs: number | undefined): Promise<void>
-  /** The bridge's counts of touches in the field, or `null` while the page is not connected. */
+  /**
+   * The bridge's counts of touches in the field and its latest settled mark, or `null` while the page is not
+   * connected.
+   */
   touches(): Promise<Touches | null>
+  /**
+   * Take a new settle mark on the page, starting its count of quiet frames from now, and answer the mark, or
+   * `null` while the page is not connected.
+   */
+  settle(): Promise<number | null>
   /** Wait `milliseconds`, rejecting once the attempt's deadline or the test's abort stops the step. */
   pause(milliseconds: number): Promise<void>
   /** Whether the attempt's deadline or the test's abort has stopped the step. */
@@ -414,12 +431,17 @@ export async function tapCaret(backend: CaretBackend): Promise<void> {
 /**
  * Touch the middle of grapheme `at` of the field's text once: a tap, or with `hold` a long press held
  * {@link LONG_PRESS_MS}. It reads the grapheme, the native hierarchy and the grapheme again, refusing without
- * touching unless both reads agree. Then it marks the input sent, touches, and waits, for as long as the
- * attempt lets the step run, until the page saw the touch end in the field and then saw the selection settle.
- * Where the caret or the selection lands is the page's: the step's boundary records it.
+ * touching unless both reads agree. Then it marks the input sent and touches. Once the native touch has returned,
+ * it waits, for as long as the attempt lets the step run, until the page saw the touch end in the field, and then
+ * takes a settle mark on the page and waits until the page rendered three frames in a row after that mark with no
+ * selection change: frames rendered while the finger was still down do not count. That is an observed quiet
+ * period, not a signal from the browser that the touch is done; a selection change later than it is recorded by
+ * the next step's read, not this one's. Where the caret or the selection lands is the page's: the step's boundary
+ * records it.
  *
  * A tap ends with a `pointerup`. A long press ends with a `pointerup` too on iOS, and with a `pointercancel`
- * on Android, where Chrome cancels the touch once it selected the word, so the long press waits for either.
+ * on Android, where Chrome cancels the touch once it selected the word, about halfway through the hold, so the
+ * long press waits for either.
  */
 export async function touchGlyph(
   backend: GlyphBackend,
@@ -436,7 +458,7 @@ export async function touchGlyph(
     () => backend.read(at),
     () => backend.frame(),
     (read, frame) => glyphPoint(at, read, frame, backend.unit(read)),
-    // The counts move as earlier touches settle; the place to touch is what must not.
+    // The counts move as earlier touches end and settle; the place to touch is what must not.
     (a, b) =>
       JSON.stringify({...a, touches: undefined}) ===
       JSON.stringify({...b, touches: undefined}),
@@ -449,17 +471,25 @@ export async function touchGlyph(
     touches.ends > seen.ends || (hold && touches.cancels > seen.cancels)
   backend.markSent(name)
   await backend.touch(point, hold ? LONG_PRESS_MS : undefined)
-  const end = await observe(
+  await observe(
     backend,
     () => backend.touches(),
     ended,
     `${step} was not observed in the field: no touch ended in it before the step was stopped`,
     `${step} was not observed in the field: the page was not connected when the step was stopped`,
   )
+  // The mark is taken after the native touch returned, so only frames the page renders from now on settle it.
+  const mark = await observe(
+    backend,
+    () => backend.settle(),
+    () => true,
+    `the selection after ${step} was not observed: the page was not connected when the step was stopped`,
+    `the selection after ${step} was not observed: the page was not connected when the step was stopped`,
+  )
   await observe(
     backend,
     () => backend.touches(),
-    (touches) => touches.settled >= end.ends + end.cancels,
+    (touches) => touches.settled >= mark,
     `the selection after ${step} did not settle before the step was stopped`,
     `the selection after ${step} was not observed: the page was not connected when the step was stopped`,
   )

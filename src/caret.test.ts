@@ -756,6 +756,7 @@ describe(touchGlyph.name, () => {
   ) {
     const calls: string[] = []
     let pauses = 0
+    let marks = 0
     const fake: GlyphBackend = {
       read: (at) => {
         calls.push(`read ${at}`)
@@ -779,6 +780,11 @@ describe(touchGlyph.name, () => {
           touches.length > 1 ? touches.shift()! : touches[0]!,
         )
       },
+      settle: () => {
+        calls.push('settle')
+        marks += 1
+        return Promise.resolve(marks)
+      },
       pause: () => {
         pauses += 1
         return pauses > budget ? Promise.reject(stopped) : Promise.resolve()
@@ -796,7 +802,7 @@ describe(touchGlyph.name, () => {
     }
   }
 
-  test('reads the grapheme again after the native hierarchy, marks the input sent, taps once, and ends once the page saw the touch end and then the selection settle', async () => {
+  test('reads the grapheme again after the native hierarchy, marks the input sent, taps once, and ends once the page saw the touch end and then settled a mark taken after it', async () => {
     const {calls, run} = backend(IOS_R, {
       touches: [
         NO_TOUCHES,
@@ -815,6 +821,7 @@ describe(touchGlyph.name, () => {
       'touch 82,83',
       'touches',
       'touches',
+      'settle',
       'touches',
       'touches',
     ])
@@ -833,9 +840,10 @@ describe(touchGlyph.name, () => {
         'read 8',
         'markSent longPress',
         'touch 82,83 held 1000',
-        // The read that saw the cancel, and the read that saw the selection settle after it.
+        // The reads up to the one that saw the cancel, the mark taken after it, and the read that saw it settle.
         'touches',
         'touches',
+        'settle',
         'touches',
       ],
       hold: 1000,

@@ -10,6 +10,7 @@ import {
   READ_CARET,
   readGlyphExpression,
   tapCaret,
+  SETTLE,
   TOUCH_ENDS,
   TOUCHES,
   touchGlyph,
@@ -708,6 +709,7 @@ function androidGlyph(
         ? device.clickOnce(x, y)
         : device.holdOnce(x, y, holdMs),
     touches: async () => (await cdpEval(TOUCHES)) as Touches | null,
+    settle: async () => (await cdpEval(SETTLE)) as number | null,
     pause: (milliseconds) => sleep(milliseconds / 1000),
     stopped: () => currentSignal()?.aborted ?? false,
     log: phase,

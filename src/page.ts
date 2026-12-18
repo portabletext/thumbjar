@@ -42,34 +42,29 @@ let touchEnds = 0
 // `pointercancel`: Chrome on Android cancels a long press once it selects the word, and raises no `pointerup`.
 let touchCancels = 0
 
-// How many of the touch endings counted above, ends and cancels together, the page has seen the selection
-// settle after: it rendered `SETTLE_FRAMES` frames in a row with no trusted `selectionchange` since. Each
-// ending, and each trusted `selectionchange`, leaves the latest ending unsettled and restarts the watch, so a
-// selection that moves after the touch ended, as the finger lifts after a long press, holds it back too.
-let touchesSettled = 0
+// The settle watch the touch steps wait on. Once the native touch has returned, the driver takes a mark with the
+// bridge's `settle()`, and the page answers that mark from `settled()` once it has rendered `SETTLE_FRAMES`
+// frames in a row, all after the mark, with no trusted `selectionchange` and no touch ending among them. Each
+// mark, each trusted `selectionchange` and each counted touch ending starts the count of quiet frames again, so
+// frames the page rendered before the mark, while the finger was still down, never count toward it.
+let marked = 0
+let settled = 0
 let quietFrames = 0
 let settling = false
 
 /**
- * Frames the page renders with no `selectionchange` before it takes the selection a touch left as settled. On
- * the P0 devices the last trusted `selectionchange` came at most 28 ms after the touch ended (iOS; Android
- * within 4 ms), under two frames at 60 frames a second, and none came at all when the caret was already where
- * the touch put it. A count of frames waits for the page's own rendering, however fast or slow it runs, rather
- * than for a time.
+ * Frames in a row the page renders with no `selectionchange`, after the driver's mark, before it answers the mark
+ * as settled. This is an observed quiet period in the page's own frames, not a signal from the browser that the
+ * touch is done: a selection change that comes later than this is recorded by the next step's read. On the P0
+ * devices the last trusted `selectionchange` came at most 28 ms after the touch ended (iOS; Android within 4 ms),
+ * under two frames at 60 frames a second, and none came at all when the caret was already where the touch put it.
  */
 const SETTLE_FRAMES = 3
 
-/**
- * Take the latest touch ending as unsettled and start watching the selection settle, or restart the watch
- * already running.
- */
-function unsettle() {
+/** Start the count of quiet frames again, and render frames while a mark waits to settle. */
+function restartQuiet() {
   quietFrames = 0
-  touchesSettled = Math.max(
-    0,
-    Math.min(touchesSettled, touchEnds + touchCancels - 1),
-  )
-  if (settling) {
+  if (settling || settled >= marked) {
     return
   }
   settling = true
@@ -80,7 +75,7 @@ function unsettle() {
       return
     }
     settling = false
-    touchesSettled = touchEnds + touchCancels
+    settled = marked
   }
   requestAnimationFrame(frame)
 }
@@ -202,21 +197,21 @@ export function connectJar({
   const onTouchEnd = (event: PointerEvent) => {
     if (inField(event)) {
       touchEnds += 1
-      unsettle()
+      restartQuiet()
     }
   }
   const onTouchCancel = (event: PointerEvent) => {
     if (inField(event)) {
       touchCancels += 1
-      unsettle()
+      restartQuiet()
     }
   }
   const onSelectionChange = (event: Event) => {
     if (event.isTrusted) {
-      unsettle()
+      restartQuiet()
     }
   }
-  // Not logged: the touch steps wait for them, and a test never sees them.
+  // Not logged: the touch steps wait on them, and a test never sees them.
   field.addEventListener('pointerup', onTouchEnd, {
     capture: true,
     passive: true,
@@ -247,7 +242,12 @@ export function connectJar({
     },
     touchEnds: () => touchEnds,
     touchCancels: () => touchCancels,
-    touchesSettled: () => touchesSettled,
+    settle: () => {
+      marked += 1
+      restartQuiet()
+      return marked
+    },
+    settled: () => settled,
   }
   host.__thumbjar = bridge
   return () => {
