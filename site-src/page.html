@@ -98,6 +98,16 @@
             screenshots and the keyboard’s layout. In CI, one
             <code>verdict.json</code> that says which tests failed and where.
           </li>
+          <li>
+            For a known bug that makes the page throw, an expected failure: a
+            <code>test.fails</code> test calls
+            <a
+              href="https://github.com/portabletext/thumbjar/blob/main/docs/vitest.md#expecting-a-page-exception"
+              ><code>expectPageException</code></a
+            >
+            with the exception it expects. It passes while the page throws that
+            exception and fails once the page stops throwing it.
+          </li>
         </ul>
       </section>
 
