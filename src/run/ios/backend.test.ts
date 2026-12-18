@@ -1320,18 +1320,36 @@ function fixture(given: Fixture = {}) {
               : {status: 1, stdout: '', stderr: 'unsupported root'},
           )
         }
+        if (key === 'keyboard-audio') {
+          // A boolean root, as the sounds plist holds it: the xml1 read wraps it in a plist document, as measured on
+          // macOS 15.8.3. This device was not silenced by an earlier run, so it is not reused.
+          return Promise.resolve({
+            status: 0,
+            stdout:
+              '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n<true/>\n</plist>\n',
+            stderr: '',
+          })
+        }
         return Promise.resolve(
           given.keyboards === null
             ? {status: 1, stdout: '', stderr: 'no value at that key path'}
             : {status: 0, stdout: JSON.stringify(keyboards), stderr: ''},
         )
       }
-      // The convert hands back what the extract wrote, as plutil does for a subtree that holds no <data>.
-      return Promise.resolve({
-        status: 0,
-        stdout: typeof options.stdin === 'object' ? options.stdin.text : '',
-        stderr: '',
-      })
+      // The convert hands back what the extract wrote when that is an array or a dictionary, and refuses a scalar
+      // root with plutil's own words and status, as measured on macOS 15.8.3.
+      const text = typeof options.stdin === 'object' ? options.stdin.text : ''
+      return Promise.resolve(
+        typeof JSON.parse(text || 'null') === 'object' &&
+          JSON.parse(text || 'null') !== null
+          ? {status: 0, stdout: text, stderr: ''}
+          : {
+              status: 1,
+              stdout:
+                '<stdin>: invalid object in plist for destination format\n',
+              stderr: '',
+            },
+      )
     }
     if (tool === 'defaults') {
       // `-dict-add` carries a plist fragment; the log says which key it wrote on which device.

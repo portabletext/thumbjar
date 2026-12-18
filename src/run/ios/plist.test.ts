@@ -10,9 +10,14 @@ import {
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {describe, expect, onTestFinished, test} from 'vitest'
+import {
+  COMMAND_KILL_SECONDS,
+  COMMAND_READ_SECONDS,
+} from '../../device/budget.ts'
 import {execute} from '../../process.ts'
 import {
   plistStrings,
+  readPlistBoolean,
   readPlistKey,
   readPlistString,
   writePlistKey,
@@ -52,7 +57,19 @@ if (args[0] === '-extract') {
     process.stdout.write(String(plist[key]) + '\\n')
     process.exit(0)
   }
-  const text = JSON.stringify({[key]: plist[key]})
+  // A scalar subtree is a plist document of its own, as plutil prints it (measured on macOS 15.8.3); an array or a
+  // dictionary is carried as JSON here, which the convert below hands back.
+  const value = plist[key]
+  const scalar = (body) =>
+    '<?xml version="1.0" encoding="UTF-8"?>\\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\\n<plist version="1.0">\\n' + body + '\\n</plist>\\n'
+  const text =
+    typeof value === 'boolean'
+      ? scalar(value ? '<true/>' : '<false/>')
+      : typeof value === 'number'
+        ? scalar('<integer>' + value + '</integer>')
+        : typeof value === 'string'
+          ? scalar('<string>' + value + '</string>')
+          : JSON.stringify({[key]: value})
   if (out === '-') process.stdout.write(text)
   else if (out !== '/dev/null') writeFileSync(out, text)
   process.exit(0)
@@ -60,6 +77,11 @@ if (args[0] === '-extract') {
 if (args[0] === '-convert') {
   const [, format, , out, file] = args
   const text = file === '-' ? readFileSync(0, 'utf8') : readFileSync(file, 'utf8')
+  // JSON needs an array or a dictionary at the root: a scalar root exits 1 with its refusal on stdout, as measured.
+  if (format === 'json' && text.startsWith('<?xml')) {
+    process.stdout.write('<stdin>: invalid object in plist for destination format\\n')
+    process.exit(1)
+  }
   const parsed = JSON.parse(text)
   const [value] = Object.values(parsed)
   if (format === 'json' && data(value)) {
@@ -127,7 +149,7 @@ describe(readPlistKey.name, () => {
     })
   })
 
-  test('reads a plist with no <data> values, and the integer and string keys beside the keyboards', async () => {
+  test('reads a plist with no <data> values, and answers nothing for the integer and string keys beside the keyboards, which plutil cannot convert to JSON', async () => {
     const {run, plist} = fixture({
       AppleKeyboards: ['en_US@sw=QWERTY;hw=Automatic'],
       AppleKeyboardsExpanded: 1,
@@ -143,7 +165,7 @@ describe(readPlistKey.name, () => {
       await read('AppleKeyboards'),
       await read('AppleKeyboardsExpanded'),
       await read('AppleLocale'),
-    ]).toEqual([['en_US@sw=QWERTY;hw=Automatic'], 1, 'ja_JP'])
+    ]).toEqual([['en_US@sw=QWERTY;hw=Automatic'], undefined, undefined])
   })
 
   test('answers nothing for a file that is not there and for a key it does not hold', async () => {
@@ -160,6 +182,125 @@ describe(readPlistKey.name, () => {
         signal: AbortSignal.timeout(20_000),
       }),
     ]).toEqual([undefined, undefined])
+  })
+})
+
+describe(readPlistBoolean.name, () => {
+  test('reads a boolean key, which the JSON read cannot, and answers nothing for a missing key, a file that is not there or a value that is not a boolean', async () => {
+    const {run, directory, plist} = fixture({
+      on: true,
+      off: false,
+      zero: 0,
+      count: 2,
+      text: 'true',
+      stringFalse: 'false',
+      AppleKeyboards: ['en_US@sw=QWERTY;hw=Automatic'],
+    })
+    const read = (file: string, key: string) =>
+      readPlistBoolean(run, {
+        plist: file,
+        key,
+        signal: AbortSignal.timeout(20_000),
+      })
+    expect([
+      await read(plist, 'on'),
+      await read(plist, 'off'),
+      await read(plist, 'stringFalse'),
+      await read(plist, 'text'),
+      await read(plist, 'zero'),
+      await read(plist, 'count'),
+      await read(plist, 'absent'),
+      await read(plist, 'AppleKeyboards'),
+      await read(join(directory, 'absent.plist'), 'on'),
+    ]).toEqual([
+      true,
+      false,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ])
+  })
+
+  test('asks for the key as xml1 under the bounded read options and the caller signal, and takes only a bare <true/> or <false/> body', async () => {
+    const seen: unknown[] = []
+    const signal = new AbortController().signal
+    const plist = (body: string) =>
+      `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n${body}\n</plist>\n`
+    const answers = [
+      plist('<false/>'),
+      plist('  <true/>  '),
+      plist('<string>false</string>'),
+      plist('<integer>0</integer>'),
+      plist('<true/><false/>'),
+      '',
+    ]
+    const run = ((command: string, args: string[], options: unknown) => {
+      seen.push([command, args, options])
+      return Promise.resolve({
+        status: 0,
+        stdout: answers.shift()!,
+        stderr: '',
+      })
+    }) as typeof execute
+    const read = () =>
+      readPlistBoolean(run, {plist: '/p/sounds.plist', key: 'k', signal})
+    const read6 = []
+    for (let each = 0; each < 6; each += 1) {
+      read6.push(await read())
+    }
+    expect(read6).toEqual([
+      false,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ])
+    expect(seen[0]).toEqual([
+      '/usr/bin/plutil',
+      ['-extract', 'k', 'xml1', '-o', '-', '/p/sounds.plist'],
+      {
+        seconds: COMMAND_READ_SECONDS,
+        killAfter: COMMAND_KILL_SECONDS,
+        signal,
+      },
+    ])
+  })
+
+  test('answers nothing when plutil fails, even if it printed a boolean', async () => {
+    const run = (() =>
+      Promise.resolve({
+        status: 1,
+        stdout: '<plist version="1.0">\n<true/>\n</plist>\n',
+        stderr: 'boom',
+      })) as unknown as typeof execute
+    expect(
+      await readPlistBoolean(run, {
+        plist: '/p',
+        key: 'k',
+        signal: new AbortController().signal,
+      }),
+    ).toBeUndefined()
+  })
+
+  test('propagates an abort of the signal', async () => {
+    const run = ((_c: string, _a: string[], options: {signal: AbortSignal}) => {
+      options.signal.throwIfAborted()
+      return Promise.resolve({
+        status: 0,
+        stdout: '<plist version="1.0">\n<true/>\n</plist>\n',
+        stderr: '',
+      })
+    }) as unknown as typeof execute
+    const controller = new AbortController()
+    controller.abort(new Error('stopped'))
+    await expect(
+      readPlistBoolean(run, {plist: '/p', key: 'k', signal: controller.signal}),
+    ).rejects.toThrow('stopped')
   })
 })
 

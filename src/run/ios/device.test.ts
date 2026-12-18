@@ -70,7 +70,6 @@ describe(chooseDevice.name, () => {
         'plutil -extract AppleKeyboards xml1 -o - .GlobalPreferences.plist',
         'plutil -convert json -o - -',
         'plutil -extract keyboard-audio xml1 -o - com.apple.preferences.sounds.plist',
-        'plutil -convert json -o - -',
       ],
     })
   })
@@ -96,6 +95,32 @@ describe(chooseDevice.name, () => {
     expect({reused: device.reused, boots: device.boots}).toEqual({
       reused: true,
       boots: false,
+    })
+  })
+
+  test('does not reuse a booted simulator whose keyboard-audio is the string "false", which is not the boolean', async () => {
+    const host = fixture({
+      [BOOTED]: {
+        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP]},
+        sounds: {'keyboard-audio': 'false'},
+      },
+    })
+    const device = await chooseDevice(
+      host.run,
+      {boot: true, signal: signal(), keyboard: 'ja-JP'},
+      host.dependencies,
+    )
+    await device.start(host.out, signal(), host.log)
+    expect({
+      reused: device.reused,
+      shutdown: host.calls.filter((call) => call.includes('shutdown')),
+      seeded: host.calls.some((call) => call.startsWith('plutil -replace')),
+      booted: host.calls.some((call) => call.includes('simctl boot')),
+    }).toEqual({
+      reused: false,
+      shutdown: [`xcrun simctl shutdown ${BOOTED}`],
+      seeded: true,
+      booted: true,
     })
   })
 
@@ -529,21 +554,58 @@ function fixture(
       }
       if (action === '-extract') {
         const plist = read(file)
-        return Promise.resolve(
-          key! in plist
-            ? {status: 0, stdout: JSON.stringify(plist[key!]), stderr: ''}
-            : {status: 1, stdout: '', stderr: 'no value at that key path'},
-        )
-      }
-      if (action === '-convert') {
+        if (!(key! in plist)) {
+          return Promise.resolve({
+            status: 1,
+            stdout: '',
+            stderr: 'no value at that key path',
+          })
+        }
+        // `raw` prints a string, number or boolean as it is, with a newline, as measured on macOS 15.8.3.
+        if (args[2] === 'raw') {
+          return Promise.resolve({
+            status: 0,
+            stdout: `${String(plist[key!])}\n`,
+            stderr: '',
+          })
+        }
+        // `keyboard-audio` is the one scalar read as xml1: plutil wraps it in a plist document, as measured.
+        if (key === 'keyboard-audio') {
+          const value = plist[key]
+          const body =
+            typeof value === 'boolean'
+              ? value
+                ? '<true/>'
+                : '<false/>'
+              : `<string>${String(value)}</string>`
+          return Promise.resolve({
+            status: 0,
+            stdout: `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0">\n${body}\n</plist>\n`,
+            stderr: '',
+          })
+        }
         return Promise.resolve({
           status: 0,
-          stdout:
-            options.stdin !== undefined && typeof options.stdin === 'object'
-              ? options.stdin.text
-              : '',
+          stdout: JSON.stringify(plist[key!]),
           stderr: '',
         })
+      }
+      if (action === '-convert') {
+        const text =
+          options.stdin !== undefined && typeof options.stdin === 'object'
+            ? options.stdin.text
+            : ''
+        // JSON needs an array or a dictionary at the root: plutil refuses a scalar subtree, as measured.
+        return Promise.resolve(
+          typeof JSON.parse(text) === 'object' && JSON.parse(text) !== null
+            ? {status: 0, stdout: text, stderr: ''}
+            : {
+                status: 1,
+                stdout:
+                  '<stdin>: invalid object in plist for destination format\n',
+                stderr: '',
+              },
+        )
       }
       if (faults.plutilStatus !== undefined) {
         return Promise.resolve({
