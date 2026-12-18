@@ -269,7 +269,10 @@ export const RUN_DEADLINE_SECONDS = 195 * 60
  */
 export const SIMULATOR_BOOT_SECONDS = 900
 
-/** Each `simctl` call that is not a boot: the device list, the shutdown, the screenshot and `defaults`. */
+/**
+ * Each `simctl` call that is not a boot: the device list, the shutdown, the screenshot, `defaults`, and the Safari
+ * guard's process list and its terminate.
+ */
 export const SIMCTL_SECONDS = 300
 
 /** How long `thumbjar run` waits for the Simulator.app it opened to appear in the process list, polling each second. */
@@ -285,13 +288,14 @@ export const APPIUM_STATUS_SECONDS = 5
 
 /**
  * The longest `thumbjar run` takes to get a simulator ready and close it when none is booted: the device list, the
- * read of its keyboards, the shutdown, the plist writes, both boots with their `bootstatus`, the Simulator.app wait,
- * the Appium start and the shutdown at the end, each with its time to stop and kill grace.
+ * read of its keyboards, the shutdown, the plist writes, the Safari guard's process list and its terminate (which
+ * runs only when the list shows a Safari, but is counted always), both boots with their `bootstatus`, the
+ * Simulator.app wait, the Appium start and the shutdown at the end, each with its time to stop and kill grace.
  *
  * @internal
  */
 export const SIMULATOR_START_WORST_SECONDS =
-  12 * (SIMCTL_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
+  14 * (SIMCTL_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
   2 * (SIMULATOR_BOOT_SECONDS + COMMAND_KILL_SECONDS + KILL_GRACE_SECONDS) +
   SIMULATOR_APP_SECONDS +
   APPIUM_START_SECONDS

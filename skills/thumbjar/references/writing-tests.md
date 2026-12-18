@@ -107,4 +107,4 @@ For known-bug tests using `test.fails`, thumbjar's setup file fails the whole fi
 
 ## Collection and file budgets
 
-`thumbjar run` prepares the device and serves the page before it starts your command, so a test file's top-level code already has both. Each test gets up to 661 s (Android) or 1500 s (iOS), and the command as a whole has ~154 min (Android) or ~94 min (iOS) inside the 195-minute whole-run deadline.
+`thumbjar run` prepares the device and serves the page before it starts your command, so a test file's top-level code already has both. Each test gets up to 661 s (Android) or 1500 s (iOS), and the command as a whole has ~154 min (Android) or ~83 min (iOS) inside the 195-minute whole-run deadline.

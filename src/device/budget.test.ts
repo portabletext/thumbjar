@@ -178,9 +178,9 @@ describe(iosOverheadWorstSeconds.name, () => {
         ranOn: COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS,
       },
     }).toEqual({
-      overhead: 6079,
+      overhead: 6693,
       parts: {
-        simulator: 5678,
+        simulator: 6292,
         commandStop: 10,
         check: 305,
         screenshot: 65,
@@ -191,7 +191,7 @@ describe(iosOverheadWorstSeconds.name, () => {
 })
 
 describe('what the deadline leaves the command', () => {
-  test('leaves a Japanese Android run about 154 minutes and an iOS run about 94, each covering several of its tests', () => {
+  test('leaves a Japanese Android run about 154 minutes and an iOS run about 83, each covering several of its tests', () => {
     const android = RUN_DEADLINE_SECONDS - runOverheadWorstSeconds('ja-JP')
     const ios = RUN_DEADLINE_SECONDS - iosOverheadWorstSeconds()
     expect({
@@ -201,11 +201,33 @@ describe('what the deadline leaves the command', () => {
       iosTests: Math.floor(ios / IOS_TEST_TIMEOUT_SECONDS),
     }).toEqual({
       android: 9239,
-      ios: 5621,
+      ios: 5007,
       androidTests: 13,
       iosTests: 3,
     })
   })
+})
+
+test('gives the docs the minutes the deadline leaves an iOS and a Japanese Android command', () => {
+  const read = (path: string) =>
+    readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
+  const android = RUN_DEADLINE_SECONDS - runOverheadWorstSeconds('ja-JP')
+  const ios = RUN_DEADLINE_SECONDS - iosOverheadWorstSeconds()
+  expect(read('docs/ci.md')).toContain(
+    `about ${ios} s (~${Math.round(ios / 60)} min)`,
+  )
+  expect(read('docs/ci.md')).toContain(
+    `about ${android} s (~${Math.round(android / 60)} min)`,
+  )
+  for (const path of [
+    'docs/running.md',
+    'skills/thumbjar/references/running.md',
+    'skills/thumbjar/references/writing-tests.md',
+  ]) {
+    expect(read(path)).toMatch(
+      new RegExp(`(?<![0-9.])${Math.round(ios / 60)} (min|on iOS)`),
+    )
+  }
 })
 
 test("counts thumbjar run's own boot and close of the emulator, where the emulator runner's setup was", () => {
