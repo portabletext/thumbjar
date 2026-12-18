@@ -129,6 +129,33 @@ describe(jar.name, () => {
     ])
   })
 
+  test('tap and longPress add their steps with the grapheme they touch and, like tapCaret, end the place where pick and space may commit', async () => {
+    const tapped = jar(fakeContext()).thumb.keys('a').tap(0)
+    const pressed = jar(fakeContext()).thumb.keys('a').longPress(0)
+    // @ts-expect-error `.space` commits the word `.keys` typed, and `.tap` came between
+    expect(() => tapped.space()).toThrow(
+      '`.pick` and `.space` commit the word `.keys` typed, so they go directly after `.keys`',
+    )
+    // @ts-expect-error `.pick` commits the word `.keys` typed, and `.longPress` came between
+    expect(() => pressed.pick('今日')).toThrow(
+      '`.pick` and `.space` commit the word `.keys` typed, so they go directly after `.keys`',
+    )
+    expect(
+      await submittedSteps(
+        jar(fakeContext())
+          .page('load', 'hello world')
+          .thumb.tap(6)
+          .longPress(8)
+          .type('x'),
+      ),
+    ).toEqual([
+      {type: 'page', name: 'load', args: 'hello world'},
+      {type: 'tap', at: 6},
+      {type: 'longPress', at: 8},
+      {type: 'type', text: 'x'},
+    ])
+  })
+
   test('pick and space only follow keys, at runtime too', () => {
     const afterEnter = jar(fakeContext()).thumb.enter() as unknown as {
       pick: (candidate: string) => unknown

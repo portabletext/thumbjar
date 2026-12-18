@@ -1,13 +1,17 @@
 import {describe, expect, test} from 'vitest'
-import type {CaretRead} from './caret-page.ts'
+import type {CaretRead, GlyphRead, Touches} from './caret-page.ts'
 import {
   androidFrame,
   CaretCaseError,
   CaretTapError,
   caretPoint,
+  glyphPoint,
   iosFrame,
+  LONG_PRESS_MS,
   tapCaret,
+  touchGlyph,
   type CaretBackend,
+  type GlyphBackend,
   type NativeFrame,
 } from './caret.ts'
 import {PageExceptionError} from './device/cdp.ts'
@@ -608,5 +612,415 @@ describe(tapCaret.name, () => {
     expect(String(await run())).toEqual(
       'CaretTapError: the tap was not observed in the field: the page was not connected when the step was stopped',
     )
+  })
+})
+
+type Glyph = Extract<GlyphRead, {glyph: unknown}>
+
+const NO_TOUCHES: Touches = {ends: 0, cancels: 0, settled: 0}
+
+/** The `r` of `hello world` at the top of an unscrolled iOS page, with the field at y 62 on the screen. */
+const IOS_R: Glyph = {
+  selection: {text: 'hello world', anchor: 11, focus: 11},
+  grapheme: 'r',
+  glyph: {x: 82, top: 9, bottom: 32},
+  field: {left: 8, top: 8, right: 394, bottom: 70},
+  viewport: {left: 0, top: 0, right: 402, bottom: 377, scale: 1},
+  devicePixelRatio: 3,
+  touches: NO_TOUCHES,
+}
+
+describe(glyphPoint.name, () => {
+  test('after a scroll on iOS, takes the origin from the field’s whole native frame, 62 points down, not the web view’s top', () => {
+    // The P0 probe's case h2 (run 50302859949): the document scrolled 100 pixels, and the field's CSS box
+    // runs from -92 to 1302. Safari's hierarchy reports the field's whole 1394-point frame from y -30, off
+    // screen too, so the origin is -30 + 92 = 62. The probe mapped grapheme 400 from the web view's top, to 85,
+    // and its touch landed at client y 23, at grapheme 155.
+    const h2: Glyph = {
+      ...IOS_R,
+      grapheme: 'w',
+      glyph: {x: 164.5, top: 173, bottom: 196},
+      field: {left: 8, top: -92, right: 394, bottom: 1302},
+    }
+    const frame = iosFrame(`<?xml version="1.0" encoding="UTF-8"?>
+<XCUIElementTypeApplication type="XCUIElementTypeApplication" x="0" y="0" width="402" height="874">
+  <XCUIElementTypeWebView type="XCUIElementTypeWebView" name="WebView" x="0" y="0" width="402" height="874">
+    <XCUIElementTypeTextView type="XCUIElementTypeTextView" value="w000 w001" x="8" y="-30" width="386" height="1394"/>
+  </XCUIElementTypeWebView>
+</XCUIElementTypeApplication>`)
+
+    expect(glyphPoint(400, h2, frame, 1)).toEqual({point: [165, 247]})
+  })
+
+  test('after a scroll with the keyboard open on iOS, places the grapheme inside the visual viewport from the field’s whole frame', () => {
+    // The P0 probe's case g2: scrolled 829 pixels with the keyboard open, the visual viewport's `pageTop` at
+    // 828.66 and its `offsetTop` at 337. The probe refused grapheme 1500 as not visible by the layout
+    // viewport's offset. The field's CSS box runs from -821 to 573, and Safari reports its whole frame from
+    // y -759, 1395 points tall, so the origin is -759 + 820.66 = 61.66: where the page's content starts.
+    const g2: Glyph = {
+      ...IOS_R,
+      grapheme: 'w',
+      glyph: {x: 313, top: 188, bottom: 211},
+      field: {left: 8, top: -821, right: 394, bottom: 573},
+      viewport: {
+        left: 0,
+        top: 828.65625 - 829,
+        right: 402,
+        bottom: 828.65625 - 829 + 376.984375,
+        scale: 1,
+      },
+    }
+    const frame: NativeFrame = {
+      ...IOS_FRAME,
+      editables: [{left: 8, top: -759, right: 394, bottom: 636}],
+    }
+
+    expect(glyphPoint(1500, g2, frame, 1)).toEqual({point: [313, 262]})
+  })
+
+  test('maps the middle of a combining é and of a ZWJ emoji in device pixels on Android, as the P0 touches landed', () => {
+    // `café a👩‍👩‍👧b`: the probe tapped 112,329 for the é and 202,329 for the emoji, and both landed on them.
+    const read: Glyph = {
+      ...IOS_R,
+      field: ANDROID.field,
+      viewport: ANDROID.viewport,
+      devicePixelRatio: 2.625,
+    }
+
+    expect([
+      glyphPoint(
+        3,
+        {
+          ...read,
+          grapheme: 'e\u0301',
+          glyph: {x: 42.6, top: 8.76, bottom: 32.38},
+        },
+        ANDROID_FRAME,
+        2.625,
+      ),
+      glyphPoint(
+        6,
+        {
+          ...read,
+          grapheme: '👩\u200d👩\u200d👧',
+          glyph: {x: 76.86, top: 8.76, bottom: 32.38},
+        },
+        ANDROID_FRAME,
+        2.625,
+      ),
+    ]).toEqual([{point: [112, 329]}, {point: [202, 329]}])
+  })
+
+  test('refuses, as a mistake in the case, a grapheme outside the visual viewport or under something else', () => {
+    expect([
+      glyphPoint(
+        8,
+        {...IOS_R, glyph: {x: 82, top: 390, bottom: 413}},
+        IOS_FRAME,
+        1,
+      ),
+      glyphPoint(8, {...IOS_R, coveredBy: '<div id="toolbar">'}, IOS_FRAME, 1),
+    ]).toEqual([
+      {
+        refused:
+          'grapheme 8 ("r") is not visible: it is at 82,401.5 and the visual viewport is 0,0 to 402,377, in CSS pixels',
+        caseMistake: true,
+      },
+      {
+        refused: 'grapheme 8 ("r") is covered by <div id="toolbar">',
+        caseMistake: true,
+      },
+    ])
+  })
+})
+
+describe(touchGlyph.name, () => {
+  /**
+   * A backend whose page answers `read`, or each of `reads` in turn, whose counts of touches answer each of
+   * `touches` in turn, and whose pauses reject with `stopped` once `budget` of them have passed, as the
+   * attempt's deadline or the test's abort stops them.
+   */
+  function backend(
+    read: GlyphRead,
+    {
+      reads = [read],
+      touches = [{ends: 1, cancels: 0, settled: 1}],
+      budget = Infinity,
+      stopped = new Error('attempt timed out'),
+    }: {
+      reads?: GlyphRead[]
+      touches?: Array<Touches | null>
+      budget?: number
+      stopped?: Error
+    } = {},
+  ) {
+    const calls: string[] = []
+    let pauses = 0
+    const fake: GlyphBackend = {
+      read: (at) => {
+        calls.push(`read ${at}`)
+        return Promise.resolve(reads.length > 1 ? reads.shift()! : reads[0]!)
+      },
+      frame: () => {
+        calls.push('frame')
+        return Promise.resolve(IOS_FRAME)
+      },
+      unit: () => 1,
+      markSent: (label) => calls.push(`markSent ${label}`),
+      touch: (point, holdMs) => {
+        calls.push(
+          `touch ${point.join(',')}${holdMs === undefined ? '' : ` held ${holdMs}`}`,
+        )
+        return Promise.resolve()
+      },
+      touches: () => {
+        calls.push('touches')
+        return Promise.resolve(
+          touches.length > 1 ? touches.shift()! : touches[0]!,
+        )
+      },
+      pause: () => {
+        pauses += 1
+        return pauses > budget ? Promise.reject(stopped) : Promise.resolve()
+      },
+      stopped: () => pauses > budget,
+      log: () => {},
+    }
+    return {
+      calls,
+      run: (at: number, hold: boolean) =>
+        touchGlyph(fake, at, hold).then(
+          () => undefined,
+          (error: unknown) => error,
+        ),
+    }
+  }
+
+  test('reads the grapheme again after the native hierarchy, marks the input sent, taps once, and ends once the page saw the touch end and then the selection settle', async () => {
+    const {calls, run} = backend(IOS_R, {
+      touches: [
+        NO_TOUCHES,
+        {ends: 1, cancels: 0, settled: 0},
+        {ends: 1, cancels: 0, settled: 0},
+        {ends: 1, cancels: 0, settled: 1},
+      ],
+    })
+
+    expect(await run(8, false)).toEqual(undefined)
+    expect(calls).toEqual([
+      'read 8',
+      'frame',
+      'read 8',
+      'markSent tap',
+      'touch 82,83',
+      'touches',
+      'touches',
+      'touches',
+      'touches',
+    ])
+  })
+
+  test('a long press holds the platform’s long press, and ends on the pointercancel Chrome raises once it selected the word', async () => {
+    const {calls, run} = backend(IOS_R, {
+      touches: [NO_TOUCHES, {ends: 0, cancels: 1, settled: 1}],
+    })
+
+    expect({error: await run(8, true), calls, hold: LONG_PRESS_MS}).toEqual({
+      error: undefined,
+      calls: [
+        'read 8',
+        'frame',
+        'read 8',
+        'markSent longPress',
+        'touch 82,83 held 1000',
+        // The read that saw the cancel, and the read that saw the selection settle after it.
+        'touches',
+        'touches',
+        'touches',
+      ],
+      hold: 1000,
+    })
+  })
+
+  test('a tap does not take a cancelled touch for its end', async () => {
+    const stopped = new Error('attempt timed out after 180s')
+    const {run} = backend(IOS_R, {
+      touches: [{ends: 0, cancels: 1, settled: 1}],
+      budget: 5,
+      stopped,
+    })
+    const error = await run(8, false)
+
+    expect({error, cause: (error as Error).cause}).toEqual({
+      error: new CaretTapError(
+        'the tap at 8 was not observed in the field: no touch ended in it before the step was stopped',
+      ),
+      cause: stopped,
+    })
+  })
+
+  test('waits for the touch to end in the field until the attempt stops it, and then fails saying it was not observed', async () => {
+    const stopped = new Error('attempt timed out after 180s')
+    const {calls, run} = backend(IOS_R, {
+      touches: [NO_TOUCHES],
+      budget: 600,
+      stopped,
+    })
+    const error = await run(8, true)
+
+    expect({
+      error,
+      cause: (error as Error).cause,
+      caseMistake: error instanceof CaretCaseError,
+      reads: calls.filter((call) => call === 'touches').length,
+    }).toEqual({
+      error: new CaretTapError(
+        'the long press at 8 was not observed in the field: no touch ended in it before the step was stopped',
+      ),
+      cause: stopped,
+      caseMistake: false,
+      reads: 601,
+    })
+  })
+
+  test('fails when the page never saw the selection settle after the touch ended, before the attempt stopped it', async () => {
+    const stopped = new Error('attempt timed out after 180s')
+    const {run} = backend(IOS_R, {
+      touches: [{ends: 1, cancels: 0, settled: 0}],
+      budget: 5,
+      stopped,
+    })
+
+    expect(String(await run(8, false))).toEqual(
+      'CaretTapError: the selection after the tap at 8 did not settle before the step was stopped',
+    )
+  })
+
+  test('says the page was not connected when it stays so until the attempt stops the step', async () => {
+    const {run} = backend(IOS_R, {touches: [null], budget: 3})
+
+    expect(String(await run(8, false))).toEqual(
+      'CaretTapError: the tap at 8 was not observed in the field: the page was not connected when the step was stopped',
+    )
+  })
+
+  test('touches with text selected, which the caret tap refuses', async () => {
+    const selected: Glyph = {
+      ...IOS_R,
+      selection: {text: 'hello world', anchor: 6, focus: 11},
+    }
+    const {calls, run} = backend(selected)
+
+    expect({
+      error: await run(8, false),
+      touched: calls.includes('touch 82,83'),
+    }).toEqual({
+      error: undefined,
+      touched: true,
+    })
+  })
+
+  test.for([
+    {
+      name: 'the field has no grapheme at',
+      refused: "the field's text has 11 graphemes, so there is no grapheme 11",
+    },
+    {
+      name: 'the field is an input',
+      refused:
+        'the field is an `input`, and only a `contenteditable` field has text the page can measure',
+    },
+  ])(
+    'refuses without touching when $name, as a mistake in the case',
+    async ({refused}) => {
+      const {calls, run} = backend({refused, caseMistake: true})
+      const error = await run(11, false)
+
+      expect({
+        error,
+        caseMistake: error instanceof CaretCaseError,
+        calls,
+      }).toEqual({
+        error: new CaretCaseError(`the tap at 11 was refused: ${refused}`),
+        caseMistake: true,
+        calls: ['read 11'],
+      })
+    },
+  )
+
+  test('refuses without touching, as a mistake in the case, a grapheme that is not visible or is covered', async () => {
+    const hidden = backend({...IOS_R, glyph: {x: 82, top: 390, bottom: 413}})
+    const covered = backend({...IOS_R, coveredBy: '<div id="toolbar">'})
+    const hiddenError = await hidden.run(8, true)
+    const coveredError = await covered.run(8, false)
+
+    expect({
+      hidden: String(hiddenError),
+      hiddenMistake: hiddenError instanceof CaretCaseError,
+      hiddenCalls: hidden.calls,
+      covered: String(coveredError),
+      coveredMistake: coveredError instanceof CaretCaseError,
+    }).toEqual({
+      hidden:
+        'CaretCaseError: the long press at 8 was refused: grapheme 8 ("r") is not visible: it is at 82,401.5 and the visual viewport is 0,0 to 402,377, in CSS pixels',
+      hiddenMistake: true,
+      hiddenCalls: ['read 8', 'frame'],
+      covered:
+        'CaretCaseError: the tap at 8 was refused: grapheme 8 ("r") is covered by <div id="toolbar">',
+      coveredMistake: true,
+    })
+  })
+
+  test('refuses without touching, as the driver’s own limit, a grapheme with no rectangle or no single native match', async () => {
+    const noRect = backend({
+      refused: 'grapheme 2 ("l") has no rectangle on the page',
+      caseMistake: false,
+    })
+    const noRectError = await noRect.run(2, false)
+    const frame: NativeFrame = {
+      ...IOS_FRAME,
+      editables: [
+        {left: 8, top: 170, right: 394, bottom: 232},
+        {left: 8, top: 70, right: 394, bottom: 132},
+      ],
+    }
+
+    expect({
+      noRect: noRectError,
+      noRectMistake: noRectError instanceof CaretCaseError,
+      twoEditors: glyphPoint(8, IOS_R, frame, 1),
+    }).toEqual({
+      noRect: new CaretTapError(
+        'the tap at 2 was refused: grapheme 2 ("l") has no rectangle on the page',
+      ),
+      noRectMistake: false,
+      twoEditors: {
+        refused:
+          "2 native nodes in the web view have the field's width of 386 screen units, so the driver cannot tell which one is the field",
+        caseMistake: false,
+      },
+    })
+  })
+
+  test('refuses without touching when the grapheme moved while the driver read the native hierarchy, but not when only the counts of earlier touches did', async () => {
+    const moved = backend(IOS_R, {
+      reads: [IOS_R, {...IOS_R, glyph: {x: 94, top: 9, bottom: 32}}],
+    })
+    const counted = backend(IOS_R, {
+      reads: [IOS_R, {...IOS_R, touches: {ends: 1, cancels: 0, settled: 1}}],
+      touches: [{ends: 2, cancels: 0, settled: 2}],
+    })
+
+    expect({
+      moved: await moved.run(8, false),
+      movedCalls: moved.calls,
+      counted: await counted.run(8, false),
+    }).toEqual({
+      moved: new CaretTapError(
+        'the tap at 8 was refused: the page changed while the driver read the native hierarchy, so the place to tap may no longer be grapheme 8',
+      ),
+      movedCalls: ['read 8', 'frame', 'read 8'],
+      counted: undefined,
+    })
   })
 })

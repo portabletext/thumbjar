@@ -1140,6 +1140,96 @@ test('a tapCaret step whose touch never ends in the field waits until the test s
   })
 })
 
+/** The page's read of the `w` of `hello world`, which maps to screen point 61,83 through {@link CARET_SOURCE}. */
+const GLYPH = {
+  selection: {text: 'hello world', anchor: 11, focus: 11},
+  grapheme: 'w',
+  glyph: {x: 61, top: 9, bottom: 32},
+  field: {left: 8, top: 8, right: 394, bottom: 70},
+  viewport: {left: 0, top: 0, right: 402, bottom: 377, scale: 1},
+  devicePixelRatio: 3,
+}
+
+test('a tap step taps the middle of its grapheme natively, ends once the page saw the touch end and the selection settle, and records the tap', async (context) => {
+  device.keyboard = 'en-US'
+  device.text = 'hello world'
+  device.glyph = GLYPH
+  device.caretSource = CARET_SOURCE
+  const screenTaps: Array<{x: number; y: number}> = []
+  device.onScreenTap = (point) => {
+    screenTaps.push(point)
+    device.touches = {ends: 1, cancels: 0, settled: 1}
+  }
+
+  const run = await runSteps(context, [{type: 'tap', at: 6}])
+
+  expect({
+    screenTaps,
+    keys: run.steps[0]?.keys,
+    status: run.steps[0]?.status,
+    state: driverRuns.at(-1)?.state,
+  }).toEqual({
+    screenTaps: [{x: 61, y: 83}],
+    keys: ['tap'],
+    status: 'done',
+    state: 'complete',
+  })
+})
+
+test('a longPress step holds its grapheme through touchAndHold for the long press, once, and records it', async (context) => {
+  device.keyboard = 'en-US'
+  device.text = 'hello world'
+  device.glyph = {...GLYPH, grapheme: 'r', glyph: {x: 82, top: 9, bottom: 32}}
+  device.caretSource = CARET_SOURCE
+  const holds: unknown[] = []
+  device.onScreenHold = (hold) => {
+    holds.push(hold)
+    device.touches = {ends: 1, cancels: 0, settled: 1}
+  }
+
+  const run = await runSteps(context, [{type: 'longPress', at: 8}])
+
+  expect({
+    holds,
+    keys: run.steps[0]?.keys,
+    state: driverRuns.at(-1)?.state,
+  }).toEqual({
+    holds: [{x: 82, y: 83, duration: 1}],
+    keys: ['longPress'],
+    state: 'complete',
+  })
+})
+
+test('a tap step past the last grapheme is refused before any touch, and the call fails as a mistake in the case', async (context) => {
+  device.keyboard = 'en-US'
+  device.text = 'hello world'
+  device.glyph = {
+    refused: "the field's text has 11 graphemes, so there is no grapheme 11",
+    caseMistake: true,
+  }
+  device.caretSource = CARET_SOURCE
+  const screenTaps: unknown[] = []
+  device.onScreenTap = (point) => screenTaps.push(point)
+
+  const error = await runSteps(context, [{type: 'tap', at: 11}]).then(
+    () => new Error('the run passed'),
+    (thrown: unknown) => thrown as Error,
+  )
+
+  expect({
+    message: error.message.split('\n')[0],
+    screenTaps,
+    state: driverRuns.at(-1)?.state,
+    keys: driverRuns.at(-1)?.taps?.map((step) => step.keys),
+  }).toEqual({
+    message:
+      "the tap at 11 was refused: the field's text has 11 graphemes, so there is no grapheme 11",
+    screenTaps: [],
+    state: 'case-mistake',
+    keys: [[]],
+  })
+})
+
 test("lists the page source, screenshot and result JSON of each of a test's calls", async (context) => {
   device.keyboard = 'en-US'
   for (const letters of ['foo', 'bar']) {
@@ -1745,6 +1835,28 @@ test('drives a tapCaret step on both keyboards, and still skips an uncommitted w
     en: undefined,
     ja: undefined,
     open: 'The iOS keyboard cannot drive step 1 (compose): iOS simulator does not support uncommitted composition',
+  })
+})
+
+test('drives a tap and a long press on both keyboards', () => {
+  const note = (keyboard: string) =>
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard,
+        steps: [
+          {type: 'page', name: 'load', args: 'hello world'},
+          {type: 'tap', at: 6},
+          {type: 'longPress', at: 8},
+        ],
+        out: device.out,
+      },
+      false,
+    )
+
+  expect({en: note('en-US'), ja: note('ja-JP')}).toEqual({
+    en: undefined,
+    ja: undefined,
   })
 })
 

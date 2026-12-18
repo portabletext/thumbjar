@@ -1564,6 +1564,37 @@ describe('the caret tap on Android', () => {
   }, 60_000)
 })
 
+describe('the tap and the long press on a grapheme on Android', () => {
+  test('hold or tap once with input marked sent, end a long press on its pointercancel, fail a refusal as the case’s own, and a touch that never ended in the field', async () => {
+    expect(
+      await runSuite({
+        root,
+        file: 'src/fixtures/suites/glyph-touch.ts',
+        setupFiles: ['src/fixtures/suites/gboard-device.ts'],
+        testTimeout: 15_000,
+        session: EN_CONTEXT,
+      }),
+    ).toEqual({
+      file: 'passed',
+      errors: [],
+      tests: [
+        {
+          name: 'Scenario: A long press holds the grapheme once with input marked sent, ends on the pointercancel, and records the selection Chrome made',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A tap past the last grapheme sends no touch, fails the call as the case’s own, and is not retried',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A tap whose touch never ends in the field waits until the attempt stops it, and the call, which sent input, ends inconclusive',
+          state: 'passed',
+        },
+      ],
+    })
+  }, 60_000)
+})
+
 describe('the step records of a `jar(context).run()` call', () => {
   test("hold the field's focus, read the page back into a failed step and record unavailable candidates", async () => {
     expect(

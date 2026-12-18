@@ -11,6 +11,8 @@ const JAR_MD5 =
 const server = vi.hoisted(() => ({
   /** Each request in order: `GET /ping`, a JSON-RPC method, `shell <command>` or `launch`. */
   requests: [] as string[],
+  /** The params of each JSON-RPC request, in order. */
+  params: [] as unknown[],
   /** What the next requests for a JSON-RPC method fail with, once per entry. */
   rpcErrors: {} as Record<string, unknown[]>,
   /** What the next pings fail with, once per entry, before they answer `pong` or `no`. */
@@ -82,12 +84,11 @@ vi.mock(import('./adb.ts'), async (importOriginal) => ({
             }
             return Promise.resolve(response(server.alive ? 'pong' : 'no'))
           }
-          const method = (
-            JSON.parse(request.slice(request.indexOf('\r\n\r\n') + 4)) as {
-              method: string
-            }
-          ).method
+          const {method, params} = JSON.parse(
+            request.slice(request.indexOf('\r\n\r\n') + 4),
+          ) as {method: string; params: unknown}
           server.requests.push(method)
+          server.params.push(params)
           const error = server.rpcErrors[method]?.shift()
           if (error !== undefined) {
             // A request that failed this way left the server dead until it is launched again.
@@ -106,6 +107,7 @@ vi.mock(import('./adb.ts'), async (importOriginal) => ({
 beforeEach(() => {
   vi.useFakeTimers()
   server.requests = []
+  server.params = []
   server.rpcErrors = {}
   server.pingErrors = []
   server.alive = true
@@ -178,6 +180,27 @@ describe(Device.prototype.clickOnce.name, () => {
     await strict(() => device.clickOnce(85, 1885))
 
     expect(server.requests).toEqual(['click'])
+  })
+})
+
+describe(Device.prototype.holdOnce.name, () => {
+  test('presses once for the hold, and a connection that drops fails the press and restarts no server', async () => {
+    const dropped = new HTTPError('Unable to connect to uiautomator2 server')
+    const device = await Device.connect()
+    server.requests = []
+    server.params = []
+    await strict(() => device.holdOnce(249, 329, 1000))
+    const held = {requests: [...server.requests], params: [...server.params]}
+    server.requests = []
+    server.rpcErrors = {click: [dropped]}
+
+    const error = await strict(() => device.holdOnce(249, 329, 1000))
+
+    expect({held, error, requests: server.requests}).toEqual({
+      held: {requests: ['click'], params: [[249, 329, 1000]]},
+      error: dropped,
+      requests: ['click'],
+    })
   })
 })
 
