@@ -105,12 +105,13 @@
         <h2 id="how">How it works</h2>
         <ol class="list steps">
           <li>
-            Your page connects the field with <code>connectJar</code>. It records
-            what the browser sends.
+            Your page connects the field with <code>connectJar</code>. It
+            records what the browser sends.
           </li>
           <li>
             thumbjar taps keys on Gboard in an Android emulator through
-            uiautomator2.
+            uiautomator2, or on the iOS keyboard in the Simulator through
+            Appium.
           </li>
           <li>
             The text, selection and events come back to your test as one object.
@@ -122,10 +123,12 @@
         <h2 id="ci">CI</h2>
         <p>
           In GitHub Actions, run the same commands as steps.
-          <code>thumbjar setup --with-kvm</code> lets the runner use KVM and
-          installs the pinned emulator. <code>thumbjar run</code> boots it, runs
-          the test file and retries once on a fresh emulator when the failure is
-          the infrastructure’s. Upload <code>out/</code> for the diagnostics.
+          <code>thumbjar setup android --with-kvm</code> lets the runner use KVM
+          and installs the pinned emulator. <code>thumbjar run</code> serves the
+          page, boots the emulator, runs your command and retries once on a
+          fresh emulator when the failure is the infrastructure’s. Upload
+          <code>out/</code> for the diagnostics. iOS runs the same way on
+          <code>macos-15</code>.
         </p>
         <figure class="code">
           <!-- code:yaml:ci.yml -->
@@ -138,15 +141,15 @@
           <div>
             <h3>Android</h3>
             <p>
-              Chrome and Gboard, English and Japanese QWERTY, on an API 36 Play
-              Store emulator.
+              Chrome and Gboard on an API 36 Play Store emulator, in any
+              keyboard language Gboard offers.
             </p>
           </div>
           <div>
             <h3>iOS Simulator</h3>
             <p>
-              Mobile Safari through Appium. Letters committed with Space or a
-              Japanese candidate; the rest of the steps skip.
+              Mobile Safari and the iOS keyboard through Appium, in English or
+              Japanese.
             </p>
           </div>
         </div>

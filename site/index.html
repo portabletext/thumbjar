@@ -510,7 +510,8 @@
           </li>
           <li>
             thumbjar taps keys on Gboard in an Android emulator through
-            uiautomator2.
+            uiautomator2, or on the iOS keyboard in the Simulator through
+            Appium.
           </li>
           <li>
             The text, selection and events come back to your test as one object.
@@ -522,10 +523,12 @@
         <h2 id="ci">CI</h2>
         <p>
           In GitHub Actions, run the same commands as steps.
-          <code>thumbjar setup --with-kvm</code> lets the runner use KVM and
-          installs the pinned emulator. <code>thumbjar run</code> boots it, runs
-          the test file and retries once on a fresh emulator when the failure is
-          the infrastructure’s. Upload <code>out/</code> for the diagnostics.
+          <code>thumbjar setup android --with-kvm</code> lets the runner use KVM
+          and installs the pinned emulator. <code>thumbjar run</code> serves the
+          page, boots the emulator, runs your command and retries once on a
+          fresh emulator when the failure is the infrastructure’s. Upload
+          <code>out/</code> for the diagnostics. iOS runs the same way on
+          <code>macos-15</code>.
         </p>
         <figure class="code">
           <pre
@@ -544,8 +547,10 @@
 <span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">      node-version</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#005CC5;--shiki-dark:#79B8FF">24</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npm ci</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npm run build</span></span>
-<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npx thumbjar setup --with-kvm</span></span>
-<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npx thumbjar run tests/ja-JP.test.ts</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">npx thumbjar setup android --with-kvm</span></span>
+<span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">run</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#D73A49;--shiki-dark:#F97583">>-</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      npx thumbjar run --device android --keyboard ja-JP</span></span>
+<span class="line"><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">      --page dist/index.html -- vitest run tests/android/ja-JP.test.ts</span></span>
 <span class="line"><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">  - </span><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">if</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">always()</span></span>
 <span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    uses</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">: </span><span style="--shiki-light:#032F62;--shiki-dark:#9ECBFF">actions/upload-artifact@v7</span></span>
 <span class="line"><span style="--shiki-light:#22863A;--shiki-dark:#85E89D">    with</span><span style="--shiki-light:#24292E;--shiki-dark:#E1E4E8">:</span></span>
@@ -560,15 +565,15 @@
           <div>
             <h3>Android</h3>
             <p>
-              Chrome and Gboard, English and Japanese QWERTY, on an API 36 Play
-              Store emulator.
+              Chrome and Gboard on an API 36 Play Store emulator, in any
+              keyboard language Gboard offers.
             </p>
           </div>
           <div>
             <h3>iOS Simulator</h3>
             <p>
-              Mobile Safari through Appium. Letters committed with Space or a
-              Japanese candidate; the rest of the steps skip.
+              Mobile Safari and the iOS keyboard through Appium, in English or
+              Japanese.
             </p>
           </div>
         </div>
