@@ -22,11 +22,12 @@ import {TESTS_FILE} from '../records.ts'
 import {writeSession} from '../session.ts'
 import {jarProject} from './index.ts'
 
-test('exports `expectPageException`, `jar` and `jarProject`, no time budget helpers', async () => {
-  expect(Object.keys(await import('./index.ts'))).toEqual([
+test('exports `expectPageException`, `jar`, `jarProject` and `jarTarget`, no time budget helpers', async () => {
+  expect(Object.keys(await import('./index.ts')).sort()).toEqual([
     'expectPageException',
     'jar',
     'jarProject',
+    'jarTarget',
   ])
 })
 

@@ -59,6 +59,29 @@ export default defineConfig({
 })
 ```
 
+## Reading the project's device
+
+A test file reads its project's device, keyboard and, on Android, layout with `jarTarget()` from `thumbjar/vitest`, to pick `test.fails`, `test.skip` or an expected value per platform. Call it at the top of a test file, while Vitest collects it, or inside a test; it reads them afresh on each call.
+
+```ts
+import {jar, jarTarget} from 'thumbjar/vitest'
+import {expect, test} from 'vitest'
+
+// Fails on the iOS keyboard, a known bug there.
+const enterTest = jarTarget().device === 'ios' ? test.fails : test
+
+enterTest('types two words', async (context) => {
+  const {text} = await jar(context).type('hello world').run()
+  expect(text).toBe('hello world')
+})
+```
+
+It returns `{device: 'android', keyboard, layout?}` or `{device: 'ios', keyboard}`, typed so that checking `device` narrows it: `layout` exists only on Android, and only when the project set one. `keyboard` is the regional tag, such as `en-US`.
+
+The values are the project's. Its global setup has already checked them against what `thumbjar run` prepared and failed the run if they differ. They say nothing about the physical device, such as its OS version or model.
+
+`jarTarget()` throws when called outside a test file (in a config file or global setup), in a project that `jarProject` did not define, or when the project's metadata is not one this thumbjar knows. It replaces a `provide` of your own in the config and an `inject` of it in the test.
+
 ## What the project sets
 
 `jarProject` configures the Node environment, `fileParallelism: false` (one file at a time) and `retry: 0` (a failed assertion is a result about your page; see [cases.md](cases.md#retries) for Android driver retries).
