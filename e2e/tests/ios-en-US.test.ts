@@ -4,8 +4,8 @@ import {type Run} from 'thumbjar'
 import {jar} from 'thumbjar/vitest'
 import {expect, inject, test} from 'vitest'
 
-// "the" is a word the iOS keyboard's autocorrect leaves alone. The keyboard starts with Shift on even after
-// loaded text, because it reads the field's text only on a native selection change, so it types "The".
+// The keyboard starts with Shift on even after loaded text, because it reads the field's text only on a
+// native selection change, so it types "The".
 
 test('Scenario: Typing the after existing text', async (context) => {
   const run = await jar(context)
@@ -16,6 +16,23 @@ test('Scenario: Typing the after existing text', async (context) => {
 
   // Safari keeps a space typed into a plain `contenteditable` as a non-breaking one until text follows it.
   expect(run.text?.replaceAll(' ', ' ')).toEqual('xThe ')
+})
+
+test('Scenario: Typing the after existing text, after a tap on the caret', async (context) => {
+  const run = await jar(context)
+    .page('load', 'x')
+    .thumb.tapCaret()
+    .keys('the')
+    .space()
+    .run()
+
+  // The tap is a native selection change, so the keyboard reads the `x` before the caret and leaves Shift
+  // off: its first letter is a lowercase `t`. Space then lets autocorrect replace the word, which CI saw
+  // turn `xthe` into `xylem`, so the case reads the letter the keyboard sent, not the field's text.
+  const typed = run.steps[2]?.events.find(
+    (event) => event.type === 'beforeinput',
+  )
+  expect(typed?.data).toEqual('t')
 })
 
 test("Scenario: Safari's tip was not on screen when the first tap landed", () => {
