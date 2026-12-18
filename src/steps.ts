@@ -38,6 +38,9 @@ export type Json =
  * - `type` taps the keys for `text`, case included, and adds no commit.
  * - `enter` taps Enter, `backspace` taps Backspace `times` times, once by default.
  * - `page` calls the action the page registered under `name` with `args`.
+ * - `tapCaret` taps the field's caret natively, so the keyboard sees a user's tap there. It fails without
+ *   touching when text is selected, the field has no caret, the field is an `input` or a `textarea`, or the
+ *   caret is not visible, and it fails when the tap moved the selection or never arrived in the field.
  *
  * @public
  */
@@ -51,6 +54,7 @@ export type Step =
   | {type: 'enter'}
   | {type: 'backspace'; times?: number}
   | {type: 'page'; name: string; args?: Json}
+  | {type: 'tapCaret'}
 
 /**
  * `done` when the step ran, `failed` when it threw, which ends the attempt, and `skipped` for a step that

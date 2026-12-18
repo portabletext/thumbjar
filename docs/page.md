@@ -93,3 +93,5 @@ Once the field is ready, leave it to the keyboard. Writing the field's value bac
 - `defaultPrevented`, read on a zero-delay timer after dispatch completes. Absent means unread, not `false`.
 
 A property that throws when read is recorded as `null`.
+
+`connectJar` also counts trusted touches that end in `field`, one per touch by its `pointerup`, which [`.tapCaret()`](cases.md#tapping-the-caret) waits for to know its tap arrived. The count is not an event: it is in no event list, and a page does not read it.

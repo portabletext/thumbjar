@@ -6,6 +6,7 @@
 
 import {mkdirSync} from 'node:fs'
 import {dirname, join, relative} from 'node:path'
+import {CaretCaseError} from './caret.ts'
 import {
   assertNoUnstoppedProcess,
   DeviceLost,
@@ -113,6 +114,8 @@ export type DriverRun = {
    * `aborted` when the test timed out or was cancelled first, and no later cleanup changes it. A timeout while
    * the driver still decides whether to retry a first attempt's fault before any input ends on what that fault would end the call on if it were final instead: `inconclusive` for a
    * timeout and `faulted` for any other fault.
+   * `case-mistake` when a step found a mistake in the case only the device shows, such as a caret tap with
+   * text selected. It fails the case as a malformed step does, and the call does not retry it.
    * `page-exception` when an expression threw in the page, which can be an editor result and is never
    * retried. It takes precedence over every other state here, including when the read of the page after
    * a failed step raised it.
@@ -132,7 +135,7 @@ export type DriverRun = {
   state: CallState
   /** The page's exception, for a `page-exception` run. */
   pageException?: string
-  /** Why an `inconclusive`, `device-offline` or `skipped` run ended there. */
+  /** Why an `inconclusive`, `device-offline`, `skipped` or `case-mistake` run ended there. */
   reason?: string
   /**
    * Whether an adb call of an `inconclusive` run timed out and `adb get-state` then answered `device`, so
@@ -401,9 +404,18 @@ export async function driveSteps(
         if (run.state !== 'page-exception') {
           run.state = context.signal.aborted
             ? 'aborted'
-            : run.taps?.some((step) => step.keys.length > 0)
-              ? 'inconclusive'
-              : 'faulted'
+            : // The step's own error, which the run's error carries as its cause with every step's record.
+              isInstance(
+                  GUARDED_INSPECTION.guard(
+                    () => (error instanceof Error ? error.cause : undefined),
+                    undefined,
+                  ),
+                  CaretCaseError,
+                )
+              ? 'case-mistake'
+              : run.taps?.some((step) => step.keys.length > 0)
+                ? 'inconclusive'
+                : 'faulted'
           run.reason = GUARDED_INSPECTION.describe(error)
         }
         recordFault(details, error)
@@ -662,7 +674,8 @@ async function driveAfterPrevious<T>(
       (run.state === 'inconclusive' ||
         run.state === 'faulted' ||
         run.state === 'device-offline' ||
-        run.state === 'skipped') &&
+        run.state === 'skipped' ||
+        run.state === 'case-mistake') &&
       outcome.state === 'page-exception'
     ) {
       run.state = 'page-exception'
@@ -790,6 +803,7 @@ type TerminalOutcome = {
     | 'faulted'
     | 'page-exception'
     | 'skipped'
+    | 'case-mistake'
   reason?: string
   pageException?: string
   deviceAnswered?: boolean
@@ -1029,6 +1043,13 @@ function terminalOutcome(
   if (isInstance(fault, KeylessCharacterError)) {
     // The search is over, so no retry can find the key. `driveSteps` skips the test on this.
     return {ended: {state: 'skipped', reason: inspection.message(fault)}, lost}
+  }
+  if (isInstance(fault, CaretCaseError)) {
+    // A mistake in the case, which every retry would find again, before or after earlier input.
+    return {
+      ended: {state: 'case-mistake', reason: inspection.message(fault)},
+      lost,
+    }
   }
   if (
     isInstance(fault, StaleKeyMapError) ||

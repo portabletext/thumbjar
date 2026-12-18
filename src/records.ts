@@ -45,6 +45,8 @@ export const VERDICT_INPUTS = [VERDICT_FILE, CALLS_FILE, TESTS_FILE]
  * malformed step, which `failed` on its own mistake. `skipped` is the one state a call reaches that says
  * the case was not driven after all: Gboard found no key for a `type` character once its search ended,
  * which the pre-device check could not know, so the call skips its test as an `unsupported` case does.
+ * `case-mistake` is a mistake in the case only the device shows, such as a caret tap with text selected: the
+ * call `failed` on it as on a malformed step, and is not retried.
  */
 export type CallState =
   | 'driving'
@@ -52,6 +54,7 @@ export type CallState =
   | 'faulted'
   | 'aborted'
   | 'page-exception'
+  | 'case-mistake'
   | 'inconclusive'
   | 'device-offline'
   | 'skipped'
@@ -95,7 +98,8 @@ export type CallRecord = {
   layout?: string
   /**
    * How the call ended, in one word: `passed` for a call that returned what the page recorded, `failed`
-   * when the page threw while the driver typed or when a step of the case was not a well-formed step,
+   * when the page threw while the driver typed, when a step of the case was not a well-formed step, or when
+   * the device showed another mistake in the case, such as a caret tap with text selected,
    * `unsupported` for a case the keyboard cannot drive, which the pre-device check finds before the
    * device is touched and Gboard's search for a `type` character's key only on the device, and `driver
    * fault` for everything else, which says nothing about the page.

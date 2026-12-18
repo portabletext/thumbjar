@@ -87,6 +87,7 @@ function stepShapeReason(step: Step): string | undefined {
         ? undefined
         : 'a `page` step needs a nonempty action `name`'
     case 'enter':
+    case 'tapCaret':
       return undefined
     case 'backspace':
       return step.times === undefined ||
@@ -107,7 +108,8 @@ function stepType(step: Step): Step['type'] | undefined {
     type === 'type' ||
     type === 'enter' ||
     type === 'backspace' ||
-    type === 'page'
+    type === 'page' ||
+    type === 'tapCaret'
     ? type
     : undefined
 }

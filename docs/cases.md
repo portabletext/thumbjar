@@ -38,6 +38,7 @@ On the finger side:
 - `.type(text)` taps the exact characters in `text`, case included. On Japanese, `.type` cannot take letters (pass romaji to `.keys`); on Japanese iOS a space commits an open composition with Return first (see [Platform differences](#platform-differences)).
 - `.enter()` taps the keyboard's action key on Android or Return on iOS, waits 1.5 seconds, and records the page.
 - `.backspace(times = 1)` taps Delete `times` times, waits 1.5 seconds, and records the page.
+- `.tapCaret()` taps the screen where the field's caret is, so the keyboard sees a user's tap at the caret. See [Tapping the caret](#tapping-the-caret).
 - `.page(name, args?)` runs a page action and switches back to the page side.
 
 Every method returns the same chain, so start each case with its own `jar(context)`. Each chain runs once; leaving a chain unrun or failing to await `.run()` fails the test.
@@ -75,6 +76,7 @@ console.log(run.text)
 | `.pick(candidate)` on non-Japanese           | Skips the test.                                                                                                                                                                                        | Skips the test.                                                                                                                                                                                                                                   |
 | `.type(text)` characters                     | Any character on mapped text layouts, plus on-demand search of Gboard's rich-symbol tabs. Some full-width punctuation on `ja-JP` (such as `！`, `「`) has no key, and skips the test after the search. | Any character on the simulator keyboard's mapped pages, checked before opening Safari. On `ja-JP`, space commits any open composition with Return first and types `' '` (`空白`) or `'\u3000'` (`全角空白`), switching back to letters if needed. |
 | Keyboard settings                            | Uses Gboard defaults on the Play Store image.                                                                                                                                                          | Enables autocorrect and predictive text on every session (fails if WebDriverAgent does not apply them).                                                                                                                                           |
+| `.tapCaret()`                                | Taps the caret through uiautomator2. Gboard reads the field's text again on any selection change, a script's included, so the tap changes nothing it types after loaded text.                          | Taps the caret through WebDriverAgent. The keyboard reads the field's text only on a native selection change, so after loaded text it is what makes the next word follow that text (see [Tapping the caret](#tapping-the-caret)).                 |
 | Driver retries                               | Retries eligible faults and digit mistaps once (see [Retries](#retries)).                                                                                                                              | None; one attempt per `.run()`.                                                                                                                                                                                                                   |
 
 See [ios.md](ios.md) for iOS-specific notes on simulator tips, focus fallback and first-session WebDriverAgent builds.
@@ -97,6 +99,7 @@ If a key types something unexpected or the keyboard shows an unmapped page, the 
 - `{type: 'enter'}` matches `.enter()`.
 - `{type: 'backspace', times?}` matches `.backspace(times)`.
 - `{type: 'page', name, args?}` matches `.page(name, args)`.
+- `{type: 'tapCaret'}` matches `.tapCaret()`.
 
 ```ts
 import type {Step} from 'thumbjar'
@@ -122,7 +125,7 @@ Before touching the device, `.run()` checks that every step is a step. A step th
 Malformed step 2 (backspace): `times` is 0, not a positive integer
 ```
 
-A step is malformed when it is not an object, when its `type` is not one of the five, or when a field it needs is missing or has the wrong value: `letters` outside lowercase `a` to `z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string.
+A step is malformed when it is not an object, when its `type` is not one of the six, or when a field it needs is missing or has the wrong value: `letters` outside lowercase `a` to `z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string.
 
 `.keys(letters)` names keys by their lowercase letter, so `.keys('Hello')` is malformed. To type text with its case, use `.type(text)`.
 
@@ -168,7 +171,44 @@ const run = await jar(context)
   .run()
 ```
 
-The driver focuses the field before the first step, so the action runs on a focused field and the selection it sets is where the keyboard types next. Loaded text starts cold for the keyboard: it has no word in progress or learned context. On iOS, the keyboard also starts with Shift on after loaded text, so `.keys('the')` types `The` (use `.type('the')` when exact case matters). On Android, the unexpected-digit check allows any digit already in the field before the first step.
+The driver focuses the field before the first step, so the action runs on a focused field and the selection it sets is where the keyboard types next. Loaded text starts cold for the keyboard: it has no word in progress or learned context. On iOS, the keyboard also starts with Shift on after loaded text, so `.keys('the')` starts with a capital `T`. To have it read the loaded text as a user's keyboard would once they tapped into it, tap the caret first: after `.page('load', 'x').thumb.tapCaret()`, `.keys('the')` starts with a lowercase `t` (see [Tapping the caret](#tapping-the-caret)). Use `.type('the')` when exact case matters and the keyboard's own reading does not. On Android, the unexpected-digit check allows any digit already in the field before the first step.
+
+## Tapping the caret
+
+`.tapCaret()` taps the screen where the field's caret is, as a user does who taps where they are about to type. The keyboard sees that native tap, where it never sees a page script move the selection. Use it after a page step that changed the text or the selection, so the keyboard reads the field as it is: on iOS, the keyboard reads the text around the caret only on a native selection change, so without the tap it decides capitalisation and suggestions from what the field held before the script ran.
+
+```ts
+const run = await jar(context)
+  .page('load', 'x')
+  .thumb.tapCaret()
+  .keys('the')
+  .space()
+  .run()
+
+// The keys step is the third. Without `.tapCaret()`, the iOS keyboard's first letter is `T`.
+const typed = run.steps[2]?.events.find((event) => event.type === 'beforeinput')
+expect(typed?.data).toEqual('t')
+```
+
+The step does not type. It leaves the text and the selection where they were, and an uncommitted `.keys` word before it stays open, as it does for a user's tap on the caret. Like `.enter()`, it ends the place where `.pick` or `.space` may commit, so commit a word before it.
+
+It refuses before touching the screen, with a reason naming why. A refusal that is a mistake in the case fails the test the way a [malformed step](#malformed-steps) does, on Android and iOS alike: the call's outcome is `failed`, its state `case-mistake`, and the call does not retry it. Only `thumbjar run`'s retry on a fresh device, after it found the device lost, runs the case again (see [running.md](running.md)). That happens when:
+
+- text is selected, since there is no caret to tap;
+- the field has no caret in it;
+- the field is an `input` or a `textarea`, whose caret the page cannot measure;
+- the caret is outside the visual viewport, such as under the keyboard or scrolled out of view;
+- something else on the page covers the caret;
+- the page bundles a `thumbjar/page` older than the driver, which does not count touches.
+
+A refusal because the driver has no reliable place to tap is the driver's own limit. It ends the call as any other driver fault does (see [Retries](#retries)): as a `driver fault` when the attempt has sent no input, and `inconclusive` after an earlier step typed. That happens when:
+
+- the caret has no rectangle on the page, even measured inside the text beside it, and is not on an empty line: otherwise the driver places a caret only at the start of an empty line, never beside bidi text, padding or nested elements;
+- the native hierarchy has no web view, no node with the field's width, or more than one, so the driver cannot tell which node is the field;
+- no edge of the field gives an origin to place the caret from;
+- the page changed between the driver's two reads of the caret, before and after it read the native hierarchy.
+
+After the tap, the step waits until the page sees a trusted touch end in the field. It has no deadline of its own: on Android the attempt's 180-second deadline stops the wait and the call ends `inconclusive`, and on iOS, which has no attempt deadline, the test's timeout stops it as it stops any step. The step's record then says `the tap was not observed in the field`. The step also fails when the selection after the tap is not the one the caret was read at, which ends the call `inconclusive`. The tap is input, so the call retries neither failure.
 
 ## Run
 
@@ -190,7 +230,7 @@ Each entry in `run.steps` has:
 - `textAfter`, `selectionAfter`, `focusedAfter`: the field state after the step.
 - `stateAfter`: the `getState` value after the step, when provided.
 - `events`: events recorded during the step.
-- `keys`: keys tapped by the driver, in order.
+- `keys`: keys tapped by the driver, in order. A `.tapCaret()` that touched the screen records `caret`.
 
 ## Boundaries
 
@@ -208,7 +248,7 @@ When a step throws on the final attempt, `.run()` rejects with an error listing 
 
 Assertions never retry on either platform.
 
-- **Android:** each attempt has a 180-second deadline. A device fault before any keyboard input is retried once after stopping Chrome and confirming it restarted with a new process. An unexpected digit during `.keys` (from a long press on a number hint) is also retried once; a second mistap ends the run as `inconclusive`. Faults after input are not retried because input may still arrive. An `adb` lost-device error ends the run as `device offline`. Missing letters and missing candidates are never retried. Retry artifacts carry a `-retry` suffix (see [running.md](running.md#artifacts)).
+- **Android:** each attempt has a 180-second deadline. A device fault before any keyboard input is retried once after stopping Chrome and confirming it restarted with a new process. An unexpected digit during `.keys` (from a long press on a number hint) is also retried once; a second mistap ends the run as `inconclusive`. Faults after input are not retried because input may still arrive. An `adb` lost-device error ends the run as `device offline`. Missing letters, missing candidates and a [caret tap](#tapping-the-caret) refused for a mistake in the case are never retried. Retry artifacts carry a `-retry` suffix (see [running.md](running.md#artifacts)).
 - **iOS:** no driver or transport retries. A call makes one attempt; a fault before a typing tap ends as `driver fault`, and one after a typing tap ends as `inconclusive`.
 
 For whole-run infrastructure retries on a freshly booted device, see [running.md](running.md#the-retry).

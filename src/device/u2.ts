@@ -340,6 +340,16 @@ export class Device {
     }
   }
 
+  /**
+   * Tap at `x`, `y` once. Unlike `click`, a server that dies during the call is not restarted to repeat it,
+   * so a tap that may already have landed fails instead of landing twice. A rejected injection throws.
+   */
+  async clickOnce(x: number, y: number): Promise<void> {
+    if ((await this.rpc('click', [x, y], HTTP_TIMEOUT, false)) === false) {
+      throw new TapNotInjectedError(`tap at ${x},${y} was not injected`)
+    }
+  }
+
   /** Swipe over `duration` seconds. uiautomator moves one step about every 5ms. */
   async swipe(
     fromX: number,

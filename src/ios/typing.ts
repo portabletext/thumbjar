@@ -1,5 +1,14 @@
 import {join} from 'node:path'
 import {remote} from 'webdriverio'
+import type {CaretRead} from '../caret-page.ts'
+import {
+  CARET_KEY,
+  iosFrame,
+  READ_CARET,
+  tapCaret,
+  TOUCH_ENDS,
+  type CaretBackend,
+} from '../caret.ts'
 import {composing, trailingEnds} from '../composition.ts'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
@@ -16,10 +25,10 @@ import {
   FIELD_BOUNDARY,
   NOT_CONNECTED,
   failedStepRecords,
-  graphemeSelection,
   withStepRecords,
   type StepTaps,
 } from '../gboard/typing.ts'
+import {graphemeSelection} from '../graphemes.ts'
 import {
   hasCharacter,
   invalidateKeyMap,
@@ -43,7 +52,7 @@ import {
   safariCapabilities,
 } from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
-import {iosSpaceTypes, typeIosText} from './key-map.ts'
+import {iosSpaceTypes, typeIosText, type IosKeys} from './key-map.ts'
 import {iosKeyMapDirectory, nativeKeyboard} from './keys.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
@@ -458,6 +467,38 @@ export async function runOnSimulator(
       `the keys ${keys.join(' ')} typed nothing in step ${position}: the page recorded no input from them; something may be covering the iOS keyboard`,
     )
   }
+  /**
+   * The caret tap on iOS: the page and its caret in the web context, Safari's hierarchy and the tap through
+   * `native`, the keyboard's own native source and taps. The tap's label goes into the step's `keys` before the
+   * tap, which is what marks an iOS call's input sent.
+   */
+  function iosCaret(keys: string[], native: IosKeys): CaretBackend {
+    return {
+      read: async () =>
+        JSON.parse(
+          String(
+            await whenConnected(
+              `const read = ${READ_CARET}; return read === null ? null : JSON.stringify(read)`,
+            ),
+          ),
+        ) as CaretRead,
+      frame: async () => iosFrame(await native.source()),
+      unit: () => 1,
+      markSent: () => {
+        keys.push(CARET_KEY)
+      },
+      tap: ([x, y]) => native.tapAt(x, y),
+      touchEnds: async () => {
+        await web()
+        const count: unknown = await browser.execute(`return ${TOUCH_ENDS}`)
+        return typeof count === 'number' ? count : null
+      },
+      selection: async () => (await boundary()).selection,
+      pause,
+      stopped: () => context.signal.aborted,
+      log: phase,
+    }
+  }
   try {
     browser = await remote({
       // The Appium `thumbjar run` found or started, and the simulator it prepared, both from the session.
@@ -560,6 +601,8 @@ export async function runOnSimulator(
       try {
         if (step.type === 'page') {
           await pageAction(step.name, step.args ?? null)
+        } else if (step.type === 'tapCaret') {
+          await tapCaret(iosCaret(keys, nativeKeys))
         } else if (step.type === 'enter') {
           // No page event is required: a single-line field, a keydown handler or the keyboard itself may
           // consume Return. The boundary below records what the page did.
@@ -805,7 +848,8 @@ export function simulatorUnsupportedNote(
     if (
       step.type === 'page' ||
       step.type === 'enter' ||
-      step.type === 'backspace'
+      step.type === 'backspace' ||
+      step.type === 'tapCaret'
     ) {
       return undefined
     }
