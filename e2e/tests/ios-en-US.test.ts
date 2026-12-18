@@ -35,6 +35,72 @@ test('Scenario: Typing the after existing text, after a tap on the caret', async
   expect(typed?.data).toEqual('t')
 })
 
+/** 400 numbered words, far longer than the screen above the keyboard, as the P0 probe loaded. */
+const LONG_TEXT = Array.from(
+  {length: 400},
+  (_, index) => `w${String(index).padStart(3, '0')}`,
+).join(' ')
+
+test('Scenario: Typing new after a tap on the w of hello world', async (context) => {
+  const run = await jar(context)
+    .page('load', 'hello world')
+    .thumb.tap(6)
+    .type('new ')
+    .run()
+
+  // Safari puts the caret at the edge of the word under the touch, which is before the `w` for a touch on
+  // its middle. Space lets autocorrect change the word, so the case reads the first letter the keyboard
+  // sent, which says where it typed, not the field's text.
+  expect({
+    tapped: run.steps[1]?.selectionAfter,
+    typed: run.steps[2]?.events.find((event) => event.type === 'beforeinput')
+      ?.data,
+  }).toEqual({tapped: {anchor: 6, focus: 6}, typed: 'n'})
+})
+
+test('Scenario: A long press on the r of hello world places the caret after world', async (context) => {
+  const run = await jar(context)
+    .page('load', 'hello world')
+    .thumb.longPress(8)
+    .run()
+
+  // On an iPhone, touch and hold in editable text shows the magnifier and places the insertion point; it
+  // selects no word, as Android does.
+  expect(run.steps[1]?.selectionAfter).toEqual({anchor: 11, focus: 11})
+})
+
+test('Scenario: A tap deep in a long text, after the page scrolled it into view, lands on it', async (context) => {
+  // After a scroll the field starts above the screen, and Safari's content starts below its bar, not at the
+  // web view's top. The P0 probe mapped this tap from the web view's top and it landed at 155.
+  const run = await jar(context)
+    .page('load', LONG_TEXT)
+    .page('scroll', 400)
+    .thumb.tap(400)
+    .run()
+
+  expect(run.steps[2]?.selectionAfter).toEqual({anchor: 400, focus: 400})
+})
+
+test('Scenario: A tap past the last grapheme fails as a mistake in the case, without touching', async (context) => {
+  const error = await jar(context)
+    .page('load', 'hello world')
+    .thumb.tap(11)
+    .run()
+    .then(
+      () => undefined,
+      (error: unknown) => error,
+    )
+
+  const [message, , ...steps] = String(
+    error instanceof Error ? error.message : error,
+  ).split('\n')
+  expect({message, tap: steps[1]}).toEqual({
+    message:
+      "the tap at 11 was refused: the field's text has 11 graphemes, so there is no grapheme 11",
+    tap: expect.stringMatching(/^ {2}2\. tap: failed .*, keys none$/),
+  })
+})
+
 test("Scenario: Safari's tip was not on screen when the first tap landed", () => {
   const file = join(
     inject('thumbjarOutDir') ?? 'out',

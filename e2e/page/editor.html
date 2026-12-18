@@ -8,11 +8,11 @@
     style="border: 1px solid #888; min-height: 3em; font-size: 20px"
   ></div>
   <script type="module">
-    // The correct page: it starts empty, a test can load text with its `load` action, and the field is
-    // left to the keyboard. Its `plantBeforeinputBug` action turns it into a page with a planted bug: from
-    // then on the page keeps its own text and updates it from `beforeinput` the desktop way, appending each
-    // event's `data`. During a composition `data` is the whole composition so far, not what was added, so
-    // the page's text drifts from the field's.
+    // The correct page: it starts empty, a test can load text with its `load` action and bring a grapheme
+    // into view with its `scroll` action, and the field is left to the keyboard. Its `plantBeforeinputBug`
+    // action turns it into a page with a planted bug: from then on the page keeps its own text and updates
+    // it from `beforeinput` the desktop way, appending each event's `data`. During a composition `data` is
+    // the whole composition so far, not what was added, so the page's text drifts from the field's.
     import {connectJar} from './page.js'
 
     const field = document.getElementById('ed')
@@ -26,6 +26,26 @@
           // Put the caret after the loaded text, where the keyboard types next.
           getSelection().selectAllChildren(field)
           getSelection().collapseToEnd()
+        },
+        // Scroll the document so the grapheme at index `at` of the field's text sits in the middle of the
+        // visual viewport, which the keyboard does not cover. Client rectangles start at the top of the
+        // visible area, which is `pageTop` less the scroll, not `offsetTop`: with the keyboard open, iOS
+        // Safari answers an `offsetTop` the rectangles do not start from.
+        scroll: (at) => {
+          const segment = [
+            ...new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(
+              field.textContent,
+            ),
+          ][at]
+          const range = document.createRange()
+          range.setStart(field.firstChild, segment.index)
+          range.setEnd(field.firstChild, segment.index + segment.segment.length)
+          const rect = range.getBoundingClientRect()
+          const viewport = window.visualViewport
+          const middle = viewport
+            ? viewport.pageTop - scrollY + viewport.height / 2
+            : innerHeight / 2
+          window.scrollBy(0, (rect.top + rect.bottom) / 2 - middle)
         },
         plantBeforeinputBug: () => {
           planted = ''
