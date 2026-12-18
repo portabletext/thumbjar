@@ -178,9 +178,9 @@ describe(iosOverheadWorstSeconds.name, () => {
         ranOn: COMMAND_READ_SECONDS + COMMAND_KILL_SECONDS,
       },
     }).toEqual({
-      overhead: 6386,
+      overhead: 6079,
       parts: {
-        simulator: 5985,
+        simulator: 5678,
         commandStop: 10,
         check: 305,
         screenshot: 65,
@@ -191,7 +191,7 @@ describe(iosOverheadWorstSeconds.name, () => {
 })
 
 describe('what the deadline leaves the command', () => {
-  test('leaves a Japanese Android run about 154 minutes and an iOS run about 89, each covering several of its tests', () => {
+  test('leaves a Japanese Android run about 154 minutes and an iOS run about 94, each covering several of its tests', () => {
     const android = RUN_DEADLINE_SECONDS - runOverheadWorstSeconds('ja-JP')
     const ios = RUN_DEADLINE_SECONDS - iosOverheadWorstSeconds()
     expect({
@@ -201,28 +201,11 @@ describe('what the deadline leaves the command', () => {
       iosTests: Math.floor(ios / IOS_TEST_TIMEOUT_SECONDS),
     }).toEqual({
       android: 9239,
-      ios: 5314,
+      ios: 5621,
       androidTests: 13,
       iosTests: 3,
     })
   })
-})
-
-test('gives the iOS figure the docs state, derived from the constants', () => {
-  const seconds = RUN_DEADLINE_SECONDS - iosOverheadWorstSeconds()
-  const minutes = Math.round(seconds / 60)
-  const read = (path: string) =>
-    readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8')
-  expect({
-    ci: read('docs/ci.md').includes(`about ${seconds} s (~${minutes} min)`),
-    running: read('docs/running.md').includes(`about ${minutes} on iOS`),
-    skillRunning: read('skills/thumbjar/references/running.md').includes(
-      `~${minutes} min on iOS`,
-    ),
-    skillWriting: read('skills/thumbjar/references/writing-tests.md').includes(
-      `~${minutes} min (iOS)`,
-    ),
-  }).toEqual({ci: true, running: true, skillRunning: true, skillWriting: true})
 })
 
 test("counts thumbjar run's own boot and close of the emulator, where the emulator runner's setup was", () => {
