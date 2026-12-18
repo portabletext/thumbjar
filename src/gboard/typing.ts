@@ -3,6 +3,15 @@
 
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
+import type {CaretRead} from '../caret-page.ts'
+import {
+  androidFrame,
+  CARET_KEY,
+  READ_CARET,
+  tapCaret,
+  TOUCH_ENDS,
+  type CaretBackend,
+} from '../caret.ts'
 import {
   adb,
   adbExit,
@@ -45,6 +54,7 @@ import {
   UNPRINTABLE_ERROR,
   writeArtifact,
 } from '../device/util.ts'
+import {graphemeSelection} from '../graphemes.ts'
 import type {KeyMap} from '../key-map.ts'
 import {composes, regionalKeyboard} from '../keyboard.ts'
 import type {
@@ -653,6 +663,38 @@ async function runStep(
       }
       await settle(device, name, out, position)
       return
+    case 'tapCaret':
+      await tapCaret(androidCaret(device, hooks, sent))
+      await device.screenshot(`${out}/${name}-after${position}`)
+      return
+  }
+}
+
+/** The caret tap on Android: the page over CDP, Chrome's hierarchy over u2, and one u2 click. */
+function androidCaret(
+  device: Device,
+  hooks: AttemptHooks | undefined,
+  sent: string[],
+): CaretBackend {
+  return {
+    read: async () => (await evalOnField(READ_CARET)) as CaretRead,
+    frame: async () => androidFrame(await device.dumpHierarchy()),
+    unit: (read) => read.devicePixelRatio,
+    markSent: () => {
+      sent.push(CARET_KEY)
+      if (hooks !== undefined) {
+        hooks.inputSent = true
+      }
+    },
+    tap: ([x, y]) => device.clickOnce(x, y),
+    touchEnds: async () => {
+      const count = await cdpEval(TOUCH_ENDS)
+      return typeof count === 'number' ? count : null
+    },
+    selection: async () => (await readBoundary()).selection,
+    pause: (milliseconds) => sleep(milliseconds / 1000),
+    stopped: () => currentSignal()?.aborted ?? false,
+    log: phase,
   }
 }
 
@@ -1551,36 +1593,6 @@ const FIELD_SELECTION = `(window.__thumbjar?.selection() ?? null)`
 // The page's `window.__thumbjar.state()`, the field's selection and whether it has focus from one evaluation, so no
 // event can land between them. `null` while the page is not connected.
 export const FIELD_BOUNDARY = `((window.__thumbjar && {state: window.__thumbjar.state(), selection: ${FIELD_SELECTION}, focused: ${FIELD_FOCUSED}}) ?? null)`
-
-/** A `FIELD_SELECTION` reply in grapheme clusters. */
-export function graphemeSelection(reply: unknown): GraphemeSelection | null {
-  if (reply === null || typeof reply !== 'object') {
-    return null
-  }
-  const {text, anchor, focus} = reply as {
-    text: string | null
-    anchor: number
-    focus: number
-  }
-  return {
-    anchor: graphemeOffset(text ?? '', anchor),
-    focus: graphemeOffset(text ?? '', focus),
-  }
-}
-
-const GRAPHEMES = new Intl.Segmenter(undefined, {granularity: 'grapheme'})
-
-/** The number of grapheme clusters in `text` that start before the UTF-16 `offset`. */
-export function graphemeOffset(text: string, offset: number): number {
-  let clusters = 0
-  for (const {index} of GRAPHEMES.segment(text)) {
-    if (index >= offset) {
-      break
-    }
-    clusters += 1
-  }
-  return clusters
-}
 
 function isAscii(value: string): boolean {
   return /^\p{ASCII}*$/u.test(value)

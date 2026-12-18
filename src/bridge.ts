@@ -18,4 +18,10 @@ export type Bridge = {
     anchor: number | null
     focus: number | null
   } | null
+  /**
+   * How many trusted touches have ended in the field since the page loaded: each touch's `pointerup` whose
+   * target is in the field. The caret tap waits for it to grow, which says the page saw its finger lift. It is
+   * not in the event log, so a test never sees it.
+   */
+  touchEnds: () => number
 }

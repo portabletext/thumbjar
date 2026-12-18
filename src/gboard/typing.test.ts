@@ -15,6 +15,7 @@ import {
 import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, type Device} from '../device/u2.ts'
+import {graphemeOffset} from '../graphemes.ts'
 import {connectJar} from '../page.ts'
 import type {Json, PageEvent, ResolvedRunOptions} from '../steps.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
@@ -22,7 +23,6 @@ import {packageKeys, packageNodes} from './hierarchy.ts'
 import {
   FIELD_BOUNDARY,
   ensureLanguage,
-  graphemeOffset,
   isJapanese,
   keyboardState,
   languageKey,

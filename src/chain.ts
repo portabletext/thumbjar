@@ -42,6 +42,13 @@ export type Thumb = {
   enter(): Thumb
   /** Tap Backspace `times` times. */
   backspace(times?: number): Thumb
+  /**
+   * Tap the field's caret on the screen, so the keyboard sees a user's tap there, as it does when a user taps
+   * where the caret already is. The step fails without touching when text is selected, the field has no caret,
+   * the field is an `input` or a `textarea`, or the caret is not visible, and fails when the tap moved the
+   * selection or did not arrive in the field.
+   */
+  tapCaret(): Thumb
   /** Call the action the page registered under `name`, with `args`, and switch back to the page side. */
   page(name: string, args?: Json): Jar
   /** Drive the chain's steps once and return what the page recorded. */
@@ -153,6 +160,7 @@ export function createChain(
     type: (text) => add({type: 'type', text}),
     enter: () => add({type: 'enter'}),
     backspace: (times = 1) => add({type: 'backspace', times}),
+    tapCaret: () => add({type: 'tapCaret'}),
     run: () => {
       open()
       state.ran = true

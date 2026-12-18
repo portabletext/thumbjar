@@ -32,6 +32,12 @@ const EVENT_TYPES = [
 // before it, as the jar reads them by position.
 const events: Array<Record<string, unknown>> = []
 
+// Trusted touches that ended in a connected field, for the page's lifetime as the log is, so a field the page
+// re-mounts between a tap and the jar's read still counts it. Each is counted by its `pointerup`, which
+// Chrome and Safari both raise once per touch; the touch's `touchend` is not counted, so a late one cannot
+// count it twice, and two quick touches are two.
+let touchEnds = 0
+
 /**
  * Connect the page to the jar: the jar types into `field`, reads the page's text, state and recorded
  * input events at each step, and calls the page's actions. Call it once the field is in the document,
@@ -141,6 +147,21 @@ export function connectJar({
     field.addEventListener(type, listener)
     return [type, listener] as const
   })
+  const onTouchEnd = (event: PointerEvent) => {
+    if (
+      event.isTrusted &&
+      event.pointerType === 'touch' &&
+      event.target instanceof Node &&
+      field.contains(event.target)
+    ) {
+      touchEnds += 1
+    }
+  }
+  // Not logged: the caret tap waits for it, and a test never sees it.
+  field.addEventListener('pointerup', onTouchEnd, {
+    capture: true,
+    passive: true,
+  })
   const bridge: Bridge = {
     state: () => ({
       text: getText(),
@@ -158,12 +179,14 @@ export function connectJar({
       const selection = fieldSelection(field)
       return selection ? {text: fieldText(field), ...selection} : null
     },
+    touchEnds: () => touchEnds,
   }
   host.__thumbjar = bridge
   return () => {
     for (const [type, listener] of listeners) {
       field.removeEventListener(type, listener)
     }
+    field.removeEventListener('pointerup', onTouchEnd, {capture: true})
     if (host.__thumbjar === bridge) {
       delete host.__thumbjar
     }
