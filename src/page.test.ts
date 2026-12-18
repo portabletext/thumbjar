@@ -608,8 +608,12 @@ test('disconnect removes the bridge and every listener, and the page can connect
     events: bridge.state().events,
   }).toEqual({
     bridge: false,
-    added: 5,
-    removed: add.mock.calls,
+    added: 6,
+    removed: add.mock.calls.map(([type, listener]) => [
+      type,
+      listener,
+      ...(type === 'pointerup' ? [{capture: true}] : []),
+    ]),
     events: [],
   })
   connect({field, getText: () => field.value})
@@ -672,6 +676,378 @@ test('a remount inside a page action keeps the events the action caused on both 
       .state()
       .events.map((event) => (event as {data: unknown}).data),
   ).toEqual(['old', 'new'])
+})
+
+/**
+ * The listener `connectJar` adds on `field` for the ends of touches, and a call of it with an event that has
+ * only what it reads. A real touch's events are trusted, which no event a test dispatches is, so the test
+ * calls the listener itself.
+ */
+function touchEndListener(field: HTMLElement, connectField: () => void) {
+  const add = vi.spyOn(field, 'addEventListener')
+  connectField()
+  const listener = add.mock.calls.find(([type]) => type === 'pointerup')?.[1]
+  add.mockRestore()
+  return (event: {
+    type: 'pointerup' | 'touchend'
+    timeStamp: number
+    target?: EventTarget
+    isTrusted?: boolean
+    pointerType?: string
+  }) =>
+    (listener as (event: Event) => void)({
+      isTrusted: true,
+      target: field,
+      pointerType: 'touch',
+      ...event,
+    } as unknown as Event)
+}
+
+describe('touchEnds', () => {
+  test('counts each trusted touch that ends in the field once, by its pointerup, and logs no event', () => {
+    document.body.innerHTML = '<div contenteditable="true"><b>x</b></div>'
+    const field = document.querySelector('div')!
+    const end = touchEndListener(field, () =>
+      connect({field, getText: () => field.textContent}),
+    )
+    const before = jar().touchEnds()
+    end({type: 'pointerup', timeStamp: 1000, target: field.querySelector('b')!})
+    end({type: 'pointerup', timeStamp: 1300})
+
+    expect({
+      counted: jar().touchEnds() - before,
+      events: jar().state().events,
+    }).toEqual({counted: 2, events: []})
+  })
+
+  test('counts two touches as two however close together they end', () => {
+    document.body.innerHTML = '<div contenteditable="true"></div>'
+    const field = document.querySelector('div')!
+    const end = touchEndListener(field, () =>
+      connect({field, getText: () => null}),
+    )
+    const before = jar().touchEnds()
+    end({type: 'pointerup', timeStamp: 1000})
+    end({type: 'pointerup', timeStamp: 1010})
+
+    expect(jar().touchEnds() - before).toEqual(2)
+  })
+
+  test('counts a touch by its pointerup alone, so its late touchend, after the count was read, adds nothing', () => {
+    document.body.innerHTML = '<div contenteditable="true"></div>'
+    const field = document.querySelector('div')!
+    const add = vi.spyOn(field, 'addEventListener')
+    connect({field, getText: () => null})
+    const added = [...add.mock.calls]
+    add.mockRestore()
+    const listeners = (type: string) =>
+      added
+        .filter(([each]) => each === type)
+        .map(([, listener]) => listener as (event: Event) => void)
+    const trusted = (type: string, timeStamp: number) =>
+      ({
+        isTrusted: true,
+        target: field,
+        pointerType: 'touch',
+        type,
+        timeStamp,
+      }) as unknown as Event
+    const before = jar().touchEnds()
+    for (const listener of listeners('pointerup')) {
+      listener(trusted('pointerup', 1000))
+    }
+    const counted = jar().touchEnds() - before
+    // The same touch's touchend, 200 ms later, after the driver read the count.
+    for (const listener of listeners('touchend')) {
+      listener(trusted('touchend', 1200))
+    }
+
+    expect({counted, after: jar().touchEnds() - before}).toEqual({
+      counted: 1,
+      after: 1,
+    })
+  })
+
+  test('does not count an untrusted touch, a mouse, or a touch that ends outside the field', () => {
+    document.body.innerHTML =
+      '<div contenteditable="true"></div><button>b</button>'
+    const field = document.querySelector('div')!
+    const end = touchEndListener(field, () =>
+      connect({field, getText: () => field.textContent}),
+    )
+    const before = jar().touchEnds()
+    end({type: 'pointerup', timeStamp: 1000, isTrusted: false})
+    end({type: 'pointerup', timeStamp: 2000, pointerType: 'mouse'})
+    end({
+      type: 'pointerup',
+      timeStamp: 3000,
+      target: document.querySelector('button')!,
+    })
+    // A dispatched event is untrusted, so it reaches the real listener and is not counted either.
+    field.dispatchEvent(new Event('pointerup', {bubbles: true}))
+
+    expect(jar().touchEnds() - before).toEqual(0)
+  })
+
+  test('keeps the count across a disconnect, for the field the page connects next', () => {
+    document.body.innerHTML = '<div contenteditable="true"></div>'
+    const old = document.querySelector('div')!
+    let disconnect = () => {}
+    const endOld = touchEndListener(old, () => {
+      disconnect = connectJar({field: old, getText: () => null})
+    })
+    const before = jar().touchEnds()
+    endOld({type: 'pointerup', timeStamp: 1000})
+    disconnect()
+    document.body.innerHTML = '<div contenteditable="true"></div>'
+    const field = document.querySelector('div')!
+    const end = touchEndListener(field, () =>
+      connect({field, getText: () => null}),
+    )
+    end({type: 'pointerup', timeStamp: 3000})
+
+    expect(jar().touchEnds() - before).toEqual(2)
+  })
+})
+
+describe('readCaret', () => {
+  /** What `readCaret` answers in this document, as the drivers evaluate it: its source text. */
+  async function readCaretHere() {
+    const {readCaret} = await import('./caret-page.ts')
+    // oxlint-disable-next-line typescript/no-implied-eval -- the drivers send it to the page as source the same way
+    return new Function(`return (${readCaret.toString()})()`)() as ReturnType<
+      typeof readCaret
+    >
+  }
+
+  test('answers null while the page is not connected', async () => {
+    expect(await readCaretHere()).toEqual(null)
+  })
+
+  test.for([
+    {
+      name: 'a textarea',
+      html: '<textarea>x</textarea>',
+      article: 'a `textarea`',
+    },
+    {name: 'an input', html: '<input value="x">', article: 'an `input`'},
+  ])(
+    'refuses $name, whose caret the page cannot measure',
+    async ({html, article}) => {
+      document.body.innerHTML = html
+      const field = document.body.firstElementChild as HTMLElement
+      connect({field, getText: () => null})
+      ;(field as HTMLInputElement).setSelectionRange(1, 1)
+
+      expect(await readCaretHere()).toEqual({
+        refused: `the field is ${article}, and only a \`contenteditable\` field has a caret the page can measure`,
+        caseMistake: true,
+      })
+    },
+  )
+
+  test('refuses a field with no caret in it, and selected text', async () => {
+    document.body.innerHTML =
+      '<div contenteditable="true">hello</div><p>outside</p>'
+    const field = document.querySelector('div')!
+    connect({field, getText: () => field.textContent})
+    getSelection()!.selectAllChildren(document.querySelector('p')!)
+    const outside = await readCaretHere()
+    getSelection()!.setBaseAndExtent(field.firstChild!, 4, field.firstChild!, 1)
+    const selected = await readCaretHere()
+
+    expect({outside, selected}).toEqual({
+      outside: {refused: 'the field has no caret in it', caseMistake: true},
+      selected: {
+        refused:
+          'text is selected (4 to 1 in UTF-16 offsets), so there is no caret to tap',
+        caseMistake: true,
+      },
+    })
+  })
+
+  test('refuses, as a mistake in the case, a page whose `thumbjar/page` counts no touches', async () => {
+    document.body.innerHTML = '<div contenteditable="true">x</div>'
+    const field = document.querySelector('div')!
+    connect({field, getText: () => field.textContent})
+    const bridge = jar() as Partial<Bridge>
+    delete bridge.touchEnds
+
+    expect(await readCaretHere()).toEqual({
+      refused:
+        "the page's `thumbjar/page` is older than the driver and does not count touches, so the tap's arrival could not be seen",
+      caseMistake: true,
+    })
+  })
+
+  describe('a caret whose collapsed range has no rectangle', () => {
+    /** A rectangle as `getBoundingClientRect` answers, for the stubs below. */
+    function rect(left: number, top: number, right: number, bottom: number) {
+      return {
+        left,
+        top,
+        right,
+        bottom,
+        width: right - left,
+        height: bottom - top,
+      } as DOMRect
+    }
+
+    /**
+     * Lay the document out as far as `readCaret` reads it: a collapsed range has no rectangle, as Safari's has
+     * none at the edge of a text node, while a range over a character has `character`, and each element in
+     * `boxes` has its box. jsdom lays nothing out and has neither `Range.getClientRects` nor
+     * `elementFromPoint`.
+     */
+    function layOut(
+      field: HTMLElement,
+      boxes: Array<[Element, DOMRect]>,
+      character = rect(20, 9, 31, 32),
+    ) {
+      Range.prototype.getClientRects = function (this: Range) {
+        return (this.collapsed ? [] : [character]) as unknown as DOMRectList
+      }
+      document.elementFromPoint = () => field
+      for (const [element, box] of [
+        [field, rect(8, 8, 394, 70)] as const,
+        ...boxes,
+      ]) {
+        element.getBoundingClientRect = () => box
+      }
+    }
+
+    afterEach(() => {
+      delete (Range.prototype as Partial<Range>).getClientRects
+      delete (document as Partial<Document>).elementFromPoint
+    })
+
+    test.for([
+      {
+        name: 'after a text node, as a script leaves it with collapseToEnd',
+        offset: 1,
+        x: 31,
+      },
+      {name: 'before a text node', offset: 0, x: 8},
+    ])(
+      'at an element boundary $name, is the caret of the same point in that text, as Chrome has no rectangle at the boundary',
+      async ({offset, x}) => {
+        document.body.innerHTML = '<div contenteditable="true">x</div>'
+        const field = document.querySelector('div')!
+        connect({field, getText: () => field.textContent})
+        layOut(field, [])
+        // Chrome: a collapsed range in a text node has a zero-width rectangle; at an element boundary it has none.
+        Range.prototype.getClientRects = function (this: Range) {
+          if (!this.collapsed) {
+            return [rect(8, 9, 31, 32)] as unknown as DOMRectList
+          }
+          return (this.startContainer instanceof Text
+            ? [
+                rect(
+                  this.startOffset === 0 ? 8 : 31,
+                  9,
+                  this.startOffset === 0 ? 8 : 31,
+                  32,
+                ),
+              ]
+            : []) as unknown as DOMRectList
+        }
+        getSelection()!.collapse(field, offset)
+
+        const read = await readCaretHere()
+
+        expect(read !== null && 'caret' in read ? read.caret : read).toEqual({
+          x,
+          top: 9,
+          bottom: 32,
+        })
+      },
+    )
+
+    test('in an empty left-to-right field, is the start of its content box', async () => {
+      document.body.innerHTML =
+        '<div contenteditable="true" style="direction: ltr; border: 1px solid #888; padding: 4px 0 4px 6px"><br></div>'
+      const field = document.querySelector('div')!
+      connect({field, getText: () => field.textContent})
+      layOut(field, [])
+      getSelection()!.collapse(field, 0)
+
+      const read = await readCaretHere()
+
+      expect(read !== null && 'caret' in read ? read.caret : read).toEqual({
+        x: 15,
+        top: 13,
+        bottom: 65,
+      })
+    })
+
+    test('on an empty right-to-left line, is the right edge of the line’s content box', async () => {
+      document.body.innerHTML =
+        '<div contenteditable="true"><p>שלום</p><p style="direction: rtl; padding-right: 5px"><br></p></div>'
+      const field = document.querySelector('div')!
+      const line = field.querySelectorAll('p')[1]!
+      connect({field, getText: () => field.textContent})
+      layOut(field, [[line, rect(8, 40, 394, 63)]])
+      getSelection()!.collapse(line, 0)
+
+      const read = await readCaretHere()
+
+      expect(read !== null && 'caret' in read ? read.caret : read).toEqual({
+        x: 389,
+        top: 40,
+        bottom: 63,
+      })
+    })
+
+    test.for([
+      {
+        name: 'at the end of right-to-left text, whose end is on its left',
+        html: '<div contenteditable="true" style="direction: rtl">שלום</div>',
+        caret: (field: HTMLElement) => [field.firstChild!, 4] as const,
+      },
+      {
+        name: 'after a character of left-to-right text',
+        html: '<div contenteditable="true">hello</div>',
+        caret: (field: HTMLElement) => [field.firstChild!, 5] as const,
+      },
+      {
+        name: 'before a padded element with nested text',
+        html: '<div contenteditable="true"><span style="padding-left: 10px"><b>x</b></span></div>',
+        caret: (field: HTMLElement) => [field, 0] as const,
+      },
+      {
+        name: 'on an empty centred line, whose start is not its edge',
+        html: '<div contenteditable="true" style="text-align: center"><br></div>',
+        caret: (field: HTMLElement) => [field, 0] as const,
+      },
+      {
+        name: 'between text and a nested element',
+        html: '<div contenteditable="true">a<span><b>x</b></span></div>',
+        caret: (field: HTMLElement) => [field, 1] as const,
+      },
+    ])(
+      'is refused $name, rather than guessed from what sits beside it',
+      async ({html, caret}) => {
+        document.body.innerHTML = html
+        const field = document.querySelector('div')!
+        connect({field, getText: () => field.textContent})
+        layOut(
+          field,
+          [...field.querySelectorAll('span, b')].map((element) => [
+            element,
+            rect(8, 9, 40, 32),
+          ]),
+        )
+        const [node, offset] = caret(field)
+        getSelection()!.collapse(node, offset)
+
+        expect(await readCaretHere()).toEqual({
+          refused:
+            'the caret has no rectangle on the page, and it is not on an empty line, whose start the driver could place instead',
+          caseMistake: false,
+        })
+      },
+    )
+  })
 })
 
 test('exports connectJar and nothing else', () => {

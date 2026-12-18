@@ -990,6 +990,156 @@ test('an iOS fault after a typing tap ends inconclusive', async (context) => {
   expect(device.taps).toEqual(['k', 'y', 'o', 'u'])
 })
 
+/** Safari's hierarchy on the P0 probe's iPhone: the web view under the bar, and the field 62 points down. */
+const CARET_SOURCE = `<?xml version="1.0" encoding="UTF-8"?>
+<XCUIElementTypeApplication type="XCUIElementTypeApplication" x="0" y="0" width="402" height="874">
+  <XCUIElementTypeWebView type="XCUIElementTypeWebView" x="0" y="0" width="402" height="874">
+    <XCUIElementTypeTextView type="XCUIElementTypeTextView" value="x" x="8" y="70" width="386" height="62"/>
+  </XCUIElementTypeWebView>
+</XCUIElementTypeApplication>`
+
+/** The page's read of a caret after `x`, which maps to screen point 19,83 through {@link CARET_SOURCE}. */
+const CARET = {
+  selection: {text: 'x', anchor: 1, focus: 1},
+  caret: {x: 19, top: 9, bottom: 32},
+  field: {left: 8, top: 8, right: 394, bottom: 70},
+  viewport: {left: 0, top: 0, right: 402, bottom: 377, scale: 1},
+  devicePixelRatio: 3,
+  touchEnds: 0,
+}
+
+test('a tapCaret step taps the caret natively, ends once the page saw the touch end, and records the tap', async (context) => {
+  device.keyboard = 'en-US'
+  device.text = 'x'
+  device.caret = CARET
+  device.caretSource = CARET_SOURCE
+  const screenTaps: Array<{x: number; y: number}> = []
+  device.onScreenTap = (point) => {
+    screenTaps.push(point)
+    device.touchEnds += 1
+  }
+
+  const run = await runSteps(context, [{type: 'tapCaret'}])
+
+  expect({
+    screenTaps,
+    record: run.steps[0],
+    state: driverRuns.at(-1)?.state,
+  }).toEqual({
+    screenTaps: [{x: 19, y: 83}],
+    record: {
+      type: 'tapCaret',
+      status: 'done',
+      textAfter: 'x',
+      selectionAfter: {anchor: 1, focus: 1},
+      focusedAfter: true,
+      stateAfter: {foo: 'bar'},
+      events: [],
+      keys: ['caret'],
+    },
+    state: 'complete',
+  })
+})
+
+test('a tapCaret step on selected text is refused before any touch, and the call fails as a mistake in the case', async (context) => {
+  device.keyboard = 'en-US'
+  device.text = 'x'
+  device.caret = {
+    refused:
+      'text is selected (0 to 1 in UTF-16 offsets), so there is no caret to tap',
+    caseMistake: true,
+  }
+  device.caretSource = CARET_SOURCE
+  const screenTaps: unknown[] = []
+  device.onScreenTap = (point) => screenTaps.push(point)
+
+  const error = await runSteps(context, [
+    {type: 'tapCaret'},
+    {type: 'compose', letters: 'foo', commit: 'space'},
+  ]).then(
+    () => new Error('the run passed'),
+    (thrown: unknown) => thrown as Error,
+  )
+
+  expect({
+    message: error.message.split('\n')[0],
+    screenTaps,
+    keyTaps: device.taps,
+    state: driverRuns.at(-1)?.state,
+    records: driverRuns.at(-1)?.taps?.map((step) => step.keys),
+  }).toEqual({
+    message:
+      'the caret tap was refused: text is selected (0 to 1 in UTF-16 offsets), so there is no caret to tap',
+    screenTaps: [],
+    keyTaps: [],
+    state: 'case-mistake',
+    records: [[]],
+  })
+})
+
+test('a tapCaret step the driver cannot place is refused before any touch, and the call ends faulted, as no input was sent', async (context) => {
+  device.keyboard = 'en-US'
+  device.text = 'x'
+  device.caret = CARET
+  // A second text view of the field's size, which the driver cannot tell from the field.
+  device.caretSource = CARET_SOURCE.replace(
+    '</XCUIElementTypeWebView>',
+    '  <XCUIElementTypeTextView type="XCUIElementTypeTextView" value="" x="8" y="170" width="386" height="62"/>\n  </XCUIElementTypeWebView>',
+  )
+  const screenTaps: unknown[] = []
+  device.onScreenTap = (point) => screenTaps.push(point)
+
+  const error = await runSteps(context, [{type: 'tapCaret'}]).then(
+    () => new Error('the run passed'),
+    (thrown: unknown) => thrown as Error,
+  )
+
+  expect({
+    message: error.message.split('\n')[0],
+    screenTaps,
+    state: driverRuns.at(-1)?.state,
+  }).toEqual({
+    message:
+      "the caret tap was refused: 2 native nodes in the web view have the field's width of 386 screen units, so the driver cannot tell which one is the field",
+    screenTaps: [],
+    state: 'faulted',
+  })
+})
+
+test('a tapCaret step whose touch never ends in the field waits until the test stops it, says the tap was not observed, and the call ends inconclusive', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en-US'
+  device.text = 'x'
+  device.caret = CARET
+  device.caretSource = CARET_SOURCE
+  const controller = new AbortController()
+  const reason = new Error('Test timed out in 1500000ms.')
+  device.onScreenTap = () => {
+    setTimeout(() => controller.abort(reason), 60_000)
+  }
+
+  const running = runSteps({...context, signal: controller.signal}, [
+    {type: 'tapCaret'},
+  ]).then(
+    () => new Error('the run passed'),
+    (thrown: unknown) => thrown as Error,
+  )
+  await vi.advanceTimersByTimeAsync(120_000)
+  const error = await running
+  const steps = (error.cause as Error & {cause?: unknown}) ?? error
+
+  expect({
+    message: error.message.split('\n')[0],
+    cause: steps.cause,
+    keys: driverRuns.at(-1)?.taps?.map((step) => step.keys),
+  }).toEqual({
+    message:
+      'the tap was not observed in the field: no touch ended in it before the step was stopped',
+    cause: reason,
+    keys: [['caret']],
+  })
+})
+
 test("lists the page source, screenshot and result JSON of each of a test's calls", async (context) => {
   device.keyboard = 'en-US'
   for (const letters of ['foo', 'bar']) {
@@ -1567,6 +1717,35 @@ test('runs cases with page steps on the simulator', () => {
       false,
     ),
   ).toEqual(undefined)
+})
+
+test('drives a tapCaret step on both keyboards, and still skips an uncommitted word before one', () => {
+  const note = (keyboard: string, steps: Step[]) =>
+    simulatorUnsupportedNote(
+      {
+        url: 'http://localhost:8765/editor.html',
+        keyboard,
+        steps,
+        out: device.out,
+      },
+      false,
+    )
+
+  expect({
+    en: note('en-US', [
+      {type: 'page', name: 'load', args: 'x'},
+      {type: 'tapCaret'},
+    ]),
+    ja: note('ja-JP', [{type: 'tapCaret'}]),
+    open: note('en-US', [
+      {type: 'compose', letters: 'foo', commit: 'none'},
+      {type: 'tapCaret'},
+    ]),
+  }).toEqual({
+    en: undefined,
+    ja: undefined,
+    open: 'The iOS keyboard cannot drive step 1 (compose): iOS simulator does not support uncommitted composition',
+  })
 })
 
 test('an enter step taps Return after an English word and records its boundary', async (context) => {

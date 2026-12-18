@@ -105,6 +105,30 @@ describe(jar.name, () => {
     ).toEqual([true, true, true, true])
   })
 
+  test('tapCaret adds its step and, like enter, ends the place where pick and space may commit', async () => {
+    const after = jar(fakeContext())
+      .thumb.keys('kyou')
+      .tapCaret() as unknown as {
+      space: () => unknown
+    }
+
+    expect(() => after.space()).toThrow(
+      '`.pick` and `.space` commit the word `.keys` typed, so they go directly after `.keys`',
+    )
+    const tapped = jar(fakeContext()).thumb.keys('a').tapCaret()
+    // @ts-expect-error `.space` commits the word `.keys` typed, and `.tapCaret` came between
+    expect(() => tapped.space()).toThrow()
+    expect(
+      await submittedSteps(
+        jar(fakeContext()).thumb.keys('kyou').tapCaret().keys('a').space(),
+      ),
+    ).toEqual([
+      {type: 'compose', letters: 'kyou', commit: 'none'},
+      {type: 'tapCaret'},
+      {type: 'compose', letters: 'a', commit: 'space'},
+    ])
+  })
+
   test('pick and space only follow keys, at runtime too', () => {
     const afterEnter = jar(fakeContext()).thumb.enter() as unknown as {
       pick: (candidate: string) => unknown
