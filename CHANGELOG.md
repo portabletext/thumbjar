@@ -1,5 +1,17 @@
 # thumbjar
 
+## 2.1.2
+
+### Patch Changes
+
+- [#111](https://github.com/portabletext/thumbjar/pull/111) [`bcae95c`](https://github.com/portabletext/thumbjar/commit/bcae95ce4edfca0f76748dda02efd27b2d9cf371) Thanks [@christianhg](https://github.com/christianhg)! - fix: capture diagnostics when iOS preparation fails
+
+  When the iOS simulator's preparation fails, `thumbjar run` now saves a screenshot, the simulator's process list and its Safari and inspector log in `out/` before the run shuts the simulator down, and `out/prep-diagnostics.txt` says how each capture went. The preparation's own failure is unchanged.
+
+- [#109](https://github.com/portabletext/thumbjar/pull/109) [`2569df1`](https://github.com/portabletext/thumbjar/commit/2569df1966bd6e8f24f6a04f803fc63a1b85fc9f) Thanks [@christianhg](https://github.com/christianhg)! - fix: report an openJar run nobody awaited when it fails
+
+  A failing `openJar()` run that is never awaited now reaches the process as an unhandled rejection.
+
 ## 2.1.1
 
 ### Patch Changes
