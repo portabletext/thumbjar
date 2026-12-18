@@ -28,6 +28,16 @@ export type Simulator = {
  * and relaunches Safari with them. Sessions carrying a non-default list lost the remote debugger's web
  * application in 7 of 66 warm sessions, against 0 of 250 without, and `POST /session` then answers 500 with
  * "the remote debugger did not report any active web applications".
+ *
+ * `appium:noReset` keeps Safari running between sessions. Without it the XCUITest driver's start-of-session
+ * reset relaunched Safari for every session after the first (DELETE ended it, the next POST launched it
+ * again), and Safari sometimes did not register with Web Inspector after a relaunch. With it, which also
+ * makes WebDriverAgent neither terminate nor force-launch the app, Safari kept the same process across
+ * sessions: 0 attach failures in 18 re-attaches against 1 in 18, and a median connect of about 12.7 s
+ * against about 27 s (device probe, 3 runs). Why a relaunched Safari sometimes does not register is still
+ * unknown, and each session still re-attaches. thumbjar does not clear Safari's site data: durable data
+ * (cookies, localStorage, IndexedDB, cache) can now carry from one session to the next and across runs on a
+ * reused simulator, and sessionStorage may carry over while Safari's tab survives.
  */
 export function safariCapabilities(simulator: Simulator) {
   return {
@@ -42,6 +52,7 @@ export function safariCapabilities(simulator: Simulator) {
     'appium:newCommandTimeout': 300,
     'appium:webviewConnectTimeout': 30_000,
     'appium:safariIgnoreFraudWarning': true,
+    'appium:noReset': true,
   } as WebdriverIO.Capabilities
 }
 

@@ -47,6 +47,10 @@ When `run` booted the device itself, closed it cleanly, and the first attempt fa
 
 A command whose tests or page failed on a reachable device is never retried (the iOS no-session retry above is the one exception), and a retry is never retried. Do not rerun a failed test manually to get a pass.
 
+### What carries over between tests
+
+The browser is not reset between tests, and thumbjar has no option to reset it or clear its site data. On iOS, Safari keeps running. Durable site data (cookies, `localStorage`, IndexedDB, cache) can survive shutdown and carry over to later tests and to later runs on a reused simulator; `sessionStorage` may carry over while Safari's tab survives. On Android, Chrome is force-stopped at the end of each call, between retry attempts and during preparation, but its site data is not cleared. For a clean start, have the page clear the state it relies on. A different port isolates `localStorage`, IndexedDB and cache but not cookies. See `docs/running.md` "What carries over between tests".
+
 ## `thumbjar serve`
 
 ```sh
