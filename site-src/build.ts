@@ -21,8 +21,8 @@ function fill(marker: string, content: string) {
 fill('/* style.css */', (await read('style.css')).trim())
 fill('/* copy.js */', (await read('copy.js')).trim())
 
-for (const [marker, body] of html.matchAll(/<!-- code:(.*?) -->/g)) {
-  const [, lang, file] = /^(\w+):([\w.-]+)$/.exec(body ?? '') ?? []
+for (const [marker, body] of html.matchAll(/<!--\s*code:([\s\S]*?)-->/g)) {
+  const [, lang, file] = /^(\w+):([\w.-]+) $/.exec(body ?? '') ?? []
   if (!lang || !file) {
     throw new Error(`page.html has a malformed marker: ${marker}`)
   }
