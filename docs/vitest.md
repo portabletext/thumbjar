@@ -61,7 +61,7 @@ export default defineConfig({
 
 ## Reading the project's device
 
-A test file reads its project's device, keyboard and, on Android, layout with `jarTarget()` from `thumbjar/vitest`, to pick `test.fails`, `test.skip` or an expected value per platform. Call it at the top of a test file, while Vitest collects it, or inside a test; it reads them afresh on each call.
+A test file reads its project's device, keyboard and, on Android, layout with `jarTarget()` from `thumbjar/vitest`, to pick `test.fails`, `test.skip` or an expected value per platform. Call it at the top of a test file, while Vitest collects it, or inside a test. Importing `thumbjar/vitest` reads nothing, so it is safe in a config file.
 
 ```ts
 import {jar, jarTarget} from 'thumbjar/vitest'
@@ -78,9 +78,9 @@ enterTest('types two words', async (context) => {
 
 It returns `{device: 'android', keyboard, layout?}` or `{device: 'ios', keyboard}`, typed so that checking `device` narrows it: `layout` exists only on Android, and only when the project set one. `keyboard` is the regional tag, such as `en-US`.
 
-The values are the project's. Its global setup has already checked them against what `thumbjar run` prepared and failed the run if they differ. They say nothing about the physical device, such as its OS version or model.
+The values are the project's metadata in the provided context. Once thumbjar's global setup has passed, they match what `thumbjar run` prepared. They say nothing about the physical device, such as its OS version or model.
 
-`jarTarget()` throws when called outside a test file (in a config file or global setup), in a project that `jarProject` did not define, or when the project's metadata is not one this thumbjar knows. It replaces a `provide` of your own in the config and an `inject` of it in the test.
+`jarTarget()` throws when called outside a test file (in a config file or global setup), and when the project's metadata is missing or is not one this thumbjar supports (not an object, an unknown version or device, a keyboard or layout of the wrong kind). It replaces a `provide` of your own in the config and an `inject` of it in the test.
 
 ## What the project sets
 
