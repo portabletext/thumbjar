@@ -261,7 +261,10 @@ else process.exit(1)`,
   )
   const root = join(home, '.thumbjar', 'appium')
   const appiumHome = join(root, 'home')
-  const wda = join(appiumHome, 'node_modules/appium-webdriveragent')
+  const wda = join(
+    appiumHome,
+    'node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent',
+  )
   const cache = join(root, 'wda')
   const runner = join(cache, '13.4.2-arm64/WebDriverAgentRunner-Runner.app')
   const info = JSON.stringify({
@@ -374,12 +377,14 @@ console.log('added 1 package')`,
   const run = (
     options: {
       platform?: NodeJS.Platform
+      nodeArch?: string
       simctlSeconds?: number
       npmSeconds?: number
     } = {},
   ) =>
     setupIos({
       platform: options.platform ?? 'darwin',
+      ...(options.nodeArch === undefined ? {} : {nodeArch: options.nodeArch}),
       resolveWebdriverio: () => {
         if (given.webdriverio === false) {
           throw new Error('Cannot find module webdriverio')
@@ -481,6 +486,42 @@ test.each([
     expect(readdirSync(host.cache)).toEqual([])
   },
 )
+
+test('a Node running as x64 on an arm64 Mac fails before downloading anything', async () => {
+  const host = fixture()
+  expect(await host.run({nodeArch: 'x64'})).toBe(1)
+  expect(host.calls().some((line) => line.includes('download-wda'))).toBe(false)
+  const error = host.stderr()
+  expect(error).toContain('Node runs as x86_64 on an arm64 Mac')
+  expect(error).toContain('native arm64 Node')
+  expect(error).toContain('rerun thumbjar setup ios')
+  expect(existsSync(host.cache)).toBe(false)
+})
+
+test.each(['download', 'PlugIns'] as const)(
+  'a failed WDA %s leaves an existing target directory untouched',
+  async (problem) => {
+    const host = fixture({problem})
+    mkdirSync(host.runner, {recursive: true})
+    writeFileSync(join(host.runner, 'partial'), 'keep')
+    expect(await host.run()).toBe(1)
+    expect(readFileSync(join(host.runner, 'partial'), 'utf8')).toBe('keep')
+    expect(readdirSync(host.cache)).toEqual(['13.4.2-arm64'])
+  },
+)
+
+test('removes stale download directories and nothing else from the cache', async () => {
+  const host = fixture()
+  mkdirSync(join(host.cache, '.download-old/inner'), {recursive: true})
+  mkdirSync(join(host.cache, '9.9.9-arm64'), {recursive: true})
+  writeFileSync(join(host.cache, 'note'), '')
+  expect(await host.run()).toBe(0)
+  expect(readdirSync(host.cache).sort()).toEqual([
+    '13.4.2-arm64',
+    '9.9.9-arm64',
+    'note',
+  ])
+})
 
 test('the simulator is `thumbjar`', () => {
   expect(SIMULATOR).toEqual('thumbjar')
