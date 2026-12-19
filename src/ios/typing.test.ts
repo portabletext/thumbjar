@@ -1029,6 +1029,18 @@ test('an iOS session asks for no launch arguments of its own', async (context) =
   expect(options.capabilities).not.toHaveProperty('appium:processArguments')
 })
 
+test("an iOS session leaves Safari's fraudulent-website warning as Safari has it", async (context) => {
+  device.keyboard = 'en-US'
+  await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
+  const [options] = device.remote.mock.calls.at(-1)!
+  // With `safariIgnoreFraudWarning` the driver updates Safari's preferences at the start of every session, a step
+  // with no deadline that took 142 to 424 s on some first sessions after boot, and also launches Safari with
+  // `-WarnAboutFraudulentWebsites 0`. Absent, not `false`: false updates the preference too.
+  expect(options.capabilities).not.toHaveProperty(
+    'appium:safariIgnoreFraudWarning',
+  )
+})
+
 test('an iOS session leaves Safari running for the next one', async (context) => {
   device.keyboard = 'en-US'
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
