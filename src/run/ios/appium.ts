@@ -92,7 +92,7 @@ export function appiumArgs(log: string): string[] {
     '--log',
     log,
     '--log-level',
-    'info',
+    'debug',
   ]
 }
 
