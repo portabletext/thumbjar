@@ -99,6 +99,7 @@ const device = vi.hoisted(() => ({
   /** The simulator the session names, which the call opens on. */
   udid: undefined as string | undefined,
   iosVersion: undefined as string | undefined,
+  wdaPath: undefined as string | undefined,
   /** Where the Appium the session names listens. */
   appiumUrl: undefined as string | undefined,
   /**
@@ -141,6 +142,7 @@ vi.mock('../../session.ts', async (importOriginal) => ({
     keyMapFile: device.out,
     ...(device.udid === undefined ? {} : {udid: device.udid}),
     ...(device.iosVersion === undefined ? {} : {iosVersion: device.iosVersion}),
+    ...(device.wdaPath === undefined ? {} : {wdaPath: device.wdaPath}),
     ...(device.appiumUrl === undefined ? {} : {appiumUrl: device.appiumUrl}),
   }),
 }))
@@ -259,6 +261,7 @@ beforeEach(() => {
   // The session names no simulator and no Appium unless the test does, so a call goes to the defaults.
   device.udid = undefined
   device.iosVersion = undefined
+  device.wdaPath = undefined
   device.appiumUrl = undefined
   device.caret = undefined
   device.caretSource = ''

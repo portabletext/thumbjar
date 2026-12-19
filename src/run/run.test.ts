@@ -1886,7 +1886,7 @@ describe('thumbjar run on an iOS device project', () => {
       tests: 0,
       getState: 'device',
       device: fakeSimulator(),
-      iosBackend: fakeIosBackend(),
+      iosBackend: fakeIosBackend({wdaPath: '/runner.app'}),
       session: true,
     })
 
@@ -1906,6 +1906,7 @@ describe('thumbjar run on an iOS device project', () => {
         turnAddress: '<turn>',
         udid: 'SIM-1',
         iosVersion: '26.2',
+        wdaPath: '/runner.app',
         appiumUrl: 'http://127.0.0.1:4723',
       },
     })
@@ -1980,6 +1981,7 @@ function fakeSimulator() {
  */
 function fakeIosBackend(
   options: {
+    wdaPath?: string
     prepareFailure?: string
     /** What the prepared simulator runs, as the real stage reads it. */
     ranOn?: RanOn
@@ -1998,6 +2000,9 @@ function fakeIosBackend(
         return Promise.resolve(undefined)
       },
       prepare: async (context: StageContext) => {
+        if (options.wdaPath) {
+          context.env.THUMBJAR_IOS_WDA_PATH = options.wdaPath
+        }
         stages.push(`prepare ${context.keyboard} ${context.pageUrl}`)
         if (options.prepareFailure === undefined) {
           return options.ranOn === undefined
