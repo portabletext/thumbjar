@@ -19,7 +19,7 @@ npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html \
 
 `thumbjar setup ios` creates the `thumbjar` simulator and installs Appium 4.0.0 and the XCUITest driver 13.1.3 into `~/.thumbjar/appium`. It downloads and checks Appium's prebuilt WebDriverAgent (WDA) for the simulator. If the download or check fails, setup stops. Fix the reported problem and rerun `thumbjar setup ios`.
 
-`thumbjar run` writes the keyboard preferences for `--keyboard`, silences key clicks, boots the simulator, disables the hardware keyboard, opens `Simulator.app`, starts Appium if nothing already answers on `127.0.0.1:4723`, serves your page and runs your command. If you already run your own Appium XCUITest server on `127.0.0.1:4723`, `thumbjar run` uses it without requesting a prebuilt runner and leaves it running afterwards.
+`thumbjar run` serves your page and waits for it to answer, then writes the keyboard preferences for `--keyboard`, silences key clicks, boots the simulator, disables the hardware keyboard, opens `Simulator.app`, starts Appium if nothing already answers on `127.0.0.1:4723` and runs your command. If you already run your own Appium XCUITest server on `127.0.0.1:4723`, `thumbjar run` uses it without requesting a prebuilt runner and leaves it running afterwards.
 
 ## Simulator behaviour and tips
 

@@ -714,6 +714,7 @@ async function stages(
     await log(message)
   }
   let server: Promise<unknown> | undefined
+  let serverExit: string | undefined
   const kept: Background[] = []
   let removeAdb = () => {}
   // The device's turn among the worker processes of the command, served from the command's start to its
@@ -746,7 +747,6 @@ async function stages(
       settled = true
     })
     let said = ''
-    let exited: number | undefined
     server = execute(pageServer.command, pageServer.args, {
       killAfter: RUN_SERVER_KILL_SECONDS,
       signal: AbortSignal.any([stop.signal, serverStop.signal]),
@@ -762,9 +762,14 @@ async function stages(
       stderr: httpOutput,
     })
       .then((result) => {
-        exited = result.status
+        serverExit = `exited with status ${result.status}`
       })
-      .catch(() => {})
+      .catch(() => {
+        // Only a stop rejects it; the run's own stop is reported as the stop, not as the server's.
+        if (!stop.signal.aborted) {
+          serverExit = 'stopped'
+        }
+      })
       .finally(() => {
         ended.abort()
         listening.resolve(false)
@@ -803,7 +808,7 @@ async function stages(
       stopped.promise.catch(() => {})
     }
     const exitedBefore = () =>
-      `PREP FAILED: the page server ${exited === undefined ? 'stopped' : `exited with status ${exited}`} before ${url} answered, see http.log`
+      `PREP FAILED: the page server ${serverExit} before ${url} answered, see http.log`
     if (isListening) {
       if (listens !== 'port') {
         return undefined
@@ -871,22 +876,6 @@ async function stages(
       skipped()
       return 1
     }
-    try {
-      const started = await device.start(out, stop.signal, phase)
-      // Every later stage talks to this device: `ANDROID_SERIAL` on Android, the UDID and version on iOS.
-      Object.assign(env, started.env)
-      if (started.booted !== undefined) {
-        booted = started.booted
-        timing(`BOOTED at ${booted}`, true)
-      }
-    } catch (error) {
-      if (!(error instanceof DeviceError) || stop.signal.aborted) {
-        throw error
-      }
-      await failed(`PREP FAILED: ${error.message}`)
-      skipped()
-      return 1
-    }
     const served = servedPage(options, binary)
     const pageUrl = served.url
     await log('http server', QUIET)
@@ -920,6 +909,29 @@ async function stages(
     ) {
       await failed(
         `PREP FAILED: no test page at ${pageUrl}${served.server === undefined ? '' : ', see http.log'}`,
+      )
+      skipped()
+      return 1
+    }
+    try {
+      const started = await device.start(out, stop.signal, phase)
+      // Every later stage talks to this device: `ANDROID_SERIAL` on Android, the UDID and version on iOS.
+      Object.assign(env, started.env)
+      if (started.booted !== undefined) {
+        booted = started.booted
+        timing(`BOOTED at ${booted}`, true)
+      }
+    } catch (error) {
+      if (!(error instanceof DeviceError) || stop.signal.aborted) {
+        throw error
+      }
+      await failed(`PREP FAILED: ${error.message}`)
+      skipped()
+      return 1
+    }
+    if (serverExit !== undefined) {
+      await failed(
+        `PREP FAILED: the page server ${serverExit} while the device started, see http.log`,
       )
       skipped()
       return 1
