@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="50 40 1820 1010" width="1820" height="1010" role="img">
   <title>What thumbjar run does, stage by stage</title>
+  <desc>Pick the device, empty out/, serve and check the page, boot if needed, prepare the device, run the command, collect diagnostics and close any device the run booted.</desc>
   <defs>
     <marker id="ink" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto">
       <path d="M0,0 L12,6 L0,12 z" fill="#e6edf3"/>
@@ -19,25 +20,25 @@
 
   <rect x="280" y="340" width="235" height="210" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
   <circle cx="310" cy="340" r="24" fill="#15803d"/><text x="310" y="350" font-size="27" text-anchor="middle" fill="#ffffff" font-weight="700" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">1</text>
-  <text x="397" y="420" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">empty</text>
-  <text x="397" y="458" font-size="29" font-weight="700" text-anchor="middle" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#e6edf3">out/</text>
-  <text x="397" y="508" font-size="22" text-anchor="middle" fill="#9198a1" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">this run's files only</text>
+  <text x="397" y="420" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">pick device</text>
+  <text x="397" y="458" font-size="29" font-weight="700" text-anchor="middle" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#e6edf3">empty out/</text>
+  <text x="397" y="508" font-size="24" text-anchor="middle" fill="#9198a1" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace">--device</text>
 
   <line x1="515" y1="445" x2="557" y2="445" marker-end="url(#ink)" stroke="#e6edf3" stroke-width="3" fill="none"/>
 
   <rect x="561" y="340" width="235" height="210" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
   <circle cx="591" cy="340" r="24" fill="#15803d"/><text x="591" y="350" font-size="27" text-anchor="middle" fill="#ffffff" font-weight="700" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">2</text>
-  <text x="678" y="420" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">pick or boot</text>
-  <text x="678" y="456" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">the device</text>
-  <text x="678" y="508" font-size="24" text-anchor="middle" fill="#9198a1" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace">--device</text>
+  <text x="678" y="420" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">serve and</text>
+  <text x="678" y="456" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">check page</text>
+  <text x="678" y="508" font-size="24" text-anchor="middle" fill="#9198a1" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace">--page</text>
 
   <line x1="796" y1="445" x2="838" y2="445" marker-end="url(#ink)" stroke="#e6edf3" stroke-width="3" fill="none"/>
 
   <rect x="842" y="340" width="235" height="210" rx="12" fill="#161b22" stroke="#e6edf3" stroke-width="2"/>
   <circle cx="872" cy="340" r="24" fill="#15803d"/><text x="872" y="350" font-size="27" text-anchor="middle" fill="#ffffff" font-weight="700" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif">3</text>
-  <text x="959" y="420" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">serve the</text>
-  <text x="959" y="456" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">page</text>
-  <text x="959" y="508" font-size="24" text-anchor="middle" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#9198a1">--page</text>
+  <text x="959" y="420" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">boot the</text>
+  <text x="959" y="456" font-size="29" font-weight="700" text-anchor="middle" font-family="system-ui, -apple-system, &quot;Segoe UI&quot;, &quot;Helvetica Neue&quot;, Helvetica, Arial, sans-serif" fill="#e6edf3">device</text>
+  <text x="959" y="508" font-size="24" text-anchor="middle" font-family="ui-monospace, &quot;SF Mono&quot;, Menlo, Consolas, &quot;DejaVu Sans Mono&quot;, monospace" fill="#9198a1">if needed</text>
 
   <line x1="1077" y1="445" x2="1119" y2="445" marker-end="url(#ink)" stroke="#e6edf3" stroke-width="3" fill="none"/>
 

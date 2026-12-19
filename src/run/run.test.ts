@@ -686,14 +686,12 @@ describe('thumbjar run with a page its server does not answer', () => {
     }).toEqual({
       status: 1,
       calls: [],
-      events: ['start', 'close'],
+      events: ['close'],
       phases: [
-        'device: emulator-5556 booted in 20s',
         'http server',
         'PREP FAILED: no test page at http://localhost:8765/missing.html, see http.log',
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
-      timing: ['BOOTED at 1700000000', 'CHECKED skipped'],
+      timing: ['CHECKED skipped'],
       files: ['http.log', 'phases.log', 'timing.txt'],
     })
   })
@@ -724,10 +722,8 @@ describe('thumbjar run with a page its server does not answer', () => {
       stages: ['choose en-US'],
       calls: [],
       phases: [
-        'device: SIM-1 booted in 60s',
         'http server',
         'PREP FAILED: no test page at http://localhost:8765/missing.html, see http.log',
-        'device: closed the simulator SIM-1',
       ],
       files: ['http.log', 'phases.log', 'timing.txt'],
     })
@@ -795,9 +791,9 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
           'adb exec-out screencap -p',
         ],
         phases: [
+          'http server',
           'device: booting the thumbjar emulator, its output in <dir>/out/emulator.log',
           'device: emulator-5554 booted in 0s',
-          'http server',
           'command start, /bin/bash <dir>/bin/commands.sh command',
           'tests rc=0',
           'device: closed the thumbjar emulator emulator-5554 (pid PID) with SIGTERM',
@@ -817,9 +813,9 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
           'adb exec-out screencap -p',
         ],
         phases: [
+          'http server',
           'device: booting the thumbjar emulator, its output in <dir>/out/emulator.log',
           'device: emulator-5554 booted in 0s',
-          'http server',
           'command start, /bin/bash <dir>/bin/commands.sh command',
           'tests rc=1',
           'device check: device',
@@ -864,17 +860,17 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
         'adb get-state',
       ],
       phases: [
+        'http server',
         'device: booting the thumbjar emulator, its output in <dir>/out/emulator.log',
         'device: emulator-5554 booted in 0s',
-        'http server',
         `PREP FAILED: ${NEVER_LOADED}`,
         'device check: device',
         'device: closed the thumbjar emulator emulator-5554 (pid PID) with SIGTERM',
         "DICTIONARY_RETRY: Gboard's Japanese dictionary never loaded, retrying once on a fresh emulator",
         "first run's files moved to <dir>/out/attempt-1",
+        'http server',
         'device: booting the thumbjar emulator, its output in <dir>/out/emulator.log',
         'device: emulator-5554 booted in 0s',
-        'http server',
         `PREP FAILED: ${NEVER_LOADED}`,
         'device check: device',
         'device: closed the thumbjar emulator emulator-5554 (pid PID) with SIGTERM',
@@ -1245,8 +1241,8 @@ describe('thumbjar run on the device it chooses', () => {
         'close',
       ],
       phases: [
-        'device: emulator-5556 booted in 20s',
         'http server',
+        'device: emulator-5556 booted in 20s',
         'command start, vitest run tests/en.test.ts',
         'tests rc=0',
         'device: closed the thumbjar emulator emulator-5556 (pid 42)',
@@ -1769,6 +1765,9 @@ if(process.argv.slice(2).join(' ')==='logcat -v time'){require('node:fs').append
       prep: 0,
       tests: 0,
       getState: 'device',
+      served: true,
+      url: 'http://localhost:PORT/',
+      pageServer: 'exit 3',
       device: fakeDevice({
         boots: false,
         error: 'ANDROID_SERIAL is foo, but `adb devices` does not list it',
@@ -1779,13 +1778,18 @@ if(process.argv.slice(2).join(' ')==='logcat -v time'){require('node:fs').append
         status: 1,
         calls: [],
         events: ['start', 'close'],
-        phases: ['PREP FAILED: there is no thumbjar AVD to boot'],
+        phases: [
+          'http server',
+          'PREP FAILED: there is no thumbjar AVD to boot',
+        ],
         timing: ['CHECKED skipped'],
       },
       {
         status: 1,
         calls: [],
         events: ['close'],
+        served: undefined,
+        serverStopped: undefined,
         phases: [
           'device: reusing the running thumbjar emulator emulator-5554',
           'PREP FAILED: ANDROID_SERIAL is foo, but `adb devices` does not list it',
@@ -1824,8 +1828,8 @@ describe('thumbjar run on an iOS device project', () => {
         'command vitest run tests/en.test.ts THUMBJAR_IOS_UDID=SIM-1 THUMBJAR_IOS_VERSION=26.2',
       ],
       phases: [
-        'device: SIM-1 booted in 60s',
         'http server',
+        'device: SIM-1 booted in 60s',
         'command start, vitest run tests/en.test.ts',
         'tests rc=0',
         'device: closed the simulator SIM-1',
@@ -1852,16 +1856,16 @@ describe('thumbjar run on an iOS device project', () => {
     }).toEqual({
       status: 1,
       phases: [
-        'device: SIM-1 booted in 60s',
         'http server',
+        'device: SIM-1 booted in 60s',
         'command start, vitest run tests/en.test.ts',
         'tests rc=1',
         'device check: device',
         'device: closed the simulator SIM-1',
         'NO_SESSION_RETRY: no Safari session opened on the simulator, retrying once on a freshly booted simulator',
         "first run's files moved to <dir>/out/attempt-1",
-        'device: SIM-1 booted in 60s',
         'http server',
+        'device: SIM-1 booted in 60s',
         'command start, vitest run tests/en.test.ts',
         'tests rc=1',
         'device check: device',
@@ -1949,8 +1953,8 @@ describe('thumbjar run on an iOS device project', () => {
       status: 1,
       calls: [],
       phases: [
-        'device: SIM-1 booted in 60s',
         'http server',
+        'device: SIM-1 booted in 60s',
         'PREP FAILED: nothing answers http://127.0.0.1:4723/status',
         'device check: device',
         'device: closed the simulator SIM-1',
@@ -2781,15 +2785,15 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
         'close',
       ],
       phases: [
-        'device: emulator-5556 booted in 20s',
         'http server',
+        'device: emulator-5556 booted in 20s',
         `PREP FAILED: ${NEVER_LOADED}`,
         'device check: device',
         'device: closed the thumbjar emulator emulator-5556 (pid 42)',
         "DICTIONARY_RETRY: Gboard's Japanese dictionary never loaded, retrying once on a fresh emulator",
         "first run's files moved to <dir>/out/attempt-1",
-        'device: emulator-5556 booted in 20s',
         'http server',
+        'device: emulator-5556 booted in 20s',
         'command start, vitest run tests/en.test.ts',
         'tests rc=0',
         'device: closed the thumbjar emulator emulator-5556 (pid 42)',
@@ -3281,8 +3285,8 @@ describe('thumbjar run in a terminal', () => {
       ],
       // Unchanged: every PHASE line still goes to the file.
       phases: [
-        'device: emulator-5556 booted in 20s',
         'http server',
+        'device: emulator-5556 booted in 20s',
         'command start, vitest run tests/en.test.ts',
         'tests rc=0',
         'device: closed the thumbjar emulator emulator-5556 (pid 42)',
@@ -3415,10 +3419,10 @@ describe('thumbjar run in a terminal', () => {
       ],
       // The wait is still written, as every PHASE line is: only the terminal is spared it.
       phases: [
+        'http server',
         'device: booting the thumbjar emulator, its output in <dir>/out/emulator.log',
         'device: waiting for emulator-5556 to finish booting',
         'device: emulator-5556 booted in 20s',
-        'http server',
         'command start, vitest run tests/en.test.ts',
         'tests rc=0',
         'device: closed the thumbjar emulator emulator-5556 (pid 42)',
@@ -3443,9 +3447,9 @@ describe('thumbjar run in a terminal', () => {
     }).toEqual({
       status: 0,
       printed: [
+        'PHASE http server',
         'PHASE device: emulator-5556 booted in 20s',
         'BOOTED',
-        'PHASE http server',
         // The prep's own lines, passed straight through as they always were.
         'PHASE settle start',
         'Gboard 15.1.08 subtypes: en-US qwerty, ja-JP qwerty',
@@ -3488,9 +3492,9 @@ describe('thumbjar run in a terminal', () => {
     expect({status: result.status, bytes: result.bytes}).toEqual({
       status: 1,
       bytes: {
-        stdout: `PHASE 22:13:20 device: emulator-5556 booted in 20s
+        stdout: `PHASE 22:13:20 http server
+PHASE 22:13:20 device: emulator-5556 booted in 20s
 BOOTED at ${FROZEN_CLOCK}
-PHASE 22:13:20 http server
 ${PREP_OUTPUT.stdout}PHASE 22:13:20 command start, vitest run tests/en.test.ts
 \u001b[2K\u001b[1G \u001b[32m✓\u001b[39m android/tests/en.test.ts \u001b[2m(3 tests)\u001b[22m 1200ms
 
@@ -3501,6 +3505,7 @@ DONE at ${FROZEN_CLOCK}
 PHASE 22:13:20 device: closed the thumbjar emulator emulator-5556 (pid 42)
 PHASE 22:13:20 DEVICE_LOST_RETRY: adb lost the device after boot, retrying once on a fresh emulator
 PHASE 22:13:20 first run's files moved to <dir>/out/attempt-1
+PHASE 22:13:20 http server
 PHASE 22:13:20 PREP FAILED: there is no thumbjar AVD to boot
 `,
         // The prep's stderr stays on stderr, and nothing of stdout's reaches it.
@@ -3815,7 +3820,7 @@ describe('thumbjar run waits for its page server to listen', () => {
       status: 1,
       serverStopped: true,
       calls: [],
-      files: ['http.log', 'phases.log', 'timing.txt', 'verdict.json'],
+      files: ['http.log', 'phases.log', 'verdict.json'],
     })
   }, 15_000)
 })
@@ -3856,7 +3861,9 @@ createServer((request, response) => {
     async (platform) => {
       const device = platform === 'ios' ? fakeSimulator() : fakeDevice()
       const requested = Promise.withResolvers<ServerResponse>()
-      const gate = createServer((_request, response) => requested.resolve(response))
+      const gate = createServer((_request, response) =>
+        requested.resolve(response),
+      )
       const gatePort = freePort()
       await new Promise<void>((resolve) =>
         gate.listen(Number(gatePort), '127.0.0.1', resolve),
@@ -3888,6 +3895,10 @@ createServer((request, response) => {
   )
 
   test('starts the --server command through the shell, waits for the URL, opens it on the device and stops the server after the command', async () => {
+    const tools = pathTools()
+    vi.stubEnv('PATH', tools.path)
+    vi.stubEnv('ANDROID_SERIAL', undefined)
+    const device = fakeDevice({adb: tools.sdkAdb})
     const port = freePort()
     const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
     onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
@@ -3898,7 +3909,8 @@ createServer((request, response) => {
       prep: 0,
       tests: 0,
       getState: 'device',
-      device: fakeDevice(),
+      device,
+      earlierFiles: ['stale.txt'],
       port,
       served: true,
       session: true,
@@ -3908,6 +3920,16 @@ createServer((request, response) => {
       pageServer: `node ${server} ${pidFile} PORT && echo exited`,
     })
     const pid = Number(readFileSync(pidFile, 'utf8'))
+    expect(result.earlier).toEqual([])
+    expect(device.paths[0]).toEqual(
+      `other adb=${tools.sdkAdb} helper=${join(tools.first, 'helper')} PATH after a directory of adb alone`,
+    )
+    expect(device.events.slice(0, 4)).toEqual([
+      'other ANDROID_SERIAL=',
+      'start',
+      'prepare ANDROID_SERIAL=emulator-5556',
+      'command ANDROID_SERIAL=emulator-5556',
+    ])
     expect({
       status: result.status,
       served: result.served,
@@ -3917,7 +3939,7 @@ createServer((request, response) => {
       prep: result.calls[0],
       command: result.calls.filter((call) => call.startsWith('command')),
       pageUrl: (result.session as {pageUrl?: string}).pageUrl,
-      phases: result.phases.slice(0, 2),
+      phases: result.phases,
     }).toEqual({
       status: 0,
       served: `node ${server} ${pidFile} PORT && echo exited`,
@@ -3927,7 +3949,13 @@ createServer((request, response) => {
       prep: `pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:${port}/app/ --out-dir out --booted 1700000000`,
       command: ['command vitest run tests/en.test.ts'],
       pageUrl: `http://localhost:${port}/app/`,
-      phases: ['device: emulator-5556 booted in 20s', 'http server'],
+      phases: [
+        'http server',
+        'device: emulator-5556 booted in 20s',
+        'command start, vitest run tests/en.test.ts',
+        'tests rc=0',
+        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+      ],
     })
   })
 
@@ -3949,7 +3977,7 @@ createServer((request, response) => {
       status: result.status,
       served: result.served,
       calls: result.calls,
-      phases: result.phases.slice(1),
+      phases: result.phases,
       files: left(result.files),
     }).toEqual({
       status: 1,
@@ -3958,7 +3986,6 @@ createServer((request, response) => {
       phases: [
         'http server',
         `PREP FAILED: something already answers at http://localhost:${port}/, and --server starts its own server there: stop the one that answers, or leave out --server to test it`,
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
       files: ['phases.log', 'timing.txt'],
     })
@@ -3982,7 +4009,7 @@ createServer((request, response) => {
       status: result.status,
       calls: result.calls,
       httpLog: result.httpLog,
-      phases: result.phases.slice(1),
+      phases: result.phases,
       files: left(result.files),
     }).toEqual({
       status: 1,
@@ -3991,7 +4018,6 @@ createServer((request, response) => {
       phases: [
         'http server',
         `PREP FAILED: the page server exited with status 3 before http://localhost:${port}/ answered, see http.log`,
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
       files: ['http.log', 'phases.log', 'timing.txt'],
     })
@@ -4012,11 +4038,12 @@ createServer((request, response) => {
       pageServer: `node ${fileURLToPath(new URL('../prepare/serve.ts', import.meta.url))} DIR/dist PORT`,
     })
     expect(device.events).not.toContain('start')
+    expect(result.timing).toEqual(['CHECKED skipped'])
     expect({
       status: result.status,
       serverStopped: result.serverStopped,
       calls: result.calls,
-      phases: result.phases.slice(1),
+      phases: result.phases,
       files: left(result.files),
     }).toEqual({
       status: 1,
@@ -4025,7 +4052,6 @@ createServer((request, response) => {
       phases: [
         'http server',
         `PREP FAILED: no test page at http://localhost:${port}/missing.html, see http.log`,
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
       files: ['http.log', 'phases.log', 'timing.txt'],
     })
@@ -4050,7 +4076,7 @@ createServer((request, response) => {
       status: result.status,
       calls: result.calls,
       httpLog: result.httpLog,
-      phases: result.phases.slice(1),
+      phases: result.phases,
       files: left(result.files),
     }).toEqual({
       status: 1,
@@ -4059,7 +4085,6 @@ createServer((request, response) => {
       phases: [
         'http server',
         `PREP FAILED: the page server exited with status 4 before http://localhost:${port}/ answered, see http.log`,
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
       files: ['http.log', 'phases.log', 'timing.txt'],
     })
@@ -4091,7 +4116,7 @@ createServer((request, response) => {
       childAlive: processAlive(Number(readFileSync(childFile, 'utf8'))),
       httpLog: result.httpLog,
       calls: result.calls,
-      phases: result.phases.slice(1),
+      phases: result.phases,
     }).toEqual({
       status: 1,
       serverStopped: true,
@@ -4102,7 +4127,6 @@ createServer((request, response) => {
       phases: [
         'http server',
         `PREP FAILED: nothing answered at http://localhost:${port}/ within 1s of starting the page server, see http.log`,
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
     })
   }, 15_000)
@@ -4120,7 +4144,7 @@ const earlier = existsSync(pids) ? readFileSync(pids, 'utf8').trim().split('\\n'
 const alive = earlier.filter((pid) => { try { process.kill(Number(pid), 0); return true } catch { return false } })
 appendFileSync(pids, process.pid + '\\n')
 createServer((request, response) => { response.statusCode = answers === 'always' || (answers === 'first' && earlier.length === 0) ? 200 : 503; response.end() })
-  .listen(Number(port), '127.0.0.1', () => console.log('earlier alive: ' + alive.length))
+  .listen(Number(port), '127.0.0.1', () => console.log('attempt ' + (earlier.length + 1) + ', earlier alive: ' + alive.length))
 `,
     )
     return {
@@ -4143,41 +4167,123 @@ createServer((request, response) => { response.statusCode = answers === 'always'
   const pidsOf = (file: string) =>
     readFileSync(file, 'utf8').trim().split('\n').map(Number)
 
-  test('stops the shell and its server, and frees the port, when a stop arrives while the run polls the --server for its page', async () => {
+  test('stops the ready server and its shell when the device fails to start', async () => {
     const port = freePort()
-    const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
-    onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
-    const server = shellServer(kept, 'never')
-    const result = await controlledRun(
-      {
-        prep: 0,
-        tests: 0,
-        getState: 'device',
-        device: fakeDevice(),
-        port,
-        served: true,
-        prepFiles: true,
-        url: 'http://localhost:PORT/',
-        pageServer: server.command('PORT'),
-      },
-      {stopAt: 'server polling', signal: 'SIGINT'},
-    )
-    expect({
-      status: result.status,
-      serverStopped: result.serverStopped,
-      calls: result.calls,
-      alive: [...pidsOf(server.pids), ...pidsOf(server.shells)].filter(
-        processAlive,
-      ),
-      portFree: await free(port),
-    }).toEqual({
-      status: 1,
-      serverStopped: true,
-      calls: [],
-      alive: [],
-      portFree: true,
+    const server = shellServer(keptDirectory(), 'always')
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeDevice({startError: 'boot failed'}),
+      port,
+      url: 'http://localhost:PORT/',
+      pageServer: server.command('PORT'),
     })
-  }, 15_000)
+    expect(result.status).toEqual(1)
+    expect(result.phases).toEqual(['http server', 'PREP FAILED: boot failed'])
+    expect(result.calls).toEqual([])
+    expect(result.timing).toEqual(['CHECKED skipped'])
+    expect(
+      [...pidsOf(server.pids), ...pidsOf(server.shells)].filter(processAlive),
+    ).toEqual([])
+    expect(await free(port)).toEqual(true)
+  })
+
+  test('reports a page server exit during boot and skips prep and the command', async () => {
+    const server = shellServer(keptDirectory(), 'always')
+    const device = fakeDevice()
+    const start = device.device.start
+    device.device.start = async (...args) => {
+      process.kill(pidsOf(server.pids)[0]!, 'SIGTERM')
+      await vi.waitFor(() =>
+        expect(
+          vi.mocked(processes.execute).mock.settledResults.at(-1)?.type,
+        ).toEqual('fulfilled'),
+      )
+      return start(...args)
+    }
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device,
+      url: 'http://localhost:PORT/',
+      pageServer: `${server.command('PORT')}; exit 7`,
+    })
+    expect(result.status).toEqual(1)
+    expect(result.calls).toEqual([])
+    expect(result.phases).toEqual([
+      'http server',
+      'device: emulator-5556 booted in 20s',
+      'PREP FAILED: the page server exited with status 7 while the device started, see http.log',
+      'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+    ])
+    expect(result.timing).toEqual(['BOOTED at 1700000000', 'CHECKED skipped'])
+  })
+
+  test.each([
+    {stopAt: 'server polling', signal: 'SIGINT'},
+    {stopAt: 'server polling', signal: 'none'},
+    {stopAt: 'device boot', signal: 'SIGINT'},
+    {stopAt: 'device boot', signal: 'none'},
+  ] as const)(
+    'stops the shell and server during $stopAt with signal $signal or the run deadline',
+    async ({stopAt, signal}) => {
+      const port = freePort()
+      const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
+      onTestFinished(() => rmSync(kept, {recursive: true, force: true}))
+      const booting = stopAt === 'device boot'
+      const server = shellServer(kept, booting ? 'always' : 'never')
+      const result = await controlledRun(
+        {
+          prep: 0,
+          tests: 0,
+          getState: 'device',
+          device: fakeDevice(),
+          port,
+          served: true,
+          prepFiles: true,
+          url: 'http://localhost:PORT/',
+          pageServer: server.command('PORT'),
+        },
+        {stopAt, signal, runSeconds: 3},
+      )
+      expect(result.events).toEqual(booting ? ['start', 'close'] : ['close'])
+      expect(result.phases).toEqual([
+        'http server',
+        ...(booting ? ['device: booting'] : []),
+        ...(signal === 'none'
+          ? [
+              'RUN TIMED OUT: thumbjar run stopped itself after 3 seconds, its own limit, retry included',
+            ]
+          : []),
+        ...(booting
+          ? ['device: closed the thumbjar emulator emulator-5556 (pid 42)']
+          : []),
+      ])
+      expect(left(result.files)).toEqual([
+        'http.log',
+        'phases.log',
+        'verdict.json',
+      ])
+      expect({
+        status: result.status,
+        serverStopped: result.serverStopped,
+        calls: result.calls,
+        alive: [...pidsOf(server.pids), ...pidsOf(server.shells)].filter(
+          processAlive,
+        ),
+        portFree: await free(port),
+      }).toEqual({
+        status: 1,
+        serverStopped: true,
+        calls: [],
+        alive: [],
+        portFree: true,
+      })
+    },
+    15_000,
+  )
 
   test('stops the shell and its child when a stop arrives while the run waits for a --server command that has not opened its port', async () => {
     const port = freePort()
@@ -4234,6 +4340,7 @@ createServer((request, response) => { response.statusCode = answers === 'always'
       pageServer: server.command('PORT'),
     })
     // Each server says how many earlier ones were still running when it started: none, and the retry reached it.
+    expect(result.firstHttpLog).toEqual('attempt 1, earlier alive: 0\n')
     expect({
       status: result.status,
       httpLog: result.httpLog,
@@ -4244,7 +4351,7 @@ createServer((request, response) => { response.statusCode = answers === 'always'
       portFree: await free(port),
     }).toEqual({
       status: 0,
-      httpLog: 'earlier alive: 0\n',
+      httpLog: 'attempt 2, earlier alive: 0\n',
       servers: 2,
       alive: [],
       portFree: true,
@@ -4285,7 +4392,7 @@ createServer((request, response) => { response.statusCode = answers === 'always'
     }).toEqual({
       status: 1,
       serverStopped: true,
-      httpLog: 'earlier alive: 0\n',
+      httpLog: 'attempt 2, earlier alive: 0\n',
       servers: 2,
       alive: [],
       portFree: true,
@@ -4334,7 +4441,7 @@ createServer((request, response) => { response.statusCode = answers === 'always'
     expect({
       status: result.status,
       calls: result.calls,
-      phases: result.phases.slice(1),
+      phases: result.phases,
       files: left(result.files),
     }).toEqual({
       status: 1,
@@ -4342,7 +4449,6 @@ createServer((request, response) => { response.statusCode = answers === 'always'
       phases: [
         'http server',
         `PREP FAILED: no test page at http://localhost:${port}/`,
-        'device: closed the thumbjar emulator emulator-5556 (pid 42)',
       ],
       files: ['phases.log', 'timing.txt'],
     })
@@ -4360,7 +4466,7 @@ describe('thumbjar run stopped while its page check waits for the page', () => {
       stop: {signal: 'none' as const, runSeconds: 2},
     },
   ])(
-    'on Android, $name stops before the prep, the session and the command, and closes the server and the emulator',
+    'on Android, $name stops before the prep, the session and the command, and stops the server without booting the emulator',
     async ({stop}) => {
       const device = fakeDevice()
       const result = await controlledRun(
@@ -4379,16 +4485,22 @@ describe('thumbjar run stopped while its page check waits for the page', () => {
         serverStopped: result.serverStopped,
         calls: result.calls,
         events: result.events,
-        closed: result.phases.at(-1),
+        phases: result.phases,
         files: left(result.files),
       }).toEqual({
         status: 1,
         serverStopped: true,
         calls: [],
-        events: ['start', 'close'],
-        closed: 'device: closed the thumbjar emulator emulator-5556 (pid 42)',
+        events: ['close'],
+        phases:
+          stop.signal === 'SIGINT'
+            ? ['http server']
+            : [
+                'http server',
+                'RUN TIMED OUT: thumbjar run stopped itself after 2 seconds, its own limit, retry included',
+              ],
         // The stop's own verdict is written, as for any stopped run; no session file is.
-        files: ['http.log', 'phases.log', 'timing.txt', 'verdict.json'],
+        files: ['http.log', 'phases.log', 'verdict.json'],
       })
     },
     15_000,
@@ -4401,7 +4513,7 @@ describe('thumbjar run stopped while its page check waits for the page', () => {
       stop: {signal: 'none' as const, runSeconds: 2},
     },
   ])(
-    'on iOS, $name stops before the prep, the session and the command, and closes the server and the simulator',
+    'on iOS, $name stops before the prep, the session and the command, and stops the server without booting the simulator',
     async ({stop}) => {
       const backend = fakeIosBackend()
       const result = await controlledRun(
@@ -4421,16 +4533,22 @@ describe('thumbjar run stopped while its page check waits for the page', () => {
         serverStopped: result.serverStopped,
         stages: backend.stages,
         calls: result.calls,
-        closed: result.phases.at(-1),
+        phases: result.phases,
         files: left(result.files),
       }).toEqual({
         status: 1,
         serverStopped: true,
         stages: ['choose en-US'],
         calls: [],
-        closed: 'device: closed the simulator SIM-1',
+        phases:
+          stop.signal === 'SIGINT'
+            ? ['http server']
+            : [
+                'http server',
+                'RUN TIMED OUT: thumbjar run stopped itself after 2 seconds, its own limit, retry included',
+              ],
         // The stop's own verdict is written, as for any stopped run; no session file is.
-        files: ['http.log', 'phases.log', 'timing.txt', 'verdict.json'],
+        files: ['http.log', 'phases.log', 'verdict.json'],
       })
     },
     15_000,
@@ -5123,6 +5241,7 @@ async function controlledRun(
       | 'retry prepare'
       | 'device check log'
       | 'device choice'
+      | 'device boot'
       | 'page check'
       | 'page listening'
       | 'server polling'
@@ -5403,6 +5522,13 @@ async function controlledRun(
           }
         } else if (command === '/bin/sh' && args[0] === '-c') {
           // The `--server` command, which runs as written, through the shell.
+          for (const name of [
+            'ANDROID_SERIAL',
+            'THUMBJAR_IOS_UDID',
+            'THUMBJAR_IOS_VERSION',
+          ]) {
+            expect(settings.env?.[name]).toEqual(process.env[name])
+          }
           served = args[1]!
             .replaceAll(directory, 'DIR')
             .replaceAll(port, 'PORT')
@@ -5703,24 +5829,36 @@ async function controlledRun(
         }
         return Promise.resolve(options.retry.device.device)
       }
-      if (interruption?.stopAt !== 'device choice') {
-        return Promise.resolve(options.device!.device)
-      }
-      // Holds the choice open, so the stop arrives before the run has an out directory.
-      return new Promise<never>((_resolve, reject) => {
-        const abort = () => {
-          heldStageAborted = true
-          holdingStage = false
-          reject(settings.signal.reason)
-        }
-        settings.signal.addEventListener('abort', abort, {
-          once: true,
+      const hold = () =>
+        new Promise<never>((_resolve, reject) => {
+          const abort = () => {
+            heldStageAborted = true
+            holdingStage = false
+            reject(settings.signal.reason)
+          }
+          settings.signal.addEventListener('abort', abort, {
+            once: true,
+          })
+          removeHeldAbort = () =>
+            settings.signal.removeEventListener('abort', abort)
+          holdingStage = true
+          reached.resolve()
         })
-        removeHeldAbort = () =>
-          settings.signal.removeEventListener('abort', abort)
-        holdingStage = true
-        reached.resolve()
-      })
+      if (interruption?.stopAt === 'device choice') {
+        return hold()
+      }
+      const device = options.device!.device
+      if (interruption?.stopAt === 'device boot') {
+        return Promise.resolve<Device>({
+          ...device,
+          start: async (out, signal, note) => {
+            note('device: booting')
+            await device.start(out, signal, () => {})
+            return hold()
+          },
+        })
+      }
+      return Promise.resolve(device)
     }
 
     const page = options.page ?? 'dist/index.html'
@@ -5843,6 +5981,9 @@ async function controlledRun(
             httpLog: existsSync(join(out, 'http.log'))
               ? readFileSync(join(out, 'http.log'), 'utf8')
               : undefined,
+            firstHttpLog: existsSync(join(out, 'attempt-1', 'http.log'))
+              ? readFileSync(join(out, 'attempt-1', 'http.log'), 'utf8')
+              : undefined,
           }
         : {}),
       ...(options.session
@@ -5961,12 +6102,16 @@ async function controlledRun(
             .replace(/^PHASE \d\d:\d\d:\d\d /, '')
             .replaceAll(directory, '<dir>'),
         ),
-      timing: readFileSync(join(out, 'timing.txt'), 'utf8')
-        .trimEnd()
-        .split('\n')
-        .map((line) =>
-          line === 'BOOTED at 1700000000' ? line : line.replace(/ at \d+$/, ''),
-        ),
+      timing: !existsSync(join(out, 'timing.txt'))
+        ? []
+        : readFileSync(join(out, 'timing.txt'), 'utf8')
+            .trimEnd()
+            .split('\n')
+            .map((line) =>
+              line === 'BOOTED at 1700000000'
+                ? line
+                : line.replace(/ at \d+$/, ''),
+            ),
     }
   } finally {
     const handlers = process

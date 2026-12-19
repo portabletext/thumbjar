@@ -28,10 +28,12 @@ npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/run-dark.svg">
-  <img src="../assets/run.svg" alt="thumbjar run stages: empty out/, pick or boot the device, serve the page, prepare the browser and keyboard, run your command, collect diagnostics and close any device it booted.">
+  <img src="../assets/run.svg" alt="thumbjar run stages: pick the device, empty out/, serve and check the page, boot the device if needed, prepare the browser and keyboard, run your command, collect diagnostics and close any device it booted.">
 </picture>
 
-`run` prepares the device, writes [`out/thumbjar-session.json`](#the-device-session) and starts your command with `THUMBJAR_SESSION` naming it. Every `jar(context)` and `openJar()` call in your command reads that file for the device, the keyboard, the page and the key map, so a case types on the device the run prepared.
+`run` picks the device, starts the page server if needed and waits for the page to answer before booting the device. With `--page` it waits for the built-in server to announce that it is listening, then checks for HTTP 200. With `--url` alone it checks the existing server without starting one.
+
+`run` then prepares the device, writes [`out/thumbjar-session.json`](#the-device-session) and starts your command with `THUMBJAR_SESSION` naming it. Every `jar(context)` and `openJar()` call in your command reads that file for the device, the keyboard, the page and the key map, so a case types on the device the run prepared.
 
 Your command has no time limit of its own. The whole `thumbjar run` invocation, the retry included, has a 195-minute ceiling, which is what bounds it. When it expires, `run` stops your command, logs `RUN TIMED OUT`, closes any device it booted and exits with `1`. Subtracting the modelled worst-case device work around it leaves a single attempt about 154 minutes on Android and about 83 on iOS. That is a conservative estimate rather than a cap: quicker preparation leaves more, and nothing reserves it for your command (see [ci.md](ci.md#time-budgets)).
 
@@ -50,11 +52,17 @@ npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ 
   --server 'vite --host 127.0.0.1 --port 5173 --strictPort' -- vitest run tests/en-US.test.ts
 ```
 
-Before your command starts, `run` starts the server, waits up to 120 seconds for the URL's port to take a connection, then checks that the page answers. It fails before preparing the device, with the reason in `phases.log` and the server's output in `out/http.log`, when:
+`run` starts the server before booting the device. The 120-second wait is for the URL's port to take a connection. The page check that follows has its own budget: up to six attempts of five seconds each, one second apart. Both waits count toward the whole-run deadline.
+
+The server gets `THUMBJAR_PAGE_PORT` and, on Android, the `PATH` that selects the same `adb` as `run`. It inherits your environment, but `run` does not give it the device's `ANDROID_SERIAL`, `THUMBJAR_IOS_UDID` or `THUMBJAR_IOS_VERSION`. Those values are available to preparation and your command after the device starts.
+
+`run` fails before booting the device, with the reason in `out/phases.log` and any server output in `out/http.log`, when:
 
 - something already answers at the URL before the server starts. The device would reach that server and not yours, so stop it, or leave out `--server` to test it.
 - the server exits before the URL answers, for instance because the port is taken.
 - the URL answers with 400 or above, or never answers.
+
+If the server exits while the device starts, `run` reports the exit after startup and skips preparation and your command. A device that fails to start, such as a missing AVD, is reported after the page check, so with a slow `--server` that report comes later than before.
 
 For Vite:
 
