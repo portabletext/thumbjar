@@ -384,7 +384,7 @@ console.log('added 1 package')`,
   ) =>
     setupIos({
       platform: options.platform ?? 'darwin',
-      ...(options.nodeArch === undefined ? {} : {nodeArch: options.nodeArch}),
+      nodeArch: options.nodeArch ?? 'arm64',
       resolveWebdriverio: () => {
         if (given.webdriverio === false) {
           throw new Error('Cannot find module webdriverio')

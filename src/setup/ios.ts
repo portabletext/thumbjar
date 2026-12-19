@@ -4,7 +4,7 @@
 // installed themselves. Each item already in place is only checked, so a second run changes nothing.
 
 import {randomUUID} from 'node:crypto'
-import {existsSync, mkdirSync, renameSync, rmSync} from 'node:fs'
+import {existsSync, mkdirSync, readdirSync, renameSync, rmSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {homedir} from 'node:os'
 import {dirname, join} from 'node:path'
@@ -35,6 +35,8 @@ const DOWNLOAD_RUNTIME = 'xcodebuild -downloadPlatform iOS'
 
 type Dependencies = {
   platform?: NodeJS.Platform
+  /** The architecture Node runs as, which Appium's download picks the WebDriverAgent archive by. */
+  nodeArch?: string
   /** Resolves `webdriverio` from the project being set up, and throws when it is not installed there. */
   resolveWebdriverio?: () => string
   simctlSeconds?: number
@@ -368,16 +370,30 @@ export async function setupIos(
   try {
     const {version, arch, directory} = await wdaTarget(execute)
     const label = `WebDriverAgent ${version} (${arch})`
+    const cache = dirname(directory)
+    if (existsSync(cache)) {
+      for (const entry of readdirSync(cache)) {
+        if (entry.startsWith('.download-')) {
+          rmSync(join(cache, entry), {recursive: true, force: true})
+        }
+      }
+    }
     if (
       await validatedRunner(execute, directory, arch).catch(() => undefined)
     ) {
       ok(`${label} already prepared`)
       return 0
     }
+    const nodeArch = dependencies.nodeArch ?? process.arch
+    const nodeAs =
+      nodeArch === 'arm64' ? 'arm64' : nodeArch === 'x64' ? 'x86_64' : nodeArch
+    if (nodeAs !== arch) {
+      throw new Error(
+        `Node runs as ${nodeAs} on an ${arch} Mac, and Appium would download the ${nodeAs} WebDriverAgent. Install a native ${arch} Node`,
+      )
+    }
     out(`Downloading ${label}\n`)
-    const cache = dirname(directory)
     mkdirSync(cache, {recursive: true})
-    rmSync(directory, {recursive: true, force: true})
     const staging = join(cache, `.download-${randomUUID()}`)
     try {
       const result = await appium([
@@ -401,6 +417,7 @@ export async function setupIos(
         )
       }
       await validatedRunner(execute, staging, arch)
+      rmSync(directory, {recursive: true, force: true})
       renameSync(staging, directory)
     } finally {
       rmSync(staging, {recursive: true, force: true})
