@@ -24,6 +24,12 @@ export type Simulator = {
  * simulator before Appium was there to launch Safari (`src/run/ios/backend.ts`), not because the session
  * asks for launch arguments.
  *
+ * No `appium:safariIgnoreFraudWarning`, so Safari's fraudulent-website warning stays as Safari has it. With it,
+ * the driver both launched Safari with `-WarnAboutFraudulentWebsites 0` and, at the start of every session, looked
+ * up Safari's data container and wrote that preference into its plist. That step has no deadline and took 142 to
+ * 424 s on 4 of 47 first sessions after boot (debug-logged device runs), which of its two parts is not known.
+ * thumbjar's own pages are local and never need the warning off.
+ *
  * The XCUITest driver hands WebDriverAgent the arguments a session asks for as `XCUIApplication.launchArguments`
  * and relaunches Safari with them. Sessions carrying a non-default list lost the remote debugger's web
  * application in 7 of 66 warm sessions, against 0 of 250 without, and `POST /session` then answers 500 with
@@ -51,7 +57,6 @@ export function safariCapabilities(simulator: Simulator) {
     'appium:wdaLaunchTimeout': WDA_LAUNCH_MS,
     'appium:newCommandTimeout': 300,
     'appium:webviewConnectTimeout': 30_000,
-    'appium:safariIgnoreFraudWarning': true,
     'appium:noReset': true,
   } as WebdriverIO.Capabilities
 }
