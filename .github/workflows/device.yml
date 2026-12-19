@@ -141,17 +141,17 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
 
       # Creates the `thumbjar` simulator on the newest installed iOS runtime and installs the pinned Appium and
-      # XCUITest driver into ~/.thumbjar/appium. Its bounded calls total 6686 seconds: 37 for `xcode-select -p`,
-      # 307 for each of up to four `xcrun simctl` calls and 1807 for each of up to three npm and appium installs,
-      # each bound with its 5 seconds to stop and 2 of kill grace. The cap adds 5 minutes for the checks and
-      # the filesystem work outside them. On this runner setup has taken 237 to 580 seconds.
+      # XCUITest driver and prebuilt WebDriverAgent into ~/.thumbjar/appium. On a fresh runner there is no
+      # driver to remove. Up to 6805 seconds: 37 for xcode-select, 4 × 307 for simctl, 3 × 1807 for Appium,
+      # driver and WDA downloads, and 7 × 17 for architecture and runner checks, including stop and kill grace.
+      # The cap leaves over three minutes for filesystem work and other checks.
       - name: Set up the iOS Simulator and Appium
         timeout-minutes: 117
         working-directory: e2e
         run: npx --no thumbjar setup ios
 
       # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap. The
-      # first session on a runner builds and installs WebDriverAgent, which the iOS test timeout covers.
+      # iOS test timeout still covers a first-session Xcode build if no matching runner is available.
       - name: Run on the simulator
         if: matrix.server == 'static'
         timeout-minutes: 200

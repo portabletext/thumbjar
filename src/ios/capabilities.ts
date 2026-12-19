@@ -9,16 +9,20 @@ export const keyboardSettings = {
   keyboardPrediction: true,
 } as const
 
-/** The simulator a session opens on: its UDID and the iOS it runs. */
+/** The simulator a session opens on and the prebuilt runner, if any, selected by the run. */
 export type Simulator = {
   udid?: string | undefined
   iosVersion?: string | undefined
+  wdaPath?: string | undefined
 }
 
 /**
  * The capabilities a session on `simulator` opens with. A call takes the simulator from the session
  * `thumbjar run` wrote, so it opens the one the run prepared whatever the process's own environment names;
  * a stage of the run itself passes what the run chose.
+ *
+ * With a prepared runner, Appium installs and launches that app without building WebDriverAgent. Without
+ * one, including on an external server, the driver keeps its own launch defaults.
  *
  * No `appium:processArguments`: Safari's tips are off because `thumbjar run` wrote TipKit's switch into the
  * simulator before Appium was there to launch Safari (`src/run/ios/backend.ts`), not because the session
@@ -58,12 +62,22 @@ export function safariCapabilities(simulator: Simulator) {
     'appium:newCommandTimeout': 300,
     'appium:webviewConnectTimeout': 30_000,
     'appium:noReset': true,
+    ...(simulator.wdaPath === undefined
+      ? {}
+      : {
+          'appium:usePreinstalledWDA': true,
+          'appium:prebuiltWDAPath': simulator.wdaPath,
+        }),
   } as WebdriverIO.Capabilities
 }
 
 /** The simulator `env` names, as `thumbjar run` passes it to the stages that share its environment. */
 export function simulatorOf(env: NodeJS.ProcessEnv): Simulator {
-  return {udid: env.THUMBJAR_IOS_UDID, iosVersion: env.THUMBJAR_IOS_VERSION}
+  return {
+    udid: env.THUMBJAR_IOS_UDID,
+    iosVersion: env.THUMBJAR_IOS_VERSION,
+    wdaPath: env.THUMBJAR_IOS_WDA_PATH,
+  }
 }
 
 /** Where an Appium server listens, as WebdriverIO's `remote` takes it. */

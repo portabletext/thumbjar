@@ -4,6 +4,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   realpathSync,
   rmSync,
   writeFileSync,
@@ -69,6 +70,13 @@ const DEVICE_TYPES = [
 ]
 
 type Fixture = {
+  problem?:
+    | 'download'
+    | 'architecture'
+    | 'platform'
+    | 'bundle'
+    | 'executable'
+    | 'PlugIns'
   /** A full Xcode, the Command Line Tools only, or no developer directory at all. */
   xcode?: 'full' | 'command-line-tools' | false
   /** The installed iOS runtimes, newest last. */
@@ -223,9 +231,18 @@ if(args[0]!=='-p')process.exit(1)
 console.log(${JSON.stringify(path)})`,
     )
   }
+  tool('sysctl', `console.log('1')`)
+  tool(
+    'plutil',
+    `console.log(JSON.parse(fs.readFileSync(args.at(-1),'utf8'))[args[1]])`,
+  )
   tool(
     'xcrun',
-    `log('xcrun '+args.join(' '))
+    `if(args[0]==='lipo' && args[1]==='-archs'){console.log('${given.problem === 'architecture' ? 'x86_64' : 'arm64'}');process.exit(0)}
+if(args.slice(0,4).join(' ')==='vtool -arch arm64 -show-build'){
+  console.log(' platform ${given.problem === 'platform' ? 'IOS' : 'IOSSIMULATOR'}');process.exit(0)
+}
+log('xcrun '+args.join(' '))
 if(args[0]!=='simctl')process.exit(1)
 const s=read()
 if(args[1]==='list'&&args[2]==='runtimes'){console.log(JSON.stringify({runtimes:s.runtimes}))}
@@ -244,6 +261,31 @@ else process.exit(1)`,
   )
   const root = join(home, '.thumbjar', 'appium')
   const appiumHome = join(root, 'home')
+  const wda = join(
+    appiumHome,
+    'node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent',
+  )
+  const cache = join(root, 'wda')
+  const runner = join(cache, '13.4.2-arm64/WebDriverAgentRunner-Runner.app')
+  const info = JSON.stringify({
+    CFBundleIdentifier:
+      given.problem === 'bundle'
+        ? 'wrong'
+        : 'com.facebook.WebDriverAgentRunner.xctrunner',
+    CFBundleExecutable: 'Runner',
+  })
+  if (given.driver) {
+    mkdirSync(wda, {recursive: true})
+    writeFileSync(
+      join(wda, 'package.json'),
+      JSON.stringify({version: '13.4.2'}),
+    )
+    const plugin = join(runner, 'PlugIns/WebDriverAgentRunner.xctest')
+    mkdirSync(plugin, {recursive: true})
+    writeFileSync(join(plugin, 'WebDriverAgentRunner'), 'binary', {mode: 0o755})
+    writeFileSync(join(runner, 'Info.plist'), info)
+    writeFileSync(join(runner, 'Runner'), 'binary', {mode: 0o755})
+  }
   /** The `appium` an install leaves in the prefix: it installs the driver it is given into `APPIUM_HOME`. */
   const appiumBinary = `#!${process.execPath}
 const fs=require('node:fs')
@@ -251,6 +293,21 @@ const path=require('node:path')
 const args=process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(calls)},'appium '+args.join(' ')+' in '+process.env.APPIUM_HOME+'\\n')
 if(args[0]!=='driver')process.exit(1)
+if(args[1]==='run'){
+  const outdir=args.at(-1).slice('--outdir='.length)
+  if(fs.existsSync(outdir)){console.error(outdir+' already exists');process.exit(1)}
+  const dest=path.join(outdir,'WebDriverAgentRunner-Runner.app')
+  fs.mkdirSync(dest,{recursive:true})
+  if(${given.problem === 'download'}){console.error('network unavailable');process.exit(2)}
+  fs.writeFileSync(path.join(dest,'Info.plist'),${JSON.stringify(info)})
+  if(${given.problem !== 'executable'})fs.writeFileSync(path.join(dest,'Runner'),'binary',{mode:0o755})
+  if(${given.problem !== 'PlugIns'}){
+    const plugin=path.join(dest,'PlugIns/WebDriverAgentRunner.xctest')
+    fs.mkdirSync(plugin,{recursive:true})
+    fs.writeFileSync(path.join(plugin,'WebDriverAgentRunner'),'binary',{mode:0o755})
+  }
+  process.exit(0)
+}
 const file=path.join(process.env.APPIUM_HOME,'node_modules','appium-xcuitest-driver','package.json')
 if(args[1]==='uninstall'){
   if(!fs.existsSync(file)){console.error("No driver named '"+args[2]+"' is installed");process.exit(1)}
@@ -261,6 +318,9 @@ if(args[1]!=='install')process.exit(1)
 // Appium 4 refuses to install over a driver that is already registered, and tells the caller to update it.
 if(fs.existsSync(file)){console.error("A driver named 'xcuitest' is already installed. Did you mean to update? 'appium driver update'");process.exit(1)}
 fs.mkdirSync(path.dirname(file),{recursive:true})
+const wda=${JSON.stringify(wda)}
+fs.mkdirSync(wda,{recursive:true})
+fs.writeFileSync(path.join(wda,'package.json'),JSON.stringify({version:'13.4.2'}))
 fs.writeFileSync(file,JSON.stringify({name:'appium-xcuitest-driver',version:args[2].split('@').pop()}))
 `
   /** Writes an `appium` of `version` into the prefix, as `npm install --prefix` does. */
@@ -317,12 +377,14 @@ console.log('added 1 package')`,
   const run = (
     options: {
       platform?: NodeJS.Platform
+      nodeArch?: string
       simctlSeconds?: number
       npmSeconds?: number
     } = {},
   ) =>
     setupIos({
       platform: options.platform ?? 'darwin',
+      nodeArch: options.nodeArch ?? 'arm64',
       resolveWebdriverio: () => {
         if (given.webdriverio === false) {
           throw new Error('Cannot find module webdriverio')
@@ -345,6 +407,11 @@ console.log('added 1 package')`,
     developer,
     root,
     appiumHome,
+    cache,
+    runner,
+    download: expect.stringMatching(
+      /^appium driver run xcuitest download-wda -- --platform=ios --kind=sim --outdir=.*\/wda\/[^/ ]+ in .*\/appium\/home$/,
+    ),
     run,
     stdout: () => stdout.splice(0).join(''),
     stderr: () => stderr.splice(0).join(''),
@@ -382,6 +449,80 @@ function driverVersion(appiumHome: string): string | undefined {
     : undefined
 }
 
+test('replaces a partial runner only after checking the staged download for the installed WDA', async () => {
+  const host = fixture()
+  mkdirSync(host.runner, {recursive: true})
+  writeFileSync(join(host.runner, 'partial'), '')
+  expect(await host.run()).toBe(0)
+  const download = host.calls().find((line) => line.includes('download-wda'))
+  expect(download).toEqual(host.download)
+  expect(download).toContain(`--outdir=${host.cache}/`)
+  expect(download).not.toContain('13.4.2-arm64 in ')
+  expect(readdirSync(host.cache)).toEqual(['13.4.2-arm64'])
+  expect(readdirSync(host.runner).sort()).toEqual([
+    'Info.plist',
+    'PlugIns',
+    'Runner',
+  ])
+})
+
+test.each([
+  'architecture',
+  'PlugIns',
+  'platform',
+  'bundle',
+  'executable',
+  'download',
+] as const)(
+  'a bad WDA %s fails setup without publishing the runner',
+  async (problem) => {
+    const host = fixture({problem})
+    expect(await host.run()).toBe(1)
+    const error = host.stderr()
+    expect(error).toContain(
+      problem === 'download' ? 'network unavailable' : problem,
+    )
+    expect(error).toContain('rerun thumbjar setup ios')
+    expect(readdirSync(host.cache)).toEqual([])
+  },
+)
+
+test('a Node running as x64 on an arm64 Mac fails before downloading anything', async () => {
+  const host = fixture()
+  expect(await host.run({nodeArch: 'x64'})).toBe(1)
+  expect(host.calls().some((line) => line.includes('download-wda'))).toBe(false)
+  const error = host.stderr()
+  expect(error).toContain('Node runs as x86_64 on an arm64 Mac')
+  expect(error).toContain('native arm64 Node')
+  expect(error).toContain('rerun thumbjar setup ios')
+  expect(existsSync(host.cache)).toBe(false)
+})
+
+test.each(['download', 'PlugIns'] as const)(
+  'a failed WDA %s leaves an existing target directory untouched',
+  async (problem) => {
+    const host = fixture({problem})
+    mkdirSync(host.runner, {recursive: true})
+    writeFileSync(join(host.runner, 'partial'), 'keep')
+    expect(await host.run()).toBe(1)
+    expect(readFileSync(join(host.runner, 'partial'), 'utf8')).toBe('keep')
+    expect(readdirSync(host.cache)).toEqual(['13.4.2-arm64'])
+  },
+)
+
+test('removes stale download directories and nothing else from the cache', async () => {
+  const host = fixture()
+  mkdirSync(join(host.cache, '.download-old/inner'), {recursive: true})
+  mkdirSync(join(host.cache, '9.9.9-arm64'), {recursive: true})
+  writeFileSync(join(host.cache, 'note'), '')
+  expect(await host.run()).toBe(0)
+  expect(readdirSync(host.cache).sort()).toEqual([
+    '13.4.2-arm64',
+    '9.9.9-arm64',
+    'note',
+  ])
+})
+
 test('the simulator is `thumbjar`', () => {
   expect(SIMULATOR).toEqual('thumbjar')
 })
@@ -407,6 +548,7 @@ test('with everything present it prints a ✓ for each item and installs nothing
       '✓ simulator thumbjar (iOS 18.4)',
       `✓ appium ${APPIUM.appium}`,
       `✓ appium driver xcuitest ${APPIUM.driver.version}`,
+      '✓ WebDriverAgent 13.4.2 (arm64) already prepared',
       '',
     ].join('\n'),
   )
@@ -425,6 +567,7 @@ test('with everything missing it creates the simulator and installs Appium and t
     'xcrun simctl create thumbjar com.apple.CoreSimulator.SimDeviceType.iPhone-17 com.apple.CoreSimulator.SimRuntime.iOS-18-4',
     `npm install --prefix ${f.root} appium@${APPIUM.appium}`,
     `appium driver install xcuitest@${APPIUM.driver.version} in ${f.appiumHome}`,
+    f.download,
   ])
   expect(f.stdout()).toEqual(
     [
@@ -438,6 +581,8 @@ test('with everything missing it creates the simulator and installs Appium and t
       `✓ appium ${APPIUM.appium}`,
       `Installing the xcuitest driver ${APPIUM.driver.version} in ${f.appiumHome}`,
       `✓ appium driver xcuitest ${APPIUM.driver.version}`,
+      'Downloading WebDriverAgent 13.4.2 (arm64)',
+      '✓ WebDriverAgent 13.4.2 (arm64)',
       '',
     ].join('\n'),
   )
@@ -677,6 +822,7 @@ test('installs the driver into the APPIUM_HOME inside ~/.thumbjar/appium, leavin
     'xcrun simctl list runtimes available -j',
     'xcrun simctl list devices -j',
     `appium driver install xcuitest@${APPIUM.driver.version} in ${f.appiumHome}`,
+    f.download,
   ])
   expect(existsSync(join(f.home, '.appium'))).toEqual(false)
 })

@@ -3,13 +3,15 @@
 // into `~/.thumbjar/appium`. Appium goes there, not into `~/.appium`, so setup never changes the Appium the user
 // installed themselves. Each item already in place is only checked, so a second run changes nothing.
 
-import {existsSync} from 'node:fs'
+import {randomUUID} from 'node:crypto'
+import {existsSync, mkdirSync, readdirSync, renameSync, rmSync} from 'node:fs'
 import {createRequire} from 'node:module'
 import {homedir} from 'node:os'
-import {join} from 'node:path'
+import {dirname, join} from 'node:path'
 import {COMMAND_KILL_SECONDS} from '../device/budget.ts'
 import {execute} from '../process.ts'
 import {installedVersion} from '../run/ios/appium.ts'
+import {validatedRunner, wdaTarget} from '../run/ios/wda.ts'
 import pin from './appium-pin.json' with {type: 'json'}
 import {duration, onPath} from './tools.ts'
 
@@ -25,7 +27,7 @@ const XCODE_SELECT_SECONDS = 30
 /** Each `xcrun simctl` call that does not boot a simulator, as in the iOS CI script. */
 const SIMCTL_SECONDS = 300
 
-/** Each install: `npm install appium`, and the driver install, which builds WebDriverAgent's dependencies. */
+/** Each Appium or driver install, driver removal and WebDriverAgent download. */
 const INSTALL_SECONDS = 1800
 
 const SELECT_XCODE = 'sudo xcode-select -s /Applications/Xcode.app'
@@ -33,6 +35,8 @@ const DOWNLOAD_RUNTIME = 'xcodebuild -downloadPlatform iOS'
 
 type Dependencies = {
   platform?: NodeJS.Platform
+  /** The architecture Node runs as, which Appium's download picks the WebDriverAgent archive by. */
+  nodeArch?: string
   /** Resolves `webdriverio` from the project being set up, and throws when it is not installed there. */
   resolveWebdriverio?: () => string
   simctlSeconds?: number
@@ -318,15 +322,15 @@ export async function setupIos(
 
   const driver = `${pin.driver.name} driver ${pin.driver.version}`
   const installed = driverVersion()
+  const appium = (args: string[]) =>
+    execute(join(root, 'node_modules', '.bin', 'appium'), args, {
+      ...streamed,
+      env: {...process.env, APPIUM_HOME: appiumHome},
+    })
   if (installed !== pin.driver.version) {
     out(
       `Installing the ${driver} in ${appiumHome}${installed === undefined ? '' : `, in place of ${installed}`}\n`,
     )
-    const appium = (args: string[]) =>
-      execute(join(root, 'node_modules', '.bin', 'appium'), args, {
-        ...streamed,
-        env: {...process.env, APPIUM_HOME: appiumHome},
-      })
     // Appium installs no driver over one its APPIUM_HOME already registers, so the other version goes first.
     if (installed !== undefined) {
       const removal = await appium(['driver', 'uninstall', pin.driver.name])
@@ -363,6 +367,69 @@ export async function setupIos(
   }
   ok(`appium driver ${pin.driver.name} ${pin.driver.version}`)
 
+  try {
+    const {version, arch, directory} = await wdaTarget(execute)
+    const label = `WebDriverAgent ${version} (${arch})`
+    const cache = dirname(directory)
+    if (existsSync(cache)) {
+      for (const entry of readdirSync(cache)) {
+        if (entry.startsWith('.download-')) {
+          rmSync(join(cache, entry), {recursive: true, force: true})
+        }
+      }
+    }
+    if (
+      await validatedRunner(execute, directory, arch).catch(() => undefined)
+    ) {
+      ok(`${label} already prepared`)
+      return 0
+    }
+    const nodeArch = dependencies.nodeArch ?? process.arch
+    const nodeAs =
+      nodeArch === 'arm64' ? 'arm64' : nodeArch === 'x64' ? 'x86_64' : nodeArch
+    if (nodeAs !== arch) {
+      throw new Error(
+        `Node runs as ${nodeAs} on an ${arch} Mac, and Appium would download the ${nodeAs} WebDriverAgent. Install a native ${arch} Node`,
+      )
+    }
+    out(`Downloading ${label}\n`)
+    mkdirSync(cache, {recursive: true})
+    const staging = join(cache, `.download-${randomUUID()}`)
+    try {
+      const result = await appium([
+        'driver',
+        'run',
+        pin.driver.name,
+        'download-wda',
+        '--',
+        '--platform=ios',
+        '--kind=sim',
+        `--outdir=${staging}`,
+      ])
+      if (result.timedOut) {
+        throw new Error(
+          `download-wda did not finish within ${duration(npmSeconds)}`,
+        )
+      }
+      if (result.status !== 0) {
+        throw new Error(
+          `download-wda exited with ${result.status}; see its output above`,
+        )
+      }
+      await validatedRunner(execute, staging, arch)
+      rmSync(directory, {recursive: true, force: true})
+      renameSync(staging, directory)
+    } finally {
+      rmSync(staging, {recursive: true, force: true})
+    }
+    ok(label)
+  } catch (error) {
+    fail([
+      `Could not prepare WebDriverAgent: ${error instanceof Error ? error.message : String(error)}.`,
+      'Fix the problem and rerun thumbjar setup ios.',
+    ])
+    return 1
+  }
   return 0
 }
 

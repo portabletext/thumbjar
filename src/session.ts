@@ -42,6 +42,7 @@ export type Session = {
   /** The simulator an iOS session opens on, and its iOS version. */
   udid?: string
   iosVersion?: string
+  wdaPath?: string
   /** Where the Appium XCUITest server an iOS session opens through listens. */
   appiumUrl?: string
 }
@@ -92,6 +93,7 @@ export function readSession(file: string): Session | undefined {
     optionallyNamed(session.serial) &&
     optionallyNamed(session.udid) &&
     optionallyNamed(session.iosVersion) &&
+    optionallyNamed(session.wdaPath) &&
     optionallyNamed(session.appiumUrl)
     ? (session as Session)
     : undefined

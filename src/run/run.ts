@@ -1025,6 +1025,9 @@ async function stages(
             ...(env.THUMBJAR_IOS_VERSION === undefined
               ? {}
               : {iosVersion: env.THUMBJAR_IOS_VERSION}),
+            ...(env.THUMBJAR_IOS_WDA_PATH === undefined
+              ? {}
+              : {wdaPath: env.THUMBJAR_IOS_WDA_PATH}),
             appiumUrl: APPIUM_URL,
           }),
     })
