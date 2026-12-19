@@ -8,4 +8,4 @@ feat: tap and long-press the text with .tap(at) and .longPress(at)
 
 On iOS, a long press in editable text places the caret, as on a real iPhone. Android selects the word: `.longPress(8)` on `hello world` selects 6–11 on Android and leaves the caret at 11 on iOS.
 
-Each step refuses before touching, failing the test unretried as a mistake in the case, when the field has no grapheme `at`, is an `input` or a `textarea`, or the grapheme is outside the visual viewport or covered. A grapheme the driver cannot place, such as one split across two lines, is a driver fault. Text may be selected before either step.
+Each step refuses before touching, failing the test unretried as a mistake in the case, when the field has no grapheme `at`, is an `input` or a `textarea`, or the grapheme is outside the visual viewport or covered. A grapheme the driver cannot place, such as one split across two lines, is a driver fault. Text may be selected before either step, and the selection may still be moving from the step before: a selection change alone does not refuse the touch.
