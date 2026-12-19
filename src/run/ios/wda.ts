@@ -1,5 +1,4 @@
 import {existsSync, lstatSync} from 'node:fs'
-import {machine} from 'node:os'
 import {basename, join} from 'node:path'
 import {
   COMMAND_KILL_SECONDS,
@@ -30,13 +29,18 @@ export async function wdaTarget(run: typeof execute, signal?: AbortSignal) {
     ['-n', 'hw.optional.arm64'],
     bounds(signal),
   )
-  const arch =
-    hardware.status === 0 && hardware.stdout.trim() === '1'
-      ? 'arm64'
-      : machine()
-  if (arch !== 'x86_64' && arch !== 'arm64') {
-    throw new Error(`unsupported simulator architecture ${arch}`)
+  // Not os.machine(): under Rosetta it reports x86_64 on an Apple silicon Mac, which would match an x64 Node and
+  // fetch the wrong runner. An Intel Mac has no hw.optional.arm64 (unknown oid) or reports 0.
+  const answer = hardware.stdout.trim()
+  const intel =
+    (hardware.status === 0 && answer === '0') ||
+    (hardware.status !== 0 && /unknown oid/.test(hardware.stderr))
+  if (!(hardware.status === 0 && answer === '1') && !intel) {
+    throw new Error(
+      `cannot read the Mac's architecture: sysctl -n hw.optional.arm64 exited with ${hardware.status}${hardware.stderr.trim() ? `: ${hardware.stderr.trim()}` : ''}`,
+    )
   }
+  const arch = intel ? 'x86_64' : 'arm64'
   if (
     typeof version !== 'string' ||
     !/^\d+\.\d+\.\d+(?:[-+][\w.+-]+)?$/.test(version)
