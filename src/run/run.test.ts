@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import {createServer} from 'node:http'
+import {createServer, type ServerResponse} from 'node:http'
 import {Module} from 'node:module'
 import {createConnection} from 'node:net'
 import {tmpdir} from 'node:os'
@@ -3851,6 +3851,42 @@ createServer((request, response) => {
     })
   }
 
+  test.each(['android', 'ios'])(
+    'waits for the --server page response before starting the %s device',
+    async (platform) => {
+      const device = platform === 'ios' ? fakeSimulator() : fakeDevice()
+      const requested = Promise.withResolvers<ServerResponse>()
+      const gate = createServer((_request, response) => requested.resolve(response))
+      const gatePort = freePort()
+      await new Promise<void>((resolve) =>
+        gate.listen(Number(gatePort), '127.0.0.1', resolve),
+      )
+      onTestFinished(() => {
+        gate.close()
+      })
+      const running = controlledRun({
+        prep: 0,
+        tests: 0,
+        getState: 'device',
+        device,
+        ...(platform === 'ios' ? {iosBackend: fakeIosBackend()} : {}),
+        url: 'http://localhost:PORT/',
+        pageServer: `node -e "const http = require('node:http'); http.createServer((request, response) => http.get('http://127.0.0.1:${gatePort}', page => page.pipe(response))).listen(PORT, '127.0.0.1')"`,
+      })
+      const response = await Promise.race([
+        requested.promise,
+        running.then(() => {
+          throw new Error('run finished before requesting the page')
+        }),
+      ])
+      const beforeReady = [...device.events]
+      response.end()
+      expect((await running).status).toEqual(0)
+      expect(beforeReady).not.toContain('start')
+      expect(device.events).toContain('start')
+    },
+  )
+
   test('starts the --server command through the shell, waits for the URL, opens it on the device and stops the server after the command', async () => {
     const port = freePort()
     const kept = realpathSync(mkdtempSync(join(tmpdir(), 'thumbjar-server-')))
@@ -3963,17 +3999,19 @@ createServer((request, response) => {
 
   test('fails, naming the page and http.log, when the --server command listens but has no page at the URL', async () => {
     const port = freePort()
+    const device = fakeDevice()
     const result = await controlledRun({
       prep: 0,
       tests: 0,
       getState: 'device',
-      device: fakeDevice(),
+      device,
       port,
       served: true,
       prepFiles: true,
       url: 'http://localhost:PORT/missing.html',
       pageServer: `node ${fileURLToPath(new URL('../prepare/serve.ts', import.meta.url))} DIR/dist PORT`,
     })
+    expect(device.events).not.toContain('start')
     expect({
       status: result.status,
       serverStopped: result.serverStopped,
