@@ -48,6 +48,7 @@ import {
   simulatorPreferences,
   XCRUN,
 } from './simctl.ts'
+import {validatedRunner, wdaTarget} from './wda.ts'
 
 /** Safari's bundle identifier, the defaults domain TipKit reads its switch out of as Safari launches. */
 const SAFARI = 'com.apple.mobilesafari'
@@ -394,6 +395,44 @@ async function openSimulatorApp(
   }
 }
 
+async function selectWebDriverAgent(context: StageContext) {
+  const {env, execute, signal} = context
+  const runtime = env.THUMBJAR_IOS_VERSION ?? 'unknown'
+  const xcode = await execute('xcodebuild', ['-version'], {
+    seconds: COMMAND_READ_SECONDS,
+    killAfter: COMMAND_KILL_SECONDS,
+    signal,
+  }).catch(() => undefined)
+  signal.throwIfAborted()
+  const tools =
+    xcode?.status === 0 && xcode.stdout.trim()
+      ? xcode.stdout.trim().replaceAll('\n', ' ')
+      : 'Xcode unknown'
+  let identity = 'unknown version'
+  let mode: string
+  try {
+    const {version, arch, directory} = await wdaTarget(execute, signal)
+    identity = `${version} (${arch})`
+    if (Number(runtime.split('.')[0]) >= 17) {
+      env.THUMBJAR_IOS_WDA_PATH = await validatedRunner(
+        execute,
+        directory,
+        arch,
+        signal,
+      )
+      mode = 'prebuilt'
+    } else {
+      mode = 'Xcode build (prebuilt requires iOS 17 or later)'
+    }
+  } catch (error) {
+    signal.throwIfAborted()
+    mode = `Xcode build (${reason(error)}; rerun thumbjar setup ios)`
+  }
+  await context.log(
+    `device: WebDriverAgent ${identity}: ${mode}, iOS ${runtime}, ${tools}`,
+  )
+}
+
 /**
  * Leaves an Appium XCUITest server listening on 4723: the one that already answers there, as a developer who keeps
  * one running has, else the one `thumbjar setup ios` installed, started with its log in `appium.log` and stopped when
@@ -404,10 +443,14 @@ async function startAppium(
   waits: Waits,
   started: () => void,
 ): Promise<string | undefined> {
+  delete context.env.THUMBJAR_IOS_WDA_PATH
   if (await appiumAnswers(context.signal)) {
     await context.log(`device: Appium already answers at ${APPIUM_URL}`, {
       quiet: true,
     })
+    await context.log(
+      `device: WebDriverAgent: external Appium chooses the launch mode and version (iOS ${context.env.THUMBJAR_IOS_VERSION ?? 'unknown'})`,
+    )
     return undefined
   }
   const binary = appiumBinary()
@@ -446,6 +489,7 @@ async function startAppium(
       ...(waits.appium === undefined ? {} : {seconds: waits.appium}),
     })
   ) {
+    await selectWebDriverAgent(context)
     return undefined
   }
   if (failed !== undefined) {

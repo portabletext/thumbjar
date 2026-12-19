@@ -70,7 +70,13 @@ const DEVICE_TYPES = [
 ]
 
 type Fixture = {
-  problem?: 'download' | 'architecture' | 'platform' | 'bundle' | 'executable'
+  problem?:
+    | 'download'
+    | 'architecture'
+    | 'platform'
+    | 'bundle'
+    | 'executable'
+    | 'PlugIns'
   /** A full Xcode, the Command Line Tools only, or no developer directory at all. */
   xcode?: 'full' | 'command-line-tools' | false
   /** The installed iOS runtimes, newest last. */
@@ -226,7 +232,10 @@ console.log(${JSON.stringify(path)})`,
     )
   }
   tool('sysctl', `console.log('1')`)
-  tool('plutil', `console.log(fs.readFileSync(args.at(-1),'utf8'))`)
+  tool(
+    'plutil',
+    `console.log(JSON.parse(fs.readFileSync(args.at(-1),'utf8'))[args[1]])`,
+  )
   tool(
     'xcrun',
     `if(args[0]==='lipo' && args[1]==='-archs'){console.log('${given.problem === 'architecture' ? 'x86_64' : 'arm64'}');process.exit(0)}
@@ -253,8 +262,6 @@ else process.exit(1)`,
   const root = join(home, '.thumbjar', 'appium')
   const appiumHome = join(root, 'home')
   const wda = join(appiumHome, 'node_modules/appium-webdriveragent')
-  mkdirSync(wda, {recursive: true})
-  writeFileSync(join(wda, 'package.json'), JSON.stringify({version: '13.4.2'}))
   const cache = join(root, 'wda')
   const runner = join(cache, '13.4.2-arm64/WebDriverAgentRunner-Runner.app')
   const info = JSON.stringify({
@@ -265,7 +272,14 @@ else process.exit(1)`,
     CFBundleExecutable: 'Runner',
   })
   if (given.driver) {
-    mkdirSync(runner, {recursive: true})
+    mkdirSync(wda, {recursive: true})
+    writeFileSync(
+      join(wda, 'package.json'),
+      JSON.stringify({version: '13.4.2'}),
+    )
+    const plugin = join(runner, 'PlugIns/WebDriverAgentRunner.xctest')
+    mkdirSync(plugin, {recursive: true})
+    writeFileSync(join(plugin, 'WebDriverAgentRunner'), 'binary', {mode: 0o755})
     writeFileSync(join(runner, 'Info.plist'), info)
     writeFileSync(join(runner, 'Runner'), 'binary', {mode: 0o755})
   }
@@ -277,11 +291,18 @@ const args=process.argv.slice(2)
 fs.appendFileSync(${JSON.stringify(calls)},'appium '+args.join(' ')+' in '+process.env.APPIUM_HOME+'\\n')
 if(args[0]!=='driver')process.exit(1)
 if(args[1]==='run'){
-  const dest=path.join(args.at(-1).slice('--outdir='.length),'WebDriverAgentRunner-Runner.app')
+  const outdir=args.at(-1).slice('--outdir='.length)
+  if(fs.existsSync(outdir)){console.error(outdir+' already exists');process.exit(1)}
+  const dest=path.join(outdir,'WebDriverAgentRunner-Runner.app')
   fs.mkdirSync(dest,{recursive:true})
   if(${given.problem === 'download'}){console.error('network unavailable');process.exit(2)}
   fs.writeFileSync(path.join(dest,'Info.plist'),${JSON.stringify(info)})
   if(${given.problem !== 'executable'})fs.writeFileSync(path.join(dest,'Runner'),'binary',{mode:0o755})
+  if(${given.problem !== 'PlugIns'}){
+    const plugin=path.join(dest,'PlugIns/WebDriverAgentRunner.xctest')
+    fs.mkdirSync(plugin,{recursive:true})
+    fs.writeFileSync(path.join(plugin,'WebDriverAgentRunner'),'binary',{mode:0o755})
+  }
   process.exit(0)
 }
 const file=path.join(process.env.APPIUM_HOME,'node_modules','appium-xcuitest-driver','package.json')
@@ -294,6 +315,9 @@ if(args[1]!=='install')process.exit(1)
 // Appium 4 refuses to install over a driver that is already registered, and tells the caller to update it.
 if(fs.existsSync(file)){console.error("A driver named 'xcuitest' is already installed. Did you mean to update? 'appium driver update'");process.exit(1)}
 fs.mkdirSync(path.dirname(file),{recursive:true})
+const wda=${JSON.stringify(wda)}
+fs.mkdirSync(wda,{recursive:true})
+fs.writeFileSync(path.join(wda,'package.json'),JSON.stringify({version:'13.4.2'}))
 fs.writeFileSync(file,JSON.stringify({name:'appium-xcuitest-driver',version:args[2].split('@').pop()}))
 `
   /** Writes an `appium` of `version` into the prefix, as `npm install --prefix` does. */
@@ -430,11 +454,16 @@ test('replaces a partial runner only after checking the staged download for the 
   expect(download).toContain(`--outdir=${host.cache}/`)
   expect(download).not.toContain('13.4.2-arm64 in ')
   expect(readdirSync(host.cache)).toEqual(['13.4.2-arm64'])
-  expect(readdirSync(host.runner).sort()).toEqual(['Info.plist', 'Runner'])
+  expect(readdirSync(host.runner).sort()).toEqual([
+    'Info.plist',
+    'PlugIns',
+    'Runner',
+  ])
 })
 
 test.each([
   'architecture',
+  'PlugIns',
   'platform',
   'bundle',
   'executable',

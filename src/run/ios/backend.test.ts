@@ -401,7 +401,11 @@ describe('the iOS key map stage', () => {
         'wda/13.1.0-arm64/WebDriverAgentRunner-Runner.app',
       )
       if (cache !== 'missing') {
-        mkdirSync(runner, {recursive: true})
+        const plugin = join(runner, 'PlugIns/WebDriverAgentRunner.xctest')
+        mkdirSync(plugin, {recursive: true})
+        writeFileSync(join(plugin, 'WebDriverAgentRunner'), 'binary', {
+          mode: 0o755,
+        })
         writeFileSync(join(runner, 'Runner'), 'binary', {mode: 0o755})
         writeFileSync(
           join(runner, 'Info.plist'),
@@ -422,7 +426,11 @@ describe('the iOS key map stage', () => {
           return answer('Xcode 26.2\nBuild version 17C52')
         }
         if (args.at(-1) === join(runner, 'Info.plist')) {
-          return answer(readFileSync(join(runner, 'Info.plist'), 'utf8'))
+          return answer(
+            JSON.parse(readFileSync(join(runner, 'Info.plist'), 'utf8'))[
+              args[1]!
+            ],
+          )
         }
         if (args[0] === 'lipo') {
           return answer('arm64')

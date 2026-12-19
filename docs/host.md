@@ -2,11 +2,11 @@
 
 Set up your machine once per platform with `thumbjar setup <android|ios>`. Both platforms require Node 24 or later.
 
-| Requirement                   | Android (`thumbjar setup android`)                                                                                                               | iOS (`thumbjar setup ios`)                                                                                       |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| Supported hosts               | macOS arm64 (Apple Silicon), Linux x86_64                                                                                                        | macOS                                                                                                            |
-| Tools you install first       | Java 17+, Android SDK command-line tools (`sdkmanager`, `avdmanager`), `unzip`, `/dev/kvm` on Linux                                              | Full Xcode (not Command Line Tools), an iOS Simulator runtime, `webdriverio` peer dependency, `npm`              |
-| What `setup` installs/creates | `platform-tools`, pinned emulator 37.2.12 (build `16428233`), pinned API 36 Google Play system image, `thumbjar` AVD, verifies packaged `u2.jar` | `thumbjar` iPhone simulator on the newest runtime, pinned Appium 4.0.0 + XCUITest 13.1.3 in `~/.thumbjar/appium` |
+| Requirement                   | Android (`thumbjar setup android`)                                                                                                               | iOS (`thumbjar setup ios`)                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------- |
+| Supported hosts               | macOS arm64 (Apple Silicon), Linux x86_64                                                                                                        | macOS                                                                                                          |
+| Tools you install first       | Java 17+, Android SDK command-line tools (`sdkmanager`, `avdmanager`), `unzip`, `/dev/kvm` on Linux                                              | Full Xcode (not Command Line Tools), an iOS Simulator runtime, `webdriverio` peer dependency, `npm`            |
+| What `setup` installs/creates | `platform-tools`, pinned emulator 37.2.12 (build `16428233`), pinned API 36 Google Play system image, `thumbjar` AVD, verifies packaged `u2.jar` | `thumbjar` iPhone simulator, Appium 4.0.0, XCUITest 13.1.3 and prebuilt WebDriverAgent in `~/.thumbjar/appium` |
 
 Items already in place print `✓` and are left untouched, so re-running setup is safe.
 
@@ -92,6 +92,9 @@ Setup lists every missing prerequisite with its install command before stopping:
 
 1. **`thumbjar` simulator**: created on the newest plain iPhone device type supported by the newest installed iOS runtime. An existing usable `thumbjar` simulator is kept as it is. A `thumbjar` simulator whose runtime is missing or that is not an iPhone stops setup with its UDID and the `xcrun simctl delete <udid>` command to remove it; setup never deletes simulators itself.
 2. **Appium 4.0.0 and XCUITest driver 13.1.3** installed under `~/.thumbjar/appium` (with `APPIUM_HOME=~/.thumbjar/appium/home`), leaving your own `~/.appium` untouched.
+3. **Appium's prebuilt WebDriverAgent** for the installed driver's `appium-webdriveragent` version and the Mac's simulator architecture (`arm64` or `x86_64`). Setup checks the bundle identifier, executable, architecture and iOS Simulator platform before keeping the app in `~/.thumbjar/appium/wda/<version>-<arch>/`. It reuses a valid copy.
+
+Allow network access to npm for installs and GitHub Releases for the runner. The current runner is about 6 MB to download and 19 MB unpacked. Allow space for both during setup and one unpacked copy per version and architecture afterwards. If the download or validation fails, setup exits with an error. Fix the reported problem and rerun `thumbjar setup ios`. Rerun it after upgrades or if you delete the runner.
 
 Setup boots no simulator and enables no keyboard. `thumbjar run` handles both and starts that Appium server automatically when nothing answers on port 4723 (see [running.md](running.md#the-device)).
 

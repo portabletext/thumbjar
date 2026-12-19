@@ -481,6 +481,7 @@ function connectionOf(session: Session): Partial<ResolvedRunOptions> {
     ...(session.iosVersion === undefined
       ? {}
       : {iosVersion: session.iosVersion}),
+    ...(session.wdaPath === undefined ? {} : {wdaPath: session.wdaPath}),
     ...(session.appiumUrl === undefined ? {} : {appiumUrl: session.appiumUrl}),
   }
 }
