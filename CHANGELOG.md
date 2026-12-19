@@ -1,5 +1,45 @@
 # thumbjar
 
+## 2.3.0
+
+### Minor Changes
+
+- [#138](https://github.com/portabletext/thumbjar/pull/138) [`22ef8ac`](https://github.com/portabletext/thumbjar/commit/22ef8ac9cc6c29820c5349ca3daac1724ff06002) Thanks [@christianhg](https://github.com/christianhg)! - feat: read the project's device and keyboard with jarTarget()
+
+  A test file can call `jarTarget()` from `thumbjar/vitest` to get its `jarProject` project's device, keyboard and, on Android, layout, typed so that checking `device` narrows it: `const enterTest = jarTarget().device === 'ios' ? test.fails : test`. It works at the top of a test file, while Vitest collects it, and inside tests; importing `thumbjar/vitest` reads nothing. It replaces a hand-made `provide` in the config and `inject` in the test. Called in a config file, or when the metadata is missing or not one this thumbjar supports, it throws saying why. Once thumbjar's global setup has passed, the values match what `thumbjar run` prepared. Nothing else changes.
+
+- [#129](https://github.com/portabletext/thumbjar/pull/129) [`289df6d`](https://github.com/portabletext/thumbjar/commit/289df6dac6ded3788e2068d49536788a5729594e) Thanks [@christianhg](https://github.com/christianhg)! - feat: record the field's keydown in run events
+
+  `run.events` and each `step.events` now include the field's `keydown` events, in the order the page saw them, each with `key`, `keyCode`, `shiftKey`, `isComposing`, `cancelable`, the field's `text` and `selection`, and `defaultPrevented` once the dispatch is over. A test that filters events by `type` sees no change. A test that compares a whole event list or counts events now sees the keydowns too.
+
+  Only keydowns that reach `connectJar`'s listener on the field are recorded. A listener on an ancestor that stops the event during capture, or one on the field that calls `stopImmediatePropagation()` first, hides it.
+
+  On iOS, a step whose keys reach the page only as keydowns the page leaves alone still fails as typing nothing. A key the page cancels in `keydown` counts as handled. iOS can close a composition a second time, with an empty `compositionend`, a moment after the first. If that duplicate end reaches the page after the next step's key, thumbjar can't attribute it to either step, so the run now fails saying so.
+
+- [#140](https://github.com/portabletext/thumbjar/pull/140) [`b73e762`](https://github.com/portabletext/thumbjar/commit/b73e762b1eee0b00700372b12a216ca6e84322b3) Thanks [@christianhg](https://github.com/christianhg)! - feat: tap and long-press the text with .tap(at) and .longPress(at)
+
+  `.tap(at)` and `.longPress(at)`, or `{type: 'tap', at}` and `{type: 'longPress', at}` in `.steps(list)`, touch the screen natively on the middle of grapheme `at` of the field's text, counting graphemes from 0 as `selectionAfter` does, on Android and iOS. A long press holds for the platform's long press. The page decides where the caret or the selection lands, and the step's `selectionAfter` records it. After `.page('load', 'hello world')`, `.tap(6)` puts the caret at 7 on Android and 6 on iOS. The step waits until the page saw the touch end in the field and then rendered three frames in a row with no selection change, counted from after the finger lifted. That is an observed quiet period, not a signal that the browser finished: a selection change later than that is recorded by the next step.
+
+  On iOS, a long press in editable text places the caret, as on a real iPhone. Android selects the word: `.longPress(8)` on `hello world` selects 6–11 on Android and leaves the caret at 11 on iOS.
+
+  Each step refuses before touching, failing the test unretried as a mistake in the case, when the field has no grapheme `at`, is an `input` or a `textarea`, or the grapheme is outside the visual viewport or covered. A grapheme the driver cannot place, such as one split across two lines, is a driver fault. Text may be selected before either step, and the selection may still be moving from the step before: a selection change alone does not refuse the touch.
+
+- [#135](https://github.com/portabletext/thumbjar/pull/135) [`b5563d8`](https://github.com/portabletext/thumbjar/commit/b5563d8e89f4752c3413a279fa42071406528e23) Thanks [@christianhg](https://github.com/christianhg)! - feat: tap the caret natively with .tapCaret()
+
+  `.tapCaret()`, or `{type: 'tapCaret'}` in `.steps(list)`, taps the screen where the field's caret is, on Android and iOS, so the keyboard sees a user's tap at the caret. After a page step loads text, it makes the iOS keyboard read that text: after `.page('load', 'x').thumb.tapCaret()`, `.keys('the')` starts with a lowercase `t` where it started with `T`. The step types nothing and leaves the selection where it was.
+
+  It refuses before touching, naming why. Text selected, no caret, an `input` or a `textarea`, a caret off screen or covered, or a page bundling an older `thumbjar/page` is a mistake in the case: the test fails as on a malformed step, the call does not retry it, and `calls.jsonl` records its state as `case-mistake`. When the driver has no reliable place to tap, such as two editors of the field's size, it ends as a driver fault. After the tap it waits until the page sees the touch end in the field, for as long as the attempt or test allows, and fails when the tap was not observed or the selection moved.
+
+### Patch Changes
+
+- [#128](https://github.com/portabletext/thumbjar/pull/128) [`5d52afb`](https://github.com/portabletext/thumbjar/commit/5d52afb702aefe9a8e1b1b23865bf56168bf6e63) Thanks [@christianhg](https://github.com/christianhg)! - fix: keep Safari running between iOS tests
+
+  Safari stays running between iOS tests, avoiding the relaunch that could make it fail to connect, and sessions open faster. thumbjar does not clear Safari's site data, so durable data (cookies, `localStorage`, IndexedDB, cache) can now carry over to later tests and to later runs on a reused simulator, and `sessionStorage` may carry over while Safari's tab survives. To start clean, have your page clear the state it relies on. A different port isolates `localStorage`, IndexedDB and cache, but not cookies. Android already keeps its site data. See [what carries over between tests](docs/running.md#what-carries-over-between-tests).
+
+- [#137](https://github.com/portabletext/thumbjar/pull/137) [`6e2e8ec`](https://github.com/portabletext/thumbjar/commit/6e2e8ec938cb468ecc7452740e942ec1e855e181) Thanks [@christianhg](https://github.com/christianhg)! - fix: a reused iOS simulator restarts a Safari that predates the tips switch
+
+  On a reused iOS simulator, preparation now restarts a Safari that was already running, so it reads the switch that hides its tips. Tests don't see a difference yet, since each test session still relaunches Safari. It is needed before Safari can stay running between tests. Preparation can now fail when the simulator's process list can't be read, or when stopping Safari fails.
+
 ## 2.2.0
 
 ### Minor Changes
