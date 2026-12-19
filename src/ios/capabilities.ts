@@ -53,6 +53,13 @@ export function safariCapabilities(simulator: Simulator) {
     'appium:webviewConnectTimeout': 30_000,
     'appium:safariIgnoreFraudWarning': true,
     'appium:noReset': true,
+    'appium:showXcodeLog': true,
+    ...(process.env.THUMBJAR_PROBE_WDA_APP
+      ? {
+          'appium:usePreinstalledWDA': true,
+          'appium:prebuiltWDAPath': process.env.THUMBJAR_PROBE_WDA_APP,
+        }
+      : {}),
   } as WebdriverIO.Capabilities
 }
 
