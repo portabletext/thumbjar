@@ -458,10 +458,11 @@ export async function touchGlyph(
     () => backend.read(at),
     () => backend.frame(),
     (read, frame) => glyphPoint(at, read, frame, backend.unit(read)),
-    // The counts move as earlier touches end and settle; the place to touch is what must not.
+    // The counts move as earlier touches end and settle, and the selection can move after the step before
+    // settled, which this step then records; the place to touch is what must not.
     (a, b) =>
-      JSON.stringify({...a, touches: undefined}) ===
-      JSON.stringify({...b, touches: undefined}),
+      JSON.stringify({...a, touches: undefined, selection: undefined}) ===
+      JSON.stringify({...b, touches: undefined, selection: undefined}),
   )
   backend.log(
     `grapheme ${at} at ${round(glyph.glyph.x)},${round((glyph.glyph.top + glyph.glyph.bottom) / 2)} CSS, ${hold ? `holding ${LONG_PRESS_MS} ms` : 'tapping'} at ${point.join(',')}`,
