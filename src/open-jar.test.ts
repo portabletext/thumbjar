@@ -580,15 +580,14 @@ test("drives the device the session names, not the one this process's environmen
     observed.watching = false
   })
   // Session B: another device entirely, which is the one this call is for.
-  vi.stubEnv(
-    'THUMBJAR_SESSION',
-    session(directory, {
-      serial: 'emulator-B',
-      udid: 'SIM-B',
-      iosVersion: '26.2',
-      appiumUrl: 'http://127.0.0.1:9999',
-    }),
-  )
+  const fields = {
+    serial: 'emulator-B',
+    udid: 'SIM-B',
+    iosVersion: '26.2',
+    wdaPath: '/runner.app',
+    appiumUrl: 'http://127.0.0.1:9999',
+  }
+  vi.stubEnv('THUMBJAR_SESSION', session(directory, fields))
 
   await openJar()
     .thumb.enter()
@@ -604,6 +603,7 @@ test("drives the device the session names, not the one this process's environmen
       serial: 'emulator-B',
       udid: 'SIM-B',
       iosVersion: '26.2',
+      wdaPath: '/runner.app',
       appiumUrl: 'http://127.0.0.1:9999',
     },
   ])

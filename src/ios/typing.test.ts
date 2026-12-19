@@ -1137,18 +1137,21 @@ test("an iOS session opens on the simulator the session names, not the one this 
   // The one this call is for.
   device.udid = 'udid-from-the-session'
   device.iosVersion = '26.1'
+  device.wdaPath = '/runner.app'
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   device.udid = undefined
   device.iosVersion = undefined
+  device.wdaPath = undefined
   await runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}])
   expect(
     device.remote.mock.calls.map(([options]) => [
       options.capabilities['appium:udid'],
       options.capabilities['appium:platformVersion'],
+      options.capabilities['appium:prebuiltWDAPath'],
     ]),
   ).toEqual([
-    ['udid-from-the-session', '26.1'],
-    [undefined, undefined],
+    ['udid-from-the-session', '26.1', '/runner.app'],
+    [undefined, undefined, undefined],
   ])
 })
 

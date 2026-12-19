@@ -376,6 +376,91 @@ describe('the iOS prepare stage', () => {
 })
 
 describe('the iOS key map stage', () => {
+  test.each([
+    ['17.0', false, 'ready', 'prebuilt'],
+    ['26.2', true, 'ready', 'external Appium'],
+    ['26.2', false, 'missing', 'no prepared runner'],
+    ['26.2', false, 'invalid', 'platform'],
+    ['16.4', false, 'ready', 'requires iOS 17'],
+  ] as const)(
+    'iOS %s, external %s, cache %s: %s',
+    async (runtime, external, cache, mode) => {
+      const host = fixture({appiumInstalled: true, appiumAnswers: external})
+      const root = join(host.home, '.thumbjar/appium')
+      const wda = join(
+        root,
+        'home/node_modules/appium-xcuitest-driver/node_modules/appium-webdriveragent',
+      )
+      mkdirSync(wda, {recursive: true})
+      writeFileSync(
+        join(wda, 'package.json'),
+        JSON.stringify({version: '13.1.0'}),
+      )
+      const runner = join(
+        root,
+        'wda/13.1.0-arm64/WebDriverAgentRunner-Runner.app',
+      )
+      if (cache !== 'missing') {
+        mkdirSync(runner, {recursive: true})
+        writeFileSync(join(runner, 'Runner'), 'binary', {mode: 0o755})
+        writeFileSync(
+          join(runner, 'Info.plist'),
+          JSON.stringify({
+            CFBundleIdentifier: 'com.facebook.WebDriverAgentRunner.xctrunner',
+            CFBundleExecutable: 'Runner',
+          }),
+        )
+      }
+      const run = host.context.execute
+      host.context.execute = (command, args, options) => {
+        const answer = (stdout: string) =>
+          Promise.resolve({status: 0, stdout, stderr: ''})
+        if (command.endsWith('sysctl')) {
+          return answer('1')
+        }
+        if (command.endsWith('xcodebuild')) {
+          return answer('Xcode 26.2\nBuild version 17C52')
+        }
+        if (args.at(-1) === join(runner, 'Info.plist')) {
+          return answer(readFileSync(join(runner, 'Info.plist'), 'utf8'))
+        }
+        if (args[0] === 'lipo') {
+          return answer('arm64')
+        }
+        if (args[0] === 'vtool') {
+          return answer(
+            cache === 'invalid' ? 'platform IOS' : 'platform IOSSIMULATOR',
+          )
+        }
+        return run(command, args, options)
+      }
+      host.context.env.THUMBJAR_IOS_VERSION = runtime
+      host.context.env.THUMBJAR_IOS_WDA_PATH = '/stale.app'
+      expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+      const expected = mode === 'prebuilt' ? runner : undefined
+      expect(host.context.env.THUMBJAR_IOS_WDA_PATH).toBe(expected)
+      const caps = host.remote.mock.calls[0]![0].capabilities
+      expect(caps['appium:prebuiltWDAPath']).toBe(expected)
+      expect(caps['appium:usePreinstalledWDA']).toBe(
+        expected ? true : undefined,
+      )
+      const logs = host.phases.filter((line) => line.includes('WebDriverAgent'))
+      expect(logs).toHaveLength(1)
+      expect(logs[0]).toContain(mode)
+      if (!external) {
+        for (const fact of [
+          '13.1.0',
+          'arm64',
+          `iOS ${runtime}`,
+          'Xcode 26.2',
+          expected ? 'prebuilt' : 'Xcode build',
+        ]) {
+          expect(logs[0]).toContain(fact)
+        }
+      }
+    },
+  )
+
   test('maps the simulator keyboard into the out directory, so the tests never walk it', async () => {
     const host = fixture({appiumAnswers: true})
 
