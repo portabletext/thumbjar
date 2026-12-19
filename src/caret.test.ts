@@ -1031,4 +1031,23 @@ describe(touchGlyph.name, () => {
       counted: undefined,
     })
   })
+
+  test('touches when only the selection changed between the reads, as when a late selection change from the step before lands then', async () => {
+    // The step before ended on its quiet frames, and the browser moved the selection after them: the next
+    // step's reads see two selections, but the grapheme stayed where it was, so the place to touch did not move.
+    const late = backend(IOS_R, {
+      reads: [
+        IOS_R,
+        {...IOS_R, selection: {text: 'hello world', anchor: 6, focus: 11}},
+      ],
+    })
+
+    expect({
+      late: await late.run(8, false),
+      lateCalls: late.calls.slice(0, 3),
+    }).toEqual({
+      late: undefined,
+      lateCalls: ['read 8', 'frame', 'read 8'],
+    })
+  })
 })
