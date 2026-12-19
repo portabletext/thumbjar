@@ -134,6 +134,7 @@ export type ResolvedRunOptions = {
   /** The simulator an iOS session opens on, and its iOS version, as the session names them. */
   udid?: string
   iosVersion?: string
+  wdaPath?: string
   /** Where the Appium XCUITest server an iOS session opens through listens, as the session names it. */
   appiumUrl?: string
 }

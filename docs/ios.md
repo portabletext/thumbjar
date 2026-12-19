@@ -17,7 +17,9 @@ npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html \
   -- vitest run tests/ios/ja-JP.test.ts
 ```
 
-`thumbjar setup ios` creates the `thumbjar` simulator and installs Appium 4.0.0 and the XCUITest driver 13.1.3 into `~/.thumbjar/appium`. `thumbjar run` writes the keyboard preferences for `--keyboard`, silences key clicks, boots the simulator, disables the hardware keyboard, opens `Simulator.app`, starts Appium if nothing already answers on `127.0.0.1:4723`, serves your page and runs your command. If you already run your own Appium XCUITest server on `127.0.0.1:4723`, `thumbjar run` uses it and leaves it running afterwards.
+`thumbjar setup ios` creates the `thumbjar` simulator and installs Appium 4.0.0 and the XCUITest driver 13.1.3 into `~/.thumbjar/appium`. It downloads and checks Appium's prebuilt WebDriverAgent (WDA) for the simulator. If the download or check fails, setup stops. Fix the reported problem and rerun `thumbjar setup ios`.
+
+`thumbjar run` writes the keyboard preferences for `--keyboard`, silences key clicks, boots the simulator, disables the hardware keyboard, opens `Simulator.app`, starts Appium if nothing already answers on `127.0.0.1:4723`, serves your page and runs your command. If you already run your own Appium XCUITest server on `127.0.0.1:4723`, `thumbjar run` uses it without requesting a prebuilt runner and leaves it running afterwards.
 
 ## Simulator behaviour and tips
 
@@ -29,7 +31,7 @@ npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html \
 - **Keyboard list check:** after boot, `thumbjar run` reads `AppleKeyboards` from the simulator's `.GlobalPreferences.plist` via `plutil` and records it in `out/sim.txt`. If iOS turned on multilingual typing or changed the enabled keyboards (other than adding `emoji`), preparation fails naming the list found instead of typing on the wrong keyboard.
 - **Reused simulator:** a simulator that is already booted and was seeded by an earlier run (its keyboards settled for `--keyboard`, `keyboard-audio` `false`) is used as it is, without a shutdown or boot. A run closes a simulator it booted itself, so two plain runs in a row don't reuse one. Preparation still runs on it: it rereads the keyboards, writes `out/sim.txt` and stops a Safari already running on it so its tips stay hidden.
 - **Failed device preparation:** when the simulator's preparation fails (keyboard settings, Appium, the key-map walk), `thumbjar run` captures `out/prep-failure.png`, `out/prep-processes.txt` and `out/prep-log.ndjson` from the simulator before closing it. They are taken after the failure, so they describe the simulator as the failure left it rather than as it was during the attach, but they may still help tell a Safari that never launched from one that never registered with `webinspectord`. What each says depends on the captures succeeding and on what the simulator kept: a process or log event that is absent is not proof the preparation failed for want of it. See [running.md](running.md#run-level-files-out).
-- **First WebDriverAgent build:** the first session on a machine builds and installs WebDriverAgent with Xcode, which can take several minutes. The 1500-second iOS test timeout covers a 900-second WDA launch, 300 seconds of session setup and 300 seconds of test work.
+- **WebDriverAgent launch:** on iOS 17 or later, the Appium server thumbjar starts installs and launches the prepared runner for each session, so the first session skips the Xcode build. On older runtimes or without a valid matching runner (for example, after an upgrade), the run log says why Appium uses the Xcode build instead. Rerun `thumbjar setup ios` to restore a missing runner. If a prebuilt launch fails, the session fails without retrying with Xcode. See `out/appium.log` for details. The 1500-second iOS test timeout still covers a 900-second WDA launch, 300 seconds of session setup and 300 seconds of test work.
 
 ## The session your command reads
 

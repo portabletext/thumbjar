@@ -3,14 +3,14 @@
 // everything Appium is allowed to spend on it, and the test timeout has to cover that in turn.
 
 /**
- * How long Appium may spend bringing WebDriverAgent up, the `appium:wdaLaunchTimeout` capability. The first
- * session on a machine builds and installs WebDriverAgent with Xcode before the simulator can run it, which
- * on a cold GitHub macOS runner took over seven minutes.
+ * How long Appium may spend bringing WebDriverAgent up, the `appium:wdaLaunchTimeout` capability. Only the
+ * fallback path needs time for a first-session Xcode build, which on a cold GitHub macOS runner took over
+ * seven minutes. The prebuilt runner skips that build.
  */
 export const WDA_LAUNCH_MS = 900_000
 
 /**
- * What `POST /session` does around that launch: Appium sets the simulator up and restarts Safari before it,
+ * What `POST /session` does around that launch: Appium sets the simulator up and may start Safari before it,
  * then attaches to the web view and opens the first URL after it. On a cold runner the part before the
  * launch alone took over three minutes.
  */
