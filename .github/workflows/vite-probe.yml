@@ -1,0 +1,62 @@
+name: Vite probe (scratch)
+on:
+  push:
+    branches: [scratch/vite-probe]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    name: iOS vite probe ${{ matrix.rep }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: [1, 2, 3, 4, 5, 6, 7, 8]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Install project dependencies
+        timeout-minutes: 8
+        run: pnpm install
+      - name: Build thumbjar and the test pages
+        timeout-minutes: 5
+        run: |
+          pnpm build
+          pnpm build:e2e
+      - name: Choose Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+      - name: Set up the iOS Simulator and Appium
+        timeout-minutes: 117
+        working-directory: e2e
+        run: npx --no thumbjar setup ios
+      - name: Boot, start Vite, stop once the page server answered or failed
+        timeout-minutes: 20
+        working-directory: e2e
+        run: |
+          mkdir -p out
+          npx --no thumbjar run --device ios --keyboard en-US \
+            --url http://localhost:5173/editor.html \
+            --server 'sh vite-probe.sh' -- true > out/run-output.log 2>&1 &
+          pid=$!
+          for i in $(seq 1 900); do
+            if grep -qE 'is running|PREP FAILED|starting Appium' out/phases.log 2>/dev/null; then break; fi
+            sleep 1
+          done
+          sleep 5
+          cat out/phases.log || true
+          kill $pid 2>/dev/null || true
+          sleep 10
+          pkill -f vite-probe.sh || true
+          echo "VERDICT $(grep -q 'PREP FAILED' out/phases.log && echo red || echo green)"
+          grep -E 'vite:|wrapper start|exec npx|not listening' out/vite-probe.log || true
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: vite-probe-${{ matrix.rep }}-${{ github.run_attempt }}
+          path: e2e/out/
