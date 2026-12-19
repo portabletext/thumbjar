@@ -24,9 +24,7 @@ export async function wdaTarget(run: typeof execute, signal?: AbortSignal) {
     pin.driver.package,
     'node_modules/appium-webdriveragent',
   )
-  const version = installedVersion(
-    existsSync(nested) ? nested : join(modules, 'appium-webdriveragent'),
-  )
+  const version = installedVersion(nested)
   const hardware = await run(
     'sysctl',
     ['-n', 'hw.optional.arm64'],
