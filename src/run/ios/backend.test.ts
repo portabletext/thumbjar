@@ -72,6 +72,7 @@ const SESSION = `2026-12-08 23:17:53:938 [HTTP] --> POST /session {"capabilities
 `
 
 const IPHONE_17 = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
+const IPAD_PRO = 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M4'
 
 /**
  * `xcrun simctl list runtimes -j`, cut to the fields thumbjar reads, with the version and build a macOS runner's
@@ -923,6 +924,21 @@ describe('the iOS key map stage', () => {
         'device: the iOS key map holds 1 pages',
       ],
     })
+  })
+
+  test('walks the iPad keyboard instead of loading an iPhone map on the same runtime', async () => {
+    const host = fixture({appiumAnswers: true})
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+    const file = join(host.out, 'thumbjar-keys.json')
+    const iphone = readKeyMap(file)!
+
+    host.setDeviceType(IPAD_PRO)
+    host.onPages(['english-letters'])
+    host.remote.mockClear()
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+    expect(host.remote).toHaveBeenCalledTimes(1)
+    expect(readKeyMap(file)?.cacheFile).not.toBe(iphone.cacheFile)
+    expect(existsSync(iphone.cacheFile!)).toBe(true)
   })
 
   test('walks again when the cached map is for another simulator runtime', async () => {
@@ -1991,16 +2007,19 @@ function fixture(given: Fixture = {}) {
     chmodSync(join(directory, 'plutil'), 0o755)
   }
   const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
-  fakePlutil(
-    [
-      'if [ "$1" = -convert ]; then cat; exit 0; fi',
-      'case "$2" in',
-      `  runtime) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
-      `  AppleKeyboards) echo '${JSON.stringify(keyboards)}' ;;`,
-      '  *) exit 1 ;;',
-      'esac',
-    ].join('\n'),
-  )
+  const setDeviceType = (deviceType: string) =>
+    fakePlutil(
+      [
+        'if [ "$1" = -convert ]; then cat; exit 0; fi',
+        'case "$2" in',
+        `  runtime) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
+        `  deviceType) echo '${deviceType}' ;;`,
+        `  AppleKeyboards) echo '${JSON.stringify(keyboards)}' ;;`,
+        '  *) exit 1 ;;',
+        'esac',
+      ].join('\n'),
+    )
+  setDeviceType(IPHONE_17)
   vi.stubEnv('PATH', `${directory}:${process.env.PATH}`)
   const defaultPages: Page[] =
     given.keyboard === 'ja-JP'
@@ -2299,6 +2318,7 @@ function fixture(given: Fixture = {}) {
     context,
     remote,
     fakePlutil,
+    setDeviceType,
     /** The Safari session the key map stage walks in, replaced by a test that needs another keyboard. */
     get safari() {
       return safari
