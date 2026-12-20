@@ -1543,6 +1543,77 @@ test('a tap step taps the middle of its grapheme natively, ends once the page sa
   })
 })
 
+test('a page tap records one native tap and the boundary after pointerdown without a click', async (context) => {
+  device.keyboard = 'en-US'
+  device.caretSource = CARET_SOURCE
+  device.glyph = {
+    ...GLYPH,
+    line: GLYPH.glyph,
+    identity: 1,
+    rect: {left: 56, right: 66, top: 9, bottom: 32},
+  }
+  const points: unknown[] = []
+  device.onScreenTap = (point) => {
+    points.push(point)
+    device.pageArrival = true
+    device.text = 'annotated'
+  }
+  const run = await runSteps(context, [{type: 'tapPage', selector: 'button'}])
+  expect(points).toEqual([{x: 61, y: 83}])
+  expect(device.pageSources).toEqual(2)
+  expect(run.steps[0]?.keys).toEqual(['tapPage'])
+  expect(run.steps[0]?.textAfter).toEqual('annotated')
+})
+
+test.for([1, 2])(
+  'one native double tap settles after %i pointerups',
+  async (ends, context) => {
+    device.keyboard = 'en-US'
+    device.text = 'hello world'
+    device.glyph = GLYPH
+    device.caretSource = CARET_SOURCE
+    const points: unknown[] = []
+    device.onDoubleTap = (point) => {
+      points.push(point)
+      device.touches = {ends, cancels: 0, settled: 1}
+      device.glyphSelection = {anchor: 6, focus: 11}
+    }
+    const run = await runSteps(context, [{type: 'doubleTap', at: 6}])
+    expect(points).toEqual([{x: 61, y: 83}])
+    expect(run.steps[0]?.keys).toEqual(['doubleTap'])
+  },
+)
+
+test('a double tap that selects no text fails its step with where the caret is, once, without a repeat', async (context) => {
+  device.keyboard = 'en-US'
+  device.text = 'hello world'
+  device.glyph = GLYPH
+  device.caretSource = CARET_SOURCE
+  let doubleTaps = 0
+  device.onDoubleTap = () => {
+    doubleTaps += 1
+    device.touches = {ends: 2, cancels: 0, settled: 1}
+    device.glyphSelection = {anchor: 11, focus: 11}
+  }
+
+  const error = await runSteps(context, [{type: 'doubleTap', at: 6}]).catch(
+    (error: Error) => error,
+  )
+
+  expect({
+    message: error instanceof Error ? error.message.split('\n')[0] : error,
+    doubleTaps,
+    state: driverRuns.at(-1)?.state,
+    selectionAfter: failedStepRecords(driverRuns.at(-1)!)?.[0]?.selectionAfter,
+  }).toEqual({
+    message:
+      'the double tap at 6 selected no text: the caret is at 11 after it',
+    doubleTaps: 1,
+    state: 'inconclusive',
+    selectionAfter: {anchor: 11, focus: 11},
+  })
+})
+
 test('a longPress step holds its grapheme through touchAndHold for the long press, once, and records it', async (context) => {
   device.keyboard = 'en-US'
   device.text = 'hello world'
@@ -2215,6 +2286,8 @@ test('drives a tap and a long press on both keyboards', () => {
           {type: 'page', name: 'load', args: 'hello world'},
           {type: 'tap', at: 6},
           {type: 'longPress', at: 8},
+          {type: 'doubleTap', at: 8},
+          {type: 'tapPage', selector: '#annotate'},
         ],
         out: device.out,
       },
