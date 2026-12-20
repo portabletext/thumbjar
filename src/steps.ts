@@ -64,6 +64,7 @@ export type Step =
   | {type: 'tapCaret'}
   | {type: 'tap'; at: number}
   | {type: 'longPress'; at: number}
+  | {type: 'probeGesture'; spec: import('./probe.ts').ProbeSpec}
 
 /**
  * `done` when the step ran, `failed` when it threw, which ends the attempt, and `skipped` for a step that
@@ -86,6 +87,7 @@ type StepStatus = 'done' | 'failed' | 'skipped'
  * record, and every other event is in exactly one.
  */
 export type StepRecord = {
+  probe?: Record<string, unknown>
   /** The optional page state at this boundary, absent when no state could be read. */
   stateAfter?: Json
   type: Step['type']

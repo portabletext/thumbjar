@@ -83,7 +83,8 @@ export type Keys = Thumb & {
   space(): Thumb
 }
 
-type Chain = Jar & Keys
+type Chain = Jar &
+  Keys & {probeGesture(spec: import('./probe.ts').ProbeSpec): Thumb}
 
 /** How far a chain got, which a runner's adapter reads to fail a test that left one open. */
 export type ChainState = {
@@ -178,6 +179,7 @@ export function createChain(
     tapCaret: () => add({type: 'tapCaret'}),
     tap: (at) => add({type: 'tap', at}),
     longPress: (at) => add({type: 'longPress', at}),
+    probeGesture: (spec) => add({type: 'probeGesture', spec}),
     run: () => {
       open()
       state.ran = true

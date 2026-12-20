@@ -41,7 +41,7 @@ const TOUCH_END_POLL_MS = 100
 export const READ_CARET = `(${readTarget.toString()})(null)`
 
 /** The page expression that reads grapheme `at` of the field's text: `null` while the page is not connected. */
-export function readGlyphExpression(at: number): string {
+export function readGlyphExpression(at: number | string): string {
   return `(${readTarget.toString()})(${JSON.stringify(at)})`
 }
 

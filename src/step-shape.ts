@@ -88,6 +88,7 @@ function stepShapeReason(step: Step): string | undefined {
         : 'a `page` step needs a nonempty action `name`'
     case 'enter':
     case 'tapCaret':
+    case 'probeGesture':
       return undefined
     case 'tap':
     case 'longPress':
@@ -116,6 +117,7 @@ function stepType(step: Step): Step['type'] | undefined {
     type === 'page' ||
     type === 'tapCaret' ||
     type === 'tap' ||
+    type === 'probeGesture' ||
     type === 'longPress'
     ? type
     : undefined

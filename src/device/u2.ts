@@ -5,6 +5,7 @@
 import {createHash} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {packageNodes} from '../gboard/hierarchy.ts'
+import {touchActions} from '../probe.ts'
 import {
   adb,
   AdbConnection,
@@ -328,6 +329,63 @@ export class Device {
       }
     }
     return `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>\r\n<hierarchy rotation="0" />`
+  }
+
+  async probeDrag(
+    from: [number, number],
+    to: [number, number],
+    holdMs: number,
+  ) {
+    let point = from
+    let pressed = false
+    const inject = async (action: number) => {
+      if (
+        (await this.rpc(
+          'injectInputEvent',
+          [action, ...point, 0],
+          HTTP_TIMEOUT,
+          false,
+        )) === false
+      )
+        throw new TapNotInjectedError(`rejected action ${action} at ${point}`)
+    }
+    try {
+      for (const action of touchActions(from, to, holdMs)) {
+        switch (action.type) {
+          case 'pointerDown':
+            pressed = true
+            await inject(0)
+            break
+          case 'pause':
+            await sleep(action.duration / 1000)
+            break
+          case 'pointerMove': {
+            if (!pressed) break
+            const start = Date.now()
+            for (let index = 1; index <= 14; index++) {
+              await sleep(
+                Math.max(
+                  0,
+                  start + (action.duration * index) / 14 - Date.now(),
+                ) / 1000,
+              )
+              point = [
+                from[0] + ((action.x - from[0]) * index) / 14,
+                from[1] + ((action.y - from[1]) * index) / 14,
+              ]
+              await inject(2)
+            }
+            break
+          }
+          case 'pointerUp':
+            pressed = false
+            await inject(1)
+            break
+        }
+      }
+    } finally {
+      if (pressed) await inject(1)
+    }
   }
 
   /**

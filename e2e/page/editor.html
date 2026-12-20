@@ -3,6 +3,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>good</title>
   <div
+    id="tools"
+    hidden
+    style="position: absolute; white-space: nowrap; z-index: 2"
+  >
+    <button id="annotate">Annotate</button>
+    <button id="annotate-keep">Keep selection</button>
+  </div>
+  <div
     id="ed"
     contenteditable="true"
     style="border: 1px solid #888; min-height: 3em; font-size: 20px"
@@ -16,6 +24,71 @@
     import {connectJar} from './page.js'
 
     const field = document.getElementById('ed')
+    field.style.marginTop = '112px'
+    const tools = document.querySelector('#tools')
+    const events = []
+    let start = 0
+    function snapshot() {
+      const selection = window.__thumbjar.selection()
+      return {
+        selection,
+        selectedText:
+          selection?.anchor != null && selection?.focus != null
+            ? getSelection().toString()
+            : null,
+        activeElement:
+          document.activeElement?.id || document.activeElement?.tagName,
+      }
+    }
+    window.selectionProbe = {
+      begin() {
+        events.length = 0
+        start = performance.now()
+        return snapshot()
+      },
+      read: snapshot,
+      end() {
+        return {...snapshot(), events}
+      },
+    }
+    for (const type of 'pointerdown pointerup pointercancel touchstart touchend touchcancel mousedown click dblclick contextmenu selectstart selectionchange focus blur beforeinput input'.split(
+      ' ',
+    )) {
+      document.addEventListener(
+        type,
+        (event) => {
+          if (!event.isTrusted || !window.__thumbjar) return
+          const target = event.target.id || event.target.nodeName
+          if (
+            target === 'annotate-keep' &&
+            (type === 'pointerdown' || type === 'mousedown')
+          )
+            event.preventDefault()
+          events.push({
+            type,
+            target,
+            ms: performance.now() - start,
+            defaultPrevented: event.defaultPrevented,
+            inputType: event.inputType,
+            data: event.data,
+            ...snapshot(),
+          })
+        },
+        true,
+      )
+    }
+    document.addEventListener('selectionchange', () => {
+      const selection = getSelection()
+      tools.hidden =
+        !selection.rangeCount ||
+        selection.isCollapsed ||
+        !field.contains(selection.anchorNode) ||
+        !field.contains(selection.focusNode)
+      if (tools.hidden) return
+      const rect = selection.getRangeAt(0).getBoundingClientRect()
+      tools.style.top = `${scrollY + rect.top - tools.offsetHeight - 58}px`
+      tools.style.left = `${scrollX + Math.max(0, Math.min(innerWidth - tools.offsetWidth, rect.left))}px`
+    })
     let planted
     connectJar({
       field,

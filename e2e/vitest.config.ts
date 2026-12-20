@@ -20,12 +20,12 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'en-US',
-        include: ['tests/en-US.test.ts'],
+        include: ['tests/en-US.test.ts', 'tests/selection-en-US.test.ts'],
       }),
       jarProject({
         device: 'android',
         keyboard: 'ja-JP',
-        include: ['tests/ja-JP.test.ts'],
+        include: ['tests/ja-JP.test.ts', 'tests/selection-ja-JP.test.ts'],
       }),
       jarProject({
         device: 'android',
@@ -35,12 +35,18 @@ export default defineConfig({
       jarProject({
         device: 'ios',
         keyboard: 'en-US',
-        include: ['tests/ios-en-US.test.ts'],
+        include: [
+          'tests/ios-en-US.test.ts',
+          'tests/ios-selection-en-US.test.ts',
+        ],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'ja-JP',
-        include: ['tests/ios-ja-JP.test.ts'],
+        include: [
+          'tests/ios-ja-JP.test.ts',
+          'tests/ios-selection-ja-JP.test.ts',
+        ],
       }),
     ],
   },

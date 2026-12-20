@@ -62,6 +62,7 @@ import {
 import {graphemeSelection} from '../graphemes.ts'
 import type {KeyMap} from '../key-map.ts'
 import {composes, regionalKeyboard} from '../keyboard.ts'
+import {probeGesture} from '../probe.ts'
 import type {
   Commit,
   GraphemeSelection,
@@ -505,7 +506,7 @@ async function runSteps(
     const beforeText = last.state.text
     let after: PageState
     try {
-      await runStep(
+      const probe = await runStep(
         device,
         name,
         result,
@@ -522,6 +523,7 @@ async function runSteps(
         throwOnUnexpectedDigit(after.text, (beforeText ?? '') + step.letters)
       }
       result[`after${position}`] = after
+      if (probe) result[`probe${position}`] = probe
     } catch (error) {
       // A step whose `type` throws when read again leaves the records of the steps before it, so the
       // step's error still propagates.
@@ -547,6 +549,9 @@ async function runSteps(
       ...(Object.hasOwn(after, 'state') ? {stateAfter: after.state} : {}),
       selectionAfter: last.selection,
       focusedAfter: last.focused,
+      ...(step.type === 'probeGesture'
+        ? {probe: result[`probe${position}`] as Record<string, unknown>}
+        : {}),
       events: entry.events,
       keys: [...entry.keys],
     })
@@ -627,7 +632,7 @@ async function runStep(
   hooks: AttemptHooks | undefined,
   sent: string[],
   keyMap: KeyMap | undefined,
-): Promise<void> {
+): Promise<void | Record<string, unknown>> {
   const tap = (label: string, center: [number, number], id?: string) => {
     sent.push(label)
     // A Shift tap types nothing, so a fault after it still leaves the page as it was.
@@ -668,6 +673,30 @@ async function runStep(
       }
       await settle(device, name, out, position)
       return
+    case 'probeGesture': {
+      const {spec} = step
+      return probeGesture(spec, {
+        ios: false,
+        base: `${out}/${name}-step${position}`,
+        read: (expression) => cdpEval(expression, false),
+        source: () => device.dumpHierarchy(false),
+        screenshot: (base) => device.screenshot(base),
+        markSent: androidGlyph(device, hooks, sent).markSent,
+        async send(from, to) {
+          if (spec.kind === 'doubleTapHoldDrag') throw new Error('iOS only')
+          if (to)
+            return device.probeDrag(
+              from,
+              to,
+              spec.kind === 'holdDrag' ? spec.holdMs : 100,
+            )
+          const count =
+            spec.kind === 'doubleTap' ? 2 : spec.kind === 'tripleTap' ? 3 : 1
+          for (let index = 0; index < count; index++)
+            await device.clickOnce(...from)
+        },
+      })
+    }
     case 'tapCaret':
       await tapCaret(androidCaret(device, hooks, sent))
       await device.screenshot(`${out}/${name}-after${position}`)

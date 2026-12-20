@@ -87,7 +87,9 @@ export type GlyphRead =
  * bridge's `selection()` counts them. A grapheme with no rectangle, or drawn in more than one, as one split
  * across two lines is, has no one middle, so the read refuses it rather than pick one.
  */
-export function readTarget(at: number | null): CaretRead | GlyphRead | null {
+export function readTarget(
+  at: number | null | string,
+): CaretRead | GlyphRead | null {
   const bridge = (window as {__thumbjar?: Bridge}).__thumbjar
   if (bridge === undefined) {
     return null
@@ -123,6 +125,50 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
     }
   }
   const offsets = bridge.selection()
+  if (typeof at === 'string') {
+    let expected: Element = field
+    let glyph: TargetLine
+    if (at === 'selectionStart' || at === 'selectionEnd') {
+      const selection = getSelection()
+      if (
+        !offsets ||
+        offsets.anchor == null ||
+        offsets.focus == null ||
+        !selection?.rangeCount ||
+        selection.isCollapsed
+      )
+        return {refused: 'no field selection', caseMistake: true}
+      const edge = selection.getRangeAt(0).cloneRange()
+      edge.collapse(at === 'selectionStart')
+      const rect = measured(edge) ?? measured(inText(edge))
+      if (!rect) return {refused: 'no collapsed edge rect', caseMistake: false}
+      const height = at === 'selectionEnd' ? rect.bottom + 5 : rect.top - 5
+      glyph = {x: rect.x, top: height, bottom: height}
+      expected = document.body
+    } else {
+      const button = document.querySelector(at)
+      if (!button || field.contains(button) || !button.getClientRects().length)
+        return {refused: 'no visible toolbar target', caseMistake: true}
+      expected = button
+      const rect = button.getBoundingClientRect()
+      glyph = {
+        x: (rect.left + rect.right) / 2,
+        top: rect.top,
+        bottom: rect.bottom,
+      }
+    }
+    return {
+      glyph,
+      grapheme: at,
+      selection: null,
+      touches: {
+        ends: bridge.touchEnds(),
+        cancels: bridge.touchCancels(),
+        settled: bridge.settled(),
+      },
+      ...placement(glyph, expected),
+    }
+  }
   if (at !== null) {
     return readGlyph(at)
   }
@@ -243,7 +289,10 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
   }
 
   /** The field's box, the visual viewport, the pixel ratio and what covers `line`'s middle, read now. */
-  function placement(line: {x: number; top: number; bottom: number}) {
+  function placement(
+    line: {x: number; top: number; bottom: number},
+    expected: Element = field,
+  ) {
     const box = field.getBoundingClientRect()
     const visual = window.visualViewport ?? null
     const viewport =
@@ -272,7 +321,7 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
         scale: viewport.scale,
       },
       devicePixelRatio,
-      ...(hit !== null && field.contains(hit)
+      ...(hit !== null && expected.contains(hit)
         ? {}
         : {coveredBy: describe(hit)}),
     }

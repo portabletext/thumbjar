@@ -42,6 +42,7 @@ import {
   type TapInput,
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
+import {probeGesture, touchActions} from '../probe.ts'
 import {cannotDriveNote} from '../step-shape.ts'
 import type {
   Json,
@@ -667,9 +668,70 @@ export async function runOnSimulator(
       const previousEvents = last.state.events.length
       const keys: string[] = []
       activeKeys = keys
+      let probe: Record<string, unknown> | undefined
       try {
         if (step.type === 'page') {
           await pageAction(step.name, step.args ?? null)
+        } else if (step.type === 'probeGesture') {
+          const {spec} = step
+          probe = await probeGesture(spec, {
+            ios: true,
+            base: `${artifact}-step${index + 1}`,
+            read: async (expression) =>
+              JSON.parse(
+                String(
+                  await whenConnected(`return JSON.stringify(${expression})`),
+                ),
+              ),
+            source: async () => {
+              await native()
+              return (await browser.execute('mobile: source', {
+                format: 'xml',
+              })) as string
+            },
+            screenshot: async (base) => {
+              await native()
+              writeArtifact(
+                `${base}.png`,
+                Buffer.from(await browser.takeScreenshot(), 'base64'),
+              )
+            },
+            markSent: (label) => keys.push(label),
+            async send(from, to) {
+              await native()
+              const [x, y] = from
+              if (spec.kind === 'doubleTap')
+                await browser.execute('mobile: doubleTap', {x, y})
+              else if (spec.kind === 'tripleTap')
+                await browser.execute('mobile: tapWithNumberOfTaps', {
+                  x,
+                  y,
+                  numberOfTaps: 3,
+                  numberOfTouches: 1,
+                })
+              else if (to && spec.kind === 'doubleTapHoldDrag')
+                await browser.performActions([
+                  {
+                    type: 'pointer',
+                    id: 'finger',
+                    parameters: {pointerType: 'touch'},
+                    actions: touchActions(from, to, 500, true),
+                  },
+                ])
+              else if (to)
+                await browser.execute('mobile: dragFromToWithVelocity', {
+                  fromX: x,
+                  fromY: y,
+                  toX: to[0],
+                  toY: to[1],
+                  pressDuration:
+                    spec.kind === 'holdDrag' ? spec.holdMs / 1000 : 0.1,
+                  holdDuration: 0.1,
+                  velocity: 300,
+                })
+              else await browser.execute('mobile: tap', {x, y})
+            },
+          })
         } else if (step.type === 'tapCaret') {
           await tapCaret(iosCaret(keys, nativeKeys))
         } else if (step.type === 'tap' || step.type === 'longPress') {
@@ -813,6 +875,7 @@ export async function runOnSimulator(
         records.push({
           type: step.type,
           status: 'done',
+          ...(probe ? {probe} : {}),
           textAfter: last.state.text,
           selectionAfter: last.selection,
           focusedAfter: last.focused,
@@ -939,6 +1002,7 @@ export function simulatorUnsupportedNote(
       step.type === 'backspace' ||
       step.type === 'tapCaret' ||
       step.type === 'tap' ||
+      step.type === 'probeGesture' ||
       step.type === 'longPress'
     ) {
       return undefined
