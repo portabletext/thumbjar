@@ -7,11 +7,12 @@ import type {ChainState, Jar} from '../chain.ts'
 import {GUARDED_INSPECTION} from '../device/util.ts'
 import {recordOpenChain, type DriverRun} from '../driver.ts'
 import {driveChain, UnsupportedStepsError} from '../open-jar.ts'
-import type {CallRecord} from '../records.ts'
+import type {CallRecord, ExpectedFailure} from '../records.ts'
 import {
   declarationCount,
   declare,
-  REPEAT_REFUSAL,
+  helperName,
+  repeatRefusal,
   runsMoreThanOnce,
 } from './expectation.ts'
 
@@ -79,30 +80,50 @@ export function expectPageException(
     )
   }
   const pattern = {source: message.source, flags: message.flags}
+  return expectedChain(context, {kind: 'page-exception', pattern})
+}
+
+/**
+ * Start a `test.fails` chain whose last awaited call must end with the conversion row no longer shown
+ * for an open Japanese composition on Android Gboard. On iOS a missing candidate remains a driver fault.
+ *
+ * @public
+ */
+export function expectConversionRowGone(context: TestContext): Jar {
+  if (!isTestContext(context)) {
+    throw new Error(
+      '`expectConversionRowGone` takes the context Vitest passes to the test.',
+    )
+  }
+  return expectedChain(context, {kind: 'conversion-row-gone'})
+}
+
+function expectedChain(context: TestContext, expected: ExpectedFailure): Jar {
+  const helper = helperName(expected)
   const misuse = !context.task.fails
-    ? '`expectPageException` only goes in a `test.fails` test.'
+    ? `${helper} only goes in a \`test.fails\` test.`
     : runsMoreThanOnce(context.task)
-      ? REPEAT_REFUSAL
+      ? repeatRefusal(expected)
       : declarationCount(context) > 0
-        ? '`expectPageException` was called again; a test declares one.'
+        ? `${helper} was called again; a test declares one.`
         : undefined
   // A declaration made wrongly is recorded before it throws, so the setup file fails the file on it even
   // when `test.fails` takes the error as its expected failure or the test catches it.
   if (misuse !== undefined) {
     declare(
       context,
-      pattern,
+      expected,
       {ran: false, awaited: false, settled: false},
       misuse,
     )
     throw new Error(misuse)
   }
   const {chain, state, settled} = openChain(context)
-  settled.to = declare(context, pattern, state, undefined)
+  settled.to = declare(context, expected, state, undefined)
   return chain
 }
 
-/** The chain `jar` and `expectPageException` answer, and the state the test's end reads. */
+/** The chain `jar` and both expectation helpers return, and the state the test's end reads. */
 function openChain(context: TestContext): {
   chain: Jar
   state: ChainState

@@ -54,6 +54,7 @@ export type CallState =
   | 'faulted'
   | 'aborted'
   | 'page-exception'
+  | 'conversion-row-gone'
   | 'case-mistake'
   | 'inconclusive'
   | 'device-offline'
@@ -103,7 +104,7 @@ export type CallRecord = {
   layout?: string
   /**
    * How the call ended, in one word: `passed` for a call that returned what the page recorded, `failed`
-   * when the page threw while the driver typed, when a step of the case was not a well-formed step, or when
+   * for a page exception, a `conversion-row-gone` result, a malformed step, or when
    * the device showed another mistake in the case, such as a caret tap with text selected,
    * `unsupported` for a case the keyboard cannot drive, which the pre-device check finds before the
    * device is touched and Gboard's search for a `type` character's key only on the device, and `driver
@@ -120,7 +121,7 @@ export type CallRecord = {
   state?: CallState
   /** Whether the test the call was made for is marked `test.fails`. */
   fails?: true
-  /** Why an `inconclusive`, `device-offline` or `case-mistake` call ended there. */
+  /** Why an `inconclusive`, `device-offline`, `case-mistake` or `conversion-row-gone` call ended there. */
   reason?: string
   /** The page's exception, for a `page-exception` call. */
   pageException?: string
@@ -169,22 +170,25 @@ export type TestRecord = {
   calls: string[]
   /** A sentence per chain the test left open: never run, or run and never finished. */
   openChains?: string[]
-  /** The page exception the test declared with `expectPageException`, and what became of it. */
+  /** The failure the test declared, and what became of it. */
   expectation?: Expectation
 }
 
 /** A RegExp as a record holds it. */
 export type PagePattern = {source: string; flags: string}
 
+export type ExpectedFailure =
+  | {kind: 'page-exception'; pattern: PagePattern}
+  | {kind: 'conversion-row-gone'}
+
 /**
- * A page exception a `test.fails` test declared for one call. `matched` when that call ended on a page
- * exception whose message the pattern matches, `missing` when it completed without one, `not run` when
+ * A failure a `test.fails` test declared for one call. `matched` when that call ended with the
+ * declared failure, `missing` when it completed without one, `not run` when
  * the test or its call was skipped, and `rejected` for everything else: another exception, another
  * ending, a chain that never ran or was never awaited, a call made after it, or a declaration the test
  * should not have made. `diagnostic` says why, for every decision but `matched` and `not run`.
  */
-export type Expectation = {
-  pattern: PagePattern
+export type Expectation = ExpectedFailure & {
   /** The id of the declared call, once it settled. */
   callId?: string
   decision: 'matched' | 'missing' | 'rejected' | 'not run'

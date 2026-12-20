@@ -1,4 +1,4 @@
-import {expectCompositionEnded, jar} from 'thumbjar/vitest'
+import {expectConversionRowGone, jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 import {compositionstartPerStep, nestedCompositions} from './composition.ts'
 
@@ -18,7 +18,7 @@ test('Scenario: Converting kyou to 今日 twice', async (context) => {
 })
 
 test.fails('Scenario: The conversion row is no longer shown after wrapping the reading in bold', async (context) => {
-  await expectCompositionEnded(context)
+  await expectConversionRowGone(context)
     .thumb.keys('kyou')
     .page('wrapComposing')
     .thumb.keys('')

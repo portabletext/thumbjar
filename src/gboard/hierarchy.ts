@@ -34,12 +34,19 @@ export type PackageNode = {
   center: [number, number]
 }
 
-/** Every node of `packageName` with a content-desc or text, in document order. */
-export function packageNodes(xml: string, packageName: string): PackageNode[] {
+/** Labelled nodes in document order. `resourceIds` also collects ids from unlabelled nodes. */
+export function packageNodes(
+  xml: string,
+  packageName: string,
+  resourceIds?: Set<string>,
+): PackageNode[] {
   const nodes: PackageNode[] = []
   for (const node of parseXml(xml)) {
     if (node.tag !== 'node' || node.attrs.package !== packageName) {
       continue
+    }
+    if (node.attrs['resource-id']) {
+      resourceIds?.add(node.attrs['resource-id'])
     }
     const label = node.attrs['content-desc'] || node.attrs.text
     if (!label) {

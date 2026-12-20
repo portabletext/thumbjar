@@ -93,6 +93,12 @@ describe(runSteps.name, () => {
   test.each([
     'declared',
     'undeclared',
+    'normal',
+    'caught',
+    'outside test.fails',
+    'not last',
+    'skipped',
+    'skip after completion',
     'completed',
     'page exception',
     'fault',
@@ -105,7 +111,7 @@ describe(runSteps.name, () => {
       const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
       const result = await runSuite({
         root,
-        file: 'src/fixtures/suites/composition-ended.ts',
+        file: 'src/fixtures/suites/conversion-row-gone.ts',
         setupFiles: [
           'src/fixtures/suites/gboard-device.ts',
           'src/vitest/setup.ts',
@@ -114,18 +120,30 @@ describe(runSteps.name, () => {
         session: {...JA_CONTEXT, out, keys: fixtureJapaneseKeyMap},
       })
       const expectation = readTests(out)?.[0]?.expectation
+      if (compositionCase === 'skipped') {
+        expect({file: result.file, expectation}).toEqual({
+          file: 'passed',
+          expectation: {kind: 'conversion-row-gone', decision: 'not run'},
+        })
+        return
+      }
       expect(result.file).toBe(
         compositionCase === 'declared' ? 'passed' : 'failed',
       )
-      if (compositionCase === 'declared' || compositionCase === 'undeclared') {
+      if (
+        compositionCase === 'declared' ||
+        compositionCase === 'undeclared' ||
+        compositionCase === 'normal' ||
+        compositionCase === 'caught'
+      ) {
         const calls = readCalls(out)
         expect(
           calls.map(({state, outcome, reason}) => ({state, outcome, reason})),
         ).toEqual([
           {
-            state: 'composition-ended',
+            state: 'conversion-row-gone',
             outcome: 'failed',
-            reason: expect.stringMatching(/step 1.*今日.*きょう/),
+            reason: expect.stringMatching(/step 3.*今日.*きょう/),
           },
         ])
         expect(verdictOutcomes(out)).toEqual([
@@ -136,21 +154,38 @@ describe(runSteps.name, () => {
             reason: expect.stringContaining('今日'),
           },
         ])
-        if (compositionCase === 'undeclared') {
+        if (compositionCase !== 'declared') {
           expect(result.errors.join(' ')).toContain('conversion row')
         } else {
+          expect(report(out)).toContain(`| ${calls[0]!.reason} |`)
           expect(expectation).toEqual({
             callId: calls[0]!.id,
-            kind: 'composition-ended',
+            kind: 'conversion-row-gone',
             decision: 'matched',
           })
         }
       } else {
         expect(expectation?.decision).toBe(
-          compositionCase === 'completed' ? 'missing' : 'rejected',
+          compositionCase === 'completed' ||
+            compositionCase === 'skip after completion'
+            ? 'missing'
+            : 'rejected',
         )
         if (compositionCase === 'both') {
           expect(expectation?.diagnostic).toContain('a test declares one')
+        }
+        if (compositionCase === 'not last') {
+          expect(expectation?.diagnostic).toContain(
+            'Another call was made after it',
+          )
+        }
+        if (
+          compositionCase === 'page exception' ||
+          compositionCase === 'fault'
+        ) {
+          expect(readCalls(out).map((call) => call.state)).toEqual([
+            compositionCase === 'fault' ? 'faulted' : 'page-exception',
+          ])
         }
         if (compositionCase === 'retry' || compositionCase === 'repeats') {
           expect(expectation?.diagnostic).toContain('retry or repeats')
@@ -159,6 +194,38 @@ describe(runSteps.name, () => {
     },
     30_000,
   )
+
+  test('an iOS missing candidate stays inconclusive under a composition expectation', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/ios-conversion-row-gone.ts',
+      setupFiles: [
+        'src/fixtures/suites/ios-simulator.ts',
+        'src/vitest/setup.ts',
+      ],
+      session: {device: 'ios', keyboard: 'ja-JP', out},
+    })
+    expect({
+      file: result.file,
+      decision: readTests(out)?.[0]?.expectation?.decision,
+      calls: readCalls(out).map(({state, outcome, fault}) => ({
+        state,
+        outcome,
+        fault,
+      })),
+    }).toEqual({
+      file: 'failed',
+      decision: 'rejected',
+      calls: [
+        {
+          state: 'inconclusive',
+          outcome: 'driver fault',
+          fault: expect.stringContaining('did not offer the candidate'),
+        },
+      ],
+    })
+  }, 30_000)
 
   test('stops a hung failure dump before the retry starts', async () => {
     expect(
@@ -329,6 +396,7 @@ describe('an exception in the page', () => {
           state: 'passed',
           fails: true,
           expectation: {
+            kind: 'page-exception',
             pattern: {source: 'getSnapshot failed', flags: ''},
             callId: calls[0]?.id,
             decision: 'matched',

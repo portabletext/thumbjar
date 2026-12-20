@@ -1,9 +1,9 @@
-// The page exceptions `test.fails` tests declare with `expectPageException`, and the decision on each once
+// The failures `test.fails` tests declare, and the decision on each once
 // the test file ends. Vitest's `test.fails` takes any error as the expected failure, so a declaration is
 // decided here, outside that inversion, from the record of the call it was declared for. The setup file
 // writes the decision into the test's record and fails the file for one that was not met.
 //
-// A test that runs more than once, with `retry` or `repeats`, cannot use `expectPageException`: Vitest makes
+// A test that runs more than once, with `retry` or `repeats`, cannot declare a failure: Vitest makes
 // a new run of the same test object for each, and a call made between runs would escape the decision. The
 // declaration is refused when it is made, and the decision refuses the test again from its task options and
 // attempt count.
@@ -16,12 +16,12 @@ import {
   patternText,
   type CallRecord,
   type Expectation,
-  type PagePattern,
+  type ExpectedFailure,
 } from '../records.ts'
 
-/** One `expectPageException` call: the pattern, its chain, and the call once it settled. */
+/** One declaration: the expected failure, its chain, and the call once it settled. */
 type Declaration = {
-  pattern: PagePattern
+  expected: ExpectedFailure
   /** Why the declaration cannot be met whatever its call does, for one made wrongly. */
   misuse?: string
   state: ChainState
@@ -49,15 +49,21 @@ type Entry = {
 
 const entries = new WeakMap<object, Entry>()
 
-// The driver's records of the calls that ended on a page exception their test declared and matched,
-// which the setup file's page-exception gate lets through.
+// The driver's records of the calls that ended on a failure their test declared and matched,
+// which the setup file's gate lets through.
 const accepted = new WeakSet<DriverRun>()
 
 type DeclaringContext = Pick<TestContext, 'task' | 'signal' | 'onTestFinished'>
 
-/** What the user sees when a test that runs more than once uses `expectPageException`. */
-export const REPEAT_REFUSAL =
-  "`expectPageException` can't be used in a test that runs more than once (retry or repeats); remove retry/repeats from this test."
+export function helperName(expected: ExpectedFailure): string {
+  return expected.kind === 'page-exception'
+    ? '`expectPageException`'
+    : '`expectConversionRowGone`'
+}
+
+export function repeatRefusal(expected: ExpectedFailure): string {
+  return `${helperName(expected)} can't be used in a test that runs more than once (retry or repeats); remove retry/repeats from this test.`
+}
 
 /** Whether Vitest is set to run `task` more than once: its `retry` count or `repeats` is above zero. */
 export function runsMoreThanOnce(task: {
@@ -70,12 +76,12 @@ export function runsMoreThanOnce(task: {
 }
 
 /**
- * Declare `pattern` for the chain whose state is `state`, in the test that `context` belongs to, and
+ * Declare `expected` for the chain whose state is `state`, in the test that `context` belongs to, and
  * answer where its call settles.
  */
 export function declare(
   context: DeclaringContext,
-  pattern: PagePattern,
+  expected: ExpectedFailure,
   state: ChainState,
   misuse: string | undefined,
 ): (record: CallRecord, run: DriverRun | undefined) => void {
@@ -106,7 +112,7 @@ export function declare(
   }
   const target = entry
   const declaration: Declaration = {
-    pattern,
+    expected,
     state,
     ...(misuse === undefined ? {} : {misuse}),
   }
@@ -119,12 +125,12 @@ export function declare(
   }
 }
 
-/** How many page exceptions `context`'s test declared so far. */
+/** How many failures `context`'s test declared so far. */
 export function declarationCount(context: DeclaringContext): number {
   return entries.get(context.task)?.declarations.length ?? 0
 }
 
-/** Whether `run` ended on a page exception its test declared and matched. */
+/** Whether `run` ended on a failure its test declared and matched. */
 export function isAcceptedRun(run: DriverRun): boolean {
   return accepted.has(run)
 }
@@ -145,7 +151,7 @@ export function decide(test: RunnerTestCase): Expectation | undefined {
   if (entry === undefined) {
     return undefined
   }
-  const {pattern} = entry.declarations[0]!
+  const {expected} = entry.declarations[0]!
   const result = test.result?.state
   // A declaration made wrongly, or a test that ran more than once, is rejected whatever state the test
   // ended in: a test that caught the refusal and skipped has not met its declaration. `not run` means the
@@ -158,11 +164,11 @@ export function decide(test: RunnerTestCase): Expectation | undefined {
     result !== 'fail' &&
     observedNothing(entry)
   ) {
-    return {pattern, decision: 'not run'}
+    return {...expected, decision: 'not run'}
   }
   const judged = refused ?? judge(test, entry)
   const declared = {
-    pattern,
+    ...expected,
     ...(judged.callId === undefined ? {} : {callId: judged.callId}),
   }
   if (judged.decision === 'matched') {
@@ -174,7 +180,7 @@ export function decide(test: RunnerTestCase): Expectation | undefined {
   return {
     ...declared,
     decision: judged.decision,
-    diagnostic: `"${test.name}" expected a page exception matching ${patternText(pattern)}. ${judged.diagnostic}`,
+    diagnostic: `"${test.name}" expected ${expected.kind === 'page-exception' ? `a page exception matching ${patternText(expected.pattern)}` : 'the conversion row to disappear during composition'}. ${judged.diagnostic}`,
   }
 }
 
@@ -195,13 +201,18 @@ function observedNothing({frozen}: Entry): boolean {
  */
 function refusal(test: RunnerTestCase, entry: Entry): Judged | undefined {
   const {declarations} = entry
+  const {expected} = declarations[0]!
   if (runsMoreThanOnce(test) || (test.result?.attempts?.length ?? 1) > 1) {
-    return {decision: 'rejected', diagnostic: REPEAT_REFUSAL}
+    return {decision: 'rejected', diagnostic: repeatRefusal(expected)}
   }
   if (declarations.length > 1) {
     return {
       decision: 'rejected',
-      diagnostic: `\`expectPageException\` was called ${declarations.length} times; a test declares one.`,
+      diagnostic: declarations.some(
+        (each) => each.expected.kind !== expected.kind,
+      )
+        ? '`expectPageException` and `expectConversionRowGone` were both called; a test declares one.'
+        : `${helperName(expected)} was called ${declarations.length} times; a test declares one.`,
     }
   }
   const [declaration] = declarations
@@ -215,7 +226,7 @@ function refusal(test: RunnerTestCase, entry: Entry): Judged | undefined {
 function judge(test: RunnerTestCase, entry: Entry): Judged {
   const {frozen, declarations} = entry
   const [declaration] = declarations
-  const {pattern} = declaration!
+  const {expected} = declaration!
   if (frozen === undefined) {
     return {
       decision: 'rejected',
@@ -253,8 +264,11 @@ function judge(test: RunnerTestCase, entry: Entry): Judged {
   if (taskCallIds(test).length > frozen.calls.length) {
     return rejected('Another call was made after its test ended.')
   }
-  if (record.state === 'page-exception') {
-    if (!matchesPattern(pattern, record.pageException)) {
+  if (record.state === expected.kind) {
+    if (
+      expected.kind === 'page-exception' &&
+      !matchesPattern(expected.pattern, record.pageException)
+    ) {
       return rejected(`The page threw ${record.pageException}.`)
     }
     if (frozen.body !== 'failed') {
@@ -271,13 +285,14 @@ function judge(test: RunnerTestCase, entry: Entry): Judged {
     }
   }
   if (record.outcome === 'passed') {
+    const missing =
+      expected.kind === 'page-exception'
+        ? 'without a page exception'
+        : 'without a conversion-row-gone result'
     return {
       decision: 'missing',
       callId,
-      diagnostic:
-        frozen.body === 'other'
-          ? 'The call completed without a page exception, and its test was skipped.'
-          : 'The call completed without a page exception.',
+      diagnostic: `The call completed ${missing}${frozen.body === 'other' ? ', and its test was skipped' : ''}.`,
     }
   }
   return rejected(

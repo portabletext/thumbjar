@@ -111,6 +111,10 @@ type PageState = {
 /** A classified digit long press eligible for one retry. */
 export class MistapError extends Error {}
 
+export class ConversionRowGoneError extends Error {
+  override name = 'ConversionRowGoneError'
+}
+
 /** The keys the driver tapped in one step and the events the page recorded during it. */
 export type StepTaps = {keys: string[]; events: PageEvent[]}
 
@@ -495,6 +499,7 @@ async function runSteps(
   const initialText = last.state.text
   const firstEnd = last.state.events.length
   let eventsBefore = firstEnd
+  let readingStart: number | undefined
   for (const [index, step] of steps.entries()) {
     const position = index + 1
     const entry: StepTaps = {keys: [], events: []}
@@ -505,6 +510,9 @@ async function runSteps(
     const beforeText = last.state.text
     let after: PageState
     try {
+      if (step.type === 'compose' && step.letters.length > 0) {
+        readingStart ??= eventsBefore
+      }
       await runStep(
         device,
         name,
@@ -515,6 +523,7 @@ async function runSteps(
         hooks,
         entry.keys,
         keyMap,
+        readingStart,
       )
       last = await readBoundary()
       after = last.state
@@ -551,6 +560,9 @@ async function runSteps(
       keys: [...entry.keys],
     })
     eventsBefore = after.events.length
+    if (step.type === 'compose' && step.commit !== 'none') {
+      readingStart = undefined
+    }
   }
   result.state = last.state
   return {
@@ -627,6 +639,7 @@ async function runStep(
   hooks: AttemptHooks | undefined,
   sent: string[],
   keyMap: KeyMap | undefined,
+  readingStart: number | undefined,
 ): Promise<void> {
   const tap = (label: string, center: [number, number], id?: string) => {
     sent.push(label)
@@ -643,6 +656,7 @@ async function runStep(
     case 'compose':
     case 'type':
       return compose(device, name, result, {
+        readingStart,
         letters: step.type === 'compose' ? step.letters : step.text,
         literal: step.type === 'type',
         keyMap,
@@ -1217,13 +1231,16 @@ export async function gboardKeys(device: Device): Promise<Keys> {
 export async function gboardNodes(
   device: Device,
   lettersPage = false,
+  resourceIds?: Set<string>,
 ): Promise<PackageNode[]> {
   let nodes: PackageNode[] = []
   for (let attempt = 0; attempt < 8; attempt++) {
     const xml = await device.dumpHierarchy()
+    resourceIds?.clear()
     nodes = packageNodes(
       lettersPage ? await restoreLetterPage(device, xml) : xml,
       GBOARD,
+      resourceIds,
     )
     if (keyboardState(nodes) !== 'partial') {
       return nodes
@@ -1472,6 +1489,96 @@ export async function gboardNodesAfterLanguageBanner(
   return nodes
 }
 
+function openReading(
+  events: PageEvent[],
+  from: number | undefined,
+): string | undefined {
+  if (from === undefined || !Array.isArray(events)) {
+    return undefined
+  }
+  let started = false
+  let reading: unknown
+  for (const event of events.slice(from)) {
+    if (event.type === 'compositionstart') {
+      if (started) {
+        return undefined
+      }
+      started = true
+    } else if (started && event.type === 'compositionend') {
+      return undefined
+    } else if (started && event.type === 'compositionupdate') {
+      reading = event.data
+    }
+  }
+  return typeof reading === 'string' && reading.length > 0 ? reading : undefined
+}
+
+async function fieldWithReading(
+  reading: string,
+  from: number | undefined,
+): Promise<string | undefined> {
+  const boundary = (await cdpEval(FIELD_BOUNDARY, false).catch(
+    (error: unknown) => {
+      throwIfAborted()
+      if (isInstance(error, PageExceptionError)) {
+        throw error
+      }
+      throwIfStrictLoss(error)
+      return null
+    },
+  )) as {
+    state: PageState
+    selection: {text: string | null; focus: number} | null
+    focused: boolean
+  } | null
+  if (boundary?.focused !== true || !boundary.selection) {
+    return undefined
+  }
+  const {state, selection} = boundary
+  return openReading(state.events, from) === reading &&
+    typeof selection.text === 'string' &&
+    Number.isInteger(selection.focus) &&
+    selection.focus <= selection.text.length &&
+    selection.text.endsWith(reading, selection.focus)
+    ? selection.text
+    : undefined
+}
+
+async function scanCandidates(
+  device: Device,
+  wanted: string,
+  composing: PageState,
+  from: number | undefined,
+) {
+  const reading = openReading(composing.events, from)
+  const ids = new Set<string>()
+  let earlier = false
+  for (let check = 0; ; check++) {
+    const nodes = await gboardNodes(device, false, ids)
+    const keys = nodeKeys(nodes)
+    if (keys.has(wanted)) {
+      return {keys}
+    }
+    const final = check === 6
+    const evidence: Promise<string | undefined> | undefined =
+      reading &&
+      (!earlier || final) &&
+      ids.has(`${GBOARD}:id/key_pos_header_access_points_menu`) &&
+      !ids.has(`${GBOARD}:id/${MORE_CANDIDATES_ID}`) &&
+      keyboardState(nodes) === 'japanese-qwerty'
+        ? fieldWithReading(reading, from)
+        : undefined
+    if (final) {
+      const text = await evidence
+      return {keys, ended: earlier ? text : undefined}
+    }
+    const [text] = await Promise.all([evidence, sleep(0.5)])
+    if (text !== undefined) {
+      earlier = true
+    }
+  }
+}
+
 /**
  * Tap `letters`, then tap the required candidate, Space, or leave the composition open. A missing
  * candidate fails the step. A `literal` run of characters `typedOffLetters` is typed off the letter layout,
@@ -1483,6 +1590,7 @@ async function compose(
   result: Record<string, unknown>,
   {
     letters,
+    readingStart,
     literal,
     keyMap,
     mappedTap,
@@ -1492,6 +1600,7 @@ async function compose(
     tap,
   }: {
     letters: string
+    readingStart: number | undefined
     literal: boolean
     keyMap?: KeyMap | undefined
     mappedTap: Parameters<typeof typeMappedText>[3]
@@ -1531,17 +1640,15 @@ async function compose(
     return
   }
   const wanted = commit === 'space' ? undefined : commit.candidate
-  let keys = await gboardKeys(device)
-  if (wanted !== undefined) {
-    // Gboard v15 sometimes shows only the kana candidate first and adds the kanji a moment later.
-    for (let check = 0; check < 6; check++) {
-      if (keys.has(wanted)) {
-        break
-      }
-      await sleep(0.5)
-      keys = await gboardKeys(device)
-    }
-  }
+  const {keys, ended} =
+    wanted === undefined
+      ? {keys: await gboardKeys(device), ended: undefined}
+      : await scanCandidates(
+          device,
+          wanted,
+          composing as PageState,
+          readingStart,
+        )
   result[`candidates${position}`] = [...keys.keys()]
     .filter((label) => pyLen(label) <= 6 && !isAscii(label))
     .slice(0, 30)
@@ -1550,6 +1657,11 @@ async function compose(
     await tap(wanted!, candidate)
     result[`picked${position}`] = wanted
   } else if (wanted !== undefined) {
+    if (ended !== undefined) {
+      throw new ConversionRowGoneError(
+        `The conversion row is no longer shown in step ${position} for ${pyRepr(wanted)} with ${pyRepr(ended)} in the field`,
+      )
+    }
     throw new Error(
       `Gboard did not offer the candidate ${pyRepr(wanted)} in step ${position} with ${pyRepr(composed)} composing, candidates ${pyRepr(result[`candidates${position}`])}`,
     )

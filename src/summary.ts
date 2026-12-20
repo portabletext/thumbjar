@@ -39,8 +39,8 @@ const DEVICE_UNCONFIRMED_NOTE =
 /**
  * A test's outcome from its final result and the driver call that decides it, usually the last it made. An
  * inconclusive call, a lost device and a driver fault are counted apart from a failure, since none says
- * anything about the page. A page exception fails the test, unless the test declared it with
- * `expectPageException` and it matched. A call that ended as a mistake in the case fails it too, also under
+ * anything about the page. A page exception or `conversion-row-gone` result fails the test, unless the
+ * test declared it and it matched. A call that ended as a mistake in the case fails it too, also under
  * `test.fails`, where a rejection is otherwise the expected failure.
  */
 export function testOutcome({
@@ -54,7 +54,7 @@ export function testOutcome({
   fails: boolean
   /** The state of the driver call that decides the test, usually the last one it made. */
   state: CallState | undefined
-  /** Whether that call's page exception is the one the test declared, and matched. */
+  /** Whether that call's failure is the one the test declared, and matched. */
   accepted?: boolean
 }): Outcome {
   if (state === 'inconclusive') {
@@ -70,7 +70,8 @@ export function testOutcome({
   if (
     !passed ||
     state === 'case-mistake' ||
-    (state === 'page-exception' && !accepted)
+    ((state === 'page-exception' || state === 'conversion-row-gone') &&
+      !accepted)
   ) {
     return 'failed'
   }
@@ -107,7 +108,7 @@ export function tapsBlock(testName: string, taps: CallTaps): string {
 /**
  * How many tests of `file` ended in each outcome, a table row per test, then each note whose condition
  * one of `calls` meets, the mistap retries among them, and the taps of each failed test.
- * A test that did not run has no `outcome`, unless its page exception declaration was refused: that is `failed`.
+ * A test that did not run has no `outcome`, unless its declaration was refused: that is `failed`.
  */
 export function summaryLines(
   file: string,
@@ -115,7 +116,7 @@ export function summaryLines(
     name: string
     /** In milliseconds. */
     duration?: number | undefined
-    /** Why the page exception the test declared was not met, preferred over everything else for a failed test. */
+    /** Why the failure the test declared was not met, preferred over everything else for a failed test. */
     diagnostic?: string | undefined
     /**
      * The test's first error, preferred over `pageException` and `reason` in the Failure column. Absent when a
@@ -128,7 +129,7 @@ export function summaryLines(
      * exception the test declared shows it too.
      */
     pageException?: string | undefined
-    /** Why the test's deciding driver call ended inconclusive, offline, faulted or as a mistake in the case. */
+    /** Why the test's deciding driver call ended inconclusive, offline, faulted, as a mistake in the case or with `conversion-row-gone`. */
     reason?: string | undefined
     outcome: Outcome | undefined
     /** The taps of a failed test, printed after the table and notes. */
@@ -156,7 +157,7 @@ export function summaryLines(
         test.outcome === 'expected failure'
           ? (stripVTControlCharacters(
               (test.outcome === 'expected failure'
-                ? test.pageException
+                ? (test.pageException ?? test.reason)
                 : ((test.outcome === 'failed' ? test.diagnostic : undefined) ??
                   test.errorMessage ??
                   test.pageException ??
