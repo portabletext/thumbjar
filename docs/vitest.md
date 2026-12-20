@@ -71,7 +71,7 @@ import {expect, test} from 'vitest'
 const enterTest = jarTarget().device === 'ios' ? test.fails : test
 
 enterTest('types two words', async (context) => {
-  const {text} = await jar(context).type('hello world').run()
+  const {text} = await jar(context).thumb.type('hello world').run()
   expect(text).toBe('hello world')
 })
 ```
@@ -99,7 +99,7 @@ Before any test runs, `jarProject`'s global setup checks that the command runs u
 This project types ja-JP on android, but `thumbjar run` prepared en-US on android. Start your command with `thumbjar run --device android --keyboard ja-JP --page <file.html> -- <command>`.
 ```
 
-It checks nothing else: `thumbjar run` has booted the device, started Appium on iOS, served the page and checked it answers HTTP 200 before it starts your command. The global setup then gives test workers the run's `out/` directory, whose records and `verdict.json` it leaves alone, so a command that runs Vitest twice or calls `openJar` first keeps every record of the attempt.
+It checks nothing else: `thumbjar run` has booted the device, started Appium on iOS, served the page and checked it answers before it starts your command: HTTP 200 for a `--page` it serves, any status below 400 without following a redirect for a `--url` (see [running.md](running.md#thumbjar-run)). The global setup then gives test workers the run's `out/` directory, whose records and `verdict.json` it leaves alone, so a command that runs Vitest twice or calls `openJar` first keeps every record of the attempt.
 
 The device a chain types on does not come from here. `thumbjar run` writes the device it prepared to `out/thumbjar-session.json` and names it to the command it starts, and `jar(context)` reads that file for the device, the keyboard, the page and the keyboard map (see [cases.md](cases.md#keyboard-maps) and [running.md](running.md#the-device-session)).
 

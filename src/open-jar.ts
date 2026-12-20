@@ -28,9 +28,10 @@ import type {ResolvedRunOptions, Run, Step} from './steps.ts'
 import {takeTurn} from './turn.ts'
 
 /**
- * A step the keyboard cannot drive, which `run()` rejects with before it touches the device, so a case
- * never runs halfway. `note` names each step it cannot drive, its position, its type and why. A runner's
- * adapter skips the test with it.
+ * A step the keyboard cannot drive, which `run()` rejects with. `note` names each step it cannot drive, its
+ * position, its type and why. A runner's adapter skips the test with it. The check runs before any device
+ * work, except for an Android `.type` character Gboard has no key for, which its key search finds only on
+ * the device, after earlier steps may have run.
  *
  * @public
  */
@@ -78,7 +79,9 @@ const STARTED_BY_RUN =
  * or with a session file this thumbjar cannot read, `.run()` rejects saying to start the command with
  * `thumbjar run`. A step that is not a `Step` is a mistake in the case, so `.run()` rejects with an error
  * naming each malformed step by its position and type. A well-formed step the keyboard cannot drive
- * rejects with an {@link UnsupportedStepsError} instead. Both come before any device work.
+ * rejects with an {@link UnsupportedStepsError} instead. Both come before any device work, except for an
+ * Android `.type` character Gboard has no key for, which rejects with an {@link UnsupportedStepsError}
+ * once its key search on the device ends, after earlier steps may have run.
  *
  * One device drives one call at a time. Calls in this process queue in the order they were made, and the
  * processes of one command take turns through the server `thumbjar run` serves while the command runs, so
@@ -275,7 +278,8 @@ function deviceOf(
 /**
  * The line `calls.jsonl` gets for a settled call. `outcome` says in one word what a reader of the calls
  * alone needs: `passed` for a call that returned, `failed` for a page exception, which can be the editor's
- * own failure, or for a case with a malformed step, which is the case's own mistake, `unsupported` for a
+ * own failure, or for a case with a malformed step or a touch the driver refused as a mistake in the case
+ * (state `case-mistake`), which is the case's own mistake, `unsupported` for a
  * `type` character Gboard's search found no key for, which the keyboard cannot drive, and `driver fault`
  * for every other ending, none of which says anything about the page.
  */
