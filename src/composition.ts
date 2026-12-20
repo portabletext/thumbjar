@@ -28,7 +28,8 @@ export function composing(events: Array<{type: string}>): boolean {
  * The next step's taps start from the cut without waiting for that second end, so its `keydown` can
  * reach the page first. An end behind such a key belongs to the composition before the key, and moving
  * it back would carry the next step's key with it, so this throws rather than give it to either step.
- * A `keyup` does not mark a new tap. Move releases up to the last duplicate end with it, in order.
+ * A `keyup` does not mark a new tap: the count includes releases up to the last duplicate end, so they
+ * move with it in order, and only a `keydown` between the ends refuses.
  */
 export function trailingEnds(
   events: Array<{type: string; data?: unknown; text?: unknown}>,
