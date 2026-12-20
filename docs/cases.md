@@ -39,6 +39,8 @@ On the finger side:
 - `.enter()` taps the keyboard's action key on Android or Return on iOS, waits 1.5 seconds, and records the page.
 - `.backspace(times = 1)` taps Delete `times` times, waits 1.5 seconds, and records the page.
 - `.tapCaret()` taps the screen where the field's caret is, so the keyboard sees a user's tap at the caret. See [Tapping the caret](#tapping-the-caret).
+- `.doubleTap(at)` double taps grapheme `at`. The platform chooses the selection.
+- `.tapPage(selector)` taps the middle of one page element, inside or outside the field. See [Selecting and tapping page controls](#selecting-and-tapping-page-controls).
 - `.tap(at)` taps the middle of grapheme `at` of the field's text, and `.longPress(at)` holds a finger there for the platform's long press. The page decides where the caret or the selection lands. See [Tapping and long-pressing the text](#tapping-and-long-pressing-the-text).
 - `.page(name, args?)` runs a page action and switches back to the page side.
 
@@ -79,6 +81,8 @@ console.log(run.text)
 | Keyboard settings                            | Uses Gboard defaults on the Play Store image.                                                                                                                                                          | Enables autocorrect and predictive text on every session (fails if WebDriverAgent does not apply them).                                                                                                                                           |
 | `.tapCaret()`                                | Taps the caret through uiautomator2. Gboard reads the field's text again on any selection change, a script's included, so the tap changes nothing it types after loaded text.                          | Taps the caret through WebDriverAgent. The keyboard reads the field's text only on a native selection change, so after loaded text it is what makes the next word follow that text (see [Tapping the caret](#tapping-the-caret)).                 |
 | `.tap(at)`                                   | Taps through uiautomator2. Chrome puts the caret at the boundary nearest the touch: `.tap(6)` on the `w` of `hello world` leaves it at 7.                                                              | Taps through WebDriverAgent. Safari puts the caret at an edge of the word under the touch: `.tap(6)` on the `w` of `hello world` leaves it at 6.                                                                                                  |
+| `.doubleTap(at)`                             | Selects an English word. At 2 in `今日はいい天気です`, selected `は`.                                                                                                                                  | Selects an English word. At 2 in the same text, selected `今日`.                                                                                                                                                                                  |
+| `.tapPage(selector)`                         | Checks the floating toolbar and active keyboard in screen pixels. The toolbar can appear late.                                                                                                         | Checks the menu and keyboard in screen points. The menu can cover controls below the selection.                                                                                                                                                   |
 | `.longPress(at)`                             | Selects the word: `.longPress(8)` on the `r` of `hello world` selects 6–11, and Chrome shows its text menu.                                                                                            | Places the caret, as on a real iPhone, and selects nothing: `.longPress(8)` on the `r` of `hello world` leaves the caret at 11 (see [Tapping and long-pressing the text](#tapping-and-long-pressing-the-text)).                                   |
 | Driver retries                               | Retries eligible faults and digit mistaps once (see [Retries](#retries)).                                                                                                                              | None; one attempt per `.run()`.                                                                                                                                                                                                                   |
 
@@ -104,6 +108,8 @@ On iOS, missing input never invalidates the map when the page recorded a `keydow
 - `{type: 'enter'}` matches `.enter()`.
 - `{type: 'backspace', times?}` matches `.backspace(times)`.
 - `{type: 'page', name, args?}` matches `.page(name, args)`.
+- `{type: 'doubleTap', at}` matches `.doubleTap(at)`.
+- `{type: 'tapPage', selector}` matches `.tapPage(selector)`.
 - `{type: 'tapCaret'}` matches `.tapCaret()`.
 - `{type: 'tap', at}` matches `.tap(at)`, and `{type: 'longPress', at}` matches `.longPress(at)`.
 
@@ -131,7 +137,7 @@ Before touching the device, `.run()` checks that every step is a step. A step th
 Malformed step 2 (backspace): `times` is 0, not a positive integer
 ```
 
-A step is malformed when it is not an object, when its `type` is not one of the eight, or when a field it needs is missing or has the wrong value: `letters` outside lowercase `a` to `z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string, a `tap` or `longPress` whose `at` is not a whole number from 0.
+A step is malformed when it is not an object, when its `type` is not one of the ten, or when a field it needs is missing or has the wrong value: `letters` outside lowercase `a` to `z`, a `compose` step without a `commit`, a `page` step with an empty `name`, a `backspace` whose `times` is not a positive whole number, a `type` step whose `text` is not a string, a `tapPage` whose `selector` is not a string, or a `tap`, `doubleTap` or `longPress` whose `at` is not a whole number from 0.
 
 `.keys(letters)` names keys by their lowercase letter, so `.keys('Hello')` is malformed. To type text with its case, use `.type(text)`.
 
@@ -147,7 +153,7 @@ A step that fails while running ends the attempt; see [Failed steps](#failed-ste
 
 A page step awaits the handler registered under `name` in `connectJar({actions})`. `args` must be JSON; omitting `args` passes `null`. The driver evaluates the action in Chrome (Android) or Safari (iOS) and waits up to 10 seconds for its promise. Resolve the handler once your editor has rendered: the driver reads the page and the keyboard sees the DOM as soon as it settles.
 
-An unknown action fails with `Unknown page action: <name>`, and a throwing handler fails with its error. Both are page exceptions: they are never retried, and the setup file fails the test file unless a `test.fails` test expected the exception with [`expectPageException`](vitest.md#expecting-a-page-exception). On Android, cases containing a page step skip the unexpected-digit mistap check because an action can insert any text.
+An unknown action fails with `Unknown page action: <name>`, and a throwing handler fails with its error. Both are page exceptions: they are never retried, and the setup file fails the test file unless a `test.fails` test expected the exception with [`expectPageException`](vitest.md#expecting-a-page-exception). On Android, cases containing `.page()` or `.tapPage()` skip the final unexpected-digit mistap check because an action or a page control can insert any text.
 
 ## Starting from existing content
 
@@ -219,7 +225,7 @@ A refusal because the driver has no reliable place to tap is the driver's own li
 
 - the caret has no rectangle, even measured inside the text beside it, and is not on a supported empty line;
 - the native hierarchy has no web view, no node with the field's width, or more than one, so the driver cannot tell which node is the field;
-- no edge of the field gives an origin to place the caret from;
+- no edge of the field gives an origin to place the target from;
 - the page changed between the driver's two reads of the caret, before and after it read the native hierarchy.
 
 After the tap, the step waits for a trusted touch end in the field. It has no deadline of its own: on Android the attempt's 180-second deadline stops the wait and the call ends `inconclusive`, and on iOS, which has no attempt deadline, the test's timeout stops it as it stops any step. The step's record then says `the tap was not observed in the field`. The step also fails when the selection's grapheme offsets in the field's text change, which ends the call `inconclusive`. The tap is input, so the call retries neither failure.
@@ -241,7 +247,7 @@ const run = await jar(context)
 expect(run.steps[1]?.selectionAfter).toEqual({anchor: 7, focus: 7})
 ```
 
-On iOS, a long press in editable text places the caret, as on a real iPhone. Android selects the word. Apple's [iPhone User Guide](https://support.apple.com/guide/iphone/select-and-edit-text-iph1a9cae52c/18.0/ios/18.0) describes it: "Touch and hold to magnify the text, then move the insertion point by dragging it." A double tap selects a word on iOS; thumbjar has no double tap.
+On iOS, a long press in editable text places the caret, as on a real iPhone. Android selects the word. Apple's [iPhone User Guide](https://support.apple.com/guide/iphone/select-and-edit-text-iph1a9cae52c/18.0/ios/18.0) describes it: "Touch and hold to magnify the text, then move the insertion point by dragging it." A double tap selects a word on iOS: use [`.doubleTap(at)`](#selecting-and-tapping-page-controls).
 
 Text may be selected before either step. Like `.tapCaret()`, each ends the place where `.pick` or `.space` may commit.
 
@@ -256,6 +262,37 @@ The step refuses before touching the screen, with a reason naming why. These ref
 These are the driver's own limits and end the call as a driver fault, as `.tapCaret()`'s do: the grapheme has no rectangle, or is drawn in two pieces as across a line break; the native hierarchy has no web view, or not exactly one node with the field's width; no edge of the field gives an origin; or the page changed between the driver's two reads of the grapheme.
 
 After the touch, the step waits until the page sees it end in the field: a tap ends with a trusted `pointerup`, an iOS long press too, and an Android long press with the `pointercancel` Chrome raises once it selected the word, about halfway through the hold. Once the native touch has returned, so the finger has lifted, the step then waits until the page has rendered three frames in a row with no `selectionchange`, counted from after the finger lifted. That is a quiet period the page observed, not a signal from the browser that the touch is done: a selection change that comes later than it is recorded by the next step's read, not by this step's `selectionAfter`. Neither wait has a deadline of its own: the attempt's deadline on Android or the test's timeout on iOS stops it, and the step's record says the touch was not observed, or the selection did not settle. The touch is input, so the call does not retry it. The step records `tap` or `longPress` in its `keys`.
+
+## Selecting and tapping page controls
+
+For a page with an Annotate button above the field:
+
+```ts
+const run = await jar(context)
+  .page('load', 'hello brave new world')
+  .thumb.doubleTap(8)
+  .tapPage('#annotate')
+  .run()
+
+expect(run.steps[1]?.selectionAfter).toEqual({anchor: 6, focus: 11})
+```
+
+Read the double tap's record, not the final selection: tapping the button may blur the field. On both English keyboards the double tap selected `brave`. The platform chooses the range. Japanese ranges differ (iOS `今日`, Android `は`), as do ranges around an emoji.
+
+`.doubleTap(at)` uses [the same grapheme, refusals and quiet frames as `.tap(at)`](#tapping-and-long-pressing-the-text). After the native gesture returns, the step requires a new trusted touch end in the field, not a fixed number of ends. Another end during the quiet frames restarts the count. The step does not wait for a native menu or promise one will appear.
+
+Once the selection settled, a double tap that left no text selected in the field fails its step: `the double tap at 8 selected no text: the caret is at 11 after it`. The touch was input, so the call ends `inconclusive` and is not repeated. The iOS simulator sometimes takes a double tap as two single taps that only place the caret, although the page records a `dblclick`: in probes, about 4 double taps in 100 on iOS and none on Android. A page that clears the selection right after the double tap gets the same failure, so assert a collapse through another step, not through `.doubleTap(at)`. A test that needs the selection on iOS can accept this failure as the outcome of that run.
+
+`.tapPage(selector)` counts **all** matches of the CSS selector in the top-level document, including hidden and off-screen matches. The element may be inside or outside the field. These are case mistakes: the step refuses without touching and the call does not retry.
+
+- The selector is invalid, matches nothing or matches more than one element. An iframe is not supported, and the top-level document is the only one searched, so a target inside one matches nothing.
+- The element is detached, has zero size, is not fully inside the visual viewport, or the middle hits neither the element nor a descendant.
+- The target or its geometry changes between the page reads.
+- A native menu or keyboard covers the mapped point. The refusal includes the container's rectangle and the point. On iOS the menu can cover a button below the selection.
+
+The two page reads surround two consecutive native hierarchy reads. Either native read can refuse the tap. These are snapshots: Android's floating toolbar can appear about 200 ms after a double tap, even after both reads. As for `.tap(at)`, failure to map the page to the screen is a driver fault, and so is a mapped screen point that differs between the two native reads.
+
+After sending once, the driver waits for a trusted `pointerdown` on the element or a descendant, then waits for three quiet frames after the tap returned, as `.tap(at)` does, and reads the normal step boundary. Missing arrival fails the step; the tap is never resent. A pointerdown does not prove activation: Safari can deliver it without a click inside the field. To check activation, assert the page's own state.
 
 ## Run
 
@@ -277,7 +314,7 @@ Each entry in `run.steps` has:
 - `textAfter`, `selectionAfter`, `focusedAfter`: the field state after the step.
 - `stateAfter`: the `getState` value after the step, when provided.
 - `events`: events recorded during the step.
-- `keys`: keys tapped by the driver, in order. A touch on the page that reached the screen records its step: `caret` for `.tapCaret()`, `tap` for `.tap(at)` and `longPress` for `.longPress(at)`.
+- `keys`: keys tapped by the driver, in order. A page touch records its label before dispatch: `caret` for `.tapCaret()`, `tap` for `.tap(at)`, `doubleTap` for `.doubleTap(at)`, `tapPage` for `.tapPage(selector)` and `longPress` for `.longPress(at)`.
 
 ## Boundaries
 

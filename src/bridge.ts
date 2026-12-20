@@ -25,6 +25,13 @@ export type Bridge = {
    */
   touchEnds: () => number
   /**
+   * Watch `element` for a trusted pointerdown on it or a descendant, clearing the last answer, and answer the
+   * element's identity. Private to `.tapPage`, not in the event log, so a test never sees it.
+   */
+  watchPageTarget: (element: Element) => number
+  /** Whether a trusted pointerdown reached the watched element since the watch began. Not in the event log. */
+  pageArrival: () => boolean
+  /**
    * How many trusted touches in the field the browser cancelled since the page loaded: each one's
    * `pointercancel`, as Chrome on Android raises for a long press once it selected the word. A long press
    * waits for an end or a cancel. Not in the event log.

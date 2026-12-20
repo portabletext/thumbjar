@@ -146,12 +146,16 @@ describe(jar.name, () => {
           .page('load', 'hello world')
           .thumb.tap(6)
           .longPress(8)
+          .doubleTap(8)
+          .tapPage('#annotate')
           .type('x'),
       ),
     ).toEqual([
       {type: 'page', name: 'load', args: 'hello world'},
       {type: 'tap', at: 6},
       {type: 'longPress', at: 8},
+      {type: 'doubleTap', at: 8},
+      {type: 'tapPage', selector: '#annotate'},
       {type: 'type', text: 'x'},
     ])
   })

@@ -6,7 +6,7 @@ export type PageEvent = {type: string; [key: string]: unknown}
 
 /**
  * Where the selection sat in the field, in grapheme clusters from the start of the field's text: its
- * `value` for a `textarea` or an `input` and its text content otherwise. A `tap` or `longPress` step's `at`
+ * `value` for a `textarea` or an `input` and its text content otherwise. A `tap`, `doubleTap` or `longPress` step's `at`
  * counts graphemes the same way.
  */
 export type GraphemeSelection = {anchor: number; focus: number}
@@ -43,6 +43,11 @@ export type Json =
  * - `tapCaret` taps the field's caret natively, so the keyboard sees a user's tap there. It fails without
  *   touching when text is selected, the field has no caret, the field is an `input` or a `textarea`, or the
  *   caret is not visible, and it fails when the tap moved the selection or never arrived in the field.
+ * - `tapPage` taps the middle of the single top-document match for `selector`, refusing clipped or
+ *   covered targets. It requires a trusted pointerdown there, not a click.
+ * - `doubleTap` double taps as for `tap`. The platform chooses the selection, not necessarily a word. It
+ *   fails when no text is selected in the field once the selection settled, which the iOS simulator
+ *   sometimes leaves after a double tap; it is not repeated.
  * - `tap` taps the middle of grapheme `at` of the field's text natively, counting graphemes from 0, and
  *   `longPress` holds a finger there for the platform's long press. The page decides where the caret or the
  *   selection lands, which the step's `selectionAfter` records: on Android a long press selects the word, on
@@ -64,6 +69,8 @@ export type Step =
   | {type: 'page'; name: string; args?: Json}
   | {type: 'tapCaret'}
   | {type: 'tap'; at: number}
+  | {type: 'doubleTap'; at: number}
+  | {type: 'tapPage'; selector: string}
   | {type: 'longPress'; at: number}
 
 /**
@@ -110,7 +117,7 @@ export type StepRecord = {
   events: PageEvent[]
   /**
    * The keys the driver tapped in the step, in order, the ones sent before it failed for a `failed` step. A
-   * touch on the page is recorded by its step: `caret`, `tap` or `longPress`.
+   * touch on the page is recorded by its step: `caret`, `tap`, `doubleTap`, `tapPage` or `longPress`.
    */
   keys: string[]
 }
@@ -141,7 +148,8 @@ export type ResolvedRunOptions = {
 }
 
 /**
- * One record per step and the page's state at the boundary after the last one.
+ * One record per step and the page's state at the boundary after the last one. For a double tap, read
+ * `selectionAfter` on that step: tapping a page control afterwards can move the selection or blur the field.
  *
  * @public
  */

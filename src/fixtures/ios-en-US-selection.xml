@@ -1,0 +1,15 @@
+<hierarchy>
+  <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="false" accessible="false" x="0" y="0" width="402" height="874" index="0" traits="">
+    <XCUIElementTypeOther type="XCUIElementTypeOther" enabled="true" visible="true" accessible="false" x="16" y="213" width="365" height="44" index="0" traits="">
+      <XCUIElementTypeCollectionView type="XCUIElementTypeCollectionView" enabled="true" visible="true" accessible="false" x="21" y="213" width="300" height="44" index="0" traits="">
+        <XCUIElementTypeMenuItem type="XCUIElementTypeMenuItem" name="Cut" label="Cut" enabled="true" visible="true" accessible="true" x="25" y="213" width="57" height="44" index="0" traits="" />
+        <XCUIElementTypeMenuItem type="XCUIElementTypeMenuItem" name="Copy" label="Copy" enabled="true" visible="true" accessible="true" x="81" y="213" width="69" height="44" index="2" traits="" />
+        <XCUIElementTypeMenuItem type="XCUIElementTypeMenuItem" name="Paste" label="Paste" enabled="true" visible="true" accessible="true" x="149" y="213" width="71" height="44" index="4" traits="" />
+        <XCUIElementTypeMenuItem type="XCUIElementTypeMenuItem" name="Replace…" label="Replace…" enabled="true" visible="true" accessible="true" x="219" y="213" width="100" height="44" index="6" traits="" />
+      </XCUIElementTypeCollectionView>
+      <XCUIElementTypeButton type="XCUIElementTypeButton" name="Forward" label="Forward" enabled="true" visible="true" accessible="true" x="316" y="217" width="37" height="36" index="1" traits="" />
+      <XCUIElementTypeButton type="XCUIElementTypeButton" name="Back" label="Back" enabled="true" visible="false" accessible="true" x="-4" y="217" width="37" height="36" index="2" traits="" />
+    </XCUIElementTypeOther>
+  </XCUIElementTypeOther>
+  <XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" enabled="true" visible="true" accessible="false" x="0" y="583" width="402" height="233" index="0" traits="" />
+</hierarchy>
