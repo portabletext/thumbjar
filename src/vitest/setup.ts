@@ -117,13 +117,14 @@ afterAll(({}, file) => {
       `${unstopped.join(', ')} outlived SIGKILL and may still have touched the device during later tests, so no result in this file can be trusted.`,
     )
   }
-  // A declaration that was not met fails the file even when `test.fails` passed the test on another
-  // error. A call that completed is the test's own unexpected pass, which Vitest already fails.
+  // A declaration that was not met fails the file, whether `test.fails` passed the test on another error
+  // or the test skipped after its call. Only a body that passed is left to Vitest, which fails an
+  // unexpected pass itself.
   const unmet = [...expectations]
     .filter(
       ([test, expectation]) =>
         expectation?.decision === 'rejected' ||
-        (expectation?.decision === 'missing' && test.result?.state === 'pass'),
+        (expectation?.decision === 'missing' && test.result?.state !== 'fail'),
     )
     .map(([, expectation]) => expectation!.diagnostic)
   if (unmet.length > 0) {
