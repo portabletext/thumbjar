@@ -52,6 +52,15 @@ export function iosKeyboard(keyboard: string): {
 
 type IosKey = Key & {center: [number, number]}
 
+const IPAD_CONTROLS = new Set([
+  'tab',
+  'caps-lock',
+  'Hide keyboard',
+  'キーボードを非表示',
+  'Undo',
+  'Redo',
+])
+
 /** Keys and buttons of the keyboard that don't type or move between the layout's pages. */
 const EXCLUDED = new Set([
   'delete',
@@ -93,9 +102,18 @@ function isKeyNode({tag}: XmlNode): boolean {
   return tag === 'XCUIElementTypeKey' || tag === 'XCUIElementTypeButton'
 }
 
+function sameRectangle(first: XmlNode, second: XmlNode): boolean {
+  return ['x', 'y', 'width', 'height'].every(
+    (attr) => first.attrs[attr] === second.attrs[attr],
+  )
+}
+
 /**
- * The keys inside the keyboard's `UIKeyboardLayoutStar Preview` element in document order, without
- * `Padding-*`. The globe, dictation and Safari's 前へ/次へ/完了 bar are outside that element.
+ * The keys inside the keyboard's `UIKeyboardLayoutStar Preview` element in document order, without `Padding-*`.
+ * The globe, dictation and Safari's 前へ/次へ/完了 bar are outside that element. Slots are assigned after dropping
+ * iPad controls, which can move between reads of one page. On the mini, two native space nodes can occupy the
+ * same rectangle. They are matched by name because only space and dictation pairs share a rectangle in recorded
+ * sources, and matching by name keeps the dictation pairs.
  */
 export function iosKeyboardGrid(xml: string): IosKey[] {
   const nodes = parseXml(xml)
@@ -107,13 +125,25 @@ export function iosKeyboardGrid(xml: string): IosKey[] {
   }
   const depth = nodes[start]!.depth
   const keys: IosKey[] = []
+  let space: XmlNode | undefined
   for (const node of nodes.slice(start + 1)) {
     if (node.depth <= depth) {
       break
     }
     const id = node.attrs.name ?? ''
-    if (!isKeyNode(node) || !id || id.startsWith('Padding-')) {
+    if (
+      !isKeyNode(node) ||
+      !id ||
+      id.startsWith('Padding-') ||
+      IPAD_CONTROLS.has(id)
+    ) {
       continue
+    }
+    if (id === 'space' || id === ' ') {
+      if (space && sameRectangle(space, node)) {
+        continue
+      }
+      space = node
     }
     keys.push({
       id,
@@ -126,18 +156,20 @@ export function iosKeyboardGrid(xml: string): IosKey[] {
 }
 
 /**
- * The space key: the one key between `more` and `Return` other than those in EXCLUDED. iOS relabels it in place on
- * the same page: " " or `space` on English, depending on whether it shows the keyboard's languages, and on Romaji
+ * Space is between `more` and `Return` on iPhone, or between the two `more` keys on iPad, ignoring EXCLUDED.
+ * iOS relabels it in place: " " or `space` on English, depending on the language display, and on Romaji
  * `空白`, `次候補` while a composition is open, or `全角空白` or `半角空白` on the capitals, by input state. So it
- * is found by its position, never by its name.
+ * is found by its position, never by its name. Only the grid's duplicate check goes by name.
  */
 function iosSpaceKey(keys: IosKey[]): IosKey | undefined {
   const more = keys.findIndex(({id}) => id === 'more')
-  const ret = keys.findIndex(({id}) => id === 'Return')
+  const end = keys.findIndex(
+    ({id}, index) => index > more && (id === 'Return' || id === 'more'),
+  )
   const between =
-    more < 0 || ret < more
+    more < 0 || end < 0
       ? []
-      : keys.slice(more + 1, ret).filter(({id}) => !EXCLUDED.has(id))
+      : keys.slice(more + 1, end).filter(({id}) => !EXCLUDED.has(id))
   return between.length === 1 ? between[0] : undefined
 }
 

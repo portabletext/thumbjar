@@ -230,11 +230,11 @@ export async function iosKeyMap(
   const read = simulatorDeviceType(device)
   const deviceType = 'identifier' in read ? read.identifier : undefined
   const {tag, layout} = iosKeyboard(keyboard)
-  // v2 leaves the space key out of each page. A v1 map holds it, so its pages never match the keyboard on screen.
+  // v2 leaves the space key out. v3 numbers keys after dropping iPad-only controls and duplicate space nodes.
   const cacheFile = deviceType
     ? join(
         iosKeyMapDirectory(),
-        `${runtime}.thumbjar-keys-v2-${deviceType}-${tag}-${layout}.json`,
+        `${runtime}.thumbjar-keys-v3-${deviceType}-${tag}-${layout}.json`,
       )
     : undefined
   if (cacheFile) {
