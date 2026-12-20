@@ -202,7 +202,7 @@ export function nativeKeyboard(
       })) as string
       // SCRATCH iPad probe: keep the first sources the walk reads.
       scratchDumps++
-      if (scratchDumps <= 60) {
+      if (scratchDumps <= 400) {
         const {mkdirSync, writeFileSync} = await import('node:fs')
         mkdirSync('out/ipad-source', {recursive: true})
         writeFileSync(`out/ipad-source/${String(scratchDumps).padStart(3, '0')}.xml`, xml)

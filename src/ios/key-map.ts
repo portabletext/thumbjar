@@ -246,7 +246,11 @@ export function iosKeyboardWalk(
   let keys: IosKey[] = []
   return {
     async read() {
-      const xml = await session.source()
+      // SCRATCH iPad probe: the iPad shows the switching tip on other keys too; dismiss it and read again.
+      let xml = await session.source()
+      if (findButton(xml, TIP)) {
+        xml = await dismissTip(session, xml)
+      }
       const tip = findButton(xml, TIP)
       if (tip) {
         throw new Error(
