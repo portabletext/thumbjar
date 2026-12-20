@@ -373,9 +373,7 @@ test('a tap that produces no input fails once and leaves the cached map alone', 
   expect(map.panelComplete).toBe(true)
 })
 
-test('a tap the page recorded only a keydown for still typed nothing', async () => {
-  // The tap-input readback runs on the page's own log, which holds the field's keydown entries; a key
-  // that reached the page and typed nothing is still a tap that typed nothing.
+test('a tap with only keydown and keyup still typed nothing and leaves the map intact', async () => {
   const xml = fixture('en-keyboard')
     .replaceAll(
       /content-desc="([A-Z])"/g,
@@ -392,25 +390,17 @@ test('a tap the page recorded only a keydown for still typed nothing', async () 
   const device = {
     dumpHierarchy: () => Promise.resolve(xml),
     click: vi.fn(() => {
-      events.push({
-        type: 'keydown',
-        key: 'Unidentified',
-        keyCode: 229,
-        text: '',
-      })
+      const key = {key: 'Unidentified', keyCode: 229, text: ''}
+      events.push({...key, type: 'keydown'}, {...key, type: 'keyup'})
       return Promise.resolve()
     }),
   } as unknown as Device
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-key-only-'))
+  const map = structuredClone(fixtureKeyMap)
   await expect(
-    typeMappedText(
-      device,
-      structuredClone(fixtureKeyMap),
-      'q',
-      (key) => device.click(...key.center),
-      out,
-    ),
+    typeMappedText(device, map, 'q', (key) => device.click(...key.center), out),
   ).rejects.toThrow('Gboard typed nothing for the "q" tap.')
+  expect(map).toEqual(fixtureKeyMap)
   expect(device.click).toHaveBeenCalledTimes(1)
 })
 

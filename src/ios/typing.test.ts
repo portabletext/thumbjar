@@ -299,12 +299,14 @@ test('a late end goes to the step that composed the word, across a step that rec
   ])
 })
 
-test("a late end that lands before the next step's key goes to the step that composed the word, and the key stays with its own step", async (context) => {
+test('a release and the late end behind it stay together on the composition step', async (context) => {
   device.candidate.mockReturnValue(true)
-  pickingKeyboard({afterReads: 2})
+  const release = {type: 'keyup', key: 'Unidentified', keyCode: 229}
+  pickingKeyboard({afterReads: 2, release})
   const key = {type: 'keydown', key: 'Enter', keyCode: 13}
+  const up = {...key, type: 'keyup'}
   device.onReturn = () => {
-    device.events.push(key)
+    device.events.push(key, up)
   }
 
   const run = await runOnSimulator(context, {
@@ -320,16 +322,21 @@ test("a late end that lands before the next step's key goes to the step that com
   expect(
     run.steps.map((step) =>
       step.events.filter(
-        (event) => event.type === 'compositionend' || event.type === 'keydown',
+        (event) =>
+          event.type === 'compositionend' ||
+          event.type === 'keydown' ||
+          event.type === 'keyup',
       ),
     ),
   ).toEqual([
     [
       {type: 'compositionend', data: '今日', text: 'kyou今日'},
+      release,
       {type: 'compositionend', data: '', text: 'kyou今日'},
     ],
-    [key],
+    [key, up],
   ])
+  expect(run.steps.flatMap((step) => step.events)).toEqual(run.events)
 })
 
 test("a late end that lands behind the next step's key fails the run, since thumbjar can't tell which step it belongs to", async (context) => {
@@ -457,7 +464,13 @@ test("an abort during the run's last read of the page ends the run with the abor
  * first sees it is what `afterReads` says. Only the first pick ends twice, since only it picks into an
  * empty field. A letter key opens the composition or extends the open one.
  */
-function pickingKeyboard({afterReads}: {afterReads: number}) {
+function pickingKeyboard({
+  afterReads,
+  release,
+}: {
+  afterReads: number
+  release?: PageEvent
+}) {
   let open = false
   let picks = 0
   let reads: number | undefined
@@ -488,6 +501,9 @@ function pickingKeyboard({afterReads}: {afterReads: number}) {
       return
     }
     reads = undefined
+    if (release) {
+      device.events.push(release)
+    }
     device.events.push({type: 'compositionend', data: '', text: device.text})
   }
 }
@@ -860,7 +876,7 @@ test('a backspace step whose Delete keys remove nothing fails naming them', asyn
   expect(device.taps).toEqual(['delete', 'delete'])
 })
 
-test('a backspace step whose Delete keys reach the page as keydown only, uncancelled, still fails naming them', async (context) => {
+test('a backspace step with only uncancelled Delete downs and ups still fails naming them', async (context) => {
   // The keys arrived, but nothing was typed or deleted and the page did not consume them: as covered as
   // a key the page never heard.
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
@@ -874,6 +890,7 @@ test('a backspace step whose Delete keys reach the page as keydown only, uncance
       cancelable: true,
       defaultPrevented: false,
     })
+    device.events.push({type: 'keyup', key: 'Backspace', keyCode: 8})
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
@@ -898,8 +915,9 @@ test('a backspace step whose Delete key the page cancelled in keydown is done, s
     cancelable: true,
     defaultPrevented: true,
   }
+  const release = {type: 'keyup', key: 'Backspace', keyCode: 8}
   device.onDelete = () => {
-    device.events.push(key)
+    device.events.push(key, release)
   }
   const ended = runOnSimulator(context, {
     url: 'http://localhost:8765/editor.html',
@@ -915,8 +933,38 @@ test('a backspace step whose Delete key the page cancelled in keydown is done, s
   )
   await vi.advanceTimersByTimeAsync(20_000)
   await expect(ended).resolves.toEqual([
-    {status: 'done', textAfter: 'foo', events: [key]},
+    {status: 'done', textAfter: 'foo', events: [key, release]},
   ])
+})
+
+test('a late release belongs to the next step and alone does not count as input', async (context) => {
+  vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']})
+  device.keyboard = 'en-US'
+  device.text = 'foo'
+  const down = {
+    type: 'keydown',
+    key: 'Backspace',
+    keyCode: 8,
+    defaultPrevented: true,
+  }
+  const up = {type: 'keyup', key: 'Backspace', keyCode: 8}
+  device.onDelete = () => {
+    device.events.push(down)
+    device.onDelete = () => {
+      device.events.push(up)
+    }
+  }
+  const ended = runSteps(context, [
+    {type: 'backspace'},
+    {type: 'backspace'},
+  ]).catch((error: Error) => error.message)
+  await vi.advanceTimersByTimeAsync(20_000)
+  await expect(ended).resolves.toMatch(
+    /the keys delete typed nothing in step 2/,
+  )
+  expect(
+    failedStepRecords(driverRuns.at(-1)!)?.map((step) => step.events),
+  ).toEqual([[down], [up]])
 })
 
 test('a compose step whose letters reach the page as keydown only fails on the keys, not on the commit', async (context) => {

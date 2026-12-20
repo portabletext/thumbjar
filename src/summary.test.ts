@@ -32,7 +32,7 @@ describe(tapsBlock.name, () => {
     )
   })
 
-  test('prints the key of a keydown', () => {
+  test('prints the key of a keydown and keyup', () => {
     expect(
       tapsBlock('t', [
         {
@@ -40,6 +40,7 @@ describe(tapsBlock.name, () => {
           events: [
             {type: 'keydown', key: 'Enter'},
             {type: 'beforeinput', inputType: 'insertParagraph'},
+            {type: 'keyup', key: 'Enter'},
           ],
         },
       ]),
@@ -47,7 +48,7 @@ describe(tapsBlock.name, () => {
       [
         'Taps sent and page events for "t":',
         '  step 1: sent Return',
-        '          page keydown Enter, beforeinput insertParagraph',
+        '          page keydown Enter, beforeinput insertParagraph, keyup Enter',
       ].join('\n'),
     )
   })
