@@ -1736,6 +1736,9 @@ describe('the caret read', () => {
         ['a bidi override', 'span', 'unicode-bidi: bidi-override'],
         ['a transform', 'span', 'transform: translateX(1px)'],
         ['a decorated br', 'br', 'margin-bottom: 1px'],
+        ['a wrapper border', 'span', 'border-left-width: 2px'],
+        ['a border on the br', 'br', 'border-top-width: 1px'],
+        ['vertical writing on a wrapper', 'span', 'writing-mode: vertical-rl'],
         ['a centred line', 'line', 'text-align: center'],
         ['an indented line', 'line', 'text-indent: 1px'],
         ['vertical writing', 'line', 'writing-mode: vertical-rl'],
@@ -1746,6 +1749,27 @@ describe('the caret read', () => {
         const element = target === 'line' ? line : line.querySelector(target)!
         element.setAttribute('style', style)
         expect(await readCaretHere()).toEqual(refusal)
+      })
+
+      test('refuses generated content on the line itself', async () => {
+        wrappedLine(block.replace('<div>', '<div data-before="&quot;x&quot;">'))
+        expect(await readCaretHere()).toEqual(refusal)
+      })
+
+      test('refuses an inline-block wrapper with the caret at the line', async () => {
+        const {line} = wrappedLine()
+        line
+          .querySelector('span')!
+          .setAttribute('style', 'display: inline-block')
+        getSelection()!.collapse(line, 0)
+        expect(await readCaretHere()).toEqual(refusal)
+      })
+
+      test('uses the line start of a bare line from its br', async () => {
+        wrappedLine(
+          '<div data-pt-block="text"><div><br data-pt-line-break></div></div>',
+        )
+        expect(await readPosition()).toEqual({x: 16, top: 32, bottom: 55})
       })
 
       test.each([
@@ -1760,6 +1784,10 @@ describe('the caret read', () => {
         [
           'generated ::before content',
           '<span data-before="&quot;x&quot;"><br></span>',
+        ],
+        [
+          'generated ::after content',
+          '<span data-after="&quot;x&quot;"><br></span>',
         ],
       ] as const)('refuses %s', async (_, contents) => {
         wrappedLine(block.replace('<br>', contents))
