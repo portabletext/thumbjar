@@ -1487,6 +1487,46 @@ test('a tap step taps the middle of its grapheme natively, ends once the page sa
   })
 })
 
+test('a page tap records one native tap and the boundary after pointerdown without a click', async (context) => {
+  device.keyboard = 'en-US'
+  device.caretSource = CARET_SOURCE
+  device.glyph = {
+    ...GLYPH,
+    line: GLYPH.glyph,
+    identity: 1,
+    rect: {left: 56, right: 66, top: 9, bottom: 32},
+  }
+  const points: unknown[] = []
+  device.onScreenTap = (point) => {
+    points.push(point)
+    device.pageArrival = true
+    device.text = 'annotated'
+  }
+  const run = await runSteps(context, [{type: 'tapPage', selector: 'button'}])
+  expect(points).toEqual([{x: 61, y: 83}])
+  expect(device.pageSources).toEqual(2)
+  expect(run.steps[0]?.keys).toEqual(['tapPage'])
+  expect(run.steps[0]?.textAfter).toEqual('annotated')
+})
+
+test.for([1, 2])(
+  'one native double tap settles after %i pointerups',
+  async (ends, context) => {
+    device.keyboard = 'en-US'
+    device.text = 'hello world'
+    device.glyph = GLYPH
+    device.caretSource = CARET_SOURCE
+    const points: unknown[] = []
+    device.onDoubleTap = (point) => {
+      points.push(point)
+      device.touches = {ends, cancels: 0, settled: 1}
+    }
+    const run = await runSteps(context, [{type: 'doubleTap', at: 6}])
+    expect(points).toEqual([{x: 61, y: 83}])
+    expect(run.steps[0]?.keys).toEqual(['doubleTap'])
+  },
+)
+
 test('a longPress step holds its grapheme through touchAndHold for the long press, once, and records it', async (context) => {
   device.keyboard = 'en-US'
   device.text = 'hello world'
@@ -2159,6 +2199,8 @@ test('drives a tap and a long press on both keyboards', () => {
           {type: 'page', name: 'load', args: 'hello world'},
           {type: 'tap', at: 6},
           {type: 'longPress', at: 8},
+          {type: 'doubleTap', at: 8},
+          {type: 'tapPage', selector: '#annotate'},
         ],
         out: device.out,
       },

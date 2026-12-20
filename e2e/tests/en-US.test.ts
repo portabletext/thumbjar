@@ -115,7 +115,6 @@ test('Scenario: Annotate receives the touch with brave selected', async (context
     .page('load', 'hello brave new world')
     .thumb.doubleTap(8)
     .tapPage('#annotate')
-    .page('readButton')
     .run()
 
   expect(run.state).toEqual({id: 'annotate', anchor: 6, focus: 11})

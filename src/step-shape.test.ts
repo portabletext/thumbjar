@@ -33,6 +33,8 @@ describe(assertStepsWellFormed.name, () => {
         {type: 'tapCaret'},
         {type: 'tap', at: 0},
         {type: 'longPress', at: 8},
+        {type: 'doubleTap', at: 8},
+        {type: 'tapPage', selector: '#annotate'},
       ]),
     ).toEqual(undefined)
   })
@@ -51,6 +53,13 @@ describe(assertStepsWellFormed.name, () => {
       "Malformed step 1: 'compose' is not a step",
       "Malformed step 1: unknown step type 'moveCaret'",
     ])
+  })
+
+  test('double taps need a grapheme index and page taps need a selector string', () => {
+    expect(reasonOf({type: 'doubleTap', at: -1})).toContain('not the index')
+    expect(reasonOf({type: 'tapPage', selector: 3} as never)).toContain(
+      'not a string',
+    )
   })
 
   test('a tapCaret step takes no field, and a misspelt one is an unknown type', () => {

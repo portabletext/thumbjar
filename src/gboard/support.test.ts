@@ -8,6 +8,8 @@ describe(unsupportedReason.name, () => {
       {type: 'tapCaret'},
       {type: 'tap', at: 0},
       {type: 'longPress', at: 3},
+      {type: 'doubleTap', at: 8},
+      {type: 'tapPage', selector: '#annotate'},
       {type: 'compose', letters: 'kyou', commit: 'space'},
       {type: 'compose', letters: 'kyou', commit: 'none'},
       {type: 'compose', letters: '', commit: 'space'},
