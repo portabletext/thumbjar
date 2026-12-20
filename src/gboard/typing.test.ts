@@ -1212,6 +1212,128 @@ describe(runInChrome.name, () => {
     vi.unstubAllEnvs()
   })
 
+  test.each([
+    ['wrapcomposing', true],
+    ['noop', false],
+    ['decoration', false],
+    ['partial', false],
+    ['compositionend', false],
+    ['toolbar only on the last read', false],
+    ['row restored on the last read', false],
+    ['unlabelled toolbar', true],
+    ['unlabelled expand key', false],
+    ['focus lost', false],
+    ['reading changed', false],
+  ] as const)('missing candidate: %s', async (scenario, ended) => {
+    writePreparedLayout(runOptions.out, 'ja-JP')
+    const fixture = (name: string) =>
+      readFileSync(
+        new URL(`../fixtures/ja-${name}.xml`, import.meta.url),
+        'utf8',
+      )
+    const toolbar = fixture('wrapcomposing')
+    let reads = 0
+    let composing = false
+    fake.opened = () => {
+      loadGboardTextareaPage('', 'ja-keyboard.xml')
+      const page = fake.window!
+      const field = page.document.querySelector('textarea')!
+      gboard.tap = (left) => {
+        if (left === 110) {
+          return
+        }
+        composing = true
+        field.value = 'きょう'
+        const fire = (type: string, data = '') =>
+          field.dispatchEvent(new page.CompositionEvent(type, {data}))
+        if (scenario === 'decoration') {
+          for (const letter of 'ｋｙお') {
+            fire('compositionstart')
+            fire('compositionupdate', letter)
+          }
+          field.value = 'ｋｙおう'
+        }
+        fire('compositionstart')
+        fire(
+          'compositionupdate',
+          scenario === 'decoration' ? 'う' : field.value,
+        )
+        if (scenario === 'compositionend') {
+          fire('compositionend')
+        }
+        if (scenario === 'focus lost') {
+          field.blur()
+        }
+        if (scenario === 'reading changed') {
+          field.value = 'きょ'
+        }
+        gboard.dump = toolbar
+        if (scenario === 'noop' || scenario === 'decoration') {
+          gboard.dump = fixture(scenario)
+        }
+        if (scenario === 'partial') {
+          gboard.dump = toolbar.replace('content-desc="q"', 'content-desc=""')
+        }
+        if (scenario === 'unlabelled toolbar') {
+          gboard.dump = toolbar.replace(
+            /(key_pos_header_access_points_menu[^>]*content-desc=")[^"]+/,
+            '$1',
+          )
+        }
+        if (scenario === 'unlabelled expand key') {
+          gboard.dump = toolbar
+            .replace('key_pos_header_power_key', 'key_pos_show_more_candidates')
+            .replace(
+              /(key_pos_show_more_candidates[^>]*content-desc=")[^"]+/,
+              '$1',
+            )
+        }
+      }
+    }
+    const connect = async () => {
+      const device: Device = await connectGboard()
+      const dump = device.dumpHierarchy
+      device.dumpHierarchy = () => {
+        if (composing) {
+          reads++
+          if (
+            (scenario === 'toolbar only on the last read' && reads < 7) ||
+            (scenario === 'row restored on the last read' && reads === 7)
+          ) {
+            return Promise.resolve(fixture('noop'))
+          }
+        }
+        return dump()
+      }
+      return device
+    }
+    await expect(
+      runInChrome(
+        'conversion',
+        {
+          ...runOptions,
+          keyboard: 'ja-JP',
+          steps: [
+            {type: 'compose', letters: 'k', commit: {candidate: '未掲載'}},
+          ],
+        },
+        connect,
+      ),
+    ).rejects.toMatchObject(
+      ended
+        ? {
+            name: 'CompositionEndedError',
+            message: expect.stringMatching(/step 1.*未掲載.*きょう/),
+          }
+        : {
+            name: 'Error',
+            message: expect.stringContaining(
+              'Gboard did not offer the candidate',
+            ),
+          },
+    )
+  })
+
   test('Enter taps the action key and records the line break', async () => {
     fake.opened = () => loadGboardTextareaPage('foo', 'en-keyboard.xml')
 

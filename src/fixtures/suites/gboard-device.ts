@@ -64,6 +64,7 @@ const device = vi.hoisted(() => {
     layout: 'letters' as Layout,
     text: '',
     recordEvents: false,
+    conversionDump: undefined as string | undefined,
     pageState: undefined as unknown,
     pageActions: [] as string[],
     /** The attempt's taps so far when each page action ran, the field's being the first. */
@@ -313,6 +314,9 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
       }),
     screenshot: async () => {},
     dumpHierarchy: () => {
+      if (device.conversionDump && device.composing) {
+        return Promise.resolve(device.conversionDump)
+      }
       device.dumps += 1
       const rejectedFrom = device.rejectedDumpsFrom[device.attempt - 1]
       if (rejectedFrom !== undefined && device.dumps >= rejectedFrom) {

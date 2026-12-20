@@ -1,4 +1,4 @@
-import {jar} from 'thumbjar/vitest'
+import {expectCompositionEnded, jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 import {compositionstartPerStep, nestedCompositions} from './composition.ts'
 
@@ -15,6 +15,15 @@ test('Scenario: Converting kyou to 今日 twice', async (context) => {
     nested: nestedCompositions(run),
     compositionstartPerStep: compositionstartPerStep(run),
   }).toEqual({text: '今日今日', nested: 0, compositionstartPerStep: [1, 1]})
+})
+
+test.fails('Scenario: The conversion row is no longer shown after wrapping the reading in bold', async (context) => {
+  await expectCompositionEnded(context)
+    .thumb.keys('kyou')
+    .page('wrapComposing')
+    .thumb.keys('')
+    .pick('今日')
+    .run()
 })
 
 test('Scenario: Composing kyou', async (context) => {

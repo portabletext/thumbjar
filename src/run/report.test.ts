@@ -178,6 +178,70 @@ function reported(
   }))
 }
 
+test('revalidates composition-ended against the last call, including not run decisions', () => {
+  const reason =
+    'The conversion row is no longer shown in step 3 for 今日 with きょう in the field.'
+  const ended = {
+    ...healthy('ended'),
+    state: 'composition-ended',
+    outcome: 'failed',
+    reason,
+    note: reason,
+    keyboard: 'ja-JP',
+  } as const
+  const expectation = {
+    kind: 'composition-ended',
+    decision: 'matched',
+    callId: 'ended',
+  }
+  expect(
+    reported(
+      [ended, call('page'), healthy('done')],
+      [
+        {name: 'matched', calls: ['ended'], expectation},
+        {name: 'undeclared', calls: ['ended', 'done']},
+        {
+          name: 'wrong kind',
+          calls: ['page'],
+          expectation: {...expectation, callId: 'page'},
+        },
+        {name: 'not last', calls: ['ended', 'done'], expectation},
+        {
+          name: 'observed',
+          calls: ['ended'],
+          state: 'not run',
+          expectation: {kind: 'composition-ended', decision: 'not run'},
+        },
+        {
+          name: 'skipped',
+          calls: [],
+          state: 'not run',
+          expectation: {kind: 'composition-ended', decision: 'not run'},
+        },
+      ],
+    ),
+  ).toEqual([
+    {name: 'matched', outcome: 'expected failure', reason},
+    {name: 'undeclared', outcome: 'failed', reason},
+    {
+      name: 'wrong kind',
+      outcome: 'failed',
+      reason: expect.stringContaining('matched'),
+    },
+    {
+      name: 'not last',
+      outcome: 'failed',
+      reason: expect.stringContaining('matched'),
+    },
+    {
+      name: 'observed',
+      outcome: 'failed',
+      reason: expect.stringContaining('not run'),
+    },
+    {name: 'skipped', outcome: undefined, reason: undefined},
+  ])
+})
+
 test('fails a test whose last claimed call has no record, though an earlier one matches', () => {
   expect(
     reported(

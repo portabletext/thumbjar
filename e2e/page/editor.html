@@ -62,6 +62,13 @@
             : innerHeight / 2
           window.scrollBy(0, (rect.top + rect.bottom) / 2 - middle)
         },
+        wrapComposing: () => {
+          const bold = document.createElement('b')
+          const reading = document.createTextNode(field.textContent)
+          bold.append(reading)
+          field.replaceChildren(bold)
+          getSelection().collapse(reading, reading.length)
+        },
         plantBeforeinputBug: () => {
           planted = ''
           field.addEventListener('beforeinput', (event) => {

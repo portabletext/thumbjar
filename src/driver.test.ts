@@ -90,6 +90,76 @@ function verdictOutcomes(out: string): unknown {
 }
 
 describe(runSteps.name, () => {
+  test.each([
+    'declared',
+    'undeclared',
+    'completed',
+    'page exception',
+    'fault',
+    'both',
+    'retry',
+    'repeats',
+  ])(
+    'composition expectation: %s',
+    async (compositionCase) => {
+      const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+      const result = await runSuite({
+        root,
+        file: 'src/fixtures/suites/composition-ended.ts',
+        setupFiles: [
+          'src/fixtures/suites/gboard-device.ts',
+          'src/vitest/setup.ts',
+        ],
+        provide: {compositionCase},
+        session: {...JA_CONTEXT, out, keys: fixtureJapaneseKeyMap},
+      })
+      const expectation = readTests(out)?.[0]?.expectation
+      expect(result.file).toBe(
+        compositionCase === 'declared' ? 'passed' : 'failed',
+      )
+      if (compositionCase === 'declared' || compositionCase === 'undeclared') {
+        const calls = readCalls(out)
+        expect(
+          calls.map(({state, outcome, reason}) => ({state, outcome, reason})),
+        ).toEqual([
+          {
+            state: 'composition-ended',
+            outcome: 'failed',
+            reason: expect.stringMatching(/step 1.*今日.*きょう/),
+          },
+        ])
+        expect(verdictOutcomes(out)).toEqual([
+          {
+            name: compositionCase,
+            outcome:
+              compositionCase === 'declared' ? 'expected failure' : 'failed',
+            reason: expect.stringContaining('今日'),
+          },
+        ])
+        if (compositionCase === 'undeclared') {
+          expect(result.errors.join(' ')).toContain('conversion row')
+        } else {
+          expect(expectation).toEqual({
+            callId: calls[0]!.id,
+            kind: 'composition-ended',
+            decision: 'matched',
+          })
+        }
+      } else {
+        expect(expectation?.decision).toBe(
+          compositionCase === 'completed' ? 'missing' : 'rejected',
+        )
+        if (compositionCase === 'both') {
+          expect(expectation?.diagnostic).toContain('a test declares one')
+        }
+        if (compositionCase === 'retry' || compositionCase === 'repeats') {
+          expect(expectation?.diagnostic).toContain('retry or repeats')
+        }
+      }
+    },
+    30_000,
+  )
+
   test('stops a hung failure dump before the retry starts', async () => {
     expect(
       await runSuite({
