@@ -196,6 +196,14 @@ expect(typed?.data).toEqual('t')
 
 The step does not type. It leaves the text and the selection where they were, and an uncommitted `.keys` word before it stays open, as it does for a user's tap on the caret. Like `.enter()`, it ends the place where `.pick` or `.space` may commit, so commit a word before it.
 
+When neither the collapsed range nor the same point in adjacent text has a rectangle, the tap can still go at the start of an empty line's content box: the left edge for left-to-right text, the right edge for right-to-left text. The alignment must put the text there (`start`, `justify` or the matching edge). Besides a bare empty line with no children or only breaks, this covers one wrapped `<br>`:
+
+- The line is the field or a block inside it, with `display: block`, `writing-mode: horizontal-tb`, zero text indent and no generated content.
+- The line contains only one chain of inline wrappers ending in one `<br>`. Empty text nodes are ignored. No other siblings or text are allowed.
+- The wrappers and the `<br>` have `display: inline`, zero padding, borders and margins on every side, static positioning, no transform, baseline vertical alignment and no generated `::before` or `::after` content. They share the line's direction and writing mode and have `unicode-bidi: normal`.
+
+This placement assumes the wrappers lay out like the line. It does not measure their font metrics or line height.
+
 It refuses before touching the screen, with a reason naming why. A refusal that is a mistake in the case fails the test the way a [malformed step](#malformed-steps) does, on Android and iOS alike: the call's outcome is `failed`, its state `case-mistake`, and the call does not retry it. The call's rejection fails the call; `thumbjar run` also derives the test as `failed` with the call's reason, and the Vitest adapter fails the file, in `test.fails` too, when the test catches the rejection, and when it skips afterwards. Vitest's own state of the test is unchanged. This holds for the attempt that made the call. Only `thumbjar run`'s retry on a fresh device, after it found the device lost, runs the case again (see [running.md](running.md)). That happens when:
 
 - text is selected, since there is no caret to tap;
@@ -207,12 +215,14 @@ It refuses before touching the screen, with a reason naming why. A refusal that 
 
 A refusal because the driver has no reliable place to tap is the driver's own limit. It ends the call as any other driver fault does (see [Retries](#retries)): as a `driver fault` when the attempt has sent no input, and `inconclusive` after an earlier step typed. That happens when:
 
-- the caret has no rectangle on the page, even measured inside the text beside it, and is not on an empty line: otherwise the driver places a caret only at the start of an empty line, never beside bidi text, padding or nested elements;
+- the caret has no rectangle, even measured inside the text beside it, and is not on a supported empty line;
 - the native hierarchy has no web view, no node with the field's width, or more than one, so the driver cannot tell which node is the field;
 - no edge of the field gives an origin to place the caret from;
 - the page changed between the driver's two reads of the caret, before and after it read the native hierarchy.
 
-After the tap, the step waits until the page sees a trusted touch end in the field. It has no deadline of its own: on Android the attempt's 180-second deadline stops the wait and the call ends `inconclusive`, and on iOS, which has no attempt deadline, the test's timeout stops it as it stops any step. The step's record then says `the tap was not observed in the field`. The step also fails when the selection after the tap is not the one the caret was read at, which ends the call `inconclusive`. The tap is input, so the call retries neither failure.
+After the tap, the step waits for a trusted touch end in the field. It has no deadline of its own: on Android the attempt's 180-second deadline stops the wait and the call ends `inconclusive`, and on iOS, which has no attempt deadline, the test's timeout stops it as it stops any step. The step's record then says `the tap was not observed in the field`. The step also fails when the selection's grapheme offsets in the field's text change, which ends the call `inconclusive`. The tap is input, so the call retries neither failure.
+
+The selection check compares text offsets, not DOM points. The end of one block, an empty block and the start of the next block can all have the same offset. To check which block received the input, type after the tap and assert each block's text with `stateAfter`.
 
 ## Tapping and long-pressing the text
 

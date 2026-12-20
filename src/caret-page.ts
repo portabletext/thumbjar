@@ -76,12 +76,13 @@ export type GlyphRead =
  * its caret when `at` is `null`, else the middle of grapheme `at` of the field's text. It never changes the
  * selection.
  *
- * The caret's rectangle comes from the selection's own collapsed range. A collapsed range can have no
- * rectangle, as Safari's has none at the edge of a text node. The caret is then placed only on an empty line,
- * at the start of the line's content box in its direction: its left edge when it runs left to right, its right
- * edge when it runs right to left, as long as the line's text starts there. Anywhere else the caret's edge
- * depends on bidi text, padding and nested inline boxes the page cannot see from beside it, so the read
- * refuses.
+ * With no rectangle for the collapsed range or the same point in adjacent text, use the content start of
+ * an empty line whose text starts at its edge (`start`, `justify` or the matching side). Besides a bare
+ * line, this covers a horizontal-tb block in the field (or the field itself) with zero indent and just
+ * one chain of inline wrappers ending in one `br`. Ignore empty text nodes. The wrappers and break have
+ * zero margins, borders and padding, static positioning, no transform or generated content, baseline
+ * alignment and the line's writing mode and direction with normal unicode-bidi. This assumes their font
+ * metrics and line height match the line's.
  *
  * A grapheme's rectangle comes from a range over its UTF-16 span in the field's text nodes, counted as the
  * bridge's `selection()` counts them. A grapheme with no rectangle, or drawn in more than one, as one split
@@ -284,13 +285,18 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
       return own
     }
     const container = collapsed.startContainer
-    const line =
+    const element =
       container instanceof Text && container.length === 0
         ? container.parentElement
         : container
-    return line instanceof Element && emptyLine(line)
-      ? lineStart(line)
-      : undefined
+    if (!(element instanceof Element)) {
+      return undefined
+    }
+    if (emptyLine(element)) {
+      return lineStart(element)
+    }
+    const line = wrappedLine(element)
+    return line === undefined ? undefined : lineStart(line)
   }
 
   /** The caret a collapsed range has a rectangle for, the browser's own measurement of that point. */
@@ -335,6 +341,70 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
       display !== 'contents' &&
       element.textContent === '' &&
       [...element.children].every((child) => child instanceof HTMLBRElement)
+    )
+  }
+
+  function wrappedLine(element: Element) {
+    let line = element
+    while (line !== field && getComputedStyle(line).display === 'inline') {
+      if (line.parentElement === null) {
+        return undefined
+      }
+      line = line.parentElement
+    }
+    const style = getComputedStyle(line)
+    if (
+      style.display !== 'block' ||
+      style.writingMode !== 'horizontal-tb' ||
+      !['0px', '0%'].includes(style.textIndent) ||
+      !noGeneratedContent(line)
+    ) {
+      return undefined
+    }
+
+    let parent = line
+    while (true) {
+      const children = [...parent.childNodes].filter(
+        (node) => !(node instanceof Text && node.length === 0),
+      )
+      const child = children[0]
+      if (
+        children.length !== 1 ||
+        !(child instanceof Element) ||
+        !plainInline(child, style.direction)
+      ) {
+        return undefined
+      }
+      if (child instanceof HTMLBRElement) {
+        return line
+      }
+      parent = child
+    }
+  }
+
+  function plainInline(element: Element, direction: string) {
+    const style = getComputedStyle(element)
+    return (
+      style.display === 'inline' &&
+      style.position === 'static' &&
+      style.transform === 'none' &&
+      style.verticalAlign === 'baseline' &&
+      style.direction === direction &&
+      style.unicodeBidi === 'normal' &&
+      style.writingMode === 'horizontal-tb' &&
+      ['top', 'right', 'bottom', 'left'].every(
+        (side) =>
+          style.getPropertyValue(`padding-${side}`) === '0px' &&
+          style.getPropertyValue(`border-${side}-width`) === '0px' &&
+          style.getPropertyValue(`margin-${side}`) === '0px',
+      ) &&
+      noGeneratedContent(element)
+    )
+  }
+
+  function noGeneratedContent(element: Element) {
+    return ['::before', '::after'].every((pseudo) =>
+      ['none', 'normal'].includes(getComputedStyle(element, pseudo).content),
     )
   }
 
