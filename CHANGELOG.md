@@ -1,5 +1,33 @@
 # thumbjar
 
+## 2.4.0
+
+### Minor Changes
+
+- [#143](https://github.com/portabletext/thumbjar/pull/143) [`b2b42bd`](https://github.com/portabletext/thumbjar/commit/b2b42bd412ab85400f1e773cb8a92f9cb1175332) Thanks [@christianhg](https://github.com/christianhg)! - feat: setup ios prepares WebDriverAgent to skip the first Xcode build
+
+  `thumbjar setup ios` now downloads and validates Appium's prebuilt WebDriverAgent. If either step fails, setup stops with an error. Fix the reported problem and rerun `thumbjar setup ios`.
+
+  On iOS 17 or later, the first session uses the prepared runner instead of building WebDriverAgent with Xcode. If you run your own Appium server, nothing changes.
+
+  Setup stops before downloading when Node runs as a different architecture than the Mac, such as x64 Node under Rosetta, and asks for a native Node. A failed download never removes an already prepared runner.
+
+  Setup reads the Mac's architecture from `sysctl` and stops if it cannot, rather than trusting what a translated Node reports.
+
+### Patch Changes
+
+- [#146](https://github.com/portabletext/thumbjar/pull/146) [`bca9abe`](https://github.com/portabletext/thumbjar/commit/bca9abed9fd95a48a3859c49a241bfe2ad01f188) Thanks [@christianhg](https://github.com/christianhg)! - fix: start the iOS prep failure captures together
+
+  After iOS preparation fails, the screenshot, process list and simulator log now start together under the same 60-second deadline. A slow screenshot or process list can no longer delay the start of the log read. `prep-diagnostics.txt` records each capture's elapsed time and when the log first produced output, or whether it produced none.
+
+- [#142](https://github.com/portabletext/thumbjar/pull/142) [`7082f41`](https://github.com/portabletext/thumbjar/commit/7082f41ecd2aaa50504bf2e9893f7efa75fa40fd) Thanks [@christianhg](https://github.com/christianhg)! - fix: stop turning off Safari's fraud warning on iOS
+
+  iOS sessions no longer ask Appium for `safariIgnoreFraudWarning`. With it, Appium updated Safari's preferences at the start of every session, a step with no deadline that took 142 to 424 s on some first sessions after the simulator booted. thumbjar now leaves Safari's fraud-warning setting as the simulator has it: on a fresh simulator the warning is on, as on a phone, so a page on a public host that Safari flags shows Safari's warning instead. A simulator that earlier versions ran on keeps the warning off.
+
+- [#145](https://github.com/portabletext/thumbjar/pull/145) [`1fe24e6`](https://github.com/portabletext/thumbjar/commit/1fe24e649f7cc7a9be2577bec2fc7a7aabf2da5c) Thanks [@christianhg](https://github.com/christianhg)! - fix: start the page server before the device boots
+
+  `thumbjar run` waits for the page to answer before booting the device, so the server no longer has to start on a busy host just after boot. If the server exits during boot, the run reports it and skips preparation and your command. The `--server` command gets the page port and Android's `adb` path, but not the device identifiers set at boot.
+
 ## 2.3.0
 
 ### Minor Changes
