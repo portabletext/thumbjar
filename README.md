@@ -79,7 +79,9 @@ export default defineConfig({
 ```
 
 - **Android** (`device: 'android'`): any regional BCP-47 tag Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …), with an optional `layout` name from Gboard settings (Japanese uses romaji QWERTY only).
-- **iOS** (`device: 'ios'`): `en-US` or `ja-JP`. Project names default to `ios-<keyboard>`.
+- **iOS** (`device: 'ios'`): `en-US` or `ja-JP`. The default `form: 'phone'` uses an iPhone and names the project `ios-<keyboard>`.
+
+For an iPad Pro 11-inch in portrait (a landscape simulator is refused), set `form: 'tablet'` and `keyboard: 'en-US'` in the iOS project. Run `npx thumbjar setup ios --tablet` to add `thumbjar-tablet`, then pass `--form tablet` to `thumbjar run --device ios` (see [the example](docs/ios.md#phone-or-tablet)). Other iPads are not supported. `form` is iOS-only. If you set `THUMBJAR_IOS_UDID`, the simulator must match the requested form. Run one simulator at a time. `jarTarget()` reports the project's form; `ranOn.model` in the verdict gives the exact model.
 
 See [docs/vitest.md](docs/vitest.md) for all options.
 

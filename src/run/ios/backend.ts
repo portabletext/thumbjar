@@ -37,7 +37,7 @@ import {
 import {chooseDevice} from './device.ts'
 import {keyboardsChanged, keyboardsFor} from './keyboards.ts'
 import {hasProcessList, safariRunning} from './launchctl.ts'
-import {plistStrings, readPlistKey, readPlistString} from './plist.ts'
+import {plistStrings, readPlistKey, simulatorDeviceType} from './plist.ts'
 import {prepDiagnostics} from './prep-diagnostics.ts'
 import {retryAfter} from './retry.ts'
 import {noSessionOpened} from './session.ts'
@@ -66,8 +66,7 @@ export type Waits = {
 /** The iOS backend. `waits` shortens what the stages wait for, which only their tests do. */
 export function iosBackend(waits: Waits = {}): Backend {
   return {
-    choose: ({boot, signal, keyboard, execute}) =>
-      chooseDevice(execute, {boot, signal, keyboard}),
+    choose: ({execute, ...options}) => chooseDevice(execute, options),
 
     prepare: async (context) => {
       // Marked before anything runs, so the simulator log a failure reads back covers the whole preparation:
@@ -585,13 +584,6 @@ async function iosRanOn(
     )
     return listed.status === 0 ? listed.stdout : undefined
   }
-  const deviceType = (signal: AbortSignal) => {
-    return readPlistString(context.execute, {
-      plist: join(simulatorDirectory(udidOf(context)), 'device.plist'),
-      key: 'deviceType',
-      signal,
-    })
-  }
   const settled = <Value>(promise: Promise<Value>) =>
     promise.catch(() => undefined)
   const ranOn = await within(
@@ -599,10 +591,16 @@ async function iosRanOn(
     COMMAND_KILL_SECONDS,
     context.signal,
     async (signal) => {
-      const [runtimes, types, identifier, status] = await Promise.all([
+      const [runtimes, types, type, status] = await Promise.all([
         version === undefined ? undefined : settled(list('runtimes', signal)),
         settled(list('devicetypes', signal)),
-        settled(deviceType(signal)),
+        settled(
+          simulatorDeviceType(
+            context.execute,
+            join(simulatorDirectory(udidOf(context)), 'device.plist'),
+            {signal},
+          ),
+        ),
         settled(appiumStatus(signal)),
       ])
       return parseRanOn({
@@ -615,9 +613,9 @@ async function iosRanOn(
                 `com.apple.CoreSimulator.SimRuntime.iOS-${version.replaceAll('.', '-')}`,
               ),
         model:
-          identifier === undefined || types === undefined
+          !type || !('identifier' in type) || types === undefined
             ? undefined
-            : deviceTypeName(types, identifier),
+            : deviceTypeName(types, type.identifier),
         keyboard: keyboards?.join(' '),
         appium: status?.version,
         driver: startedAppium

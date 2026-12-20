@@ -3,7 +3,7 @@ import {readSession} from '../session.ts'
 import type {} from './context.ts'
 
 /**
- * Fail before any test unless the command runs under `thumbjar run` and the device, keyboard and layout it
+ * Fail before any test unless the command runs under `thumbjar run` and the device, form, keyboard and layout it
  * prepared are the ones this project declares. `thumbjar run` has booted the device, served the page and
  * checked that it answers before it starts the command, so none of that is checked again here.
  *
@@ -29,11 +29,12 @@ export default function setup(
     )
   }
   const declared = typing(thumbjar)
+  const form = thumbjar.form === 'tablet' ? ' --form tablet' : ''
   const layout =
     thumbjar.layout === undefined
       ? ''
       : ` --layout ${/^[^\s'"$`\\]+$/.test(thumbjar.layout) ? thumbjar.layout : `'${thumbjar.layout.replaceAll("'", `'\\''`)}'`}`
-  const runLine = `\`thumbjar run --device ${thumbjar.device} --keyboard ${thumbjar.keyboard}${layout} --page <file.html> -- <command>\``
+  const runLine = `\`thumbjar run --device ${thumbjar.device}${form} --keyboard ${thumbjar.keyboard}${layout} --page <file.html> -- <command>\``
   const file = process.env.THUMBJAR_SESSION
   const session = file === undefined ? undefined : readSession(file)
   if (session === undefined) {
@@ -42,7 +43,12 @@ export default function setup(
     )
   }
   const prepared = typing(session)
-  if (prepared !== declared) {
+  if (
+    session.device !== thumbjar.device ||
+    session.keyboard !== thumbjar.keyboard ||
+    session.layout !== thumbjar.layout ||
+    session.form !== thumbjar.form
+  ) {
     throw new Error(
       `This project types ${declared}, but \`thumbjar run\` prepared ${prepared}. Start your command with ${runLine}.`,
     )
@@ -55,7 +61,8 @@ export default function setup(
 function typing(target: {
   device: 'android' | 'ios'
   keyboard: string
+  form?: 'phone' | 'tablet'
   layout?: string
 }): string {
-  return `${target.keyboard}${target.layout === undefined ? '' : ` (layout ${target.layout})`} on ${target.device}`
+  return `${target.keyboard}${target.layout === undefined ? '' : ` (layout ${target.layout})`} on ${target.device}${target.form === 'tablet' ? ' tablet' : ''}`
 }

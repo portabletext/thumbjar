@@ -60,20 +60,52 @@ export async function readPlistKey(
 
 /**
  * The string `key` holds in `file`, trimmed, or `undefined` when the file or the key is not there or the value is
- * empty. `-extract <key> raw` prints a string as it is, where `readPlistKey` cannot read one: `plutil -convert json`
+ * empty unless `allowEmpty` is set. `-extract <key> raw` prints a string as it is, where `readPlistKey` cannot read one: `plutil -convert json`
  * refuses a plist whose root is not a dictionary or an array.
  */
 export async function readPlistString(
   run: Run,
-  options: {plist: string; key: string; signal: AbortSignal},
+  options: {
+    plist: string
+    key: string
+    signal?: AbortSignal
+    allowEmpty?: boolean
+    plutil?: string
+  },
 ): Promise<string | undefined> {
   const result = await run(
-    PLUTIL,
+    options.plutil ?? PLUTIL,
     ['-extract', options.key, 'raw', '-o', '-', options.plist],
-    {...bounded, signal: options.signal},
+    {...bounded, ...(options.signal ? {signal: options.signal} : {})},
   )
   const text = result.stdout.trim()
-  return result.status === 0 && text !== '' ? text : undefined
+  return result.status === 0 && (options.allowEmpty || text !== '')
+    ? text
+    : undefined
+}
+
+/** The validated identifier used for selection, the exact model and the key-map cache file name. */
+export async function simulatorDeviceType(
+  run: Run,
+  plist: string,
+  options: {signal?: AbortSignal; plutil?: string},
+): Promise<{identifier: string} | {reason: string}> {
+  const identifier = await readPlistString(run, {
+    plist,
+    key: 'deviceType',
+    allowEmpty: true,
+    ...options,
+  })
+  if (identifier === undefined) {
+    return {reason: `Could not read deviceType from ${plist}.`}
+  }
+  return /^com\.apple\.CoreSimulator\.SimDeviceType\.[\w.()-]+$/.test(
+    identifier,
+  )
+    ? {identifier}
+    : {
+        reason: `deviceType ${JSON.stringify(identifier)} in device.plist is not a simulator device type identifier.`,
+      }
 }
 
 /**

@@ -11,7 +11,7 @@ import {createRequire} from 'node:module'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {CALLS_FILE, type CallRecord, TESTS_FILE} from '../../src/records.ts'
-import {readSession} from '../../src/session.ts'
+import {readSession, SESSION_VERSION} from '../../src/session.ts'
 
 /** The name of the specimen's one test, which `specimen.test.ts` declares. */
 export const SPECIMEN_TEST = 'Scenario: A caret tap with text selected'
@@ -57,7 +57,7 @@ export async function runSpecimen(
   const {version: _version, id: _id, ...fields} = session
   writeFileSync(
     copy,
-    `${JSON.stringify({version: 1, id: 'case-mistake-specimen', ...fields, out}, null, 2)}\n`,
+    `${JSON.stringify({version: SESSION_VERSION, id: 'case-mistake-specimen', ...fields, out}, null, 2)}\n`,
   )
   const bin = join(
     createRequire(import.meta.url).resolve('vitest/package.json'),

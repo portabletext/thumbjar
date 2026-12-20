@@ -61,8 +61,10 @@ const BACKENDS = {android, ios} as const
 type DeviceKind = keyof typeof BACKENDS
 
 /** What `thumbjar run`'s flags tell it, and the command it runs once the device is ready to type. */
-export type RunOptions = {
-  device: DeviceKind
+export type RunOptions = (
+  | {device: 'android'; form?: never}
+  | {device: 'ios'; form?: 'phone' | 'tablet'}
+) & {
   /** The keyboard tag to prepare, and its layout where the platform has one. */
   keyboard: string
   layout?: string
@@ -600,6 +602,8 @@ async function stages(
   opened: Opened,
 ): Promise<number> {
   const {device: deviceKind, keyboard, layout, command} = options
+  const selection =
+    options.device === 'ios' ? {form: options.form ?? 'phone'} : {}
   const env = runEnvironment(options.port ?? urlPort(options.url))
   const execute: typeof executeChild = (command, args, options) =>
     executeChild(command, args, {env, ...options})
@@ -851,6 +855,7 @@ async function stages(
     opened.retryAfter = backend.retryAfter
     opened.device = await backend.choose({
       boot: dependencies.boot ?? false,
+      ...selection,
       signal: stop.signal,
       keyboard,
       execute,
@@ -1023,6 +1028,7 @@ async function stages(
     const sessionFile = join(out, SESSION_FILE)
     writeSession(sessionFile, {
       device: deviceKind,
+      ...selection,
       keyboard,
       ...(layout === undefined ? {} : {layout}),
       pageUrl,

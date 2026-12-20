@@ -31,6 +31,7 @@ export function writeSuiteSession(session: SuiteSession = {}): string {
   const file = join(out, SESSION_FILE)
   writeSession(file, {
     device: session.device ?? 'android',
+    ...(session.device === 'ios' ? {form: 'phone'} : {}),
     keyboard: session.keyboard ?? 'en-US',
     ...(session.layout === undefined ? {} : {layout: session.layout}),
     pageUrl: `http://localhost:8765/${session.page ?? 'editor.html'}`,

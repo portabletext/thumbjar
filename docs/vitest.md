@@ -1,6 +1,6 @@
 # Configuring Vitest
 
-`jarProject` from `thumbjar/vitest` returns a Vitest project for device tests. Add one project per platform and keyboard to `test.projects`.
+`jarProject` from `thumbjar/vitest` returns a Vitest project for device tests. Add one project per platform, form and keyboard to `test.projects`.
 
 ```ts
 import {jarProject} from 'thumbjar/vitest'
@@ -24,16 +24,19 @@ export default defineConfig({
 })
 ```
 
-Each test file belongs to one device project, which sets the test timeouts and the setup files its cases need. The device, keyboard and page themselves come from `thumbjar run --device`, `--keyboard`, `--layout` and `--page`. The project's `device`, `keyboard` and `layout` say which keyboard its test files are written for, and its global setup fails before any test when the run prepared another (see [Global setup](#global-setup)).
+Each test file belongs to one device project, which sets the test timeouts and the setup files its cases need. The device, keyboard and page themselves come from `thumbjar run --device`, `--form`, `--keyboard`, `--layout` and `--page`. The project's `device`, `form`, `keyboard` and `layout` say which keyboard its test files are written for, and its global setup fails before any test when the run prepared another (see [Global setup](#global-setup)).
 
 ## Options
 
-| Option     | Android (`device: 'android'`)                                                    | iOS (`device: 'ios'`)         |
-| ---------- | -------------------------------------------------------------------------------- | ----------------------------- |
-| `keyboard` | Any regional BCP-47 tag Gboard offers (`ja-JP`, `en-US`, `ru-RU`, …).            | `en-US` or `ja-JP`.           |
-| `layout`   | Optional layout name shown in Gboard settings. Japanese uses romaji QWERTY only. | Not accepted.                 |
-| `include`  | Glob list of test files for this project.                                        | Same.                         |
-| `name`     | Defaults to `<keyboard>` (or `<keyboard>-<layout>`).                             | Defaults to `ios-<keyboard>`. |
+| Option     | Android (`device: 'android'`)                                                    | iOS (`device: 'ios'`)                                                                 |
+| ---------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `form`     | Not accepted.                                                                    | `'phone'` (default) or `'tablet'` (iPad Pro 11-inch, portrait; landscape is refused). |
+| `keyboard` | Any regional BCP-47 tag Gboard offers (`ja-JP`, `en-US`, `ru-RU`, …).            | `en-US` or, on phone only, `ja-JP`.                                                   |
+| `layout`   | Optional layout name shown in Gboard settings. Japanese uses romaji QWERTY only. | Not accepted.                                                                         |
+| `include`  | Glob list of test files for this project.                                        | Same.                                                                                 |
+| `name`     | Defaults to `<keyboard>` (or `<keyboard>-<layout>`).                             | Defaults to `ios-<keyboard>` or `ios-tablet-en-US`.                                   |
+
+For `form: 'tablet'`, run `npx thumbjar setup ios --tablet`, then use `--device ios --form tablet --keyboard en-US` and `vitest run --project ios-tablet-en-US`. If set, `THUMBJAR_IOS_UDID` must match the requested form. Run one simulator at a time.
 
 Set distinct `name` values when two projects would otherwise share a default name.
 
@@ -61,7 +64,7 @@ export default defineConfig({
 
 ## Reading the project's device
 
-A test file reads its project's device, keyboard and, on Android, layout with `jarTarget()` from `thumbjar/vitest`, to pick `test.fails`, `test.skip` or an expected value per platform. Call it at the top of a test file, while Vitest collects it, or inside a test. Importing `thumbjar/vitest` reads nothing, so it is safe in a config file.
+A test file reads its project's device, keyboard and iOS form or Android layout with `jarTarget()` from `thumbjar/vitest`, to pick `test.fails`, `test.skip` or an expected value per platform. Call it at the top of a test file, while Vitest collects it, or inside a test. Importing `thumbjar/vitest` reads nothing, so it is safe in a config file.
 
 ```ts
 import {jar, jarTarget} from 'thumbjar/vitest'
@@ -76,11 +79,11 @@ enterTest('types two words', async (context) => {
 })
 ```
 
-It returns `{device: 'android', keyboard, layout?}` or `{device: 'ios', keyboard}`, typed so that checking `device` narrows it: `layout` exists only on Android, and only when the project set one. `keyboard` is the regional tag, such as `en-US`.
+It returns `{device: 'android', keyboard, layout?}` or `{device: 'ios', form, keyboard}`, typed so that checking `device` narrows it: `layout` exists only on Android, and only when the project set one. `keyboard` is the regional tag, such as `en-US`.
 
-The values are the project's metadata in the provided context. Once thumbjar's global setup has passed, they match what `thumbjar run` prepared. They say nothing about the physical device, such as its OS version or model.
+The values are the project's metadata in the provided context. Once thumbjar's global setup has passed, they match what `thumbjar run` prepared. The iOS form is checked against the simulator device type. For the exact model, read `ranOn.model` in the verdict.
 
-`jarTarget()` throws when called outside a test file (in a config file or global setup), and when the project's metadata is missing or is not one this thumbjar supports (not an object, an unknown version or device, a keyboard or layout of the wrong kind). It replaces a `provide` of your own in the config and an `inject` of it in the test.
+`jarTarget()` throws when called outside a test file (in a config file or global setup), and when the project's metadata is missing or is not one this thumbjar supports (not an object, an unknown version or device, an invalid form, keyboard or layout). It replaces a `provide` of your own in the config and an `inject` of it in the test.
 
 ## What the project sets
 
@@ -93,7 +96,7 @@ The values are the project's metadata in the provided context. Once thumbjar's g
 
 ## Global setup
 
-Before any test runs, `jarProject`'s global setup checks that the command runs under `thumbjar run` and that the device, keyboard and layout the run prepared are the project's own. When there is no run, or the two differ, it fails before any test, naming both and the `thumbjar run` line to use:
+Before any test runs, `jarProject`'s global setup checks that the command runs under `thumbjar run` and that the device, form, keyboard and layout the run prepared are the project's own. When there is no run, or the two differ, it fails before any test, naming both and the `thumbjar run` line to use:
 
 ```
 This project types ja-JP on android, but `thumbjar run` prepared en-US on android. Start your command with `thumbjar run --device android --keyboard ja-JP --page <file.html> -- <command>`.

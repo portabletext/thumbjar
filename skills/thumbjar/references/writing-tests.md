@@ -29,13 +29,14 @@ export default defineConfig({
 ```
 
 - `device`: `'android'` or `'ios'`, matching `thumbjar run --device`. It sets the project's test timeouts.
-- `keyboard`: regional BCP-47 tag. Android accepts any language Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …) plus an optional Gboard `layout` (Japanese uses romaji QWERTY only). iOS accepts `en-US` or `ja-JP` and takes no `layout`.
+- `form` (iOS only): `'phone'` (default) or `'tablet'` (iPad Pro 11-inch, `en-US`, portrait; a landscape simulator is refused). For tablet, run `npx thumbjar setup ios --tablet` then pass `--form tablet` to the run. `THUMBJAR_IOS_UDID` must match. Run one simulator at a time.
+- `keyboard`: regional BCP-47 tag. Android accepts any language Gboard offers (`en-US`, `ja-JP`, `ru-RU`, …) plus an optional Gboard `layout` (Japanese uses romaji QWERTY only). iOS accepts `en-US` or, on phone only, `ja-JP` and takes no `layout`.
 - `include`: globs for this project's test files.
-- `name`: defaults to `<keyboard>` (or `<keyboard>-<layout>`) on Android, `ios-<keyboard>` on iOS.
+- `name`: defaults to `<keyboard>` (or `<keyboard>-<layout>`) on Android, `ios-<keyboard>` on iPhone and `ios-tablet-en-US` on tablet.
 
 Merge custom setup files with `mergeConfig(jarProject({...}), {test: {setupFiles: ['tests/setup.ts']}})`. Never add `retry`: `jarProject` sets `retry: 0`, `fileParallelism: false`, and test/hook timeouts of 661 s on Android and 1500 s on iOS.
 
-To vary a test by platform, read the project's device in the test file with `jarTarget()` from `thumbjar/vitest` instead of a `provide`/`inject` of your own: `const enterTest = jarTarget().device === 'ios' ? test.fails : test`. It works at the top of the file (collection time) and inside tests, and returns `{device: 'android', keyboard, layout?}` or `{device: 'ios', keyboard}`. The values are the project's metadata; once thumbjar's global setup has passed, they match what `thumbjar run` prepared. They say nothing about the physical device (OS version, model). It throws in a config file, and when the metadata is missing or not one this thumbjar supports.
+To vary a test by platform, read the project's device in the test file with `jarTarget()` from `thumbjar/vitest` instead of a `provide`/`inject` of your own: `const enterTest = jarTarget().device === 'ios' ? test.fails : test`. It works at the top of the file (collection time) and inside tests, and returns `{device: 'android', keyboard, layout?}` or `{device: 'ios', form, keyboard}`. The values are the project's metadata; once thumbjar's global setup has passed, they match what `thumbjar run` prepared. The form is checked against the simulator device type. For the exact model, read `ranOn.model` in the verdict. It throws in a config file, and when the metadata is missing or not one this thumbjar supports.
 
 ## Page (`thumbjar/page`)
 

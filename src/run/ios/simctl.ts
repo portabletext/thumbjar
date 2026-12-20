@@ -6,6 +6,7 @@ import {
   COMMAND_KILL_SECONDS,
   COMMAND_READ_SECONDS,
 } from '../../device/budget.ts'
+import {simulatorName, type IosForm} from '../../ios/form.ts'
 import type {execute} from '../../process.ts'
 
 export const XCRUN = '/usr/bin/xcrun'
@@ -25,9 +26,6 @@ export function simulatorDirectory(udid: string, devices?: string): string {
 export function simulatorPreferences(udid: string, devices?: string): string {
   return join(simulatorDirectory(udid, devices), 'data/Library/Preferences')
 }
-
-/** The simulator `thumbjar setup ios` creates, and `thumbjar run` boots when `THUMBJAR_IOS_UDID` names none. */
-const SIMULATOR = 'thumbjar'
 
 /** One simulator of `simctl list devices -j`, with the runtime it belongs to. */
 export type Simulator = {
@@ -166,35 +164,37 @@ function compareVersions(a: string, b: string): number {
 
 /**
  * The simulator to run on: the one `THUMBJAR_IOS_UDID` names, which must exist, booted or not; else the newest
- * runtime's simulator named `thumbjar`. Answers the reason to fail the run with when there is neither.
+ * runtime's simulator named for the requested form. Answers the reason to fail the run with when there is neither.
  */
 export function chooseSimulator(
   simulators: Simulator[],
   udid: string | undefined,
+  form: IosForm = 'phone',
 ): {simulator: Simulator; note: string} | {error: string} {
+  const name = simulatorName(form)
   if (udid) {
     const simulator = simulators.find((each) => each.udid === udid)
     return simulator === undefined
       ? {
-          error: `THUMBJAR_IOS_UDID is ${udid}, but \`xcrun simctl list devices\` does not list a simulator with that UDID. Check it with \`xcrun simctl list devices\`, or unset THUMBJAR_IOS_UDID to use the ${SIMULATOR} simulator.`,
+          error: `THUMBJAR_IOS_UDID is ${udid}, but \`xcrun simctl list devices\` does not list a simulator with that UDID. Check it with \`xcrun simctl list devices\`, or unset THUMBJAR_IOS_UDID to use the ${name} simulator.`,
         }
       : {
           simulator,
           note: `device: ${simulator.name} ${udid} on iOS ${simulator.version}, from THUMBJAR_IOS_UDID`,
         }
   }
-  const named = simulators.filter((each) => each.name === SIMULATOR)
+  const named = simulators.filter((each) => each.name === name)
   const [first] = named
   if (first === undefined) {
     return {
-      error: `no simulator named ${SIMULATOR} and no THUMBJAR_IOS_UDID, so thumbjar has no simulator to run on. Create it with \`thumbjar setup ios\`, or set THUMBJAR_IOS_UDID to a simulator of your own from \`xcrun simctl list devices\`.`,
+      error: `no simulator named ${name} and no THUMBJAR_IOS_UDID, so thumbjar has no simulator to run on. Create it with \`thumbjar setup ios${form === 'tablet' ? ' --tablet' : ''}\`, or set THUMBJAR_IOS_UDID to a simulator of your own from \`xcrun simctl list devices\`.`,
     }
   }
   return {
     simulator: first,
     note:
       named.length > 1
-        ? `device: ${named.length} simulators are named ${SIMULATOR} (${named.map((each) => `${each.udid} on iOS ${each.version}`).join(', ')}), using the newest runtime's, ${first.udid}`
-        : `device: the ${SIMULATOR} simulator ${first.udid} on iOS ${first.version}`,
+        ? `device: ${named.length} simulators are named ${name} (${named.map((each) => `${each.udid} on iOS ${each.version}`).join(', ')}), using the newest runtime's, ${first.udid}`
+        : `device: the ${name} simulator ${first.udid} on iOS ${first.version}`,
   }
 }

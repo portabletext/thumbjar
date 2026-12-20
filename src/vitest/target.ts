@@ -3,6 +3,7 @@
 
 import {inspect} from 'node:util'
 import {inject} from 'vitest'
+import {isForm, unsupportedKeyboard} from '../ios/form.ts'
 import type {} from './context.ts'
 
 /**
@@ -20,21 +21,22 @@ export type JarTarget =
     }
   | {
       device: 'ios'
+      form: 'phone' | 'tablet'
       /** The keyboard's regional BCP-47 tag, such as `ja-JP`. */
       keyboard: string
     }
 
 /**
- * The device, keyboard and, on Android, layout of the `jarProject` project this test file runs in, so a
+ * The device, keyboard and iOS form or Android layout of the `jarProject` project this test file runs in, so a
  * test can pick `test.fails`, `test.skip` or an expected value per platform. It works at the top of a test
  * file, while Vitest collects it, as well as inside a test. Importing `thumbjar/vitest` reads nothing.
  *
  * The values are the project's metadata in the provided context. Once thumbjar's global setup has passed,
- * they match the device, keyboard and layout `thumbjar run` prepared. They say nothing about the physical
- * device, such as its OS version or model.
+ * they match the device, form, keyboard and layout `thumbjar run` prepared. The iOS form is checked against
+ * the simulator device type. The exact model is in `ranOn.model`, not the project metadata.
  *
  * Throws outside a test file (in a config file or global setup), and when the metadata is missing or is not
- * one this thumbjar supports: not an object, an unknown version or device, or a keyboard or layout of the wrong kind.
+ * one this thumbjar supports: not an object, an unknown version or device, or an invalid form, keyboard or layout.
  *
  * @example
  * ```ts
@@ -75,13 +77,14 @@ export function jarTarget(): JarTarget {
     device?: unknown
     keyboard?: unknown
     layout?: unknown
+    form?: unknown
   }
-  if (metadata.version !== 2) {
+  if (metadata.version !== 3) {
     throw new Error(
       `\`jarTarget()\` read \`thumbjar\` metadata of version ${shown(metadata.version)} in the provided context, which this thumbjar does not know; define the project with this thumbjar’s \`jarProject\`.`,
     )
   }
-  const {device, keyboard, layout} = metadata
+  const {device, keyboard, layout, form} = metadata
   if (device !== 'android' && device !== 'ios') {
     throw new Error(
       `\`jarTarget()\` read the device ${shown(device)} in the provided context; a \`jarProject\` project types on "android" or "ios".`,
@@ -92,13 +95,28 @@ export function jarTarget(): JarTarget {
       `\`jarTarget()\` read the keyboard ${shown(keyboard)} in the provided context; it must be a keyboard tag such as "en-US".`,
     )
   }
-  if (layout === undefined) {
-    return {device, keyboard}
-  }
-  if (device === 'ios') {
+  if (device === 'ios' && layout !== undefined) {
     throw new Error(
       `\`jarTarget()\` read the layout ${shown(layout)} for iOS in the provided context; only an Android project takes a layout.`,
     )
+  }
+  if (device === 'ios') {
+    if (!isForm(form)) {
+      throw new Error(
+        `Invalid iOS form ${shown(form)} in the provided context; use phone or tablet.`,
+      )
+    }
+    const problem = unsupportedKeyboard(form, keyboard)
+    if (problem) {
+      throw new Error(problem)
+    }
+    return {device, keyboard, form}
+  }
+  if (form !== undefined) {
+    throw new Error('Only iOS takes a form in the provided context.')
+  }
+  if (layout === undefined) {
+    return {device, keyboard}
   }
   if (typeof layout !== 'string') {
     throw new Error(

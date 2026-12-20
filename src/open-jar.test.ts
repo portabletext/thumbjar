@@ -198,7 +198,10 @@ test('records the state and the fault of a call that failed before the driver ma
   const directory = workspace()
   // iOS checks the signal after its own imports and before the driver records the call, so an abort
   // here never reaches a `DriverRun`.
-  vi.stubEnv('THUMBJAR_SESSION', session(directory, {device: 'ios'}))
+  vi.stubEnv(
+    'THUMBJAR_SESSION',
+    session(directory, {device: 'ios', form: 'phone'}),
+  )
   onTestFinished(() => {
     vi.unstubAllEnvs()
   })
@@ -351,7 +354,10 @@ test('claims every call its test made, so the call that ended the test decides i
   writeFileSync(join(directory, 'en-US'), '')
   // iOS checks the signal between its own imports and the driver's record, so the second call ends
   // without a `DriverRun` of its own.
-  vi.stubEnv('THUMBJAR_SESSION', session(directory, {device: 'ios'}))
+  vi.stubEnv(
+    'THUMBJAR_SESSION',
+    session(directory, {device: 'ios', form: 'phone'}),
+  )
   onTestFinished(() => {
     vi.unstubAllEnvs()
   })
