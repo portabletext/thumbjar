@@ -33,7 +33,7 @@
     let trace = false
     const dlog = []
     const t0 = performance.now()
-    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'focus', 'blur', 'scroll', 'resize', 'vvscroll', 'selectionchange']) {
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'focus', 'blur', 'scroll', 'resize', 'vvscroll', 'selectionchange', 'compositionstart', 'compositionupdate', 'compositionend', 'beforeinput', 'input', 'keydown']) {
       const target = type === 'resize' || type === 'vvscroll' ? visualViewport : document
       target.addEventListener(type === 'vvscroll' ? 'scroll' : type, (event) => {
         const s = getSelection()
