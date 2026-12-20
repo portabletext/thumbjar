@@ -80,12 +80,14 @@ const EVENTS_FILE = 'ios-key-map-events.json'
 const KEYBOARD = '//XCUIElementTypeKeyboard'
 const KEYBOARD_WAIT = 15_000
 
-// WebdriverIO 9 rejects an expired waitForExist with code WAIT_UNTIL_TIMEOUT and this default message. Both are
-// checked, so a wait that failed any other way never counts as a keyboard that did not appear.
+// An expired waitForExist rejects with this default message. WebdriverIO 9.33 and later also set code
+// WAIT_UNTIL_TIMEOUT; 9.27 to 9.32 set no code. A wait that failed any other way has another message (or another
+// code), so it never counts as a keyboard that did not appear.
 function keyboardTimedOut(error: unknown): boolean {
+  const code = (error as {code?: unknown} | undefined)?.code
   return (
     error instanceof Error &&
-    (error as {code?: unknown}).code === 'WAIT_UNTIL_TIMEOUT' &&
+    (code === undefined || code === 'WAIT_UNTIL_TIMEOUT') &&
     error.message ===
       `element ("${KEYBOARD}") still not existing after ${KEYBOARD_WAIT}ms`
   )
