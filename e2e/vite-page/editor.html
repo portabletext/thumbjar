@@ -7,6 +7,10 @@
     contenteditable="true"
     style="border: 1px solid #888; min-height: 3em; font-size: 20px"
   ></div>
+  <button id="annotate" hidden style="position: absolute; right: 8px; height: 20px">Annotate</button>
+  <button id="annotate-under" hidden style="position: absolute; left: 30vw">Under menu</button>
+  <button class="dup" style="position: absolute; right: 8px">One</button>
+  <button class="dup" style="position: absolute; left: -200vw">Two</button>
   <script type="module">
     // The page in `../page/editor.html`, served by Vite: it imports thumbjar's page bridge from its TypeScript
     // source, which only a server that compiles modules can serve, so a device run on it shows that thumbjar runs
@@ -21,7 +25,25 @@
 
     const field = document.getElementById('ed')
     let planted
+    let down = null
+    let read = false
+    document.addEventListener('pointerdown', (event) => {
+      if (!event.isTrusted || !event.target.closest('button')) return
+      const selection = getSelection()
+      down = {id: event.target.id, anchor: selection.anchorOffset, focus: selection.focusOffset}
+    }, true)
+    document.addEventListener('selectionchange', () => {
+      const selection = getSelection()
+      if (!field.style.marginTop || selection.isCollapsed || !field.contains(selection.anchorNode)) return
+      const rect = selection.getRangeAt(0).getBoundingClientRect()
+      const above = document.getElementById('annotate')
+      const under = document.getElementById('annotate-under')
+      above.style.top = scrollY + rect.top - 23 + 'px'
+      under.style.top = scrollY + rect.bottom + 26 + 'px'
+      above.hidden = under.hidden = false
+    })
     connectJar({
+      getState: () => read ? down : {touch: down},
       field,
       getText: () => planted ?? field.textContent,
       getState: () => [...field.children].map((block) => block.textContent),
@@ -40,6 +62,8 @@
             0,
           )
         },
+        controls: () => { field.style.marginTop = '112px' },
+        readButton: () => { read = true },
         load: (text) => {
           field.textContent = text
           // Put the caret after the loaded text, where the keyboard types next.

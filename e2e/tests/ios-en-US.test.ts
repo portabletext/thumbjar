@@ -93,6 +93,27 @@ test('Scenario: A tap deep in a long text, after the page scrolled it into view,
   expect(run.steps[2]?.selectionAfter).toEqual({anchor: 400, focus: 400})
 })
 
+test('Scenario: A double tap selects brave', async (context) => {
+  const run = await jar(context)
+    .page('load', 'hello brave new world')
+    .thumb.doubleTap(8)
+    .run()
+
+  expect(run.steps[1]?.selectionAfter).toEqual({anchor: 6, focus: 11})
+})
+
+test('Scenario: Annotate receives the touch with brave selected', async (context) => {
+  const run = await jar(context)
+    .page('controls')
+    .page('load', 'hello brave new world')
+    .thumb.doubleTap(8)
+    .tapPage('#annotate')
+    .page('readButton')
+    .run()
+
+  expect(run.state).toEqual({id: 'annotate', anchor: 6, focus: 11})
+})
+
 test("Scenario: Safari's tip was not on screen when the first tap landed", () => {
   const file = join(
     inject('thumbjarOutDir') ?? 'out',
