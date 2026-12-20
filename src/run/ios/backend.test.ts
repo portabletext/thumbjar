@@ -13,7 +13,7 @@ import {
 import {get} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {describe, expect, onTestFinished, test, vi} from 'vitest'
+import {beforeEach, describe, expect, onTestFinished, test, vi} from 'vitest'
 import {PAGE_LOAD_MS} from '../../ios/budget.ts'
 import {typeIosText, type IosTypingSession} from '../../ios/key-map.ts'
 import {iosKeyMapDirectory} from '../../ios/keys.ts'
@@ -1105,13 +1105,22 @@ describe('the Safari guard after the tips switch', () => {
 })
 
 describe('the diagnostics a failed iOS preparation leaves', () => {
-  test('keeps early log output when the screenshot takes the entire shared deadline', async () => {
-    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+  beforeEach(() => {
+    vi.spyOn(performance, 'now').mockReturnValue(0)
+  })
+
+  function diagnosticsDeadline() {
     const deadline = new AbortController()
     const timeout = AbortSignal.timeout
     vi.spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds) =>
       milliseconds === 60_000 ? deadline.signal : timeout(milliseconds),
     )
+    return deadline
+  }
+
+  test('keeps early log output when the screenshot takes the entire shared deadline', async () => {
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+    const deadline = diagnosticsDeadline()
 
     await iosBackend(WAITS).prepare({
       ...host.context,
@@ -1135,9 +1144,81 @@ describe('the diagnostics a failed iOS preparation leaves', () => {
       'log said something\nlog said more\n',
     )
     const notes = readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8')
-    expect(notes).toContain('prep-failure.png not captured: deadline after 60s')
-    expect(notes).toContain('prep-log.ndjson ok')
+    expect(notes.trimEnd().split('\n')).toEqual([
+      'prep-failure.png not captured: deadline after 60s (elapsed 0.000s)',
+      'prep-processes.txt ok (elapsed 0.000s)',
+      'prep-log.ndjson ok (elapsed 0.000s, first output 0.000s)',
+    ])
   })
+
+  test.each(['deadline', 'stop'])(
+    'the shared %s reaches all three captures and preparation waits for them to settle',
+    async (cause) => {
+      const host = fixture({appiumAnswers: true, tipsStatus: 1})
+      const deadline = diagnosticsDeadline()
+      const stop = new AbortController()
+      const signals = new Set<AbortSignal>()
+      const settled: string[] = []
+      const prepared = await iosBackend(WAITS).prepare({
+        ...host.context,
+        signal: stop.signal,
+        execute: (command, args, options) => {
+          const capture = args[1] === 'io' ? 'screenshot' : args[3]
+          if (
+            capture !== 'screenshot' &&
+            capture !== 'launchctl' &&
+            capture !== 'log'
+          ) {
+            return host.context.execute(command, args, options)
+          }
+          const signal = options.signal!
+          signals.add(signal)
+          signal.throwIfAborted()
+          if (capture === 'screenshot') {
+            setImmediate(() => {
+              vi.mocked(performance.now).mockReturnValue(1250)
+              if (cause === 'deadline') {
+                deadline.abort()
+              } else {
+                stop.abort(new Error('run stopped'))
+              }
+            })
+          }
+          if (capture === 'log') {
+            vi.mocked(performance.now).mockReturnValue(250)
+            options.stdout!(Buffer.from('early\n'))
+            vi.mocked(performance.now).mockReturnValue(500)
+            options.stdout!(Buffer.from('partial'))
+          }
+          return new Promise((_, reject) => {
+            signal.addEventListener('abort', () => {
+              setImmediate(() => {
+                settled.push(capture)
+                reject(signal.reason)
+              })
+            })
+          })
+        },
+      })
+
+      expect(prepared.failure).toMatch(/^PREP FAILED: `xcrun simctl spawn/)
+      expect(signals.size).toBe(1)
+      expect(settled).toEqual(['screenshot', 'launchctl', 'log'])
+      expect(readFileSync(join(host.out, 'prep-log.ndjson'), 'utf8')).toBe(
+        'early\npartial',
+      )
+      const reason = cause === 'deadline' ? 'deadline after 60s' : 'run stopped'
+      expect(
+        readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8')
+          .trimEnd()
+          .split('\n'),
+      ).toEqual([
+        `prep-failure.png not captured: ${reason} (elapsed 1.250s)`,
+        `prep-processes.txt not captured: ${reason} (elapsed 1.250s)`,
+        `prep-log.ndjson not captured: ${reason} (elapsed 1.250s, first output 0.250s)`,
+      ])
+    },
+  )
 
   test('takes a screenshot, the simulator’s process list and its Safari and inspector log, so a failed attach can be read from the artifacts', async () => {
     // The Dec 14 prep failures left no picture of the simulator and nothing of its own log, so "the remote
@@ -1185,15 +1266,15 @@ describe('the diagnostics a failed iOS preparation leaves', () => {
         'prep-diagnostics.txt',
       ],
       notes: [
-        'device: prep diagnostics, prep-failure.png ok',
-        'device: prep diagnostics, prep-processes.txt ok',
-        'device: prep diagnostics, prep-log.ndjson ok',
+        'device: prep diagnostics, prep-failure.png ok (elapsed 0.000s)',
+        'device: prep diagnostics, prep-processes.txt ok (elapsed 0.000s)',
+        'device: prep diagnostics, prep-log.ndjson ok (elapsed 0.000s, first output 0.000s)',
       ],
     })
     expect(
       readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8'),
     ).toEqual(
-      'prep-failure.png ok\nprep-processes.txt ok\nprep-log.ndjson ok\n',
+      'prep-failure.png ok (elapsed 0.000s)\nprep-processes.txt ok (elapsed 0.000s)\nprep-log.ndjson ok (elapsed 0.000s, first output 0.000s)\n',
     )
   })
 
@@ -1236,9 +1317,9 @@ describe('the diagnostics a failed iOS preparation leaves', () => {
       files: host.files(['prep-failure.png', 'prep-log.ndjson']),
     }).toEqual({
       notes: [
-        'device: prep diagnostics, prep-failure.png ok',
-        'device: prep diagnostics, prep-processes.txt rc=72: spawn failed',
-        'device: prep diagnostics, prep-log.ndjson ok',
+        'device: prep diagnostics, prep-failure.png ok (elapsed 0.000s)',
+        'device: prep diagnostics, prep-processes.txt rc=72: spawn failed (elapsed 0.000s)',
+        'device: prep diagnostics, prep-log.ndjson ok (elapsed 0.000s, first output 0.000s)',
       ],
       files: ['prep-failure.png', 'prep-log.ndjson'],
     })
@@ -1266,9 +1347,9 @@ describe('the diagnostics a failed iOS preparation leaves', () => {
     }).toEqual({
       failure: true,
       notes: [
-        'prep-failure.png ok',
+        'prep-failure.png ok (elapsed 0.000s)',
         'prep-processes.txt not captured',
-        'prep-log.ndjson ok',
+        'prep-log.ndjson ok (elapsed 0.000s, first output 0.000s)',
       ],
     })
   })
@@ -1293,7 +1374,7 @@ describe('the diagnostics a failed iOS preparation leaves', () => {
     }).toEqual({
       prepared: {status: 1, failure, timing: [failure]},
       notes:
-        'prep-failure.png rc=1: device not booted\nprep-processes.txt rc=1\nprep-log.ndjson rc=1\n',
+        'prep-failure.png rc=1: device not booted (elapsed 0.000s)\nprep-processes.txt rc=1 (elapsed 0.000s)\nprep-log.ndjson rc=1 (elapsed 0.000s, no output)\n',
     })
   })
 
@@ -1314,7 +1395,7 @@ describe('the diagnostics a failed iOS preparation leaves', () => {
     }).toEqual({
       failure: true,
       notes:
-        'prep-failure.png ok\nprep-processes.txt ok\nprep-log.ndjson not captured: This operation was aborted\n',
+        'prep-failure.png ok (elapsed 0.000s)\nprep-processes.txt ok (elapsed 0.000s)\nprep-log.ndjson not captured: This operation was aborted (elapsed 0.000s, no output)\n',
     })
   })
 
@@ -1349,18 +1430,30 @@ describe('the diagnostics a failed iOS preparation leaves', () => {
           'PREP FAILED: `xcrun simctl spawn <udid> defaults write com.apple.mobilesafari com.apple.TipKit.HideAllTips -bool true` exited with status 1: the domain/default pair does not exist',
         ],
       },
-      notes: 'prep-failure.png ok\nprep-processes.txt ok\nprep-log.ndjson ok\n',
+      notes:
+        'prep-failure.png ok (elapsed 0.000s)\nprep-processes.txt ok (elapsed 0.000s)\nprep-log.ndjson ok (elapsed 0.000s, first output 0.000s)\n',
     })
   })
 
   test('leaves no diagnostics behind a preparation that succeeded, which the run’s own screenshot after the tests covers', async () => {
     const host = fixture({appiumAnswers: true})
+    const commands = vi.spyOn(host.context, 'execute')
 
     expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
 
     expect({
-      files: host.files(['prep-failure.png', 'prep-diagnostics.txt']),
-      captures: host.calls.filter((call) => call.includes('log show')),
+      files: host.files([
+        'prep-failure.png',
+        'prep-processes.txt',
+        'prep-log.ndjson',
+        'prep-diagnostics.txt',
+      ]),
+      captures: commands.mock.calls.filter(
+        ([, args, options]) =>
+          args[1] === 'io' ||
+          args[3] === 'log' ||
+          (args[3] === 'launchctl' && options.stdout !== undefined),
+      ),
     }).toEqual({files: [], captures: []})
   })
 })
