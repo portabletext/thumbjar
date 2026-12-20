@@ -113,7 +113,10 @@ test('Scenario: Annotate receives the touch with brave selected', async (context
   const run = await jar(context)
     .page('controls')
     .page('load', 'hello brave new world')
-    .thumb.doubleTap(8)
+    // `controls` moves the focused field down. Chrome brings it back into view on the next touch, and a word
+    // selected while that pan runs often collapses to its end, so a plain tap takes the pan first.
+    .thumb.tap(0)
+    .doubleTap(8)
     .tapPage('#annotate')
     .run()
 
