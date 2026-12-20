@@ -61,6 +61,14 @@ export type Thumb = {
    */
   tap(at: number): Thumb
   /**
+   * Double tap as for `.tap(at)`. The platform chooses the range recorded in `selectionAfter`. The step fails
+   * when no text is selected in the field once the selection settled, which the iOS simulator sometimes leaves
+   * after a double tap, and is not repeated.
+   */
+  doubleTap(at: number): Thumb
+  /** Tap one unobstructed top-level match. A trusted pointerdown confirms arrival, not a click. */
+  tapPage(selector: string): Thumb
+  /**
    * Hold a finger on the middle of grapheme `at` of the field's text for the platform's long press, counting
    * graphemes from 0. The page decides what it selects, which the step's `selectionAfter` records: on Android
    * the word, on iOS nothing, as a long press in editable text on an iPhone places the caret. It fails as
@@ -180,6 +188,8 @@ export function createChain(
     backspace: (times = 1) => add({type: 'backspace', times}),
     tapCaret: () => add({type: 'tapCaret'}),
     tap: (at) => add({type: 'tap', at}),
+    doubleTap: (at) => add({type: 'doubleTap', at}),
+    tapPage: (selector) => add({type: 'tapPage', selector}),
     longPress: (at) => add({type: 'longPress', at}),
     run: () => {
       open()

@@ -186,7 +186,7 @@ describe(caretPoint.name, () => {
 
     expect(caretPoint(long, frame, 1)).toEqual({
       refused:
-        "the field's top and bottom edges are both outside the screen, so there is no origin to place the caret from",
+        "the field's top and bottom edges are both outside the screen, so there is no origin to place the target from",
       caseMistake: false,
     })
   })
@@ -442,7 +442,7 @@ describe(tapCaret.name, () => {
       hiddenMistake: true,
       hiddenCalls: ['read', 'frame'],
       noOrigin: expect.stringContaining(
-        'there is no origin to place the caret from',
+        'there is no origin to place the target from',
       ),
       noOriginMistake: false,
     })
@@ -768,9 +768,9 @@ describe(touchGlyph.name, () => {
       },
       unit: () => 1,
       markSent: (label) => calls.push(`markSent ${label}`),
-      touch: (point, holdMs) => {
+      touch: (point, gesture) => {
         calls.push(
-          `touch ${point.join(',')}${holdMs === undefined ? '' : ` held ${holdMs}`}`,
+          `touch ${point.join(',')}${gesture === 'longPress' ? ` held ${LONG_PRESS_MS}` : ''}`,
         )
         return Promise.resolve()
       },
@@ -785,6 +785,10 @@ describe(touchGlyph.name, () => {
         marks += 1
         return Promise.resolve(marks)
       },
+      selection: () => {
+        calls.push('selection')
+        return Promise.resolve({anchor: 6, focus: 11})
+      },
       pause: () => {
         pauses += 1
         return pauses > budget ? Promise.reject(stopped) : Promise.resolve()
@@ -795,7 +799,7 @@ describe(touchGlyph.name, () => {
     return {
       calls,
       run: (at: number, hold: boolean) =>
-        touchGlyph(fake, at, hold).then(
+        touchGlyph(fake, at, hold ? 'longPress' : 'tap').then(
           () => undefined,
           (error: unknown) => error,
         ),
