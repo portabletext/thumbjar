@@ -472,6 +472,170 @@ describe(iosLayout.name, () => {
   })
 })
 
+describe('keyboard switching tip', () => {
+  const fixture = (name: string) =>
+    readFileSync(
+      new URL(`../fixtures/ios-${name}.xml`, import.meta.url),
+      'utf8',
+    )
+  const tip = fixture('ipad-pro-japanese-tip')
+  const letters = fixture('ipad-pro-japanese-after-tip')
+  const numbers = xml['romaji-numbers']
+  const button = [417, 1174]
+
+  function script(...pages: string[]) {
+    const taps: number[][] = []
+    const session: IosKeyboardSession = {
+      ...simulator('romaji-letters').session,
+      source() {
+        return Promise.resolve(pages.shift() ?? letters)
+      },
+      tapAt(x, y) {
+        taps.push([x, y])
+        return Promise.resolve()
+      },
+    }
+    return {walk: iosKeyboardWalk(session), taps, session}
+  }
+
+  test('dismisses a mid-walk tip and taps at the newly read key center', async () => {
+    const moved = letters.replace(
+      'name="q" label="q" x="88"',
+      'name="q" label="q" x="108"',
+    )
+    const {walk, taps} = script(numbers, tip, moved)
+    await walk.tap((await walk.read()).keys.find(({id}) => id === 'more')!)
+    await walk.tap((await walk.read()).keys.find(({id}) => id === 'q')!)
+    expect(taps).toEqual([[25, 775], button, [141, 964]])
+  })
+
+  test('waits through two more reads of the same sheet without tapping again', async () => {
+    const {walk, taps} = script(tip, tip, tip, letters)
+    expect((await walk.read()).name).toBe('romaji letters')
+    expect(taps).toEqual([button])
+  })
+
+  test('rejects a recurrence on a walk read after reset confirmed dismissal', async () => {
+    const {walk, taps} = script(tip, letters, letters, letters, tip)
+    await walk.reset()
+    await expect(walk.read()).rejects.toThrow(
+      /keyboard switching tip again on read 4 of the key-map walk, after it was dismissed on read 1\./,
+    )
+    expect(taps).toEqual([button])
+  })
+
+  test('ignores Continue outside the sheet without spending the dismissal', async () => {
+    const {walk, taps} = script(fixture('non-tip-continue'), tip, letters)
+    await walk.read()
+    expect(taps).toEqual([])
+    await walk.read()
+    expect(taps).toEqual([button])
+  })
+
+  test('does not tap an unrelated Continue during layout selection', async () => {
+    const unrelated = fixture('non-tip-continue')
+    const {session, taps} = script(unrelated, unrelated)
+    await selectIosLayout(session, 'romaji', 3)
+    expect(taps).toEqual([])
+  })
+
+  test('rejects a tip that returns while layout selection settles', async () => {
+    const {session, taps} = script(tip, tip, letters, tip, tip)
+    await expect(selectIosLayout(session, 'romaji', 3)).rejects.toThrow(
+      /keyboard switching tip again/,
+    )
+    expect(taps).toEqual([button])
+  })
+
+  test('names no keyboards when the tip returns before any globe tap', async () => {
+    const {session} = script(tip, tip, letters, tip, tip)
+    await expect(selectIosLayout(session, 'english', 3)).rejects.toThrow(
+      /^iOS showed its keyboard switching tip again after 0 globe taps\.$/,
+    )
+  })
+
+  test('matches the iPhone sheet independently of button language', async () => {
+    const {walk, taps} = script(
+      fixture('tips-ja').replaceAll('続ける', 'Weiter'),
+      letters,
+    )
+    await walk.read()
+    expect(taps).toEqual([[201, 829]])
+  })
+
+  test('ignores an editable panel and a sheet in another window', async () => {
+    const editable = tip.replace('enabled="false"', 'enabled="true"')
+    const separate = tip.replace(
+      '<XCUIElementTypeKeyboard ',
+      '</XCUIElementTypeWindow><XCUIElementTypeWindow><XCUIElementTypeKeyboard ',
+    )
+    const {walk, taps} = script(editable, `<AppiumAUT>${separate}</AppiumAUT>`)
+    await walk.read()
+    await walk.read()
+    expect(taps).toEqual([])
+  })
+
+  test('dismisses a tip while settling reset before tapping more', async () => {
+    const {walk, taps} = script(numbers, numbers, tip, tip, numbers, numbers)
+    await walk.reset()
+    expect(taps).toEqual([button, [25, 775]])
+  })
+
+  test('dismisses a tip during the change after a reset tap', async () => {
+    const {walk, taps} = script(numbers, numbers, numbers, tip, tip, letters)
+    await walk.reset()
+    expect(taps).toEqual([[25, 775], button])
+  })
+
+  test('does not retap a reset step when the sheet comes late in the reads', async () => {
+    // The tip is the last of the ten reads after the tap; the switch lands in the fresh reads after the dismissal.
+    const {walk, taps} = script(
+      ...Array<string>(11).fill(numbers),
+      tip,
+      numbers,
+      numbers,
+      numbers,
+      numbers,
+      letters,
+      letters,
+    )
+    await walk.reset()
+    expect(taps).toEqual([[25, 775], button])
+  })
+
+  test('fails without a retap when the page never changes after the sheet went', async () => {
+    // A swallowed tap is not tapped again: the key could still be switching.
+    const {walk, taps} = script(
+      numbers,
+      numbers,
+      numbers,
+      tip,
+      ...Array<string>(12).fill(numbers),
+      letters,
+    )
+    await expect(walk.reset()).rejects.toThrow(
+      /keyboard switching tip during the reads after tapping 文字 on numbers, and the page did not change/,
+    )
+    expect(taps).toEqual([[25, 775], button])
+  })
+
+  test('does not retap a reset step whose switch lands after the sheet went', async () => {
+    const {walk, taps} = script(
+      numbers,
+      numbers,
+      numbers,
+      tip,
+      numbers,
+      numbers,
+      numbers,
+      letters,
+      letters,
+    )
+    await walk.reset()
+    expect(taps).toEqual([[25, 775], button])
+  })
+})
+
 describe(iosKeyboardWalk.name, () => {
   test('reads the walkable keys, the field and a page name', async () => {
     const {session, state} = simulator('romaji-numbers')
@@ -493,10 +657,13 @@ describe(iosKeyboardWalk.name, () => {
     }
   })
 
-  test('fails to read the keys behind the quick-switch tip', async () => {
-    const {session, state} = simulator('romaji-letters')
+  test('fails after ten reads behind a persistent quick-switch tip', async () => {
+    const {session, state} = simulator('romaji-letters', {tipLag: 10})
     state.tip = true
-    await expect(iosKeyboardWalk(session).read()).rejects.toThrow(/tip.*続ける/)
+    await expect(iosKeyboardWalk(session).read()).rejects.toThrow(
+      /kept showing.*tip.*続ける/,
+    )
+    expect(state.taps).toEqual(['続ける'])
   })
 
   test('taps the center of a key from the last read', async () => {

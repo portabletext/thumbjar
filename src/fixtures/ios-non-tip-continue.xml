@@ -1,0 +1,50 @@
+<XCUIElementTypeWindow>
+  <XCUIElementTypeButton name="Continue" x="40" y="50" width="80" height="30" />
+  <XCUIElementTypeKeyboard x="0" y="925" width="834" height="282">
+    <XCUIElementTypeOther x="0" y="925" width="834" height="282">
+      <XCUIElementTypeOther name="UIKeyboardLayoutStar Preview" x="0" y="925" width="834" height="282">
+        <XCUIElementTypeKey name="Padding-Right" label="Padding-Right" x="0" y="925" width="0" height="0" />
+        <XCUIElementTypeButton name="tab" label="タブ" x="6" y="932" width="83" height="65" />
+        <XCUIElementTypeKey name="q" label="q" x="88" y="932" width="67" height="65" />
+        <XCUIElementTypeKey name="w" label="w" x="154" y="932" width="67" height="65" />
+        <XCUIElementTypeKey name="e" label="e" x="221" y="932" width="66" height="65" />
+        <XCUIElementTypeKey name="r" label="r" x="287" y="932" width="66" height="65" />
+        <XCUIElementTypeKey name="t" label="t" x="353" y="932" width="66" height="65" />
+        <XCUIElementTypeKey name="y" label="y" x="419" y="932" width="66" height="65" />
+        <XCUIElementTypeKey name="u" label="u" x="485" y="932" width="66" height="65" />
+        <XCUIElementTypeKey name="i" label="i" x="551" y="932" width="66" height="65" />
+        <XCUIElementTypeKey name="o" label="o" x="617" y="932" width="67" height="65" />
+        <XCUIElementTypeKey name="p" label="p" x="683" y="932" width="67" height="65" />
+        <XCUIElementTypeKey name="delete" label="削除" x="749" y="932" width="83" height="65" />
+        <XCUIElementTypeKey name="ローマ字キーから変更" label="ローマ字キーから変更" x="6" y="996" width="106" height="65" />
+        <XCUIElementTypeKey name="a" label="a" x="111" y="996" width="67" height="65" />
+        <XCUIElementTypeKey name="s" label="s" x="178" y="996" width="66" height="65" />
+        <XCUIElementTypeKey name="d" label="d" x="244" y="996" width="66" height="65" />
+        <XCUIElementTypeKey name="f" label="f" x="310" y="996" width="66" height="65" />
+        <XCUIElementTypeKey name="g" label="g" x="376" y="996" width="66" height="65" />
+        <XCUIElementTypeKey name="h" label="h" x="442" y="996" width="66" height="65" />
+        <XCUIElementTypeKey name="j" label="j" x="508" y="996" width="67" height="65" />
+        <XCUIElementTypeKey name="k" label="k" x="574" y="996" width="67" height="65" />
+        <XCUIElementTypeKey name="l" label="l" x="640" y="996" width="67" height="65" />
+        <XCUIElementTypeButton name="Return" label="改行" x="706" y="996" width="126" height="65" />
+        <XCUIElementTypeButton name="shift" label="shift" x="6" y="1061" width="136" height="65" />
+        <XCUIElementTypeKey name="z" label="z" x="141" y="1061" width="67" height="65" />
+        <XCUIElementTypeKey name="x" label="x" x="207" y="1061" width="67" height="65" />
+        <XCUIElementTypeKey name="c" label="c" x="273" y="1061" width="67" height="65" />
+        <XCUIElementTypeKey name="v" label="v" x="339" y="1061" width="67" height="65" />
+        <XCUIElementTypeKey name="b" label="b" x="406" y="1061" width="66" height="65" />
+        <XCUIElementTypeKey name="n" label="n" x="472" y="1061" width="66" height="65" />
+        <XCUIElementTypeKey name="m" label="m" x="538" y="1061" width="66" height="65" />
+        <XCUIElementTypeKey name="、" label="、" x="604" y="1061" width="66" height="65" />
+        <XCUIElementTypeKey name="。" label="。" x="670" y="1061" width="66" height="65" />
+        <XCUIElementTypeKey name="ー" label="ー" x="736" y="1061" width="67" height="65" />
+        <XCUIElementTypeButton value="日本語かな" name="emoji" label="次のキーボード" x="6" y="1125" width="70" height="65" />
+        <XCUIElementTypeKey name="more" label="数字" x="75" y="1125" width="71" height="65" />
+        <XCUIElementTypeButton name="dictation" label="音声入力" x="145" y="1125" width="70" height="65" />
+        <XCUIElementTypeKey name=" " label=" " x="215" y="1125" width="419" height="65" />
+        <XCUIElementTypeKey name="more" label="数字" x="634" y="1125" width="99" height="65" />
+        <XCUIElementTypeButton name="キーボードを非表示" label="キーボードを非表示" x="733" y="1125" width="99" height="65" />
+      </XCUIElementTypeOther>
+    </XCUIElementTypeOther>
+  </XCUIElementTypeKeyboard>
+</XCUIElementTypeWindow>
