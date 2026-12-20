@@ -22,7 +22,7 @@ import {XCRUN} from './simctl.ts'
 const LOG_PREDICATE =
   'process == "webinspectord" OR process == "MobileSafari" OR process == "com.apple.WebKit.WebContent"'
 
-/** The screen as the preparation left it, taken first: the run shuts this simulator down right after. */
+/** The screen as the preparation left it, before the run shuts this simulator down. */
 const SCREENSHOT = 'prep-failure.png'
 /** Which processes the simulator had, which says whether Safari was up at all. */
 const PROCESSES = 'prep-processes.txt'
@@ -48,27 +48,24 @@ export async function prepDiagnostics(
   udid: string,
   since: number,
 ): Promise<string[]> {
-  const notes: string[] = []
   // The three share one deadline, as the diagnostics after the tests do. None of them rejects, so the deadline
   // and the run's stop reach them as a capture's own `not captured` line rather than as a thrown preparation.
-  await within(
+  const notes = await within(
     DIAGNOSTICS_SECONDS,
     COMMAND_KILL_SECONDS,
     context.signal,
-    async (signal) => {
-      notes.push(
-        await captured(SCREENSHOT, () =>
+    (signal) =>
+      Promise.all([
+        captured(SCREENSHOT, () =>
           context.execute(
             XCRUN,
             ['simctl', 'io', udid, 'screenshot', join(context.out, SCREENSHOT)],
             bounds(signal),
           ),
         ),
-      )
-      // The running processes, not `simctl listapps`: the open question is whether Safari was up when the
-      // remote debugger looked for it, and only a process list answers that.
-      notes.push(
-        await captured(PROCESSES, () =>
+        // The running processes, not `simctl listapps`: the open question is whether Safari was up when the
+        // remote debugger looked for it, and only a process list answers that.
+        captured(PROCESSES, () =>
           intoFile(context, signal, PROCESSES, [
             'simctl',
             'spawn',
@@ -77,27 +74,30 @@ export async function prepDiagnostics(
             'list',
           ]),
         ),
-      )
-      notes.push(
-        await captured(LOG, () =>
-          intoFile(context, signal, LOG, [
-            'simctl',
-            'spawn',
-            udid,
-            'log',
-            'show',
-            '--start',
-            logStart(since),
-            '--style',
-            'ndjson',
-            '--info',
-            '--debug',
-            '--predicate',
-            LOG_PREDICATE,
-          ]),
+        captured(LOG, (output) =>
+          intoFile(
+            context,
+            signal,
+            LOG,
+            [
+              'simctl',
+              'spawn',
+              udid,
+              'log',
+              'show',
+              '--start',
+              logStart(since),
+              '--style',
+              'ndjson',
+              '--info',
+              '--debug',
+              '--predicate',
+              LOG_PREDICATE,
+            ],
+            output,
+          ),
         ),
-      )
-    },
+      ]),
   )
   try {
     writeFileSync(join(context.out, NOTES), `${notes.join('\n')}\n`)
@@ -118,22 +118,30 @@ function bounds(signal: AbortSignal) {
 
 /**
  * Runs `capture` and answers the line that says how it ended: `<file> ok`, the status it exited with, or the
- * error it threw, which a capture the shared deadline or the run's stop cut off throws too.
+ * error it threw, which a capture the shared deadline or the run's stop cut off throws too. Every line ends in
+ * `(elapsed <s>)`, the log's also in `, first output <s>` or `, no output`. Both are timed from before the child
+ * starts, so they include its start and the other two captures running beside it.
  */
 async function captured(
   file: string,
-  capture: () => Promise<{status: number; stderr: string}>,
+  capture: (output: () => void) => Promise<{status: number; stderr: string}>,
 ): Promise<string> {
+  const started = performance.now()
+  const elapsed = () => `${((performance.now() - started) / 1000).toFixed(3)}s`
+  let first: string | undefined
+  let outcome: string
   try {
-    const {status, stderr} = await capture()
-    if (status === 0) {
-      return `${file} ok`
-    }
+    const {status, stderr} = await capture(() => {
+      first ??= `first output ${elapsed()}`
+    })
     const said = stderr.trim().split('\n')[0] ?? ''
-    return `${file} rc=${status}${said === '' ? '' : `: ${said}`}`
+    outcome =
+      status === 0 ? 'ok' : `rc=${status}${said === '' ? '' : `: ${said}`}`
   } catch (error) {
-    return `${file} not captured: ${error instanceof Error ? error.message : String(error)}`
+    outcome = `not captured: ${error instanceof Error ? error.message : String(error)}`
   }
+  const output = file === LOG ? `, ${first ?? 'no output'}` : ''
+  return `${file} ${outcome} (elapsed ${elapsed()}${output})`
 }
 
 /**
@@ -151,6 +159,7 @@ async function intoFile(
   signal: AbortSignal,
   file: string,
   args: string[],
+  output?: () => void,
 ): Promise<{status: number; stderr: string}> {
   const path = join(context.out, file)
   writeFileSync(path, '')
@@ -160,6 +169,7 @@ async function intoFile(
     ...bounds(signal),
     collect: false,
     stdout: (chunk) => {
+      output?.()
       if (unwritten !== undefined) {
         return
       }
