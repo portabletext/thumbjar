@@ -106,6 +106,8 @@ To start from existing content, type it on the keyboard, render it on load, or l
 
 `.run()` returns `{text, selection, state, events, steps}` (`selection` in grapheme clusters; event selections in UTF-16 offsets). Both Chrome and Safari may leave a trailing non-breaking space (`\u00a0`) in a plain `contenteditable`; normalise `\u00a0` rather than loosening the assertion.
 
+Before asserting on `keyup`, `code` or `repeat`, check `docs/page.md#what-gets-recorded` at the installed version's tag and rebuild the page bundle after upgrading. The field may see only `keydown` or only `keyup`. thumbjar neither pairs them nor waits for release. Assert on the events you need rather than assuming an exact count per tap.
+
 Page exceptions (unknown action or throwing handler) fail the test file and never retry, unless a `test.fails` test expected that exception with `expectPageException` (see `docs/vitest.md#expecting-a-page-exception`). Assertions never retry on either platform (see `docs/cases.md#retries` for Android driver retries).
 
 On Android Japanese Gboard only, `expectConversionRowGone(context)` from `thumbjar/vitest` requires `conversion-row-gone`: the conversion row is no longer shown for a reading still recorded as composing. A missing word in a visible row or a missing candidate on iOS remains a fault. Use one helper per `test.fails` test, await `.run()` last and omit `retry` and `repeats` (see `docs/vitest.md#expecting-the-conversion-row-to-disappear`).

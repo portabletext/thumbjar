@@ -28,13 +28,19 @@ export function composing(events: Array<{type: string}>): boolean {
  * The next step's taps start from the cut without waiting for that second end, so its `keydown` can
  * reach the page first. An end behind such a key belongs to the composition before the key, and moving
  * it back would carry the next step's key with it, so this throws rather than give it to either step.
+ * A `keyup` does not mark a new tap. Move releases up to the last duplicate end with it, in order.
  */
 export function trailingEnds(
   events: Array<{type: string; data?: unknown; text?: unknown}>,
   start: number,
 ): number {
   let before = start - 1
-  while (events[before]?.type === 'keydown') {
+  let sawKeydown = false
+  while (
+    events[before]?.type === 'keydown' ||
+    events[before]?.type === 'keyup'
+  ) {
+    sawKeydown ||= events[before]?.type === 'keydown'
     before -= 1
   }
   const closed = events[before]
@@ -43,26 +49,28 @@ export function trailingEnds(
   if (closed?.type !== 'compositionend' || typeof closed.text !== 'string') {
     return 0
   }
-  const closesAgain = (event: (typeof events)[number] | undefined) =>
-    event?.type === 'compositionend' &&
+  const closesAgain = (event: (typeof events)[number]) =>
+    event.type === 'compositionend' &&
     event.data === '' &&
     event.text === closed.text
-  let ends = 0
-  if (before === start - 1) {
-    while (closesAgain(events[start + ends])) {
-      ends += 1
+  let cut = start
+  for (let next = start; next < events.length; next += 1) {
+    const event = events[next]!
+    if (event.type === 'keydown' || event.type === 'keyup') {
+      sawKeydown ||= event.type === 'keydown'
+      continue
     }
+    if (!closesAgain(event)) {
+      break
+    }
+    if (sawKeydown) {
+      throw new Error(
+        "iOS closed a composition after the next step's key reached the page; thumbjar can't attribute that end",
+      )
+    }
+    cut = next + 1
   }
-  let next = start + ends
-  while (events[next]?.type === 'keydown') {
-    next += 1
-  }
-  if (next > before + 1 + ends && closesAgain(events[next])) {
-    throw new Error(
-      "iOS closed a composition after the next step's key reached the page; thumbjar can't attribute that end",
-    )
-  }
-  return ends
+  return cut - start
 }
 
 /**
