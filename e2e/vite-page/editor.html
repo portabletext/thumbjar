@@ -25,6 +25,10 @@
       field,
       getText: () => planted ?? field.textContent,
       actions: {
+        // SCRATCH iPad probe: writes what Safari reports about itself into the field.
+        identity: () => {
+          field.textContent = JSON.stringify({ua: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints, screen: [screen.width, screen.height], inner: [innerWidth, innerHeight], dpr: devicePixelRatio, pointerCoarse: matchMedia("(pointer: coarse)").matches, hoverNone: matchMedia("(hover: none)").matches, ontouchstart: "ontouchstart" in window})
+        },
         load: (text) => {
           field.textContent = text
           // Put the caret after the loaded text, where the keyboard types next.

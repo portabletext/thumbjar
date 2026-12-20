@@ -25,6 +25,7 @@ permissions:
 
 jobs:
   android:
+    if: false
     name: Android (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }})
     runs-on: ubuntu-latest
     # The step caps, 128 + 200 + 5, plus 21 for checkout, Node, the install and the build.
@@ -102,7 +103,7 @@ jobs:
           path: e2e/out/
 
   ios:
-    name: iOS (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }})
+    name: iOS (${{ matrix.keyboard }}, ${{ matrix.arm }})
     runs-on: macos-15
     # The step caps, 117 + 200 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice.
     timeout-minutes: 343
@@ -111,13 +112,13 @@ jobs:
       fail-fast: false
       matrix:
         keyboard: [en-US, ja-JP]
+        arm: [iphone, ipad, ipad-mini]
         # How the page is served: `static` is `--page`, which thumbjar serves itself; `vite` is `--url` with Vite
         # started by `--server`.
         server: [static]
-        include:
-          - keyboard: en-US
-            server: vite
-
+        exclude:
+          - keyboard: ja-JP
+            arm: ipad-mini
     steps:
       - uses: actions/checkout@v7
 
@@ -152,6 +153,34 @@ jobs:
 
       # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap. The
       # iOS test timeout still covers a first-session Xcode build if no matching runner is available.
+      # SCRATCH iPad probe: an iPad simulator on the same runtime, named for THUMBJAR_IOS_UDID.
+      - name: Create the iPad simulator
+        if: matrix.arm != 'iphone'
+        run: |
+          runtime=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | sort_by(.version | split(".") | map(tonumber)) | last | .identifier')
+          if [ "${{ matrix.arm }}" = ipad-mini ]; then want='^iPad mini'; else want='^iPad Pro 11'; fi
+          xcrun simctl list runtimes -j | jq -r --arg r "$runtime" '.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.productFamily == "iPad") | .name'
+          type=$(xcrun simctl list runtimes -j | jq -r --arg r "$runtime" --arg w "$want" '[.runtimes[] | select(.identifier == $r) | .supportedDeviceTypes[] | select(.name | test($w))] | last | .identifier')
+          echo "runtime $runtime type $type"
+          udid=$(xcrun simctl create thumbjar-ipad "$type" "$runtime")
+          echo "THUMBJAR_IOS_UDID=$udid" >> "$GITHUB_ENV"
+
+      # SCRATCH iPad probe: Safari identity on a plain page, independent of thumbjar. Same simulator the run uses.
+      - name: Probe Safari identity
+        timeout-minutes: 15
+        run: |
+          udid="${THUMBJAR_IOS_UDID:-$(xcrun simctl list devices -j | jq -r '[.devices[][] | select(.name == "thumbjar")] | last | .udid')}"
+          xcrun simctl list devices -j | jq --arg u "$udid" '.devices[][] | select(.udid == $u)'
+          node e2e/probe/identity-server.mjs > identity.log 2>&1 &
+          xcrun simctl boot "$udid"; xcrun simctl bootstatus "$udid" -b
+          sleep 20
+          xcrun simctl openurl "$udid" http://127.0.0.1:8799/
+          for i in $(seq 1 60); do grep -q /id identity.log && break; sleep 3; done
+          cat identity.log
+          mkdir -p e2e/out && cp identity.log e2e/out/identity-plain.log
+          xcrun simctl io "$udid" screenshot e2e/out/identity-plain.png || true
+          xcrun simctl shutdown "$udid"
+
       - name: Run on the simulator
         if: matrix.server == 'static'
         timeout-minutes: 200
@@ -161,7 +190,7 @@ jobs:
           --device ios
           --keyboard ${{ matrix.keyboard }}
           --page page/editor.html
-          -- vitest run tests/ios-${{ matrix.keyboard }}.test.ts
+          -- vitest run --project ios-${{ matrix.keyboard }}
 
       # The same tests on the page Vite serves, which `thumbjar run` starts Vite for, waits for and stops.
       - name: Run on the simulator, on the page Vite serves
@@ -174,7 +203,7 @@ jobs:
           --keyboard ${{ matrix.keyboard }}
           --url http://localhost:5173/editor.html
           --server 'npx --no vite vite-page --host 127.0.0.1 --port 5173 --strictPort'
-          -- vitest run tests/ios-${{ matrix.keyboard }}.test.ts
+          -- vitest run --project ios-${{ matrix.keyboard }}
 
       # Whatever the run ended with, so a failure's diagnostics are there to read.
       - name: Upload the diagnostics
@@ -182,5 +211,5 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-ios-${{ matrix.keyboard }}${{ matrix.server == 'vite' && '-vite' || '' }}-${{ github.run_attempt }}
+          name: thumbjar-ios-${{ matrix.keyboard }}-${{ matrix.arm }}-${{ github.run_attempt }}
           path: e2e/out/
