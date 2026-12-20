@@ -745,9 +745,12 @@ function androidGlyph(
       if (gesture === 'longPress') {
         return device.holdOnce(x, y, LONG_PRESS_MS)
       }
+      const t0 = Date.now()
       await device.clickOnce(x, y)
+      const t1 = Date.now()
       if (gesture === 'doubleTap') {
         await device.clickOnce(x, y)
+        process.stderr.write(`DTAP-GAP first=${t1 - t0} total=${Date.now() - t0}\n`)
       }
     },
     touches: async () => (await cdpEval(TOUCHES)) as Touches | null,
