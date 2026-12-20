@@ -37,10 +37,11 @@ const DEVICE_UNCONFIRMED_NOTE =
   'Could not check whether the device was reachable, so the device offline count can be too low.'
 
 /**
- * A test's outcome from its final result and the last driver call it made, the call that ended it. An
+ * A test's outcome from its final result and the driver call that decides it, usually the last it made. An
  * inconclusive call, a lost device and a driver fault are counted apart from a failure, since none says
  * anything about the page. A page exception fails the test, unless the test declared it with
- * `expectPageException` and it matched.
+ * `expectPageException` and it matched. A call that ended as a mistake in the case fails it too, also under
+ * `test.fails`, where a rejection is otherwise the expected failure.
  */
 export function testOutcome({
   passed,
@@ -51,7 +52,7 @@ export function testOutcome({
   passed: boolean
   /** Whether the test is marked `test.fails`. */
   fails: boolean
-  /** The state of the test's last driver call, the call that ended it. */
+  /** The state of the driver call that decides the test, usually the last one it made. */
   state: CallState | undefined
   /** Whether that call's page exception is the one the test declared, and matched. */
   accepted?: boolean
@@ -66,7 +67,11 @@ export function testOutcome({
     // A call that timed out or never cleaned up failed no assertion either.
     return 'driver fault'
   }
-  if (!passed || (state === 'page-exception' && !accepted)) {
+  if (
+    !passed ||
+    state === 'case-mistake' ||
+    (state === 'page-exception' && !accepted)
+  ) {
     return 'failed'
   }
   return fails ? 'expected failure' : 'passed'
@@ -112,14 +117,18 @@ export function summaryLines(
     duration?: number | undefined
     /** Why the page exception the test declared was not met, preferred over everything else for a failed test. */
     diagnostic?: string | undefined
-    /** The test's first error, preferred over `pageException` and `reason` in the Failure column. */
+    /**
+     * The test's first error, preferred over `pageException` and `reason` in the Failure column. Absent when a
+     * call that ended as a mistake in the case decides the test: its `reason` is shown, not an error the test
+     * raised after catching it.
+     */
     errorMessage?: string | undefined
     /**
      * The exception from the test's last driver call, preferred over `reason`. An expected failure on the
      * exception the test declared shows it too.
      */
     pageException?: string | undefined
-    /** Why the test's last driver call ended inconclusive, offline or faulted. */
+    /** Why the test's deciding driver call ended inconclusive, offline, faulted or as a mistake in the case. */
     reason?: string | undefined
     outcome: Outcome | undefined
     /** The taps of a failed test, printed after the table and notes. */

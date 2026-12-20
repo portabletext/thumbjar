@@ -97,7 +97,9 @@ export function writeReport({
         name: entry.name,
         ...(duration === undefined ? {} : {duration}),
         ...(diagnostic === undefined ? {} : {diagnostic}),
-        ...(errorMessage === undefined ? {} : {errorMessage}),
+        ...(errorMessage === undefined || call?.state === 'case-mistake'
+          ? {}
+          : {errorMessage}),
         ...(call?.pageException === undefined
           ? {}
           : {pageException: call.pageException}),
@@ -124,7 +126,7 @@ type Entry = {
   errorMessage?: string
   /** Why the page exception the test declared was not met. */
   diagnostic?: string
-  /** The call that decides the test's outcome: its last, or a page exception it did not declare. */
+  /** The call that decides the test's outcome: a page exception it did not declare, else a mistake in the case, else its last. */
   call?: CallRecord
   /** The test's own name without its suites, which heads its taps block, for a failed test. */
   tapsName?: string
@@ -148,17 +150,24 @@ function testEntries(tests: TestRecord[], calls: CallRecord[]): Entry[] {
     })
     const {accepted, diagnostic} = expectationOf(test, byId)
     // The call that decides the test's outcome and what the verdict says about the device: a page
-    // exception the test did not declare, which fails it wherever it came, else the call that ended it.
+    // exception the test did not declare, which fails it wherever it came, else a call that ended as a
+    // mistake in the case, which fails it the same way, else the call that ended it.
     const last =
       made.find(
         (call) => call.state === 'page-exception' && !accepted?.includes(call),
-      ) ?? made.at(-1)
+      ) ??
+      made.find((call) => call.state === 'case-mistake') ??
+      made.at(-1)
+    // Whether any call ended as a mistake in the case, whichever call decides the test: an undeclared page
+    // exception on another call takes the reason, not the failure.
+    const mistaken = made.some((call) => call.state === 'case-mistake')
     // A test that neither passed nor failed ran nothing to have an outcome: skipped, todo, or skipped as
-    // it ran for a case the keyboard cannot drive. Unless its declaration was refused, which fails it
-    // whatever its state: a test that caught the refusal and skipped is still a failed declaration.
+    // it ran for a case the keyboard cannot drive. Unless its declaration was refused, or a call it made
+    // ended as a mistake in the case, which fail it whatever its state: a test that caught the refusal and
+    // skipped is still a failed declaration, or a failed case.
     const outcome: Outcome | undefined =
       test.state === 'not run'
-        ? diagnostic === undefined
+        ? diagnostic === undefined && !mistaken
           ? undefined
           : 'failed'
         : unmet(

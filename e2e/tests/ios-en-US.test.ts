@@ -81,26 +81,6 @@ test('Scenario: A tap deep in a long text, after the page scrolled it into view,
   expect(run.steps[2]?.selectionAfter).toEqual({anchor: 400, focus: 400})
 })
 
-test('Scenario: A tap past the last grapheme fails as a mistake in the case, without touching', async (context) => {
-  const error = await jar(context)
-    .page('load', 'hello world')
-    .thumb.tap(11)
-    .run()
-    .then(
-      () => undefined,
-      (error: unknown) => error,
-    )
-
-  const [message, , ...steps] = String(
-    error instanceof Error ? error.message : error,
-  ).split('\n')
-  expect({message, tap: steps[1]}).toEqual({
-    message:
-      "the tap at 11 was refused: the field's text has 11 graphemes, so there is no grapheme 11",
-    tap: expect.stringMatching(/^ {2}2\. tap: failed .*, keys none$/),
-  })
-})
-
 test("Scenario: Safari's tip was not on screen when the first tap landed", () => {
   const file = join(
     inject('thumbjarOutDir') ?? 'out',

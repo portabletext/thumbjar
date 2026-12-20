@@ -52,9 +52,15 @@ export function noSessionOpened(
       if (test.state === 'not run') {
         return false
       }
-      const last = test.calls
-        .map((id) => byId.get(id))
-        .findLast((call) => call !== undefined)
+      const claimed = test.calls.flatMap((id) => {
+        const call = byId.get(id)
+        return call === undefined ? [] : [call]
+      })
+      // A call that ended as a mistake in the case read the page, so a session opened, whatever call came after.
+      if (claimed.some((call) => call.state === 'case-mistake')) {
+        return false
+      }
+      const last = claimed.at(-1)
       return (
         testOutcome({
           passed: test.state === 'passed',
