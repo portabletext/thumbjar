@@ -9,6 +9,8 @@ Nothing is simulated except the finger.
 
 thumbjar is a library and CLI that taps keys on Gboard in an Android emulator or the iOS keyboard in the iOS Simulator into a page you build, and returns the text, selection and recorded key, input and composition events to your test. Its Vitest adapter is `thumbjar/vitest`; `openJar` from `thumbjar` runs under any test runner or none.
 
+For native selection, use `.thumb.doubleTap(at)` and assert that step's `selectionAfter`. Follow with `.tapPage(selector)` for a page control, not a native menu item. A menu or keyboard over its middle refuses the tap; a trusted pointerdown confirms arrival, not activation.
+
 ## Check the installed version first
 
 This skill is not versioned with the package. Before relying on any command, option or API, check what the consumer repo has installed:

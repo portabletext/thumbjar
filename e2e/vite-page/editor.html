@@ -7,8 +7,16 @@
     contenteditable="true"
     style="border: 1px solid #888; min-height: 3em; font-size: 20px"
   ></div>
-  <button id="annotate" hidden style="position: absolute; right: 8px; height: 20px">Annotate</button>
-  <button id="annotate-under" hidden style="position: absolute; left: 30vw">Under menu</button>
+  <button
+    id="annotate"
+    hidden
+    style="position: absolute; right: 8px; height: 20px"
+  >
+    Annotate
+  </button>
+  <button id="annotate-under" hidden style="position: absolute; left: 30vw">
+    Under menu
+  </button>
   <button class="dup" style="position: absolute; right: 8px">One</button>
   <button class="dup" style="position: absolute; left: -200vw">Two</button>
   <script type="module">
@@ -26,15 +34,27 @@
     const field = document.getElementById('ed')
     let planted
     let down = null
-    let read = false
-    document.addEventListener('pointerdown', (event) => {
-      if (!event.isTrusted || !event.target.closest('button')) return
-      const selection = getSelection()
-      down = {id: event.target.id, anchor: selection.anchorOffset, focus: selection.focusOffset}
-    }, true)
+    document.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (!event.isTrusted || !event.target.closest('button')) return
+        const selection = getSelection()
+        down = {
+          id: event.target.id,
+          anchor: selection.anchorOffset,
+          focus: selection.focusOffset,
+        }
+      },
+      true,
+    )
     document.addEventListener('selectionchange', () => {
       const selection = getSelection()
-      if (!field.style.marginTop || selection.isCollapsed || !field.contains(selection.anchorNode)) return
+      if (
+        !field.style.marginTop ||
+        selection.isCollapsed ||
+        !field.contains(selection.anchorNode)
+      )
+        return
       const rect = selection.getRangeAt(0).getBoundingClientRect()
       const above = document.getElementById('annotate')
       const under = document.getElementById('annotate-under')
@@ -43,10 +63,11 @@
       above.hidden = under.hidden = false
     })
     connectJar({
-      getState: () => read ? down : {touch: down},
       field,
       getText: () => planted ?? field.textContent,
-      getState: () => [...field.children].map((block) => block.textContent),
+      // The button a trusted touch went down on, else the text of each block.
+      getState: () =>
+        down ?? [...field.children].map((block) => block.textContent),
       actions: {
         emptyBlock: () => {
           field.innerHTML = ['a', '', 'b']
@@ -62,8 +83,9 @@
             0,
           )
         },
-        controls: () => { field.style.marginTop = '112px' },
-        readButton: () => { read = true },
+        controls: () => {
+          field.style.marginTop = '112px'
+        },
         load: (text) => {
           field.textContent = text
           // Put the caret after the loaded text, where the keyboard types next.

@@ -41,7 +41,14 @@ export function unsupportedReason(
         : undefined
     case 'type':
       return unsupportedText(step, keyboard, mapped, keys)
-    default:
+    case 'enter':
+    case 'backspace':
+    case 'page':
+    case 'tapCaret':
+    case 'tap':
+    case 'doubleTap':
+    case 'tapPage':
+    case 'longPress':
       return undefined
   }
 }

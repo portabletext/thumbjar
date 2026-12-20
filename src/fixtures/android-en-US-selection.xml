@@ -1,0 +1,4 @@
+<hierarchy>
+  <node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.google.android.inputmethod.latin" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="false" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" visible-to-user="true" bounds="[0,1517][1080,2400]" drawing-order="0" hint="" display-id="0" />
+  <node index="0" text="" resource-id="android:id/floating_popup_container" class="android.widget.RelativeLayout" package="com.android.chrome" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focusable="true" focused="false" scrollable="false" long-clickable="false" password="false" selected="false" visible-to-user="true" bounds="[42,196][775,322]" drawing-order="1" hint="" display-id="0" />
+</hierarchy>

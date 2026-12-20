@@ -36,6 +36,11 @@ type Refusal = {refused: string; caseMistake: boolean}
 /** A vertical line in client pixels: its x and its top and bottom. The finger goes to its middle. */
 export type TargetLine = {x: number; top: number; bottom: number}
 
+/** What the page says about a page element a step taps: why a finger may not go there, or where it is. */
+export type PageRead =
+  | Refusal
+  | (Placement & {rect: ClientRect; line: TargetLine; identity: number})
+
 /** What the page says about its caret: why a finger may not go there, or where it is. */
 export type CaretRead =
   | Refusal
@@ -73,7 +78,7 @@ export type GlyphRead =
 
 /**
  * Read where a finger goes in the field the page connected, or answer `null` while the page is not connected:
- * its caret when `at` is `null`, else the middle of grapheme `at` of the field's text. It never changes the
+ * its caret for `null`, a grapheme for an index, or a page element for a CSS selector. It never changes the
  * selection.
  *
  * With no rectangle for the collapsed range or the same point in adjacent text, use the content start of
@@ -88,10 +93,16 @@ export type GlyphRead =
  * bridge's `selection()` counts them. A grapheme with no rectangle, or drawn in more than one, as one split
  * across two lines is, has no one middle, so the read refuses it rather than pick one.
  */
-export function readTarget(at: number | null): CaretRead | GlyphRead | null {
+export function readTarget(
+  at: number | string | null,
+): CaretRead | GlyphRead | PageRead | null {
   const bridge = (window as {__thumbjar?: Bridge}).__thumbjar
   if (bridge === undefined) {
     return null
+  }
+  const field = bridge.field()
+  if (typeof at === 'string') {
+    return readElement(at)
   }
   if (
     typeof bridge.touchEnds !== 'function' ||
@@ -108,7 +119,6 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
       caseMistake: true,
     }
   }
-  const field = bridge.field()
   if (
     field instanceof HTMLInputElement ||
     field instanceof HTMLTextAreaElement
@@ -243,8 +253,63 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
     return undefined
   }
 
+  function readElement(selector: string): PageRead {
+    const refuse = (refused: string) => ({refused, caseMistake: true})
+    if (window !== window.top) {
+      return refuse('the page is in an iframe')
+    }
+    if (
+      typeof bridge!.watchPageTarget !== 'function' ||
+      typeof bridge!.pageArrival !== 'function'
+    ) {
+      return refuse(
+        "the page's `thumbjar/page` is older than the driver and cannot record pointerdown",
+      )
+    }
+    let matches: NodeListOf<Element>
+    try {
+      matches = document.querySelectorAll(selector)
+    } catch {
+      return refuse('invalid selector')
+    }
+    if (matches.length !== 1) {
+      return refuse(`selector matched ${matches.length} elements`)
+    }
+    const element = matches[0]!
+    if (element instanceof HTMLIFrameElement) {
+      return refuse('the target is an iframe')
+    }
+    if (!element.isConnected) {
+      return refuse('the target is detached')
+    }
+    const {left, top, right, bottom} = element.getBoundingClientRect()
+    if (!(right > left && bottom > top)) {
+      return refuse('the target has zero size')
+    }
+    const line = {x: (left + right) / 2, top, bottom}
+    const location = placement(line, element)
+    const {viewport, coveredBy} = location
+    if (
+      left < viewport.left ||
+      right > viewport.right ||
+      top < viewport.top ||
+      bottom > viewport.bottom
+    ) {
+      return refuse('the target is not fully inside the visual viewport')
+    }
+    if (coveredBy !== undefined) {
+      return refuse(`the target is covered by ${coveredBy}`)
+    }
+    return {
+      ...location,
+      line,
+      rect: {left, top, right, bottom},
+      identity: bridge!.watchPageTarget(element),
+    }
+  }
+
   /** The field's box, the visual viewport, the pixel ratio and what covers `line`'s middle, read now. */
-  function placement(line: {x: number; top: number; bottom: number}) {
+  function placement(line: TargetLine, target: Element = field) {
     const box = field.getBoundingClientRect()
     const visual = window.visualViewport ?? null
     const viewport =
@@ -273,7 +338,7 @@ export function readTarget(at: number | null): CaretRead | GlyphRead | null {
         scale: viewport.scale,
       },
       devicePixelRatio,
-      ...(hit !== null && field.contains(hit)
+      ...(hit !== null && target.contains(hit)
         ? {}
         : {coveredBy: describe(hit)}),
     }

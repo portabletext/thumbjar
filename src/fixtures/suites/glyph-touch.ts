@@ -47,6 +47,56 @@ async function settled(
   return await running
 }
 
+function pageButton() {
+  const device = globalThis.gboardDevice
+  device.adbAnswers.push({
+    match: /^shell settings get secure default_input_method$/,
+    answer: {stdout: 'example.ime/.Keyboard\n', stderr: '', code: 0},
+  })
+  device.glyph = {
+    ...R,
+    line: R.glyph,
+    identity: 1,
+    rect: {left: 90, right: 100, top: 8.76, bottom: 32.38},
+  }
+  return device
+}
+
+test('Scenario: A page tap that inserts a digit records one tap, not a keyboard mistap', async (context) => {
+  const device = pageButton()
+  device.onPageTap = () => {
+    device.text = '1'
+  }
+  const run = await settled(context, [{type: 'tapPage', selector: 'button'}])
+  expect('steps' in run ? run.steps[0]?.keys : run).toEqual(['tapPage'])
+  expect('steps' in run ? run.steps[0]?.textAfter : run).toEqual('1')
+  expect(device.glyphTouches).toEqual(['tap at 249,329'])
+  expect(device.attempt).toEqual(1)
+})
+
+test('Scenario: A page tap refuses the active keyboard before sending input', async (context) => {
+  const device = pageButton()
+  device.caretDump = CHROME_DUMP.replace(
+    '</hierarchy>',
+    '<node package="example.ime" bounds="[0,300][1080,2400]"/></hierarchy>',
+  )
+  const error = await settled(context, [{type: 'tapPage', selector: 'button'}])
+  expect(error instanceof Error ? error.message.split('\n')[0] : error).toEqual(
+    'the page tap on "button" was refused: keyboard [0,300,1080,2400] covers the mapped point [249,329]',
+  )
+  expect(device.glyphTouches).toEqual([])
+  expect(driverRuns.at(-1)?.state).toEqual('case-mistake')
+})
+
+test('Scenario: A double tap sends two consecutive clicks and records one gesture', async (context) => {
+  const run = await settled(context, [{type: 'doubleTap', at: 8}])
+  expect('steps' in run ? run.steps[0]?.keys : run).toEqual(['doubleTap'])
+  expect(globalThis.gboardDevice.glyphTouches).toEqual([
+    'tap at 249,329',
+    'tap at 249,329',
+  ])
+})
+
 test('Scenario: A long press holds the grapheme once with input marked sent, ends on the pointercancel, and records the selection Chrome made', async (context) => {
   globalThis.gboardDevice.glyphEnd = 'cancel'
   globalThis.gboardDevice.glyphSelection = {anchor: 6, focus: 11}

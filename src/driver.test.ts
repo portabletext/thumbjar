@@ -1809,6 +1809,18 @@ describe('the tap and the long press on a grapheme on Android', () => {
       errors: [],
       tests: [
         {
+          name: 'Scenario: A page tap that inserts a digit records one tap, not a keyboard mistap',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A page tap refuses the active keyboard before sending input',
+          state: 'passed',
+        },
+        {
+          name: 'Scenario: A double tap sends two consecutive clicks and records one gesture',
+          state: 'passed',
+        },
+        {
           name: 'Scenario: A long press holds the grapheme once with input marked sent, ends on the pointercancel, and records the selection Chrome made',
           state: 'passed',
         },
