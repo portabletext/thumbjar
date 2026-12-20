@@ -1632,6 +1632,141 @@ describe('the caret read', () => {
       })
     })
 
+    describe('on an empty line with a wrapped br', () => {
+      const wrappers =
+        '<span data-pt-inline="span"><span data-pt-marks="true"><span data-pt-zero-width="true" data-pt-line-break="true"><br></span></span></span>'
+      const block = `<div data-pt-block="text"><div>${wrappers}</div></div>`
+
+      beforeEach(() => {
+        document.body.innerHTML = `<style>
+          div, span, br { direction: ltr; writing-mode: horizontal-tb; text-indent: 0px }
+          span, br, .inline { display: inline; padding: 0; margin: 0; border-width: 0; position: static; transform: none; vertical-align: baseline; unicode-bidi: normal }
+          [dir=rtl], [dir=rtl] * { direction: rtl }
+        </style><div contenteditable="true"></div>`
+        const computed = window.getComputedStyle
+        vi.spyOn(window, 'getComputedStyle').mockImplementation(
+          (element, pseudo) => {
+            if (!pseudo) {
+              return computed(element)
+            }
+            const style = document.createElement('span').style
+            style.content =
+              element.getAttribute(
+                pseudo === '::before' ? 'data-before' : 'data-after',
+              ) ?? 'none'
+            return style
+          },
+        )
+      })
+
+      afterEach(() => vi.restoreAllMocks())
+
+      function wrappedLine(html = block) {
+        const field = document.querySelector('div')!
+        field.innerHTML = html
+        const line = field.querySelector('[data-pt-block] > div') ?? field
+        const span = field.querySelector('[data-pt-line-break]')!
+        connect({field, getText: () => field.textContent})
+        layOut(field, [[line, rect(16, 32, 380, 55)]])
+        getSelection()!.collapse(span, 0)
+        return {field, line, span}
+      }
+
+      async function readPosition() {
+        const read = await readCaretHere()
+        return read !== null && 'caret' in read ? read.caret : read
+      }
+
+      test.for(['line-break span', 'br', 'inner div', 'empty Text node'])(
+        'uses the inner div’s content start from the %s',
+        async (point) => {
+          const {line, span} = wrappedLine()
+          if (point === 'empty Text node') {
+            getSelection()!.collapse(span.appendChild(new Text()), 0)
+          } else if (point === 'br') {
+            getSelection()!.collapse(span.firstChild, 0)
+          } else if (point === 'inner div') {
+            getSelection()!.collapse(line, 0)
+          }
+          expect(await readPosition()).toEqual({x: 16, top: 32, bottom: 55})
+        },
+      )
+
+      test('uses the right content edge on a right-to-left line', async () => {
+        const {line} = wrappedLine()
+        line.setAttribute('dir', 'rtl')
+        line.setAttribute('style', 'padding-right: 5px')
+        expect(await readPosition()).toEqual({x: 375, top: 32, bottom: 55})
+      })
+
+      test('uses the collapsed range’s rectangle when measured', async () => {
+        wrappedLine()
+        Range.prototype.getClientRects = () =>
+          [rect(24, 34, 24, 52)] as unknown as DOMRectList
+        expect(await readPosition()).toEqual({x: 24, top: 34, bottom: 52})
+      })
+
+      test('uses the field itself as the line', async () => {
+        wrappedLine(wrappers)
+        expect(await readPosition()).toEqual({x: 16, top: 32, bottom: 55})
+      })
+
+      const refusal = {
+        refused:
+          'the caret has no rectangle on the page, and it is not on an empty line, whose start the driver could place instead',
+        caseMistake: false,
+      }
+
+      test('never uses a block outside an inline field', async () => {
+        const {field, span} = wrappedLine(wrappers)
+        const outside = document.createElement('div')
+        field.replaceWith(outside)
+        outside.append(field)
+        field.className = 'inline'
+        layOut(field, [[outside, rect(8, 8, 394, 70)]])
+        getSelection()!.collapse(span, 0)
+        expect(await readCaretHere()).toEqual(refusal)
+      })
+
+      test.each([
+        ['wrapper padding', 'span', 'padding-left: 4px'],
+        ['relative positioning', 'span', 'position: relative'],
+        ['vertical alignment', 'span', 'vertical-align: super'],
+        ['a direction change', 'span', 'direction: rtl'],
+        ['a bidi override', 'span', 'unicode-bidi: bidi-override'],
+        ['a transform', 'span', 'transform: translateX(1px)'],
+        ['a decorated br', 'br', 'margin-bottom: 1px'],
+        ['a centred line', 'line', 'text-align: center'],
+        ['an indented line', 'line', 'text-indent: 1px'],
+        ['vertical writing', 'line', 'writing-mode: vertical-rl'],
+        ['an inline-block line', 'line', 'display: inline-block'],
+        ['a flex line', 'line', 'display: flex'],
+      ] as const)('refuses %s', async (_, target, style) => {
+        const {line} = wrappedLine()
+        const element = target === 'line' ? line : line.querySelector(target)!
+        element.setAttribute('style', style)
+        expect(await readCaretHere()).toEqual(refusal)
+      })
+
+      test.each([
+        [
+          'a padded preceding sibling',
+          '<span style="padding-right: 4px"></span><br>',
+        ],
+        ['an image before the br', '<img><br>'],
+        ['text in a wrapper', 'x<br>'],
+        ['two breaks', '<br><br>'],
+        ['no break', ''],
+        [
+          'generated ::before content',
+          '<span data-before="&quot;x&quot;"><br></span>',
+        ],
+      ] as const)('refuses %s', async (_, contents) => {
+        wrappedLine(block.replace('<br>', contents))
+        expect(await readCaretHere()).toEqual(refusal)
+      })
+    })
+
     test.for([
       {
         name: 'at the end of right-to-left text, whose end is on its left',
