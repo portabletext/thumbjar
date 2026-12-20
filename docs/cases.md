@@ -196,7 +196,7 @@ expect(typed?.data).toEqual('t')
 
 The step does not type. It leaves the text and the selection where they were, and an uncommitted `.keys` word before it stays open, as it does for a user's tap on the caret. Like `.enter()`, it ends the place where `.pick` or `.space` may commit, so commit a word before it.
 
-It refuses before touching the screen, with a reason naming why. A refusal that is a mistake in the case fails the test the way a [malformed step](#malformed-steps) does, on Android and iOS alike: the call's outcome is `failed`, its state `case-mistake`, and the call does not retry it. Only `thumbjar run`'s retry on a fresh device, after it found the device lost, runs the case again (see [running.md](running.md)). That happens when:
+It refuses before touching the screen, with a reason naming why. A refusal that is a mistake in the case fails the test the way a [malformed step](#malformed-steps) does, on Android and iOS alike: the call's outcome is `failed`, its state `case-mistake`, and the call does not retry it. The call's rejection fails the call; `thumbjar run` also derives the test as `failed` with the call's reason, and the Vitest adapter fails the file, in `test.fails` too, when the test catches the rejection, and when it skips afterwards. Vitest's own state of the test is unchanged. This holds for the attempt that made the call. Only `thumbjar run`'s retry on a fresh device, after it found the device lost, runs the case again (see [running.md](running.md)). That happens when:
 
 - text is selected, since there is no caret to tap;
 - the field has no caret in it;
@@ -233,7 +233,7 @@ On iOS, a long press in editable text places the caret, as on a real iPhone. And
 
 Text may be selected before either step. Like `.tapCaret()`, each ends the place where `.pick` or `.space` may commit.
 
-The step refuses before touching the screen, with a reason naming why. These refusals are mistakes in the case and fail the test the way a [malformed step](#malformed-steps) does, without a retry (state `case-mistake`):
+The step refuses before touching the screen, with a reason naming why. These refusals are mistakes in the case and fail the test the way a [malformed step](#malformed-steps) does, without a retry (state `case-mistake`). The test fails and so does its file, in `test.fails` too and when the test catches the rejection or skips afterwards, in the attempt that made the call:
 
 - the field's text has no grapheme `at`, as `.tap(11)` on `hello world`;
 - the field is an `input` or a `textarea`, whose text the page cannot measure;

@@ -48,7 +48,8 @@ export type Verdict = {
      * fault`, the driver's own reason when it gave one, else the message of the error the test's last
      * driver call threw, or the test's abort reason when it timed out before that call settled, never an
      * error the test raised after it caught that one. For `failed`, the page's
-     * exception when the page threw while the driver typed, else the test's first error.
+     * exception when the page threw while the driver typed, else the reason of a call that ended as a
+     * mistake in the case, else the test's first error.
      */
     reason?: string
     /**
@@ -140,7 +141,13 @@ type VerdictTest = Verdict['tests'][number]
  */
 export type EndingCall = Pick<
   CallRecord,
-  'state' | 'reason' | 'pageException' | 'fault' | 'taps' | 'firstDivergingStep'
+  | 'state'
+  | 'reason'
+  | 'note'
+  | 'pageException'
+  | 'fault'
+  | 'taps'
+  | 'firstDivergingStep'
 >
 
 /** A test's entry from its final result, the last driver call it made and the artifacts of all its calls. */
@@ -221,7 +228,7 @@ export function divergingStep(
 // The reason from the same source as the outcome, so it never contradicts it: an outcome the driver's call
 // decided quotes the driver, whose reason can differ from the error an earlier attempt threw, else the
 // fault the call threw. The test's own error is never used there: a test that caught the fault can fail
-// on an unrelated assertion later.
+// on an unrelated assertion later. A call that ended as a mistake in the case is quoted the same way.
 function reasonFor(
   outcome: Outcome | undefined,
   errorMessage: string | undefined,
@@ -235,7 +242,9 @@ function reasonFor(
     case 'failed':
       return call?.state === 'page-exception'
         ? (call.pageException ?? errorMessage)
-        : errorMessage
+        : call?.state === 'case-mistake'
+          ? (call.reason ?? call.note ?? errorMessage)
+          : errorMessage
     // An expected failure on a page exception is one the test declared, and matched.
     case 'expected failure':
       return call?.state === 'page-exception' ? call.pageException : undefined

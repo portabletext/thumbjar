@@ -106,6 +106,8 @@ Page exceptions (unknown action or throwing handler) fail the test file and neve
 
 For known-bug tests using `test.fails`, thumbjar's setup file fails the whole file if the test left an open `jar(context)` chain, made no driver call, or ended on infrastructure (`inconclusive`, `device offline`, `driver fault` or incomplete).
 
+In any test, the setup file also fails the file when a call ended as a mistake in the case (state `case-mistake`, a refused touch such as a caret tap with text selected), whether the test is `test.fails`, caught the rejection, skipped afterwards or passed on a Vitest retry. `thumbjar run`'s retry on a fresh device after it found the device lost runs the case again and keeps the first attempt under `attempt-1`.
+
 ## Collection and file budgets
 
 `thumbjar run` prepares the device and serves the page before it starts your command, so a test file's top-level code already has both. Each test gets up to 661 s (Android) or 1500 s (iOS), and the command as a whole has ~154 min (Android) or ~83 min (iOS) inside the 195-minute whole-run deadline.

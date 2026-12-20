@@ -1,6 +1,7 @@
 // The Vitest adapter's bookkeeping: once a test file's tests have ended, it writes one line per test to
 // `<out>/tests.jsonl`, naming the calls each test made and the page exception it expected, and fails the
-// file for a `test.fails` test that says nothing about the editor.
+// file for a `test.fails` test that says nothing about the editor, and for a call that ended as a mistake in
+// the case, whatever its test did with the rejection.
 //
 // Only the runner knows a test's state, whether it is marked `test.fails`, how long it took and what it
 // failed on. The calls are the core's, which wrote `calls.jsonl` as each settled. `thumbjar run` reads the
@@ -92,9 +93,27 @@ afterAll(({}, file) => {
   } catch (error) {
     console.warn(`tests.jsonl not written: ${String(error)}`)
   }
+  // A call that ended as a mistake in the case fails the file, in a `test.fails` test where the rejection is
+  // the expected failure and in a test that caught it and went on. Vitest's own state of the test and its
+  // record stay as they were; `thumbjar run` derives the failed outcome. Its sentence goes after the first
+  // gate that fires, so the case's mistake shows beside it.
+  const caseMistakes = driverRuns
+    .filter((run) => run.state === 'case-mistake')
+    .map((run) => `"${run.test}": ${run.reason}`)
+  const caseMistakeSentence =
+    caseMistakes.length > 0
+      ? `A call ended as a mistake in the case, not in the page, so its test fails whatever it did with the rejection: ${caseMistakes.join(', ')}.`
+      : undefined
+  const fail = (message: string): never => {
+    throw new Error(
+      caseMistakeSentence === undefined
+        ? message
+        : `${message} ${caseMistakeSentence}`,
+    )
+  }
   const unstopped = unstoppedProcesses()
   if (unstopped.length > 0) {
-    throw new Error(
+    fail(
       `${unstopped.join(', ')} outlived SIGKILL and may still have touched the device during later tests, so no result in this file can be trusted.`,
     )
   }
@@ -108,7 +127,7 @@ afterAll(({}, file) => {
     )
     .map(([, expectation]) => expectation!.diagnostic)
   if (unmet.length > 0) {
-    throw new Error(unmet.join(' '))
+    fail(unmet.join(' '))
   }
   // A page exception its test declared with `expectPageException` and matched is that test's expected
   // failure. Every other one fails the file.
@@ -116,7 +135,7 @@ afterAll(({}, file) => {
     (run) => run.state === 'page-exception' && !isAcceptedRun(run),
   )
   if (pageExceptions.length > 0) {
-    throw new Error(
+    fail(
       `The page threw while the driver typed, which can be an editor failure, so it is not retried: ${pageExceptions.map((run) => `"${run.test}": ${run.pageException}`).join(', ')}.`,
     )
   }
@@ -171,9 +190,12 @@ afterAll(({}, file) => {
       : []),
   ]
   if (problems.length > 0) {
-    throw new Error(
+    fail(
       `${problems.join(' ')} These tests are marked \`test.fails\`, which counts any error as the expected failure, so they say nothing about the editor.`,
     )
+  }
+  if (caseMistakeSentence !== undefined) {
+    throw new Error(caseMistakeSentence)
   }
 })
 

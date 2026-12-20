@@ -120,7 +120,7 @@ export type CallRecord = {
   state?: CallState
   /** Whether the test the call was made for is marked `test.fails`. */
   fails?: true
-  /** Why an `inconclusive` or `device-offline` call ended there. */
+  /** Why an `inconclusive`, `device-offline` or `case-mistake` call ended there. */
   reason?: string
   /** The page's exception, for a `page-exception` call. */
   pageException?: string
