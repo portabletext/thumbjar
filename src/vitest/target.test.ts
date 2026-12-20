@@ -18,7 +18,11 @@ test('reads the unit project’s device, typed by device', () => {
   expectTypeOf(target).toEqualTypeOf<JarTarget>()
   expectTypeOf(target.device).toEqualTypeOf<'android' | 'ios'>()
   if (target.device === 'ios') {
-    expectTypeOf(target).toEqualTypeOf<{device: 'ios'; keyboard: string}>()
+    expectTypeOf(target).toEqualTypeOf<{
+      device: 'ios'
+      form: 'phone' | 'tablet'
+      keyboard: string
+    }>()
     // @ts-expect-error An iOS project has no layout.
     void target.layout
   } else {
@@ -216,16 +220,59 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         'threads',
         true,
       ),
+      project(
+        'tablet',
+        provided({
+          device: 'ios',
+          form: 'tablet',
+          keyboard: 'en-US',
+          include: [],
+        }),
+        'threads',
+        true,
+      ),
+      project(
+        'no-form',
+        {thumbjar: {version: 3, device: 'ios', keyboard: 'en-US'}},
+        'threads',
+        true,
+      ),
+      project(
+        'bad-form',
+        {
+          thumbjar: {
+            version: 3,
+            device: 'ios',
+            keyboard: 'en-US',
+            form: 'other',
+          },
+        },
+        'threads',
+        true,
+      ),
+      project(
+        'android-form',
+        {
+          thumbjar: {
+            version: 3,
+            device: 'android',
+            keyboard: 'en-US',
+            form: 'phone',
+          },
+        },
+        'threads',
+        true,
+      ),
       project('missing', {user: 1}, 'forks', true),
       project(
-        'version-3',
-        {thumbjar: {version: 3, device: 'android', keyboard: 'en-US'}},
+        'version-2',
+        {thumbjar: {version: 2, device: 'android', keyboard: 'en-US'}},
         'forks',
         true,
       ),
       project(
         'windows',
-        {thumbjar: {version: 2, device: 'windows', keyboard: 'en-US'}},
+        {thumbjar: {version: 3, device: 'windows', keyboard: 'en-US'}},
         'forks',
         true,
       ),
@@ -233,7 +280,7 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         'ios-layout',
         {
           thumbjar: {
-            version: 2,
+            version: 3,
             device: 'ios',
             keyboard: 'en-US',
             layout: 'QWERTY',
@@ -244,13 +291,13 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
       ),
       project(
         'keyboard-number',
-        {thumbjar: {version: 2, device: 'android', keyboard: 5}},
+        {thumbjar: {version: 3, device: 'android', keyboard: 5}},
         'threads',
         true,
       ),
       project(
         'keyboard-empty',
-        {thumbjar: {version: 2, device: 'android', keyboard: ''}},
+        {thumbjar: {version: 3, device: 'android', keyboard: ''}},
         'threads',
         true,
       ),
@@ -258,7 +305,7 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         'layout-number',
         {
           thumbjar: {
-            version: 2,
+            version: 3,
             device: 'android',
             keyboard: 'en-US',
             layout: 7,
@@ -280,13 +327,13 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
       ),
       project(
         'no-device',
-        {thumbjar: {version: 2, keyboard: 'en-US'}},
+        {thumbjar: {version: 3, keyboard: 'en-US'}},
         'threads',
         true,
       ),
       project(
         'no-keyboard',
-        {thumbjar: {version: 2, device: 'android'}},
+        {thumbjar: {version: 3, device: 'android'}},
         'threads',
         true,
       ),
@@ -294,7 +341,7 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         'layout-null',
         {
           thumbjar: {
-            version: 2,
+            version: 3,
             device: 'android',
             keyboard: 'en-US',
             layout: null,
@@ -320,7 +367,7 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
         '  } else {',
         '    const layout: Record<string, unknown> = {}',
         '    layout.self = layout',
-        "    project.provide('thumbjar', {version: 2, device: 'android', keyboard: 'en-US', layout})",
+        "    project.provide('thumbjar', {version: 3, device: 'android', keyboard: 'en-US', layout})",
         '  }',
         '}',
         '',
@@ -414,14 +461,32 @@ test('a test file reads its project’s device and keyboard in any pool, or is t
           }),
           'android': reading({device: 'android', keyboard: 'en-US'}),
           'android-dist': reading({device: 'android', keyboard: 'en-US'}),
-          'my-ios': reading({device: 'ios', keyboard: 'ja-JP'}, 'fails'),
+          'my-ios': reading(
+            {device: 'ios', form: 'phone', keyboard: 'ja-JP'},
+            'fails',
+          ),
+          'tablet': reading(
+            {device: 'ios', form: 'tablet', keyboard: 'en-US'},
+            'fails',
+          ),
+          'no-form': {
+            error:
+              'Invalid iOS form undefined in the provided context; use phone or tablet.',
+          },
+          'bad-form': {
+            error:
+              'Invalid iOS form "other" in the provided context; use phone or tablet.',
+          },
+          'android-form': {
+            error: 'Only iOS takes a form in the provided context.',
+          },
           'missing': {
             error:
               '`jarTarget()` needs `thumbjar` in the provided context; define the project with `jarProject`.',
           },
-          'version-3': {
+          'version-2': {
             error:
-              '`jarTarget()` read `thumbjar` metadata of version 3 in the provided context, which this thumbjar does not know; define the project with this thumbjar’s `jarProject`.',
+              '`jarTarget()` read `thumbjar` metadata of version 2 in the provided context, which this thumbjar does not know; define the project with this thumbjar’s `jarProject`.',
           },
           'windows': {
             error:

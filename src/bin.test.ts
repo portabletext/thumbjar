@@ -51,6 +51,26 @@ test('the usage names both platforms and keeps --with-kvm on android', () => {
 })
 
 test.each([
+  {args: ['setup', 'android', '--tablet'], why: 'tablet setup on Android'},
+  ...[
+    ['android', 'phone'],
+    ['ios', 'unknown'],
+  ].map(([device, form]) => ({
+    args: [
+      'run',
+      '--device',
+      device!,
+      '--form',
+      form!,
+      '--keyboard',
+      'en-US',
+      '--page',
+      'page.html',
+      '--',
+      'x',
+    ],
+    why: 'unsupported form',
+  })),
   {args: ['run'], why: 'no flags and no command'},
   {
     args: [
@@ -326,6 +346,43 @@ test.each([
   })
 })
 
+test('passes an explicit iOS form to the run', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'thumbjar-form-'))
+  try {
+    const hooks = join(directory, 'hooks.mjs')
+    writeFileSync(
+      hooks,
+      `import {registerHooks} from 'node:module'
+registerHooks({load(url,context,next){if(url.endsWith('/run/run.ts'))return {format:'module',shortCircuit:true,source:'export async function run(options){process.stdout.write(options.form);return 0}'};return next(url,context)}})`,
+    )
+    for (const form of ['tablet', 'phone']) {
+      const result = spawnSync(
+        process.execPath,
+        [
+          '--import',
+          hooks,
+          BIN,
+          'run',
+          '--device',
+          'ios',
+          '--form',
+          form,
+          '--keyboard',
+          'en-US',
+          '--page',
+          'dist/index.html',
+          '--',
+          'x',
+        ],
+        {encoding: 'utf8', timeout: 20_000, killSignal: 'SIGKILL'},
+      )
+      expect(result.stdout).toBe(form)
+    }
+  } finally {
+    rmSync(directory, {recursive: true, force: true})
+  }
+})
+
 test('the usage names the run flags and the command after `--`', () => {
   const result = spawnSync(process.execPath, [BIN, '--help'], {
     encoding: 'utf8',
@@ -333,10 +390,10 @@ test('the usage names the run flags and the command after `--`', () => {
     killSignal: 'SIGKILL',
   })
   expect(result.stdout).toContain(
-    'thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> [--layout <name>] [--port 8765] -- <command...>',
+    'thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> [--layout <name>] [--form <phone|tablet>] [--port 8765] -- <command...>',
   )
   expect(result.stdout).toContain(
-    'thumbjar run --device <android|ios> --keyboard <tag> --url <url> [--server <command>] [--layout <name>] -- <command...>',
+    'thumbjar run --device <android|ios> --keyboard <tag> --url <url> [--server <command>] [--layout <name>] [--form <phone|tablet>] -- <command...>',
   )
 })
 

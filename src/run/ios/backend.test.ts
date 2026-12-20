@@ -42,6 +42,7 @@ vi.mock('node:child_process', async (importOriginal) => ({
 }))
 
 const {remote} = vi.hoisted(() => ({remote: vi.fn()}))
+const realSpawn = childProcesses.spawn
 const fetchLocal = fetch
 const eventsFile = 'ios-key-map-events.json'
 const keyboardTimeout =
@@ -95,9 +96,14 @@ const RUNTIMES = {
   ],
 }
 
-/** `xcrun simctl list devicetypes -j`, cut to the fields thumbjar reads, for the iPhone 17 CI creates its simulator on. */
+/** `xcrun simctl list devicetypes -j`, cut to the fields used for the exact model. */
 const DEVICE_TYPES = {
   devicetypes: [
+    {
+      productFamily: 'iPad',
+      identifier: IPAD_PRO,
+      name: 'iPad Pro 11-inch (M4)',
+    },
     {
       productFamily: 'iPhone',
       identifier: 'com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro',
@@ -136,6 +142,15 @@ const JAPANESE = {
 } as const
 
 describe('the iOS prepare stage', () => {
+  test('reports the exact tablet model, not its form', async () => {
+    const host = fixture({appiumAnswers: true})
+    host.setDeviceType(IPAD_PRO)
+    expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
+      status: 0,
+      ranOn: {...host.ranOn, model: 'iPad Pro 11-inch (M4)'},
+    })
+  })
+
   test('turns the hardware keyboard off, opens the selected Xcode’s Simulator.app on the device, and leaves the Appium that already answers alone', async () => {
     const host = fixture({appiumAnswers: true})
     expect(await iosBackend(WAITS).prepare(host.context)).toEqual({
@@ -898,6 +913,30 @@ describe('the iOS key map stage', () => {
     }).toEqual({
       prepared: {status: 1, failure, timing: [failure]},
       written: false,
+    })
+  })
+
+  test('refuses a simulator in landscape before reading or writing any key map', async () => {
+    const host = fixture({appiumAnswers: true})
+    host.safari.getOrientation.mockResolvedValue('LANDSCAPE')
+
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+
+    const failure = `PREP FAILED: the simulator's keyboard could not be mapped: The iOS simulator ${UDID} is in landscape, and thumbjar only types in portrait. Rotate it to portrait (Device › Rotate Left in Simulator, or Rotate Right) and run again.`
+    expect({
+      prepared,
+      written: existsSync(join(host.out, 'thumbjar-keys.json')),
+      cached: existsSync(iosKeyMapDirectory())
+        ? readdirSync(iosKeyMapDirectory())
+        : [],
+      commands: host.safari.commands,
+      closed: host.safari.deleteSession.mock.calls.length,
+    }).toEqual({
+      prepared: {status: 1, failure, timing: [failure]},
+      written: false,
+      cached: [],
+      commands: [],
+      closed: 1,
     })
   })
 
@@ -2130,7 +2169,9 @@ function fixture(given: Fixture = {}) {
     chmodSync(join(directory, 'plutil'), 0o755)
   }
   const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
-  const setDeviceType = (deviceType: string | null) =>
+  let identifier: string | null
+  const setDeviceType = (deviceType: string | null) => {
+    identifier = deviceType
     fakePlutil(
       [
         'if [ "$1" = -convert ]; then cat; exit 0; fi',
@@ -2144,6 +2185,7 @@ function fixture(given: Fixture = {}) {
         'esac',
       ].join('\n'),
     )
+  }
   setDeviceType(IPHONE_17)
   vi.stubEnv('PATH', `${directory}:${process.env.PATH}`)
   const defaultPages: Page[] =
@@ -2178,12 +2220,14 @@ function fixture(given: Fixture = {}) {
   /** Every command the stages had run by the time the first child was spawned, which is Appium's. */
   let beforeAppium: string[] | undefined
   // An Appium that never runs: the test only reads how it was started and that the run was handed it to stop.
-  const realSpawn = childProcesses.spawn
   vi.spyOn(childProcesses, 'spawn').mockImplementation(((
     command: string,
     args: readonly string[],
     options?: {env?: NodeJS.ProcessEnv},
   ) => {
+    if (command !== appium) {
+      return realSpawn(command, args, options ?? {})
+    }
     started.push([command, ...args].join(' '))
     startedHomes.push(options?.env?.APPIUM_HOME)
     beforeAppium ??= [...calls]
@@ -2230,7 +2274,7 @@ function fixture(given: Fixture = {}) {
           // A string root: `raw` prints it as it is, and the xml1 read of it cannot be converted to JSON.
           return Promise.resolve(
             args[2] === 'raw'
-              ? {status: 0, stdout: `${IPHONE_17}\n`, stderr: ''}
+              ? {status: 0, stdout: `${identifier}\n`, stderr: ''}
               : {status: 1, stdout: '', stderr: 'unsupported root'},
           )
         }
@@ -2605,7 +2649,9 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
       return click()
     },
   }
+  const getOrientation = vi.fn(() => Promise.resolve<unknown>('PORTRAIT'))
   remote.mockResolvedValue({
+    getOrientation,
     getContexts: () => Promise.resolve(['NATIVE_APP', 'WEBVIEW_1']),
     switchContext: (context: string) => {
       commands.push(context)
@@ -2655,6 +2701,7 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
     url,
     waits,
     deleteSession,
+    getOrientation,
     keyboardWait,
     fallback,
     click,

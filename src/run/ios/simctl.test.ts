@@ -183,6 +183,19 @@ describe(deviceTypeName.name, () => {
 })
 
 describe(chooseSimulator.name, () => {
+  test('chooses the newest thumbjar-tablet or gives its setup command', async () => {
+    const devices = (await listSimulators(simctl(LISTED), signal())).map(
+      (device) => ({...device, name: 'thumbjar-tablet'}),
+    )
+    expect(chooseSimulator(devices, undefined, 'tablet')).toEqual({
+      simulator: devices[0],
+      note: expect.stringContaining('thumbjar-tablet'),
+    })
+    expect(chooseSimulator([], undefined, 'tablet')).toEqual({
+      error: expect.stringContaining('thumbjar setup ios --tablet'),
+    })
+  })
+
   test('uses the simulator THUMBJAR_IOS_UDID names, booted or not', async () => {
     const simulators = await listSimulators(simctl(LISTED), signal())
     expect(

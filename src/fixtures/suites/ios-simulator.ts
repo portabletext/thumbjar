@@ -32,6 +32,10 @@ const device = vi.hoisted(() => ({
   appliesSettings: true,
   /** The session's calls that come before typing, in order. */
   calls: [] as string[],
+  /** What `getOrientation` answers: WebDriver's `PORTRAIT` unless a test sets another value. */
+  orientation: 'PORTRAIT' as unknown,
+  /** The error `getOrientation` throws instead of answering, when set. */
+  orientationError: undefined as Error | undefined,
   /** Replaces the Return key's default events and text when set. */
   onReturn: undefined as (() => void) | undefined,
   /** The events the page records when the keyboard's Delete key is tapped. */
@@ -131,11 +135,12 @@ const device = vi.hoisted(() => ({
 vi.mock('../../session.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../session.ts')>()),
   readSession: () => ({
-    version: 1,
+    version: 2,
     // A new id per read, so the key map the fixture holds is read for every call rather than cached
     // across tests that each name their own.
     id: String(device.session++),
     device: 'ios',
+    form: 'phone',
     keyboard: device.keyboard,
     pageUrl: 'http://localhost:8765/editor.html',
     out: device.out,
@@ -417,6 +422,8 @@ beforeEach(() => {
   device.settings = {keyboardAutocorrection: false, keyboardPrediction: false}
   device.appliesSettings = true
   device.calls = []
+  device.orientation = 'PORTRAIT'
+  device.orientationError = undefined
   // Each session opens on a keyboard of its own.
   device.remote.mockImplementation(() => {
     // Appium relaunches Safari for each session, so the keyboard starts down.
@@ -425,6 +432,13 @@ beforeEach(() => {
     return Promise.resolve(session)
   })
   const session = {
+    getOrientation: () => {
+      device.calls.push('getOrientation')
+      if (device.orientationError) {
+        throw device.orientationError
+      }
+      return device.orientation
+    },
     updateSettings: (settings: Record<string, unknown>) => {
       device.calls.push('updateSettings')
       if (device.appliesSettings) {

@@ -1105,11 +1105,63 @@ test('an iOS session turns on autocorrect and predictive text before typing', as
     keyboardPrediction: true,
   })
   // Before the page opens and the field is focused, so the keyboard comes up with them on.
-  expect(device.calls.slice(0, 3)).toEqual([
+  expect(device.calls.slice(0, 4)).toEqual([
+    'getOrientation',
     'updateSettings',
     'getSettings',
     'url',
   ])
+})
+
+test.for([
+  ['LANDSCAPE', 'landscape'],
+  [
+    'UIA_DEVICE_ORIENTATION_LANDSCAPERIGHT',
+    'uia_device_orientation_landscaperight',
+  ],
+])(
+  'an iOS session in %s is refused before any setting, page or tap',
+  async ([value, shown], context) => {
+    device.keyboard = 'en-US'
+    device.udid = 'AAAA-1111'
+    device.orientation = value
+    await expect(
+      runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
+    ).rejects.toThrow(
+      new Error(
+        `The iOS simulator AAAA-1111 is in ${shown}, and thumbjar only types in portrait. Rotate it to portrait (Device › Rotate Left in Simulator, or Rotate Right) and run again.`,
+      ),
+    )
+    expect(device.calls).toEqual(['getOrientation'])
+    expect(device.taps).toEqual([])
+    expect(device.deleteSession).toHaveBeenCalledTimes(1)
+  },
+)
+
+test('an iOS session whose orientation cannot be read is refused', async (context) => {
+  device.keyboard = 'en-US'
+  device.udid = 'AAAA-1111'
+  device.orientationError = new Error('unknown command')
+  await expect(
+    runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
+  ).rejects.toThrow(
+    'thumbjar could not read the orientation of the iOS simulator AAAA-1111 (unknown command), so it does not know where the keys are. It refuses rather than guessing: check that the simulator is booted and in portrait, then run again.',
+  )
+  expect(device.calls).toEqual(['getOrientation'])
+  expect(device.taps).toEqual([])
+  expect(device.deleteSession).toHaveBeenCalledTimes(1)
+})
+
+test('an iOS session whose orientation is not a string is refused', async (context) => {
+  device.keyboard = 'en-US'
+  device.udid = 'AAAA-1111'
+  device.orientation = undefined
+  await expect(
+    runSteps(context, [{type: 'compose', letters: 'foo', commit: 'space'}]),
+  ).rejects.toThrow(
+    'thumbjar could not read the orientation of the iOS simulator AAAA-1111 (it answered undefined)',
+  )
+  expect(device.calls).toEqual(['getOrientation'])
 })
 
 test('an iOS session gives POST /session at least as long as Appium may launch WebDriverAgent', async (context) => {
@@ -1288,7 +1340,11 @@ test('an iOS session that WebDriverAgent leaves with autocorrect off ends faulte
     'WebDriverAgent did not apply the keyboard settings: keyboardAutocorrection is false, not true, keyboardPrediction is false, not true',
   )
   expect(driverRuns.at(-1)?.state).toEqual('faulted')
-  expect(device.calls).toEqual(['updateSettings', 'getSettings'])
+  expect(device.calls).toEqual([
+    'getOrientation',
+    'updateSettings',
+    'getSettings',
+  ])
 })
 
 test('an iOS fault after a typing tap ends inconclusive', async (context) => {

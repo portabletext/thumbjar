@@ -24,7 +24,7 @@ afterEach(() => {
 })
 
 const thumbjar = {
-  version: 2 as const,
+  version: 3 as const,
   device: 'android' as const,
   keyboard: 'en-US' as const,
 }
@@ -47,6 +47,30 @@ function prepared(session: Partial<SessionFields> = {}): string {
 }
 
 describe('the global setup', () => {
+  test('accepts the matching tablet session', () => {
+    const project = {
+      ...thumbjar,
+      device: 'ios' as const,
+      form: 'tablet' as const,
+    }
+    const out = prepared({device: 'ios', form: 'tablet'})
+    const provide = vi.fn()
+    globalSetup({getProvidedContext: () => ({thumbjar: project}), provide})
+    expect(provide.mock.calls).toEqual([['thumbjarOutDir', out]])
+  })
+
+  test.each(['phone', 'tablet'] as const)(
+    'corrects a mismatched %s project',
+    (form) => {
+      prepared({device: 'ios', form: form === 'phone' ? 'tablet' : 'phone'})
+      const project = {...thumbjar, device: 'ios' as const, form}
+      expect(() =>
+        globalSetup({getProvidedContext: () => ({thumbjar: project})}),
+      ).toThrow(
+        `thumbjar run --device ios${form === 'tablet' ? ' --form tablet' : ''} --keyboard en-US`,
+      )
+    },
+  )
   test.each([
     {
       differs: 'keyboard',
@@ -57,7 +81,11 @@ describe('the global setup', () => {
     },
     {
       differs: 'device',
-      project: {device: 'ios' as const, keyboard: 'en-US'},
+      project: {
+        device: 'ios' as const,
+        form: 'phone' as const,
+        keyboard: 'en-US',
+      },
       session: {device: 'android' as const, keyboard: 'en-US'},
       message:
         'This project types en-US on ios, but `thumbjar run` prepared en-US on android. Start your command with `thumbjar run --device ios --keyboard en-US --page <file.html> -- <command>`.',
@@ -90,7 +118,7 @@ describe('the global setup', () => {
 
       expect(() =>
         globalSetup({
-          getProvidedContext: () => ({thumbjar: {version: 2, ...project}}),
+          getProvidedContext: () => ({thumbjar: {version: 3, ...project}}),
           provide,
         }),
       ).toThrow(message)
