@@ -20,7 +20,7 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'en-US',
-        include: ['tests/en-US.test.ts'],
+        include: ['tests/ann-en-US.test.ts'],
       }),
       jarProject({
         device: 'android',
@@ -30,7 +30,7 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'ru-RU',
-        include: ['tests/ru-RU.test.ts'],
+        include: ['tests/ann-ru-RU.test.ts'],
       }),
       jarProject({
         device: 'ios',
