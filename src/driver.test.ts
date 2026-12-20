@@ -801,6 +801,24 @@ describe('a valid declaration in a test that skips', () => {
     expect(reportOut).toContain(`${cases.length} failed`)
   }, 30_000)
 
+  test('fails the file on its own when the declared call completed and the test then skipped', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/expected-page-exceptions-completed-skip.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    expect({
+      file: result.file,
+      decisions: readTests(out)?.map(({expectation}) => expectation?.decision),
+    }).toEqual({file: 'failed', decisions: ['missing']})
+  }, 30_000)
+
   test('stays `not run` and passes the file when its call was skipped for a case the keyboard cannot drive', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
     const result = await runSuite({
