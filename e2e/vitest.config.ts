@@ -20,27 +20,27 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'en-US',
-        include: ['tests/en-US.test.ts'],
+        include: ['tests/en-US.test.ts', 'tests/dtap-en-US.test.ts'],
       }),
       jarProject({
         device: 'android',
         keyboard: 'ja-JP',
-        include: ['tests/ja-JP.test.ts'],
+        include: ['tests/ja-JP.test.ts', 'tests/dtap-ja-JP.test.ts'],
       }),
       jarProject({
         device: 'android',
         keyboard: 'ru-RU',
-        include: ['tests/ru-RU.test.ts'],
+        include: ['tests/ru-RU.test.ts', 'tests/dtap-ru-RU.test.ts'],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'en-US',
-        include: ['tests/ios-en-US.test.ts'],
+        include: ['tests/ios-en-US.test.ts', 'tests/ios-dtap-en-US.test.ts'],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'ja-JP',
-        include: ['tests/ios-ja-JP.test.ts'],
+        include: ['tests/ios-ja-JP.test.ts', 'tests/ios-dtap-ja-JP.test.ts'],
       }),
     ],
   },
