@@ -215,7 +215,17 @@ export function nativeKeyboard(
     },
     async doubleTapAt(x, y) {
       await native()
-      await browser.execute('mobile: doubleTap', {x, y})
+      if (process.env.DTAP_MODE === 'actions') {
+        await browser.performActions([{type: 'pointer', id: 'finger', parameters: {pointerType: 'touch'}, actions: [
+          {type: 'pointerMove', duration: 0, x: Math.round(x), y: Math.round(y)},
+          {type: 'pointerDown', button: 0}, {type: 'pause', duration: 50}, {type: 'pointerUp', button: 0},
+          {type: 'pause', duration: 80},
+          {type: 'pointerDown', button: 0}, {type: 'pause', duration: 50}, {type: 'pointerUp', button: 0},
+        ]}])
+        await browser.releaseActions()
+      } else {
+        await browser.execute('mobile: doubleTap', {x, y})
+      }
     },
     async holdAt(x, y, seconds) {
       await native()

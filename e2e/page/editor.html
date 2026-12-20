@@ -31,6 +31,14 @@
     let planted
     let down = null
     let read = false
+    const dlog = []
+    const t0 = performance.now()
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'click', 'dblclick', 'selectionchange']) {
+      document.addEventListener(type, (event) => {
+        const s = getSelection()
+        dlog.push([type, Math.round(performance.now() - t0), s.anchorOffset, s.focusOffset])
+      }, true)
+    }
     document.addEventListener(
       'pointerdown',
       (event) => {
@@ -60,7 +68,7 @@
       above.hidden = under.hidden = false
     })
     connectJar({
-      getState: () => (read ? down : {touch: down}),
+      getState: () => (read ? down : {touch: down, dlog}),
       field,
       getText: () => planted ?? field.textContent,
       actions: {
