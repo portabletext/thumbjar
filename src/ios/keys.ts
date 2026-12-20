@@ -187,6 +187,8 @@ type Browser = Awaited<ReturnType<typeof remote>>
  * The keyboard's native source, taps at screen points and presses held there, each after `native` switched the
  * session to the native context.
  */
+let scratchDumps = 0
+
 export function nativeKeyboard(
   browser: Browser,
   native: () => Promise<void>,
@@ -194,10 +196,18 @@ export function nativeKeyboard(
   return {
     async source() {
       await native()
-      return (await browser.execute('mobile: source', {
+      const xml = (await browser.execute('mobile: source', {
         format: 'xml',
         excludedAttributes: 'visible,accessible,index,traits,enabled',
       })) as string
+      // SCRATCH iPad probe: keep the first sources the walk reads.
+      scratchDumps++
+      if (scratchDumps <= 60) {
+        const {mkdirSync, writeFileSync} = await import('node:fs')
+        mkdirSync('out/ipad-source', {recursive: true})
+        writeFileSync(`out/ipad-source/${String(scratchDumps).padStart(3, '0')}.xml`, xml)
+      }
+      return xml
     },
     async tapAt(x, y) {
       await native()

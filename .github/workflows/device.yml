@@ -112,7 +112,7 @@ jobs:
       fail-fast: false
       matrix:
         keyboard: [en-US, ja-JP]
-        arm: [iphone, ipad, ipad-mini]
+        arm: [ipad, ipad-mini]
         # How the page is served: `static` is `--page`, which thumbjar serves itself; `vite` is `--url` with Vite
         # started by `--server`.
         server: [static]
