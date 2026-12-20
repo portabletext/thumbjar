@@ -18,11 +18,14 @@ import {
   type TapInput,
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
+import {keyboardTipButton} from './tips.ts'
 
 /**
  * What the iOS key walk needs from an Appium XCUITest session in the native context. `source` is
- * `mobile: source` with `{format: 'xml', excludedAttributes: 'visible,accessible,index,traits,enabled'}`, about
- * 56 ms on an iPhone 16 Pro simulator against about 390 ms for `GET /source`. `tapAt` taps screen points.
+ * `mobile: source` with `enabled` retained to distinguish the tip body from an editable text view. Without
+ * `enabled` it measured about 56 ms against about 390 ms for `GET /source`; the cost of keeping `enabled` was not
+ * measured.
+ * `tapAt` taps screen points.
  * `composing` reports whether the discovery page's event log still shows an open composition.
  */
 export type IosKeyboardSession = IosKeys & {
@@ -75,12 +78,6 @@ const EXCLUDED = new Set([
 
 /** The globe. Its value names an MRU "next" keyboard and lags a tap, so it never says which layout is on screen. */
 const GLOBE = new Set(['次のキーボード', 'Next keyboard'])
-
-/**
- * The button of iOS's "キーボードを素早く切り替える" tip, which the first globe tap after a boot shows over the
- * keyboard. The source still lists the keys behind it, and later globe taps do nothing until it is dismissed.
- */
-const TIP = new Set(['続ける', 'Continue'])
 
 const QWERTY = 'qwertyuiop'
 
@@ -246,18 +243,14 @@ function findButton(xml: string, names: Set<string>): XmlNode | undefined {
 }
 
 /**
- * Tap the quick-switch tip's button if `xml` shows it, and read until it has gone. Returns the source without the
- * tip. A second tap while it is going would land on the key behind it.
+ * Tap the quick-switch tip's button and read until it has gone. Returns the source without the tip.
+ * A second tap while it is going would land on the key behind it.
  */
-async function dismissTip(session: IosKeys, xml: string): Promise<string> {
-  const tip = findButton(xml, TIP)
-  if (!tip) {
-    return xml
-  }
+async function dismissTip(session: IosKeys, tip: XmlNode): Promise<string> {
   await session.tapAt(...center(tip))
   for (let read = 0; read < 10; read++) {
     const next = await session.source()
-    if (!findButton(next, TIP)) {
+    if (!keyboardTipButton(next)) {
       return next
     }
   }
@@ -267,19 +260,38 @@ async function dismissTip(session: IosKeys, xml: string): Promise<string> {
 }
 
 /** Walk the iOS keyboard on screen through Appium, keyed by element name. */
-export function iosKeyboardWalk(
-  session: IosKeyboardSession,
-): KeyboardWalkBackend {
+export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
   let keys: IosKey[] = []
+  // The read the sheet was dismissed on, and how many dismissals have happened.
+  let dismissedAt: number | undefined
+  let dismissals = 0
+  let reads = 0
+  const session: IosKeyboardSession = {
+    async source() {
+      reads++
+      const xml = await raw.source()
+      const tip = keyboardTipButton(xml)
+      if (!tip) {
+        return xml
+      }
+      keys = []
+      if (dismissedAt !== undefined) {
+        throw new Error(
+          `iOS showed its keyboard switching tip again on read ${reads} of the key-map walk, after it was dismissed on read ${dismissedAt}.`,
+        )
+      }
+      dismissedAt = reads
+      dismissals++
+      return dismissTip(raw, tip)
+    },
+    tapAt: (x, y) => raw.tapAt(x, y),
+    fieldValue: () => raw.fieldValue(),
+    clearField: () => raw.clearField(),
+    composing: () => raw.composing(),
+  }
   return {
     async read() {
       const xml = await session.source()
-      const tip = findButton(xml, TIP)
-      if (tip) {
-        throw new Error(
-          `iOS shows its keyboard switching tip (${tip.attrs.name}) over the keys, so the keys it lists are hidden.`,
-        )
-      }
       const grid = iosKeyboardGrid(xml)
       if (!grid.length) {
         throw new Error('iOS did not show its keyboard on the discovery page.')
@@ -307,7 +319,7 @@ export function iosKeyboardWalk(
       return clearComposedField(session)
     },
     async reset() {
-      await dismissTip(session, await session.source())
+      await session.source()
       await clearComposedField(session)
       // Clearing can shift the letters, so the keys are read after it has landed. From numbers or symbols `more`
       // goes to the letters, which can open shifted. Each step starts from a fresh settled read.
@@ -329,7 +341,15 @@ export function iosKeyboardWalk(
           return
         }
         await session.tapAt(...key.center)
-        await changedSource(session, xml, `${key.label} on ${page}`)
+        // A dismissal during the reads does not say the tap was swallowed: the switch can land after it. The reads
+        // start again after the dismissal, and a page still unchanged when they end fails; the key is never tapped
+        // again. The step continues from a fresh settled read.
+        await changedSource(
+          session,
+          xml,
+          `${key.label} on ${page}`,
+          () => dismissals,
+        )
       }
     },
   }
@@ -428,7 +448,7 @@ async function clearedField(session: IosKeyboardSession): Promise<void> {
 function signature(xml: string): string {
   return JSON.stringify([
     pageIdentity(iosWalkableKeys(iosKeyboardGrid(xml))),
-    findButton(xml, TIP) !== undefined,
+    keyboardTipButton(xml) !== undefined,
   ])
 }
 
@@ -436,17 +456,32 @@ function signature(xml: string): string {
  * Read until two consecutive reads show the same keyboard and tip, other than `before` and not empty, and fail
  * after ten reads. A switch can take longer than two reads to land, and a second tap on one that has not landed
  * yet would move on from it or toggle it back, so this fails rather than letting the caller tap again. A switch
- * to a keyboard with the same keys fails the same way, since the keys cannot tell the two apart.
+ * to a keyboard with the same keys fails the same way, since the keys cannot tell the two apart. When
+ * `dismissed` reports a new dismissal, the read that dismissed the tip is dropped and the ten reads start again
+ * from the first read after it, since the switch can land after the sheet went. If the page still shows `before`
+ * when that budget ends, it fails naming the tip and never lets the caller tap again.
  */
 async function changedSource(
   session: IosKeys,
   before: string,
   tapped: string,
+  dismissed: () => number = () => 0,
 ): Promise<string> {
   const unchanged = signature(before)
+  let seen = dismissed()
+  let tipSeen = false
   let last: string | undefined
-  for (let read = 0; read < 10; read++) {
+  let read = 0
+  while (read < 10) {
     const xml = await session.source()
+    if (dismissed() !== seen) {
+      seen = dismissed()
+      tipSeen = true
+      last = undefined
+      read = 0
+      continue
+    }
+    read++
     if (
       iosKeyboardGrid(xml).length &&
       last !== undefined &&
@@ -457,8 +492,14 @@ async function changedSource(
     }
     last = xml
   }
+  const shown = describe(iosKeyboardGrid(last ?? ''))
+  if (tipSeen && last !== undefined && signature(last) === unchanged) {
+    throw new Error(
+      `iOS showed its keyboard switching tip during the reads after tapping ${tapped}, and the page did not change; it showed ${shown}.`,
+    )
+  }
   throw new Error(
-    `iOS did not change its keyboard page after tapping ${tapped}; it showed ${describe(iosKeyboardGrid(last ?? ''))}.`,
+    `iOS did not change its keyboard page after tapping ${tapped}; it showed ${shown}.`,
   )
 }
 
@@ -495,15 +536,17 @@ export async function selectIosLayout(
   let tipAt: number | undefined
   let xml = await settledSource(session)
   for (;;) {
-    if (findButton(xml, TIP)) {
+    const tip = keyboardTipButton(xml)
+    if (tip) {
       if (tipAt !== undefined) {
         throw new Error(
-          `iOS showed its keyboard switching tip again after ${taps} globe taps; it showed ${seen.join(', ')}.`,
+          `iOS showed its keyboard switching tip again after ${taps} globe taps${seen.length ? `; it showed ${seen.join(', ')}` : ''}.`,
         )
       }
       tipAt = taps
-      await dismissTip(session, xml)
+      await dismissTip(session, tip)
       xml = await settledSource(session)
+      continue
     }
     const grid = iosKeyboardGrid(xml)
     const layout = iosLayout(grid)
