@@ -1105,6 +1105,40 @@ describe('the Safari guard after the tips switch', () => {
 })
 
 describe('the diagnostics a failed iOS preparation leaves', () => {
+  test('keeps early log output when the screenshot takes the entire shared deadline', async () => {
+    const host = fixture({appiumAnswers: true, tipsStatus: 1})
+    const deadline = new AbortController()
+    const timeout = AbortSignal.timeout
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation((milliseconds) =>
+      milliseconds === 60_000 ? deadline.signal : timeout(milliseconds),
+    )
+
+    await iosBackend(WAITS).prepare({
+      ...host.context,
+      execute: (command, args, options) => {
+        if (options.signal?.aborted) {
+          return Promise.reject(options.signal.reason)
+        }
+        if (args[1] === 'io') {
+          setImmediate(() => setImmediate(() => deadline.abort()))
+          return new Promise((_, reject) => {
+            options.signal!.addEventListener('abort', () =>
+              reject(options.signal!.reason),
+            )
+          })
+        }
+        return host.context.execute(command, args, options)
+      },
+    })
+
+    expect(readFileSync(join(host.out, 'prep-log.ndjson'), 'utf8')).toBe(
+      'log said something\nlog said more\n',
+    )
+    const notes = readFileSync(join(host.out, 'prep-diagnostics.txt'), 'utf8')
+    expect(notes).toContain('prep-failure.png not captured: deadline after 60s')
+    expect(notes).toContain('prep-log.ndjson ok')
+  })
+
   test('takes a screenshot, the simulator’s process list and its Safari and inspector log, so a failed attach can be read from the artifacts', async () => {
     // The Dec 14 prep failures left no picture of the simulator and nothing of its own log, so "the remote
     // debugger did not return any connected web applications" had nothing to read it by. These three give the
