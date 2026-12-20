@@ -374,6 +374,9 @@ test('a tap that produces no input fails once and leaves the cached map alone', 
 })
 
 test('a tap with only keydown and keyup still typed nothing and leaves the map intact', async () => {
+  // The tap-input readback runs on the page's own log, which holds the field's keydown and keyup
+  // entries; a key that reached the page and was released but typed nothing is still a tap that typed
+  // nothing.
   const xml = fixture('en-keyboard')
     .replaceAll(
       /content-desc="([A-Z])"/g,
