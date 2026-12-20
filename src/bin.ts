@@ -5,23 +5,26 @@
 import {resolve} from 'node:path'
 import {parseArgs} from 'node:util'
 import {localhostPort} from './device/page-url.ts'
+import {isForm} from './ios/form.ts'
 import {resolveKeyboard} from './keyboard.ts'
 
 const USAGE = `Usage:
-  thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> [--layout <name>] [--port 8765] -- <command...>
+  thumbjar run --device <android|ios> --keyboard <tag> --page <file.html> [--layout <name>] [--form <phone|tablet>] [--port 8765] -- <command...>
       Get the device ready to type <tag> into <file.html>, whose directory it serves, then run <command> with
       THUMBJAR_SESSION naming the device it prepared, and collect diagnostics in out/ under the working
       directory. It exits with <command>'s own status, and retries once when the device never came up.
       --layout names the Gboard layout, for an Android keyboard that has more than one. --device ios takes none.
       On Android the device is the one ANDROID_SERIAL names, else a running emulator of the \`thumbjar\` AVD, else
       that AVD booted for the run.
-      On iOS it is the simulator THUMBJAR_IOS_UDID names, else the one named \`thumbjar\`, booted with the
-      run's keyboard enabled. It uses the Appium server on port 4723, starting the one thumbjar setup
+      --form phone|tablet is iOS-only. Use phone (default) for the thumbjar iPhone or tablet for
+      thumbjar-tablet (iPad Pro 11-inch, en-US, portrait). THUMBJAR_IOS_UDID must match that form.
+      Run one simulator at a time. The verdict reports the exact model in ranOn.model.
+      iOS uses the Appium server on port 4723, starting the one thumbjar setup
       installed when nothing answers there.
       Either way it closes only a device it booted, and stops itself after 195 minutes, the retry included.
 
       npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html -- vitest run tests/ja.test.ts
-  thumbjar run --device <android|ios> --keyboard <tag> --url <url> [--server <command>] [--layout <name>] -- <command...>
+  thumbjar run --device <android|ios> --keyboard <tag> --url <url> [--server <command>] [--layout <name>] [--form <phone|tablet>] -- <command...>
       The same run on the page at <url>, http or https, in place of a page file. With --server, start <command>
       through the shell in this directory first, its output in out/http.log, and stop it when the run ends; the run
       fails when something already answers at <url>, or when <command> exits before <url> answers. Without it,
@@ -29,7 +32,7 @@ const USAGE = `Usage:
 
       npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ \
         --server 'vite --host 127.0.0.1 --port 5173 --strictPort' -- vitest run
-  thumbjar setup <android|ios> [--with-kvm]
+  thumbjar setup <android|ios> [--with-kvm] [--tablet]
       Prepare this host for the platform you test on. Anything already in place is left as it is.
       android: check for Java 17+, the Android SDK command-line tools and, on Linux, a /dev/kvm this user can open,
       install the pinned emulator, platform-tools and the pinned API 36 Play Store system image, create the thumbjar
@@ -38,7 +41,7 @@ const USAGE = `Usage:
       udev rule with sudo -n that lets every user open it.
       ios: check for a full Xcode, an installed iOS runtime and the webdriverio peer dependency, create the thumbjar
       simulator on the newest iPhone and runtime, and install the pinned Appium and XCUITest driver into
-      ~/.thumbjar/appium. Runs on macOS.
+      ~/.thumbjar/appium. Runs on macOS. thumbjar setup ios --tablet also creates or checks thumbjar-tablet.
   thumbjar serve <dir> [--port 8765]
       Serve a built page directory over HTTP, one log line per request.
   thumbjar --help
@@ -74,7 +77,10 @@ if (command === 'serve') {
   const {values, positionals} = parseArgs({
     args: rest,
     allowPositionals: true,
-    options: {'with-kvm': {type: 'boolean', default: false}},
+    options: {
+      'with-kvm': {type: 'boolean', default: false},
+      'tablet': {type: 'boolean', default: false},
+    },
   })
   const [platform] = positionals
   // --with-kvm is about /dev/kvm, which only the Android emulator opens, so `setup ios --with-kvm` is a usage error
@@ -82,6 +88,7 @@ if (command === 'serve') {
   if (
     positionals.length !== 1 ||
     (platform !== 'android' && platform !== 'ios') ||
+    (platform === 'android' && values.tablet) ||
     (platform === 'ios' && values['with-kvm'])
   ) {
     usage()
@@ -91,7 +98,7 @@ if (command === 'serve') {
     process.exitCode = await setupAndroid({withKvm: values['with-kvm']})
   } else {
     const {setupIos} = await import('./setup/ios.ts')
-    process.exitCode = await setupIos()
+    process.exitCode = await setupIos({tablet: values.tablet})
   }
 } else if (command === 'run') {
   process.exitCode = await runCommand(rest)
@@ -137,6 +144,7 @@ async function runCommand(args: string[]): Promise<number> {
     tokens: true,
     options: {
       device: {type: 'string'},
+      form: {type: 'string'},
       keyboard: {type: 'string'},
       layout: {type: 'string'},
       page: {type: 'string'},
@@ -151,12 +159,13 @@ async function runCommand(args: string[]): Promise<number> {
   const terminator = tokens.find((token) => token.kind === 'option-terminator')
   const command =
     terminator === undefined ? [] : args.slice(terminator.index + 1)
-  const {device, keyboard, page, url, server} = values
+  const {device, form, keyboard, page, url, server} = values
   const port = values.port ?? RUN_PORT
   if (
     command.length === 0 ||
     // Every positional is the command's: a word before `--` belongs to no flag and to no command.
     positionals.length !== command.length ||
+    (form !== undefined && (device !== 'ios' || !isForm(form))) ||
     device === undefined ||
     (device !== 'android' && device !== 'ios') ||
     keyboard === undefined ||
@@ -180,7 +189,7 @@ async function runCommand(args: string[]): Promise<number> {
   return run(
     {
       ...keyboardOptions,
-      device,
+      ...(device === 'ios' ? {device, form: form ?? 'phone'} : {device}),
       ...(url === undefined
         ? {
             page: resolve(page!),

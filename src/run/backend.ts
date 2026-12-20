@@ -104,6 +104,7 @@ export type Backend = {
   /** Picks the device to run on. With `boot` it may boot one, which the run then closes. */
   choose: (options: {
     boot: boolean
+    form?: 'phone' | 'tablet'
     signal: AbortSignal
     /** The run's keyboard tag, which decides what the device has to come up with. */
     keyboard: string

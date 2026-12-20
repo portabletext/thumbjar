@@ -9,6 +9,7 @@ import {createRequire} from 'node:module'
 import {homedir} from 'node:os'
 import {dirname, join} from 'node:path'
 import {COMMAND_KILL_SECONDS} from '../device/budget.ts'
+import {simulatorForm, simulatorName, type IosForm} from '../ios/form.ts'
 import {execute} from '../process.ts'
 import {installedVersion} from '../run/ios/appium.ts'
 import {validatedRunner, wdaTarget} from '../run/ios/wda.ts'
@@ -16,7 +17,7 @@ import pin from './appium-pin.json' with {type: 'json'}
 import {duration, onPath} from './tools.ts'
 
 /** The simulator `thumbjar setup ios` creates, as `thumbjar` is the AVD `thumbjar setup android` creates. */
-export const SIMULATOR = 'thumbjar'
+export const SIMULATOR = simulatorName('phone')
 
 /** The Appium server and XCUITest driver this thumbjar release pins. */
 export const APPIUM = pin
@@ -34,6 +35,7 @@ const SELECT_XCODE = 'sudo xcode-select -s /Applications/Xcode.app'
 const DOWNLOAD_RUNTIME = 'xcodebuild -downloadPlatform iOS'
 
 type Dependencies = {
+  tablet?: boolean
   platform?: NodeJS.Platform
   /** The architecture Node runs as, which Appium's download picks the WebDriverAgent archive by. */
   nodeArch?: string
@@ -214,76 +216,81 @@ export async function setupIos(
   if (devices === undefined) {
     return 1
   }
-  const existing = Object.entries(devices.devices)
-    .flatMap(([identifier, list]) =>
-      list.map((device) => ({identifier, device})),
-    )
-    .find(({device}) => device.name === SIMULATOR)
-  if (existing) {
-    const {device} = existing
-    const runtime = runtimes.get(existing.identifier)
-    const conflict = (why: string) => {
-      fail([
-        `The simulator named ${SIMULATOR} (${device.udid}) ${why}. Remove it, then run thumbjar setup ios again:`,
-        `  xcrun simctl delete ${device.udid}`,
-      ])
-      return 1
+  const forms: IosForm[] = dependencies.tablet ? ['phone', 'tablet'] : ['phone']
+  const listed = Object.entries(devices.devices).flatMap(([identifier, list]) =>
+    list.map((device) => ({identifier, device})),
+  )
+  let types: {devicetypes: DeviceType[]} | undefined
+  for (const form of forms) {
+    const name = simulatorName(form)
+    const existing = listed.find(({device}) => device.name === name)
+    if (existing) {
+      const {device} = existing
+      const runtime = runtimes.get(existing.identifier)
+      const conflict = (why: string) => {
+        fail([
+          `The simulator named ${name} (${device.udid}) ${why}. Remove it, then run thumbjar setup ios${form === 'tablet' ? ' --tablet' : ''} again:`,
+          `  xcrun simctl delete ${device.udid}`,
+        ])
+        return 1
+      }
+      if (runtime === undefined) {
+        return conflict('cannot run: its runtime is not installed')
+      }
+      const unusable = unusableSimulator(device, runtime, form)
+      if (unusable !== undefined) {
+        return conflict(unusable)
+      }
+      ok(`simulator ${name} (iOS ${runtime.version})`)
+    } else {
+      types ??= await simctl<{devicetypes: DeviceType[]}>(
+        ['list', 'devicetypes', '-j'],
+        'list the simulator device types',
+      )
+      if (types === undefined) {
+        return 1
+      }
+      const supported = newest.supportedDeviceTypes
+      const pick = form === 'phone' ? pickIphone : pickTablet
+      const device = pick(
+        types.devicetypes.filter(
+          (type) =>
+            supported === undefined ||
+            supported.some((one) => one.identifier === type.identifier),
+        ),
+      )
+      if (device === undefined) {
+        fail([
+          `The iOS ${newest.version} runtime supports no ${form === 'phone' ? 'iPhone' : 'iPad Pro 11-inch'}, so thumbjar cannot create the ${name} simulator. Install another iOS runtime with \`${DOWNLOAD_RUNTIME}\`.`,
+        ])
+        return 1
+      }
+      out(
+        `Creating simulator ${name}: ${device.name} on iOS ${newest.version}\n`,
+      )
+      const result = await execute(
+        'xcrun',
+        ['simctl', 'create', name, device.identifier, newest.identifier],
+        {
+          seconds: simctlSeconds,
+          killAfter: COMMAND_KILL_SECONDS,
+          stderr: (chunk) => err(chunk.toString()),
+        },
+      )
+      if (result.timedOut) {
+        fail([
+          `\`xcrun simctl create\` did not finish within ${duration(simctlSeconds)} creating the ${name} simulator, so thumbjar stopped it.`,
+        ])
+        return 1
+      }
+      if (result.status !== 0) {
+        fail([
+          `\`xcrun simctl create\` exited with ${result.status} without creating the ${name} simulator. Its output above says why.`,
+        ])
+        return 1
+      }
+      ok(`simulator ${name} (${device.name}, iOS ${newest.version})`)
     }
-    if (runtime === undefined) {
-      return conflict('cannot run: its runtime is not installed')
-    }
-    const unusable = unusableSimulator(device, runtime)
-    if (unusable !== undefined) {
-      return conflict(unusable)
-    }
-    ok(`simulator ${SIMULATOR} (iOS ${runtime.version})`)
-  } else {
-    const types = await simctl<{devicetypes: DeviceType[]}>(
-      ['list', 'devicetypes', '-j'],
-      'list the simulator device types',
-    )
-    if (types === undefined) {
-      return 1
-    }
-    const supported = newest.supportedDeviceTypes
-    const device = pickIphone(
-      types.devicetypes.filter(
-        (type) =>
-          supported === undefined ||
-          supported.some((one) => one.identifier === type.identifier),
-      ),
-    )
-    if (device === undefined) {
-      fail([
-        `The iOS ${newest.version} runtime supports no iPhone, so thumbjar cannot create the ${SIMULATOR} simulator. Install another iOS runtime with \`${DOWNLOAD_RUNTIME}\`.`,
-      ])
-      return 1
-    }
-    out(
-      `Creating simulator ${SIMULATOR}: ${device.name} on iOS ${newest.version}\n`,
-    )
-    const result = await execute(
-      'xcrun',
-      ['simctl', 'create', SIMULATOR, device.identifier, newest.identifier],
-      {
-        seconds: simctlSeconds,
-        killAfter: COMMAND_KILL_SECONDS,
-        stderr: (chunk) => err(chunk.toString()),
-      },
-    )
-    if (result.timedOut) {
-      fail([
-        `\`xcrun simctl create\` did not finish within ${duration(simctlSeconds)} creating the ${SIMULATOR} simulator, so thumbjar stopped it.`,
-      ])
-      return 1
-    }
-    if (result.status !== 0) {
-      fail([
-        `\`xcrun simctl create\` exited with ${result.status} without creating the ${SIMULATOR} simulator. Its output above says why.`,
-      ])
-      return 1
-    }
-    ok(`simulator ${SIMULATOR} (${device.name}, iOS ${newest.version})`)
   }
 
   // Appium and its driver, in thumbjar's own directory, with APPIUM_HOME inside it so the driver install leaves the
@@ -489,18 +496,48 @@ function pickIphone(types: DeviceType[]): DeviceType | undefined {
 }
 
 /**
- * Why a simulator on an installed runtime cannot be used, or `undefined` when it can be. It has to be bootable,
- * which `isAvailable` says, and an iPhone on an iOS runtime: that screen and keyboard are what thumbjar types on.
+ * Rank the identifiers `simulatorForm` calls a tablet (`iPad-Pro-11-inch…`): by the number after `-M` first, then by
+ * a `-<n>th-generation` number where there is one (a type with neither ranks lowest).
+ * Within a generation the lexically smallest identifier wins, independent of simctl order and memory size.
  */
+function pickTablet(types: DeviceType[]): DeviceType | undefined {
+  const rank = (type: DeviceType) => {
+    const chip = /-M(\d+)(?:-|$)/.exec(type.identifier)
+    const older = /-(\d+)(?:st|nd|rd|th)-generation/.exec(type.identifier)
+    return {
+      type,
+      chip: Number(chip?.[1] ?? 0),
+      generation: Number(older?.[1] ?? 1),
+    }
+  }
+  return types
+    .filter((type) => simulatorForm(type.identifier) === 'tablet')
+    .map(rank)
+    .sort(
+      (left, right) =>
+        right.chip - left.chip ||
+        right.generation - left.generation ||
+        left.type.identifier.localeCompare(right.type.identifier, 'en'),
+    )[0]?.type
+}
+
+/** Why a named simulator cannot be used for the requested form. */
 function unusableSimulator(
   device: Device,
   runtime: Runtime,
+  form: IosForm,
 ): string | undefined {
   if (device.isAvailable === false) {
     return `cannot run: ${device.availabilityError ?? 'xcrun simctl lists it as unavailable'}`
   }
   if (runtime.platform !== undefined && runtime.platform !== 'iOS') {
     return `runs ${runtime.platform} ${runtime.version}, and thumbjar types on iOS`
+  }
+  if (simulatorForm(device.deviceTypeIdentifier ?? '') === form) {
+    return undefined
+  }
+  if (form === 'tablet') {
+    return 'is not an iPad Pro 11-inch'
   }
   const family = runtime.supportedDeviceTypes?.find(
     (type) => type.identifier === device.deviceTypeIdentifier,
@@ -509,7 +546,7 @@ function unusableSimulator(
     const article = /^[AEIOUaeiou]/.test(family) ? 'an' : 'a'
     return `is ${article} ${family}, and thumbjar types on an iPhone`
   }
-  return undefined
+  return 'is not an iPhone'
 }
 
 /** `webdriverio` as the project in the working directory resolves it, which is where thumbjar's driver loads it. */

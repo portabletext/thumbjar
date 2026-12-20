@@ -31,6 +31,8 @@ Full docs live in the thumbjar repo at that version's tag: `https://github.com/p
 4. **Run in CI when this host cannot run the device.** Ask the user before pushing, then dispatch the Android (`ubuntu-latest`) or iOS (`macos-15`) workflow and download its `out/` artifact. See [references/ci.md](references/ci.md).
 5. **Read the result** from `out/verdict.json` first, then `phases.log` and `timing.txt`. See [references/results.md](references/results.md).
 
+For iOS only, match `--form` to the project's `form`. The default is `phone` (iPhone). For `tablet` (iPad Pro 11-inch, `en-US`, portrait; a landscape simulator is refused), run `npx thumbjar setup ios --tablet` to add `thumbjar-tablet`, then use `--form tablet`. A `THUMBJAR_IOS_UDID` override must match. Run one simulator at a time. Read `ranOn.model` for the exact model.
+
 ## Commands
 
 ```sh

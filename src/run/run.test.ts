@@ -1329,7 +1329,7 @@ describe('thumbjar run on the device it chooses', () => {
       status: 0,
       sessionFile: 'thumbjar-session.json',
       session: {
-        version: 1,
+        version: 2,
         id: '<id>',
         device: 'android',
         keyboard: 'en-US',
@@ -1884,6 +1884,19 @@ describe('thumbjar run on an iOS device project', () => {
     })
   })
 
+  test('writes the tablet form in the iOS session', async () => {
+    const result = await controlledRun({
+      prep: 0,
+      tests: 0,
+      getState: 'device',
+      device: fakeSimulator(),
+      iosBackend: fakeIosBackend(),
+      session: true,
+      form: 'tablet',
+    })
+    expect(result.session).toHaveProperty('form', 'tablet')
+  })
+
   test('writes the session file naming the simulator and the Appium the tests drive Safari through', async () => {
     const result = await controlledRun({
       prep: 0,
@@ -1900,9 +1913,10 @@ describe('thumbjar run on an iOS device project', () => {
     }).toEqual({
       sessionFile: 'thumbjar-session.json',
       session: {
-        version: 1,
+        version: 2,
         id: '<id>',
         device: 'ios',
+        form: 'phone',
         keyboard: 'en-US',
         pageUrl: 'http://localhost:8765/index.html',
         out: '<out>',
@@ -5143,6 +5157,7 @@ async function controlledRun(
     device?: FakeDevice
     /** The iOS backend's own stages, which also make the run an iOS one. */
     iosBackend?: ReturnType<typeof fakeIosBackend>
+    form?: 'phone' | 'tablet'
     /** The Gboard layout to prepare, where the keyboard has more than one. */
     layout?: string
     /** Really start the command, instead of recording it and answering `tests`. */
@@ -5866,7 +5881,12 @@ async function controlledRun(
       text.replaceAll('PORT', port).replaceAll('DIR', directory)
     running = run(
       {
-        device: options.iosBackend === undefined ? 'android' : 'ios',
+        ...(options.iosBackend === undefined
+          ? {device: 'android' as const}
+          : {
+              device: 'ios' as const,
+              ...(options.form ? {form: options.form} : {}),
+            }),
         keyboard: options.keyboard ?? 'en-US',
         ...(options.layout === undefined ? {} : {layout: options.layout}),
         ...(options.url === undefined

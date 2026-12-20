@@ -13,6 +13,12 @@ import {
   SIMCTL_SECONDS,
   SIMULATOR_BOOT_SECONDS,
 } from '../../device/budget.ts'
+import {
+  simulatorForm,
+  simulatorName,
+  unsupportedKeyboard,
+  type IosForm,
+} from '../../ios/form.ts'
 import type {execute} from '../../process.ts'
 import {DeviceError, type Device} from '../backend.ts'
 import {
@@ -24,12 +30,14 @@ import {
   plistStrings,
   readPlistBoolean,
   readPlistKey,
+  simulatorDeviceType,
   writePlistKey,
 } from './plist.ts'
 import {
   chooseSimulator,
   listSimulators,
   simulatorPreferences,
+  simulatorDirectory,
   XCRUN,
   type Simulator,
 } from './simctl.ts'
@@ -51,14 +59,20 @@ export type SimulatorDependencies = {
 
 /**
  * Chooses the simulator and, with `boot`, makes `start` get it ready: the one `THUMBJAR_IOS_UDID` names, booted or
- * not, else one named `thumbjar`. Only a simulator this run booted is ever shut down.
+ * not, else the named simulator for the requested form. Only a simulator this run booted is ever shut down.
  *
- * Without `boot` it chooses nothing and the tests use the `THUMBJAR_IOS_UDID` the caller set, as a plain
+ * Without `boot` it chooses nothing: with a `THUMBJAR_IOS_UDID` it checks that simulator's form and keyboard, and
+ * without one there is nothing to check, so the tests use the `THUMBJAR_IOS_UDID` the caller set, as a plain
  * `vitest run` on a simulator prepared earlier does.
  */
 export async function chooseDevice(
   run: Run,
-  options: {boot: boolean; signal: AbortSignal; keyboard: string},
+  options: {
+    boot: boolean
+    signal: AbortSignal
+    keyboard: string
+    form?: IosForm
+  },
   dependencies: SimulatorDependencies = {},
 ): Promise<Device> {
   const udid = dependencies.udid ?? process.env.THUMBJAR_IOS_UDID
@@ -69,8 +83,35 @@ export async function chooseDevice(
     start: () => Promise.resolve({}),
     close: () => Promise.resolve(undefined),
   }
+  const form = options.form ?? 'phone'
+  const check = async (selected: string, origin: 'udid' | 'named') => {
+    const read = await simulatorDeviceType(
+      run,
+      join(simulatorDirectory(selected, dependencies.devices), 'device.plist'),
+      {signal: options.signal},
+    )
+    if ('reason' in read) {
+      return read.reason
+    }
+    const actual = simulatorForm(read.identifier)
+    // Only a simulator carrying thumbjar's own name is offered for deletion, never one a UDID picked.
+    const name = simulatorName(form)
+    const setup = `thumbjar setup ios${form === 'tablet' ? ' --tablet' : ''}`
+    if (!actual) {
+      return origin === 'udid'
+        ? `Unsupported device type ${read.identifier}. thumbjar types on iPhone and iPad Pro 11-inch simulators. Set THUMBJAR_IOS_UDID to an iPhone or iPad Pro 11-inch simulator, or unset it to use the thumbjar simulator (\`thumbjar setup ios\`) or thumbjar-tablet (\`thumbjar setup ios --tablet\`).`
+        : `The ${name} simulator ${selected} is ${read.identifier}, which thumbjar does not type on. Delete it with \`xcrun simctl delete ${selected}\` and run \`${setup}\`.`
+    }
+    if (actual !== form) {
+      return origin === 'udid'
+        ? `Requested form ${form}, but ${selected} is a ${actual} (${read.identifier}). Run with --form ${actual}, or set THUMBJAR_IOS_UDID to a ${form} simulator (or unset it to use the ${name} simulator).`
+        : `The ${name} simulator ${selected} is a ${actual} (${read.identifier}), not a ${form}. Run with --form ${actual}, or delete it with \`xcrun simctl delete ${selected}\` and run \`${setup}\` to create a ${form}.`
+    }
+    return unsupportedKeyboard(actual, options.keyboard)
+  }
   if (!options.boot) {
-    return kept
+    const error = udid ? await check(udid, 'udid') : undefined
+    return error ? {...kept, error} : kept
   }
   let simulators: Simulator[]
   try {
@@ -81,11 +122,15 @@ export async function chooseDevice(
       error: error instanceof Error ? error.message : String(error),
     }
   }
-  const chosen = chooseSimulator(simulators, udid)
+  const chosen = chooseSimulator(simulators, udid, form)
   if ('error' in chosen) {
     return {...kept, error: chosen.error}
   }
   const {simulator, note} = chosen
+  const error = await check(simulator.udid, udid ? 'udid' : 'named')
+  if (error) {
+    return {...kept, error}
+  }
   const keyboards = keyboardsFor(options.keyboard)
   const prefs = simulatorPreferences(simulator.udid, dependencies.devices)
   const global = join(prefs, '.GlobalPreferences.plist')

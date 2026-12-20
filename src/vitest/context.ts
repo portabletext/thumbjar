@@ -10,8 +10,9 @@ declare module 'vitest' {
    */
   export interface ProvidedContext {
     thumbjar?: {
-      version: 2
+      version: 3
       device: 'android' | 'ios'
+      form?: 'phone' | 'tablet'
       keyboard: string
       layout?: string
     }

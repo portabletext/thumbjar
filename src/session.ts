@@ -4,12 +4,13 @@
 
 import {randomUUID} from 'node:crypto'
 import {readFileSync, writeFileSync} from 'node:fs'
+import {isForm, type IosForm} from './ios/form.ts'
 
 /**
  * The shape this thumbjar writes and reads. A reader that does not know a version refuses the file rather
  * than guessing at fields it has no meaning for.
  */
-export const SESSION_VERSION = 1
+export const SESSION_VERSION = 2
 
 /** The file `thumbjar run` writes in the out directory, which `THUMBJAR_SESSION` names in full. */
 export const SESSION_FILE = 'thumbjar-session.json'
@@ -23,6 +24,7 @@ export type Session = {
    */
   id: string
   device: 'android' | 'ios'
+  form?: IosForm
   /** The project's keyboard tag, and its layout where the platform has one. */
   keyboard: string
   layout?: string
@@ -82,7 +84,9 @@ export function readSession(file: string): Session | undefined {
   }
   const session = parsed as Partial<Session>
   return session.version === SESSION_VERSION &&
-    (session.device === 'android' || session.device === 'ios') &&
+    (session.device === 'android'
+      ? session.form === undefined
+      : session.device === 'ios' && isForm(session.form)) &&
     named(session.id) &&
     named(session.keyboard) &&
     named(session.pageUrl) &&

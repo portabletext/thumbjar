@@ -59,6 +59,7 @@ import {
 import {focusField, readyField} from './field.ts'
 import {iosSpaceTypes, typeIosText, type IosKeys} from './key-map.ts'
 import {iosKeyMapDirectory, nativeKeyboard} from './keys.ts'
+import {requirePortrait} from './orientation.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
 type PageState = {text: string | null; events: PageEvent[]; state?: Json}
@@ -581,6 +582,7 @@ export async function runOnSimulator(
       connectionRetryCount: 0,
       capabilities: safariCapabilities(options),
     })
+    await requirePortrait(browser, options.udid)
     await browser.updateSettings(keyboardSettings)
     const settings = (await browser.getSettings()) as Record<string, unknown>
     const unapplied = Object.entries(keyboardSettings).filter(

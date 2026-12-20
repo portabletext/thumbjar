@@ -7,6 +7,8 @@ import {remote} from 'webdriverio'
 import {composing} from '../composition.ts'
 import {phase} from '../device/util.ts'
 import {readKeyMap, writeKeyMap, type KeyMap} from '../key-map.ts'
+import {execute} from '../process.ts'
+import {simulatorDeviceType} from '../run/ios/plist.ts'
 import {simulatorDirectory} from '../run/ios/simctl.ts'
 import {PAGE_LOAD_MS, SESSION_START_MS} from './budget.ts'
 import {safariCapabilities, simulatorOf} from './capabilities.ts'
@@ -17,6 +19,7 @@ import {
   type IosKeyboardSession,
   type IosKeys,
 } from './key-map.ts'
+import {requirePortrait} from './orientation.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
 const DOCUMENT_EVENTS = [
@@ -227,7 +230,7 @@ export async function iosKeyMap(
   const runtime = plist(device, 'runtime', 'raw')
     .trim()
     .replace(/^com\.apple\.CoreSimulator\.SimRuntime\./, '')
-  const read = simulatorDeviceType(device)
+  const read = await simulatorDeviceType(execute, device, {plutil: 'plutil'})
   const deviceType = 'identifier' in read ? read.identifier : undefined
   const {tag, layout} = iosKeyboard(keyboard)
   // v2 leaves the space key out. v3 numbers keys after dropping iPad-only controls and duplicate space nodes.
@@ -286,6 +289,7 @@ export async function iosKeyMap(
       connectionRetryCount: 0,
       capabilities: safariCapabilities(simulatorOf(env)),
     })
+    await requirePortrait(browser, simulatorOf(env).udid)
     const contexts = (await browser.getContexts()) as Array<
       string | {id: string}
     >
@@ -383,25 +387,6 @@ export async function iosKeyMap(
     server.close()
     await browser?.deleteSession().catch(() => {})
   }
-}
-
-/** The simulator's exact device type identifier, or why it can't key the cache (it becomes part of a file name). */
-function simulatorDeviceType(
-  device: string,
-): {identifier: string} | {reason: string} {
-  let identifier: string
-  try {
-    identifier = plist(device, 'deviceType', 'raw').trim()
-  } catch (error) {
-    return {reason: (error as Error).message}
-  }
-  return /^com\.apple\.CoreSimulator\.SimDeviceType\.[\w.()-]+$/.test(
-    identifier,
-  )
-    ? {identifier}
-    : {
-        reason: `deviceType ${JSON.stringify(identifier)} in device.plist is not a simulator device type identifier.`,
-      }
 }
 
 /** Where the walked maps are cached, by simulator runtime, device type, keyboard and layout. */

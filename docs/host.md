@@ -91,6 +91,9 @@ Setup lists every missing prerequisite with its install command before stopping:
 ### What setup installs
 
 1. **`thumbjar` simulator**: created on the newest plain iPhone device type supported by the newest installed iOS runtime. An existing usable `thumbjar` simulator is kept as it is. A `thumbjar` simulator whose runtime is missing or that is not an iPhone stops setup with its UDID and the `xcrun simctl delete <udid>` command to remove it; setup never deletes simulators itself.
+
+   `npx thumbjar setup ios --tablet` also creates or checks `thumbjar-tablet`. For a new simulator, the newest iOS runtime must support an iPad Pro 11-inch. Setup picks the newest such generation, never a different iPad. Use `--form tablet` with `en-US` in portrait; a landscape simulator is refused. The default is `--form phone`; `--form` is iOS-only. `THUMBJAR_IOS_UDID` must match that form. Run one simulator at a time. The exact model appears in `ranOn.model`.
+
 2. **Appium 4.0.0 and XCUITest driver 13.1.3** installed under `~/.thumbjar/appium` (with `APPIUM_HOME=~/.thumbjar/appium/home`), leaving your own `~/.appium` untouched.
 3. **Appium's prebuilt WebDriverAgent** for the installed driver's `appium-webdriveragent` version and the Mac's simulator architecture (`arm64` or `x86_64`). Setup checks the bundle identifier, executable, architecture and iOS Simulator platform before keeping the app in `~/.thumbjar/appium/wda/<version>-<arch>/`. It reuses a valid copy. Setup refuses to download when Node runs as a different architecture than the Mac (for example x64 Node under Rosetta on an Apple silicon Mac), so install a native Node for the Mac and rerun `thumbjar setup ios`.
 

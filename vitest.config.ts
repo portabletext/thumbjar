@@ -10,7 +10,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     provide: {
       thumbjar: {
-        version: 2,
+        version: 3,
         device: 'android',
         keyboard: 'en-US',
       },

@@ -21,6 +21,27 @@ npx thumbjar run --device ios --keyboard ja-JP --page dist/index.html \
 
 `thumbjar run` serves your page and waits for it to answer, then writes the keyboard preferences for `--keyboard`, silences key clicks, boots the simulator, disables the hardware keyboard, opens `Simulator.app`, starts Appium if nothing already answers on `127.0.0.1:4723` and runs your command. If you already run your own Appium XCUITest server on `127.0.0.1:4723`, `thumbjar run` uses it without requesting a prebuilt runner and leaves it running afterwards.
 
+## Phone or tablet
+
+The iOS-only `form` option defaults to `'phone'` (the `thumbjar` iPhone, `en-US` or `ja-JP`). For an iPad Pro 11-inch, use portrait orientation (a landscape simulator is refused) and `en-US`. Other iPads and other tablet keyboards are refused. Add this project to your Vitest config:
+
+```ts
+jarProject({
+  device: 'ios',
+  form: 'tablet',
+  keyboard: 'en-US',
+  include: ['tests/ios/*.test.ts'],
+})
+```
+
+```sh
+npx thumbjar setup ios --tablet
+npx thumbjar run --device ios --form tablet --keyboard en-US --page dist/index.html \
+  -- vitest run --project ios-tablet-en-US
+```
+
+Setup keeps the iPhone and adds `thumbjar-tablet`. Run one simulator at a time. To use your own, set `THUMBJAR_IOS_UDID` to a simulator of the requested form. The check uses the device type, not the simulator name or Safari user agent. `jarTarget()` returns the project form; the verdict's `ranOn.model` gives the exact model, for example `iPad Pro 11-inch (M4)`.
+
 ## Simulator behaviour and tips
 
 - **Autocorrect and predictive text:** WebDriverAgent turns both off by default, so every session enables `keyboardAutocorrection` and `keyboardPrediction` to match a real phone (for example, `teh` + Space can autocorrect to `The`). A test fails before typing if WebDriverAgent does not apply them.
