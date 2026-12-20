@@ -239,11 +239,20 @@ describe(typeIosText.name, () => {
       candidates: {顔文字: ['^_^', '^ ^']},
     })
     const walked = await walkIosKeyboard(session)
+    const runtime = 'iOS-26-2'
+    const deviceType = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
     const cacheFile = join(
       directory,
-      'iOS-26-2.thumbjar-keys-v2-ja-JP-romaji.json',
+      `${runtime}.thumbjar-keys-v2-${deviceType}-ja-JP-romaji.json`,
     )
-    const map = {...walked, keyboard: 'ja-JP', layout: 'romaji', cacheFile}
+    const map = {
+      ...walked,
+      keyboard: 'ja-JP',
+      layout: 'romaji',
+      runtime,
+      deviceType,
+      cacheFile,
+    }
     writeKeyMap(cacheFile, map)
     return map
   }

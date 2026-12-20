@@ -212,7 +212,7 @@ export function nativeKeyboard(
 
 /**
  * The map of the simulator's keyboard for `keyboard`, from the cache in `~/.thumbjar` when it holds one for this
- * simulator runtime, else walked in Mobile Safari on a page of its own and cached. Either way it is written to
+ * simulator runtime and device type, else walked in Mobile Safari on a page of its own. Either way it is written to
  * `out/thumbjar-keys.json`, which the tests then read. `env` names the simulator, as `THUMBJAR_IOS_UDID` and
  * `THUMBJAR_IOS_VERSION`; `thumbjar run` passes the environment its own stages share. `note` says where the map
  * came from, as a PHASE line unless the caller logs it itself.
@@ -223,19 +223,33 @@ export async function iosKeyMap(
   env: NodeJS.ProcessEnv = process.env,
   note: (message: string) => void = phase,
 ): Promise<KeyMap> {
-  const runtime = plist(join(simulator(env), 'device.plist'), 'runtime', 'raw')
+  const device = join(simulator(env), 'device.plist')
+  const runtime = plist(device, 'runtime', 'raw')
     .trim()
     .replace(/^com\.apple\.CoreSimulator\.SimRuntime\./, '')
+  const read = simulatorDeviceType(device)
+  const deviceType = 'identifier' in read ? read.identifier : undefined
   const {tag, layout} = iosKeyboard(keyboard)
   // v2 leaves the space key out of each page. A v1 map holds it, so its pages never match the keyboard on screen.
-  const cacheFile = join(
-    iosKeyMapDirectory(),
-    `${runtime}.thumbjar-keys-v2-${tag}-${layout}.json`,
-  )
-  const cached = readKeyMap(cacheFile)
-  if (cached?.keyboard === tag && cached.layout === layout) {
-    note('iOS key map loaded from cache')
-    return provided({...cached, cacheFile}, out)
+  const cacheFile = deviceType
+    ? join(
+        iosKeyMapDirectory(),
+        `${runtime}.thumbjar-keys-v2-${deviceType}-${tag}-${layout}.json`,
+      )
+    : undefined
+  if (cacheFile) {
+    const cached = readKeyMap(cacheFile)
+    if (
+      cached?.keyboard === tag &&
+      cached.layout === layout &&
+      cached.runtime === runtime &&
+      cached.deviceType === deviceType
+    ) {
+      note('iOS key map loaded from cache')
+      return provided({...cached, cacheFile}, out)
+    }
+  } else if ('reason' in read) {
+    note(`iOS key map cache not used: ${read.reason}`)
   }
   const enabled = enabledKeyboards(env)
   const events = keyMapEvents(out, note)
@@ -357,17 +371,40 @@ export async function iosKeyMap(
     }
     await selectIosLayout(session, layout, enabled)
     const walked = await walkIosKeyboard(session)
-    const map = {...walked, keyboard: tag, layout}
-    writeKeyMap(cacheFile, map)
+    const map: KeyMap = {...walked, keyboard: tag, layout, runtime}
+    if (deviceType && cacheFile) {
+      map.deviceType = deviceType
+      writeKeyMap(cacheFile, map)
+      map.cacheFile = cacheFile
+    }
     note(`iOS key map walked ${map.pages.length} pages`)
-    return provided({...map, cacheFile}, out)
+    return provided(map, out)
   } finally {
     server.close()
     await browser?.deleteSession().catch(() => {})
   }
 }
 
-/** Where the walked maps are cached, by simulator runtime, keyboard and layout. */
+/** The simulator's exact device type identifier, or why it can't key the cache (it becomes part of a file name). */
+function simulatorDeviceType(
+  device: string,
+): {identifier: string} | {reason: string} {
+  let identifier: string
+  try {
+    identifier = plist(device, 'deviceType', 'raw').trim()
+  } catch (error) {
+    return {reason: (error as Error).message}
+  }
+  return /^com\.apple\.CoreSimulator\.SimDeviceType\.[\w.()-]+$/.test(
+    identifier,
+  )
+    ? {identifier}
+    : {
+        reason: `deviceType ${JSON.stringify(identifier)} in device.plist is not a simulator device type identifier.`,
+      }
+}
+
+/** Where the walked maps are cached, by simulator runtime, device type, keyboard and layout. */
 export function iosKeyMapDirectory(): string {
   return join(homedir(), '.thumbjar')
 }

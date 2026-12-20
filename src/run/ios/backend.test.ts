@@ -5,6 +5,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -73,6 +74,9 @@ const SESSION = `2026-12-08 23:17:53:938 [HTTP] --> POST /session {"capabilities
 
 const IPHONE_17 = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
 const IPAD_PRO = 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M4'
+const IPAD_WIDE = 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-13-inch-M4'
+const IPAD_DOTTED =
+  'com.apple.CoreSimulator.SimDeviceType.iPad-Pro--12.9-inch---(6th-generation)'
 
 /**
  * `xcrun simctl list runtimes -j`, cut to the fields thumbjar reads, with the version and build a macOS runner's
@@ -521,8 +525,10 @@ describe('the iOS key map stage', () => {
         'device: the iOS key map holds 4 pages',
       ],
     })
-    // The cache keeps the same map, less the path to itself, so the next run for this runtime reads it back.
+    // The cache keeps the same map, less the path to itself.
     const {cacheFile: _written, ...cached} = map!
+    expect(cached.runtime).toBe(RUNTIME)
+    expect(cached.deviceType).toBe(IPHONE_17)
     expect(readKeyMap(cacheFile)).toEqual(cached)
     // Walked on a scratch page of its own, served from the host, not on the page under test.
     expect(host.safari.url.mock.calls[0]?.[0]).toMatch(
@@ -899,6 +905,8 @@ describe('the iOS key map stage', () => {
     const host = fixture({appiumAnswers: true, ...JAPANESE})
     const cacheFile = host.cacheFile(RUNTIME, 'ja-JP', 'romaji')
     const map = {
+      runtime: RUNTIME,
+      deviceType: IPHONE_17,
       keyboard: 'ja-JP',
       layout: 'romaji',
       pages: [{id: 'letters', name: 'romaji letters', keys: []}],
@@ -926,20 +934,108 @@ describe('the iOS key map stage', () => {
     })
   })
 
-  test('walks the iPad keyboard instead of loading an iPhone map on the same runtime', async () => {
-    const host = fixture({appiumAnswers: true})
-    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
-    const file = join(host.out, 'thumbjar-keys.json')
-    const iphone = readKeyMap(file)!
+  test.each([IPHONE_17, IPAD_WIDE, IPAD_DOTTED])(
+    'walks the iPad keyboard instead of loading a map for %s on the same runtime',
+    async (deviceType) => {
+      const host = fixture({appiumAnswers: true})
+      host.setDeviceType(deviceType)
+      expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+      const file = join(host.out, 'thumbjar-keys.json')
+      const first = readKeyMap(file)!
 
-    host.setDeviceType(IPAD_PRO)
-    host.onPages(['english-letters'])
-    host.remote.mockClear()
+      host.setDeviceType(IPAD_PRO)
+      host.onPages(['english-letters'])
+      host.remote.mockClear()
+      expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+      expect(host.remote).toHaveBeenCalledTimes(1)
+      const second = readKeyMap(file)!
+      expect(second.cacheFile).not.toBe(first.cacheFile)
+      expect(second.deviceType).toBe(IPAD_PRO)
+
+      host.remote.mockClear()
+      expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+      expect(host.remote).not.toHaveBeenCalled()
+      expect(readKeyMap(file)!.cacheFile).toBe(second.cacheFile)
+      invalidateKeyMap(second.cacheFile, iosKeyMapDirectory())
+      expect(existsSync(second.cacheFile!)).toBe(false)
+      expect(existsSync(first.cacheFile!)).toBe(true)
+    },
+  )
+
+  test.each([
+    {deviceType: IPAD_PRO},
+    {runtime: 'iOS-17-5'},
+    {keyboard: 'ja-JP'},
+    {layout: 'romaji'},
+  ])('walks again when the cache content differs by %j', async (mismatch) => {
+    const host = fixture({appiumAnswers: true})
+    const file = host.cacheFile(RUNTIME, 'en-US', 'english')
+    const identity = {
+      runtime: RUNTIME,
+      deviceType: IPHONE_17,
+      keyboard: 'en-US',
+      layout: 'english',
+    }
+    writeKeyMap(file, {
+      ...identity,
+      ...mismatch,
+      pages: [{id: 'letters', name: 'letters', keys: []}],
+    })
     expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
     expect(host.remote).toHaveBeenCalledTimes(1)
-    expect(readKeyMap(file)?.cacheFile).not.toBe(iphone.cacheFile)
-    expect(existsSync(iphone.cacheFile!)).toBe(true)
+    const {runtime, deviceType, keyboard, layout} = readKeyMap(file)!
+    expect({runtime, deviceType, keyboard, layout}).toEqual(identity)
   })
+
+  test.each([
+    {
+      deviceType: null,
+      why: /^Could not read deviceType from .*device\.plist\.$/,
+    },
+    {deviceType: '', why: /^deviceType "" in device\.plist is not/},
+    {deviceType: '../x', why: /^deviceType "\.\.\/x" in device\.plist is not/},
+    {deviceType: 'iPad Pro 11-inch', why: /^deviceType "iPad Pro 11-inch"/},
+    {
+      deviceType: 'com.apple.CoreSimulator.SimDeviceType.a/b',
+      why: /SimDeviceType\.a\/b" in device\.plist is not/,
+    },
+  ])(
+    'walks without a cache when deviceType is unavailable ($deviceType)',
+    async ({deviceType, why}) => {
+      const host = fixture({appiumAnswers: true})
+      host.setDeviceType(deviceType)
+      const old = join(
+        host.home,
+        '.thumbjar',
+        `${RUNTIME}.thumbjar-keys-v2-en-US-english.json`,
+      )
+      writeKeyMap(old, {
+        keyboard: 'en-US',
+        layout: 'english',
+        pages: [{id: 'letters', name: 'letters', keys: []}],
+      })
+      expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+      expect(host.remote).toHaveBeenCalledTimes(1)
+      const map = readKeyMap(join(host.out, 'thumbjar-keys.json'))
+      expect(map?.pages).toHaveLength(4)
+      expect(map?.cacheFile).toBeUndefined()
+      expect(readKeyMap(old)?.pages).toHaveLength(1)
+      expect(
+        readdirSync(iosKeyMapDirectory()).filter((name) =>
+          name.includes('thumbjar-keys'),
+        ),
+      ).toHaveLength(1)
+      const skipped = host.phases
+        .filter((phase) =>
+          phase.startsWith('device: iOS key map cache not used: '),
+        )
+        .map((phase) =>
+          phase.slice('device: iOS key map cache not used: '.length),
+        )
+      expect(skipped).toHaveLength(1)
+      expect(skipped[0]).toMatch(why)
+    },
+  )
 
   test('walks again when the cached map is for another simulator runtime', async () => {
     const host = fixture({
@@ -948,6 +1044,8 @@ describe('the iOS key map stage', () => {
       pages: ['romaji-letters'],
     })
     writeKeyMap(host.cacheFile('iOS-17-5', 'ja-JP', 'romaji'), {
+      runtime: 'iOS-17-5',
+      deviceType: IPHONE_17,
       keyboard: 'ja-JP',
       layout: 'romaji',
       pages: [{id: 'letters', name: 'romaji letters', keys: []}],
@@ -1014,6 +1112,7 @@ describe('the iOS key map stage', () => {
         'if [ "$1" = -convert ]; then cat > /dev/null; echo \'["ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic","en_US@sw=QWERTY;hw=Automatic"]\'; exit 0; fi',
         'case "$2:$3" in',
         `  runtime:raw) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
+        `  deviceType:raw) echo ${IPHONE_17} ;;`,
         '  AppleKeyboards:json) echo "invalid object in plist for destination format" >&2; exit 1 ;;',
         '  AppleKeyboards:xml1) echo "<plist><array><string>ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic</string><string>en_US@sw=QWERTY;hw=Automatic</string></array></plist>" ;;',
         '  *) exit 1 ;;',
@@ -1082,6 +1181,8 @@ describe('the iOS key map stage', () => {
   test('says where the map came from even when it cannot be written to the out directory', async () => {
     const host = fixture({appiumAnswers: true, ...JAPANESE})
     writeKeyMap(host.cacheFile(RUNTIME, 'ja-JP', 'romaji'), {
+      runtime: RUNTIME,
+      deviceType: IPHONE_17,
       keyboard: 'ja-JP',
       layout: 'romaji',
       pages: [{id: 'letters', name: 'romaji letters', keys: []}],
@@ -2007,13 +2108,15 @@ function fixture(given: Fixture = {}) {
     chmodSync(join(directory, 'plutil'), 0o755)
   }
   const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
-  const setDeviceType = (deviceType: string) =>
+  const setDeviceType = (deviceType: string | null) =>
     fakePlutil(
       [
         'if [ "$1" = -convert ]; then cat; exit 0; fi',
         'case "$2" in',
         `  runtime) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
-        `  deviceType) echo '${deviceType}' ;;`,
+        deviceType === null
+          ? '  deviceType) exit 1 ;;'
+          : `  deviceType) echo '${deviceType}' ;;`,
         `  AppleKeyboards) echo '${JSON.stringify(keyboards)}' ;;`,
         '  *) exit 1 ;;',
         'esac',
@@ -2328,12 +2431,12 @@ function fixture(given: Fixture = {}) {
       safari = fakeSafari(pages)
       return safari
     },
-    /** Where a walked map is cached, by simulator runtime, keyboard and layout. */
+    /** Where a walked map is cached for the fixture's default iPhone. */
     cacheFile: (runtime: string, keyboard: string, layout: string) =>
       join(
         home,
         '.thumbjar',
-        `${runtime}.thumbjar-keys-v2-${keyboard}-${layout}.json`,
+        `${runtime}.thumbjar-keys-v2-${IPHONE_17}-${keyboard}-${layout}.json`,
       ),
     /** The simulator's global preferences, which the key count is read from. */
     preferences: join(
