@@ -1068,6 +1068,28 @@ describe('the iOS key map stage', () => {
     })
   })
 
+  test('walks again over a v2 map with matching device and keyboard', async () => {
+    const host = fixture({appiumAnswers: true})
+    const old = join(
+      host.home,
+      '.thumbjar',
+      `${RUNTIME}.thumbjar-keys-v2-${IPHONE_17}-en-US-english.json`,
+    )
+    writeKeyMap(old, {
+      runtime: RUNTIME,
+      deviceType: IPHONE_17,
+      keyboard: 'en-US',
+      layout: 'english',
+      pages: [{id: 'letters', name: 'english letters', keys: []}],
+    })
+
+    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+    expect(host.remote).toHaveBeenCalledTimes(1)
+    expect(
+      readKeyMap(host.cacheFile(RUNTIME, 'en-US', 'english'))?.pages,
+    ).toHaveLength(4)
+  })
+
   test('walks again over a map cached before the space key left the page identity', async () => {
     // A map cached before then holds iOS's space key on every page, so its pages never match the keyboard on screen.
     const host = fixture({

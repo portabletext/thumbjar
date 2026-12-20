@@ -1,0 +1,45 @@
+<XCUIElementTypeKeyboard type="XCUIElementTypeKeyboard" x="0" y="925" width="834" height="282">
+  <XCUIElementTypeOther type="XCUIElementTypeOther" x="0" y="925" width="834" height="282">
+    <XCUIElementTypeOther type="XCUIElementTypeOther" name="UIKeyboardLayoutStar Preview" x="0" y="925" width="834" height="282">
+      <XCUIElementTypeButton type="XCUIElementTypeButton" name="tab" label="Tab" x="6" y="932" width="83" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="Q" label="Q" x="88" y="932" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="W" label="W" x="154" y="932" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="E" label="E" x="221" y="932" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="R" label="R" x="287" y="932" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="T" label="T" x="353" y="932" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="Y" label="Y" x="419" y="932" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="U" label="U" x="485" y="932" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="I" label="I" x="551" y="932" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="O" label="O" x="617" y="932" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="P" label="P" x="683" y="932" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="delete" label="delete" x="749" y="932" width="83" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="caps-lock" label="Caps Lock" x="6" y="996" width="103" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="A" label="A" x="108" y="996" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="S" label="S" x="174" y="996" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="D" label="D" x="240" y="996" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="F" label="F" x="306" y="996" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="G" label="G" x="372" y="996" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="H" label="H" x="439" y="996" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="J" label="J" x="505" y="996" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="K" label="K" x="571" y="996" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="L" label="L" x="637" y="996" width="66" height="65"/>
+      <XCUIElementTypeButton type="XCUIElementTypeButton" name="Return" label="return" x="703" y="996" width="129" height="65"/>
+      <XCUIElementTypeButton type="XCUIElementTypeButton" value="1" name="shift" label="shift" x="6" y="1061" width="132" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="Z" label="Z" x="138" y="1061" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="X" label="X" x="204" y="1061" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="C" label="C" x="270" y="1061" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="V" label="V" x="336" y="1061" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="B" label="B" x="402" y="1061" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="N" label="N" x="468" y="1061" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="M" label="M" x="534" y="1061" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="!" label="!" x="600" y="1061" width="67" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="?" label="?" x="667" y="1061" width="66" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="shift" label="shift" x="733" y="1061" width="99" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="more" label="numbers" x="6" y="1125" width="70" height="65"/>
+      <XCUIElementTypeButton type="XCUIElementTypeButton" name="dictation" label="Dictate" x="75" y="1125" width="140" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name=" " label=" " x="215" y="1125" width="419" height="65"/>
+      <XCUIElementTypeKey type="XCUIElementTypeKey" name="more" label="numbers" x="634" y="1125" width="99" height="65"/>
+      <XCUIElementTypeButton type="XCUIElementTypeButton" name="Hide keyboard" label="Hide keyboard" x="733" y="1125" width="99" height="65"/>
+    </XCUIElementTypeOther>
+  </XCUIElementTypeOther>
+</XCUIElementTypeKeyboard>
