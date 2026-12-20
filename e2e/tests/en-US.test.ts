@@ -10,6 +10,7 @@ import {pyRepr, runAbortable, withDeadline} from '../../src/device/util.ts'
 import {packageKeys} from '../../src/gboard/hierarchy.ts'
 import {closeChrome, openKeyboard} from '../../src/gboard/typing.ts'
 import {readSession} from '../../src/session.ts'
+import {runSpecimen, SPECIMEN_TEST} from '../case-mistake/run-specimen.ts'
 
 test('Scenario: Typing kyou twice into an empty field', async (context) => {
   const run = await jar(context)
@@ -183,4 +184,36 @@ test('Scenario: afterTap on a delivers a Gboard accessibility event within a sec
       await device.close().catch(() => {})
     }
   }
+})
+
+test('Scenario: A caret tap with text selected is refused as a mistake in the case and fails its file, even when caught', async ({
+  signal,
+}) => {
+  // A child `vitest run` of the specimen takes its turn on this row's prepared device, so no second
+  // `thumbjar run` and none of its records land in this row's.
+  const specimen = await runSpecimen('android', signal)
+
+  expect(specimen.exitCode).toEqual(1)
+  expect(specimen.output).toContain('A call ended as a mistake in the case')
+  expect(specimen.output).toContain(
+    'the caret tap was refused: text is selected (0 to 11 in UTF-16 offsets)',
+  )
+  // Vitest passed the test, which caught the refusal: only the file's gate failed.
+  expect(specimen.tests.map(({name, state}) => ({name, state}))).toEqual([
+    {name: SPECIMEN_TEST, state: 'passed'},
+  ])
+  // One call, matched to its test by id, with no key sent.
+  expect(specimen.calls).toHaveLength(1)
+  expect(specimen.tests[0]?.calls).toEqual([specimen.calls[0]?.id])
+  expect({
+    state: specimen.calls[0]?.state,
+    outcome: specimen.calls[0]?.outcome,
+    diverged: specimen.calls[0]?.firstDivergingStep?.type,
+    keys: specimen.calls[0]?.firstDivergingStep?.keys,
+  }).toEqual({
+    state: 'case-mistake',
+    outcome: 'failed',
+    diverged: 'tapCaret',
+    keys: [],
+  })
 })

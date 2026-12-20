@@ -12,7 +12,8 @@
     // into view with its `scroll` action, and the field is left to the keyboard. Its `plantBeforeinputBug`
     // action turns it into a page with a planted bug: from then on the page keeps its own text and updates
     // it from `beforeinput` the desktop way, appending each event's `data`. During a composition `data` is
-    // the whole composition so far, not what was added, so the page's text drifts from the field's.
+    // the whole composition so far, not what was added, so the page's text drifts from the field's. Its
+    // `select` action loads text and leaves it selected, for the case that taps the caret against a selection.
     import {connectJar} from './page.js'
 
     const field = document.getElementById('ed')
@@ -41,6 +42,13 @@
           // Put the caret after the loaded text, where the keyboard types next.
           getSelection().selectAllChildren(field)
           getSelection().collapseToEnd()
+        },
+        // Load text and leave all of it selected, which `load` does not: it collapses the selection to a caret.
+        // A caret tap against it is refused as a mistake in the case, decided from the selection the browser
+        // reports. The script made the selection, not a native gesture.
+        select: (text) => {
+          field.textContent = text
+          getSelection().selectAllChildren(field)
         },
         // Scroll the document so the grapheme at index `at` of the field's text sits in the middle of the
         // visual viewport, which the keyboard does not cover. Client rectangles start at the top of the
