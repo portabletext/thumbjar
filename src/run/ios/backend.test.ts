@@ -45,9 +45,13 @@ const fetchLocal = fetch
 const eventsFile = 'ios-key-map-events.json'
 const keyboardTimeout =
   'element ("//XCUIElementTypeKeyboard") still not existing after 15000ms'
-/** How WebdriverIO 9 rejects an expired waitForExist: its default message and code WAIT_UNTIL_TIMEOUT. */
+/** How WebdriverIO 9.33+ rejects an expired waitForExist: its default message and code WAIT_UNTIL_TIMEOUT. */
 function keyboardTimedOut(): Error {
   return Object.assign(new Error(keyboardTimeout), {code: 'WAIT_UNTIL_TIMEOUT'})
+}
+/** How WebdriverIO 9.27 to 9.32 reject the same wait: the default message, no code. */
+function keyboardTimedOutWithoutCode(): Error {
+  return new Error(keyboardTimeout)
 }
 const keyboardFailure = `PREP FAILED: the simulator's keyboard could not be mapped: ${keyboardTimeout}`
 vi.mock('webdriverio', () => ({remote}))
@@ -523,6 +527,19 @@ describe('the iOS key map stage', () => {
     expect(host.safari.url.mock.calls[0]?.[0]).toMatch(
       /^http:\/\/127\.0\.0\.1:\d+\/$/,
     )
+  })
+
+  test('records page events when the expired waits carry no error code', async () => {
+    const host = fixture({appiumAnswers: true})
+    host.safari.keyboardWait.mockRejectedValue(keyboardTimedOutWithoutCode())
+
+    expect((await iosBackend(WAITS).prepare(host.context)).failure).toBe(
+      keyboardFailure,
+    )
+    const trace = JSON.parse(readFileSync(join(host.out, eventsFile), 'utf8'))
+    expect(
+      trace.records.map((record: {mark?: string}) => record.mark),
+    ).toContain('second wait timed out')
   })
 
   test('records page events and host marks when both keyboard waits expire', async () => {
