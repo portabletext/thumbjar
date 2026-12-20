@@ -31,7 +31,7 @@ type Placement = {
 }
 
 /** A refusal. Its `caseMistake` says it is a mistake in the case, which a test author fixes, rather than a limit of the driver's. */
-type Refusal = {refused: string; caseMistake: boolean}
+type Refusal = {refused: string; caseMistake: boolean; count?: number}
 
 /** A vertical line in client pixels: its x and its top and bottom. The finger goes to its middle. */
 export type TargetLine = {x: number; top: number; bottom: number}
@@ -65,6 +65,8 @@ export type GlyphRead =
       selection: {text: string | null; anchor: number; focus: number} | null
       /** The grapheme. */
       grapheme: string
+      count?: number
+      clipped?: boolean
       /** The line through the middle of the grapheme's rectangle, from its top to its bottom, in client pixels. */
       glyph: TargetLine
       /** The bridge's counts of touches before the touch. */
@@ -126,38 +128,46 @@ export function readTarget(
   }
   const offsets = bridge.selection()
   if (typeof at === 'string') {
-    let expected: Element = field
-    let glyph: TargetLine
-    if (at === 'selectionStart' || at === 'selectionEnd') {
-      const selection = getSelection()
-      if (
-        !offsets ||
-        offsets.anchor == null ||
-        offsets.focus == null ||
-        !selection?.rangeCount ||
-        selection.isCollapsed
-      )
-        return {refused: 'no field selection', caseMistake: true}
-      const edge = selection.getRangeAt(0).cloneRange()
-      edge.collapse(at === 'selectionStart')
-      const rect = measured(edge) ?? measured(inText(edge))
-      if (!rect) return {refused: 'no collapsed edge rect', caseMistake: false}
-      const height = at === 'selectionEnd' ? rect.bottom + 5 : rect.top - 5
-      glyph = {x: rect.x, top: height, bottom: height}
-      expected = document.documentElement
-    } else {
-      const button = document.querySelector(at)
-      if (!button || field.contains(button) || !button.getClientRects().length)
-        return {refused: 'no visible toolbar target', caseMistake: true}
-      expected = button
-      const rect = button.getBoundingClientRect()
-      glyph = {
-        x: (rect.left + rect.right) / 2,
-        top: rect.top,
-        bottom: rect.bottom,
-      }
+    let matches: NodeListOf<Element>
+    try {
+      matches = document.querySelectorAll(at)
+    } catch {
+      return {refused: 'invalid selector', caseMistake: true}
     }
+    const count = matches.length
+    const expected = matches[0]
+    if (count !== 1 || !expected)
+      return {
+        refused: `selector matched ${count} elements`,
+        count,
+        caseMistake: true,
+      }
+    const rect = expected.getBoundingClientRect()
+    if (
+      !expected.isConnected ||
+      expected instanceof HTMLIFrameElement ||
+      !rect.width ||
+      !rect.height
+    )
+      return {
+        refused: 'detached, iframe or empty target',
+        count,
+        caseMistake: true,
+      }
+    const glyph = {
+      x: (rect.left + rect.right) / 2,
+      top: rect.top,
+      bottom: rect.bottom,
+    }
+    const placed = placement(glyph, expected)
+    const {viewport} = placed
     return {
+      count,
+      clipped:
+        rect.left < viewport.left ||
+        rect.right > viewport.right ||
+        rect.top < viewport.top ||
+        rect.bottom > viewport.bottom,
       glyph,
       grapheme: at,
       selection: null,
@@ -166,7 +176,7 @@ export function readTarget(
         cancels: bridge.touchCancels(),
         settled: bridge.settled(),
       },
-      ...placement(glyph, expected),
+      ...placed,
     }
   }
   if (at !== null) {

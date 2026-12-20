@@ -166,7 +166,7 @@ function targetPoint(
   frame: NativeFrame,
   unit: number,
 ): {point: [number, number]} | {refused: string; caseMistake: boolean} {
-  const {line, field, viewport} = target
+  const {line, viewport} = target
   const y = (line.top + line.bottom) / 2
   if (
     line.x < viewport.left ||
@@ -185,6 +185,16 @@ function targetPoint(
       caseMistake: true,
     }
   }
+  return screenPoint(line, target, frame, unit)
+}
+
+export function screenPoint(
+  line: TargetLine,
+  {field, viewport}: Pick<Target, 'field' | 'viewport'>,
+  frame: NativeFrame,
+  unit: number,
+): {point: [number, number]} | Refusal {
+  const y = (line.top + line.bottom) / 2
   if (frame.webView === undefined) {
     return {refused: 'the native hierarchy has no web view', caseMistake: false}
   }

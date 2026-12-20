@@ -29,35 +29,36 @@ export function selectionCases(device: string, keyboard: string) {
       appendFileSync('out/selection.jsonl', JSON.stringify(result) + '\n')
     })
   }
-  const select = {kind: 'doubleTap', at: 8} as const
+  const select = {kind: 'doubleTap', at: 8, immediate: true} as const
   for (const text of keyboard === 'ja-JP'
     ? [english, '今日はいい天気です']
     : [english]) {
-    const japanese = text !== english
-    const at = japanese ? 2 : 8
-    record(`double ${text}`, text, {kind: 'doubleTap', at})
-    record(`triple ${text}`, text, {kind: 'tripleTap', at})
-    for (const holdMs of [600, 1200])
-      record(`hold ${holdMs} ${text}`, text, {
-        kind: 'holdDrag',
-        from: japanese ? 1 : 6,
-        to: japanese ? 7 : 14,
-        holdMs,
-      })
+    const at = text === english ? 8 : 2
+    for (const waitMs of [0, 1500])
+      record(
+        `under ${waitMs} ${text}`,
+        text,
+        {...select, at},
+        {
+          kind: 'tapPage',
+          selector: '#annotate-under',
+          waitMs,
+        },
+      )
+    record(`first ${text}`, text, {kind: 'doubleTap', at: 0})
+    record(`last ${text}`, text, {kind: 'doubleTap', at: text.length - 1})
+    if (text !== english)
+      record('Japanese middle', text, {kind: 'doubleTap', at})
   }
-  if (device === 'ios') {
-    record('double hold', english, {kind: 'doubleTapHoldDrag', from: 6, to: 14})
-    record('more', english, select, {kind: 'tapNative', label: 'More'})
-  }
-  record(
-    'handles',
-    english,
-    select,
-    {kind: 'dragPoint', fromXY: 'selectionEnd', to: 20},
-    {kind: 'dragPoint', fromXY: 'selectionStart', to: 0},
-  )
-  for (const selector of ['#annotate', '#annotate-keep'])
+  record('emoji', 'hi 👍🏽 there', {kind: 'doubleTap', at: 3})
+  for (const selector of ['#annotate', '#in-field'])
     record(selector, english, select, {kind: 'tapPage', selector})
-  record('copy', english, select, {kind: 'tapNative', label: 'Copy'})
-  record('timing', english, {...select, timing: true})
+  record(
+    'keyboard',
+    english,
+    {kind: 'tap', at: 8},
+    {kind: 'tapPage', selector: '#bottom-btn'},
+  )
+  for (const selector of ['.dup', '#nope'])
+    record(selector, english, {kind: 'tapPage', selector})
 }

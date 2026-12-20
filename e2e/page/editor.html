@@ -7,9 +7,22 @@
     hidden
     style="position: absolute; white-space: nowrap; z-index: 2"
   >
-    <button id="annotate">Annotate</button>
-    <button id="annotate-keep">Keep selection</button>
+    <button id="annotate" style="position: absolute; right: 8px; height: 20px">
+      Annotate
+    </button>
+    <button id="annotate-under" style="position: absolute; left: 30vw">
+      Under menu
+    </button>
   </div>
+  <button id="bottom-btn" style="position: fixed; bottom: 32px; left: 40vw">
+    Bottom
+  </button>
+  <button class="dup" style="position: absolute; top: 145px; right: 8px">
+    Visible
+  </button>
+  <button class="dup" style="position: absolute; left: -200vw">
+    Off screen
+  </button>
   <div
     id="ed"
     contenteditable="true"
@@ -28,10 +41,25 @@
     const tools = document.querySelector('#tools')
     const events = []
     let start = 0
+    let expected
     function snapshot() {
       const selection = window.__thumbjar.selection()
+      const segments = [
+        ...new Intl.Segmenter(undefined, {granularity: 'grapheme'}).segment(
+          field.textContent,
+        ),
+      ]
+      const index = (offset) =>
+        segments.filter((segment) => segment.index < offset).length
       return {
         selection,
+        graphemeSpan:
+          selection?.anchor != null && selection?.focus != null
+            ? [
+                index(Math.min(selection.anchor, selection.focus)),
+                index(Math.max(selection.anchor, selection.focus)),
+              ]
+            : null,
         selectedText:
           selection?.anchor != null && selection?.focus != null
             ? getSelection().toString()
@@ -41,7 +69,8 @@
       }
     }
     window.selectionProbe = {
-      begin() {
+      begin(selector) {
+        expected = selector ? document.querySelector(selector) : null
         events.length = 0
         start = performance.now()
         return snapshot()
@@ -59,14 +88,10 @@
         (event) => {
           if (!event.isTrusted || !window.__thumbjar) return
           const target = event.target.id || event.target.nodeName
-          if (
-            target === 'annotate-keep' &&
-            (type === 'pointerdown' || type === 'mousedown')
-          )
-            event.preventDefault()
           events.push({
             type,
             target,
+            onTarget: expected?.contains(event.target) ?? false,
             ms: performance.now() - start,
             defaultPrevented: event.defaultPrevented,
             inputType: event.inputType,
@@ -86,8 +111,11 @@
         !field.contains(selection.focusNode)
       if (tools.hidden) return
       const rect = selection.getRangeAt(0).getBoundingClientRect()
-      tools.style.top = `${scrollY + rect.bottom + 48}px`
-      tools.style.left = `${scrollX + Math.max(0, Math.min(innerWidth - tools.offsetWidth, rect.left))}px`
+      tools.style.inset = '0 0 auto 0'
+      document.querySelector('#annotate').style.top =
+        `${scrollY + rect.top - 23}px`
+      document.querySelector('#annotate-under').style.top =
+        `${scrollY + rect.bottom + 26}px`
     })
     let planted
     connectJar({
@@ -95,7 +123,10 @@
       getText: () => planted ?? field.textContent,
       actions: {
         load: (text) => {
-          field.textContent = text
+          const inside = document.createElement('span')
+          inside.id = 'in-field'
+          inside.textContent = text.split(' ')[0]
+          field.replaceChildren(inside, text.slice(inside.textContent.length))
           // Put the caret after the loaded text, where the keyboard types next.
           getSelection().selectAllChildren(field)
           getSelection().collapseToEnd()
@@ -111,8 +142,14 @@
             ),
           ][at]
           const range = document.createRange()
-          range.setStart(field.firstChild, segment.index)
-          range.setEnd(field.firstChild, segment.index + segment.segment.length)
+          const inside = field.firstChild
+          const offset =
+            segment.index < inside.textContent.length
+              ? 0
+              : inside.textContent.length
+          const node = offset ? field.lastChild : inside.firstChild
+          range.setStart(node, segment.index - offset)
+          range.setEnd(node, segment.index - offset + segment.segment.length)
           const rect = range.getBoundingClientRect()
           const viewport = window.visualViewport
           const middle = viewport

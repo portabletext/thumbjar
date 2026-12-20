@@ -4,18 +4,16 @@ import {
   androidFrame,
   iosFrame,
   glyphPoint,
+  screenPoint,
   readGlyphExpression,
 } from './caret.ts'
 import {writeArtifact} from './device/util.ts'
 import {parseXml, nodeBounds, type XmlNode} from './gboard/hierarchy.ts'
 
 export type ProbeSpec =
-  | {kind: 'doubleTap' | 'tripleTap'; at: number; timing?: boolean}
-  | {kind: 'holdDrag'; from: number; to: number; holdMs: number}
-  | {kind: 'doubleTapHoldDrag'; from: number; to: number}
-  | {kind: 'dragPoint'; fromXY: 'selectionStart' | 'selectionEnd'; to: number}
-  | {kind: 'tapPage'; selector: string}
-  | {kind: 'tapNative'; label: 'Copy' | 'More'}
+  | {kind: 'doubleTap'; at: number; immediate?: boolean}
+  | {kind: 'tap'; at: number}
+  | {kind: 'tapPage'; selector: string; waitMs?: number}
 
 type Point = [number, number]
 export function touchActions(
@@ -49,14 +47,14 @@ type Backend = {
   source: () => Promise<string>
   screenshot: (base: string) => Promise<void>
   markSent: (label: string) => void
-  send: (from: Point, to: Point | undefined) => Promise<void>
+  send: (point: Point) => Promise<void>
 }
 
 type Snapshot = {
   selection: {anchor: number | null; focus: number | null} | null
   selectedText: string | null
   activeElement: string
-  events?: {type: string; target: string}[]
+  events?: {type: string; target: string; onTarget: boolean}[]
 }
 
 function inventory(xml: string, ios: boolean) {
@@ -124,128 +122,185 @@ function bounds(
     : nodeBounds(node)
 }
 
-function menuPoint(list: ReturnType<typeof inventory>, label: string): Point {
-  const candidates = list.nodes.filter((node) => {
-    const {attrs} = node
-    if (attrs.visible === 'false' || attrs.enabled === 'false') return false
-    if (label === 'More')
-      return (
-        node.more &&
-        (node.menu ||
-          list.nodes.some((item) => {
-            if (
-              !item.rect ||
-              !node.rect ||
-              ![item.attrs.name, item.attrs.label].includes('Copy')
-            )
-              return false
-            return (
-              Math.abs(
-                item.rect.y +
-                  item.rect.height / 2 -
-                  node.rect.y -
-                  node.rect.height / 2,
-              ) < 12
-            )
-          }))
-      )
+type Rect = [number, number, number, number]
+function iosBounds({attrs}: XmlNode): Rect {
+  const left = Number(attrs.x)
+  const top = Number(attrs.y)
+  return [left, top, left + Number(attrs.width), top + Number(attrs.height)]
+}
+
+function containers(xml: string, ios: boolean) {
+  const menu: Rect[] = []
+  const keyboard: Rect[] = []
+  const parents: XmlNode[] = []
+  let common: XmlNode[] | undefined
+  for (const node of parseXml(xml)) {
+    const {attrs, tag} = node
+    if (ios) {
+      parents.length = node.depth
+      if (attrs.visible === 'true') {
+        if (tag === 'XCUIElementTypeKeyboard') keyboard.push(iosBounds(node))
+        if (tag === 'XCUIElementTypeMenuItem')
+          common = common
+            ? common.filter((ancestor, index) => parents[index] === ancestor)
+            : [...parents]
+      }
+      parents.push(node)
+    } else if (
+      attrs.package === 'com.android.chrome' &&
+      attrs['resource-id'] === 'android:id/floating_popup_container'
+    ) {
+      menu.push(nodeBounds(node))
+    } else if (
+      attrs.package === 'com.google.android.inputmethod.latin' &&
+      attrs.bounds
+    ) {
+      const rect = nodeBounds(node)
+      if (rect[2] <= rect[0] || rect[3] <= rect[1]) continue
+      const box = keyboard[0]
+      keyboard[0] = box
+        ? [
+            Math.min(box[0], rect[0]),
+            Math.min(box[1], rect[1]),
+            Math.max(box[2], rect[2]),
+            Math.max(box[3], rect[3]),
+          ]
+        : rect
+    }
+  }
+  const ancestor = common?.at(-1)
+  if (ancestor) menu.push(iosBounds(ancestor))
+  return {
+    menu,
+    keyboard,
+    menuNode:
+      ancestor?.tag ??
+      (menu.length ? 'android:id/floating_popup_container' : null),
+  }
+}
+
+function coverage(
+  xml: string,
+  ios: boolean,
+  read: GlyphRead | null,
+  sourceMs: number,
+) {
+  const boxes = containers(xml, ios)
+  const mapped =
+    !read || 'refused' in read
+      ? {refused: read?.refused ?? 'not connected'}
+      : screenPoint(
+          read.glyph,
+          read,
+          ios ? iosFrame(xml) : androidFrame(xml),
+          ios ? 1 : read.devicePixelRatio,
+        )
+  if ('refused' in mapped)
+    return {
+      covered: null,
+      by: null,
+      rect: null,
+      point: null,
+      sourceMs,
+      boxes,
+      labelCovered: null,
+      refused: mapped.refused,
+    }
+  const {point} = mapped
+  const contains = ([left, top, right, bottom]: Rect) =>
+    point[0] >= left &&
+    point[0] <= right &&
+    point[1] >= top &&
+    point[1] <= bottom
+  const menu = boxes.menu.find(contains)
+  const keyboard = boxes.keyboard.find(contains)
+  const by = menu ? 'menu' : keyboard ? 'keyboard' : null
+  const labelCovered = inventory(xml, ios).nodes.some((item) => {
+    const {attrs} = item
     return (
-      label === 'Copy' &&
-      [attrs.label, attrs.name, attrs.text, attrs['content-desc']].includes(
-        label,
-      )
+      [attrs.name, attrs.label, attrs.text, attrs['content-desc']].some(
+        (label) => label && /^(cut|paste|delete|replace)/i.test(label),
+      ) && contains(bounds(item))
     )
   })
-  const match = candidates.find((node) => node.menu) ?? candidates[0]
-  if (!match) throw new Error(`no menu item ${label}`)
-  const [left, top, right, bottom] = bounds(match)
-  if (!(right > left && bottom > top)) throw new Error('no menu bounds')
-  return [Math.floor((left + right) / 2), Math.floor((top + bottom) / 2)]
+  return {
+    covered: by !== null,
+    by,
+    rect: menu ?? keyboard ?? null,
+    point,
+    sourceMs,
+    boxes,
+    labelCovered,
+  }
 }
 
 export async function probeGesture(spec: ProbeSpec, backend: Backend) {
   const {base, ios} = backend
   const errors: string[] = []
   const report: Record<string, unknown> = {spec, base, sent: false, errors}
-  async function source(name: string) {
-    const xml = await backend.source()
-    writeArtifact(`${base}-${name}.xml`, xml)
-    return xml
-  }
-  const targets =
-    'at' in spec
-      ? [spec.at]
-      : 'to' in spec
-        ? [spec.kind === 'dragPoint' ? spec.fromXY : spec.from, spec.to]
-        : spec.kind === 'tapPage'
-          ? [spec.selector]
-          : []
+  const page = spec.kind === 'tapPage'
+  const immediate = spec.kind === 'doubleTap' && spec.immediate
+  const target = page ? spec.selector : spec.at
   const geometry = async () =>
+    (await backend.read(readGlyphExpression(target))) as GlyphRead | null
+  const snapshot = async (method: string, selector?: string) =>
     (await backend.read(
-      `[${targets.map(readGlyphExpression).join(',')}]`,
-    )) as GlyphRead[]
-  const snapshot = async (method: string) =>
-    (await backend.read(`window.selectionProbe.${method}()`)) as Snapshot
+      `window.selectionProbe.${method}(${JSON.stringify(selector)})`,
+    )) as Snapshot
   let before: Snapshot | undefined
-  let prior: ReturnType<typeof inventory> | undefined
+  const sources: {xml: string; started: number; sourceMs: number}[] = []
   try {
+    if (page && spec.waitMs) await delay(spec.waitMs)
     const first = await geometry()
-    const xml = await source('before')
-    prior = inventory(xml, ios)
-    report.menuBefore = prior
-    const second = await geometry()
-    const stable = (reads: GlyphRead[]) =>
-      JSON.stringify(
-        reads.map((read) => ({
-          ...read,
-          touches: undefined,
-          selection: undefined,
-        })),
-      )
-    report.geometry = second
-    if (stable(first) !== stable(second))
-      throw new Error('target moved across source read')
-    const points = second.map((read, index) => {
-      if (!read || 'refused' in read)
-        throw new Error(read?.refused ?? 'not connected')
-      const mapped = glyphPoint(
-        Number(targets[index]),
-        read,
-        ios ? iosFrame(xml) : androidFrame(xml),
-        ios ? 1 : read.devicePixelRatio,
-      )
-      if ('refused' in mapped) throw new Error(mapped.refused)
-      return mapped.point
-    })
-    if (spec.kind === 'tapNative') points.push(menuPoint(prior, spec.label))
-    report.points = points
-    const [screenX, screenY] = points[0]!
-    for (const item of prior.nodes) {
-      const {attrs} = item
-      if (
-        ![attrs.name, attrs.label, attrs.text, attrs['content-desc']].some(
-          (label) => label && /^(cut|paste|delete|replace)/i.test(label),
-        )
-      )
-        continue
-      const [left, top, right, bottom] = bounds(item)
-      if (
-        screenX >= left &&
-        screenX <= right &&
-        screenY >= top &&
-        screenY <= bottom
-      )
-        throw new Error('editing menu item covers start point')
+    if (page) report.count = first?.count
+    for (let index = 0; index < (page ? 2 : 1); index++) {
+      const started = Date.now()
+      const xml = await backend.source()
+      sources.push({xml, started, sourceMs: Date.now() - started})
     }
-    before = await snapshot('begin')
+    const second = await geometry()
+    report.geometry = [first, second]
+    const reads = sources.map(({xml, sourceMs}, index) =>
+      coverage(xml, ios, index ? second : first, sourceMs),
+    )
+    report.coverage = reads
+    if (page) {
+      const delta = sources[1]!.started - sources[0]!.started
+      report.betweenMs = delta
+      report.gapMs = delta - sources[0]!.sourceMs
+    }
+    const stable = (read: GlyphRead | null) =>
+      JSON.stringify({...read, touches: undefined, selection: undefined})
+    const hit = reads.find((read) => read.covered)
+    if (hit) throw new Error(`${hit.by} covers target`)
+    if (stable(first) !== stable(second))
+      throw new Error('target moved across source reads')
+    if (!second || 'refused' in second)
+      throw new Error(second?.refused ?? 'not connected')
+    for (const read of reads)
+      if ('refused' in read) throw new Error(read.refused)
+    if (JSON.stringify(reads[0]!.point) !== JSON.stringify(reads.at(-1)!.point))
+      throw new Error('screen point moved')
+    if (second.clipped) throw new Error('target clipped by visual viewport')
+    const xml = sources.at(-1)!.xml
+    const mapped = glyphPoint(
+      page ? 0 : spec.at,
+      second,
+      ios ? iosFrame(xml) : androidFrame(xml),
+      ios ? 1 : second.devicePixelRatio,
+    )
+    if ('refused' in mapped) throw new Error(mapped.refused)
+    report.points = [mapped.point]
+    before = await snapshot('begin', page ? spec.selector : undefined)
     report.before = before
     backend.markSent(spec.kind)
     report.sent = true
     const started = Date.now()
     try {
-      await backend.send(points[0]!, points[1])
+      await backend.send(mapped.point)
     } finally {
       report.gestureMs = Date.now() - started
+      report.returnedAt = Date.now()
     }
   } catch (error) {
     if (report.sent) errors.push(String(error))
@@ -259,15 +314,14 @@ export async function probeGesture(spec: ProbeSpec, backend: Backend) {
   }
   const start = Date.now()
   const elapsed = () => Date.now() - start
-  const timing = 'timing' in spec && spec.timing
-  const schedule = timing ? [300, 800, 1500, 3000] : [300, 1500]
+  const schedule = immediate ? [] : [300, 1500]
   const captures: Record<string, unknown>[] = []
   report.captures = captures
   const reads: unknown[] = []
   let nextRead = 0
   let settled = false
   let lastMenu: ReturnType<typeof inventory> | undefined
-  while (schedule.length || (!settled && elapsed() < 5000)) {
+  while (!immediate && (schedule.length || (!settled && elapsed() < 5000))) {
     const due = schedule[0] ?? Infinity
     if (elapsed() >= due) {
       schedule.shift()
@@ -281,10 +335,11 @@ export async function probeGesture(spec: ProbeSpec, backend: Backend) {
           errors.push(String(error))
         }
       }
-      if (timing || due === 1500) {
+      if (due === 1500) {
         capture.sourceMs = elapsed()
         try {
-          const xml = await source(schedule.length ? String(due) : 'after')
+          const xml = await backend.source()
+          writeArtifact(`${base}-after.xml`, xml)
           capture.returnedMs = elapsed()
           lastMenu = inventory(xml, ios)
           capture.menuPresent = lastMenu.present
@@ -329,10 +384,9 @@ export async function probeGesture(spec: ProbeSpec, backend: Backend) {
       ),
     )
   }
-  if (!settled) report.settle = {settled, ms: Math.min(5000, elapsed()), reads}
+  if (!immediate && !settled)
+    report.settle = {settled, ms: Math.min(5000, elapsed()), reads}
   report.menuAfter = lastMenu
-  report.menuClosed =
-    prior && lastMenu ? prior.present && !lastMenu.present : null
   try {
     const after = await snapshot('end')
     report.after = after
@@ -341,13 +395,17 @@ export async function probeGesture(spec: ProbeSpec, backend: Backend) {
         (event) => event.type === 'blur' && event.target === 'ed',
       ) ||
       (before?.activeElement === 'ed' && after.activeElement !== 'ed')
-    const span = (state: Snapshot | undefined) =>
-      Math.abs((state?.selection?.anchor ?? 0) - (state?.selection?.focus ?? 0))
-    if (spec.kind === 'dragPoint') report.extended = span(after) > span(before)
+    if (page)
+      report.arrived = after.events?.some(
+        (event) => event.type === 'pointerdown' && event.onTarget,
+      )
   } catch (error) {
     errors.push(String(error))
   }
   try {
+    report.sourceStarts = sources.map((source) => source.started)
+    for (const [index, source] of sources.entries())
+      writeArtifact(`${base}-${index ? 'before2' : 'before'}.xml`, source.xml)
     writeArtifact(`${base}.json`, JSON.stringify(report))
   } catch (error) {
     errors.push(String(error))

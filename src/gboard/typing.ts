@@ -682,18 +682,9 @@ async function runStep(
         source: () => device.dumpHierarchy(false),
         screenshot: (base) => device.screenshot(base),
         markSent: androidGlyph(device, hooks, sent).markSent,
-        async send(from, to) {
-          if (spec.kind === 'doubleTapHoldDrag') throw new Error('iOS only')
-          if (to)
-            return device.probeDrag(
-              from,
-              to,
-              spec.kind === 'holdDrag' ? spec.holdMs : 100,
-            )
-          const count =
-            spec.kind === 'doubleTap' ? 2 : spec.kind === 'tripleTap' ? 3 : 1
-          for (let index = 0; index < count; index++)
-            await device.clickOnce(...from)
+        async send(point) {
+          await device.clickOnce(...point)
+          if (spec.kind === 'doubleTap') await device.clickOnce(...point)
         },
       })
     }

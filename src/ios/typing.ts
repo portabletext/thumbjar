@@ -42,7 +42,7 @@ import {
   type TapInput,
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
-import {probeGesture, touchActions} from '../probe.ts'
+import {probeGesture} from '../probe.ts'
 import {cannotDriveNote} from '../step-shape.ts'
 import type {
   Json,
@@ -697,39 +697,12 @@ export async function runOnSimulator(
               )
             },
             markSent: (label) => keys.push(label),
-            async send(from, to) {
+            async send([x, y]) {
               await native()
-              const [x, y] = from
-              if (spec.kind === 'doubleTap')
-                await browser.execute('mobile: doubleTap', {x, y})
-              else if (spec.kind === 'tripleTap')
-                await browser.execute('mobile: tapWithNumberOfTaps', {
-                  x,
-                  y,
-                  numberOfTaps: 3,
-                  numberOfTouches: 1,
-                })
-              else if (to && spec.kind === 'doubleTapHoldDrag')
-                await browser.performActions([
-                  {
-                    type: 'pointer',
-                    id: 'finger',
-                    parameters: {pointerType: 'touch'},
-                    actions: touchActions(from, to, 500, true),
-                  },
-                ])
-              else if (to)
-                await browser.execute('mobile: dragFromToWithVelocity', {
-                  fromX: x,
-                  fromY: y,
-                  toX: to[0],
-                  toY: to[1],
-                  pressDuration:
-                    spec.kind === 'holdDrag' ? spec.holdMs / 1000 : 0.1,
-                  holdDuration: 0.1,
-                  velocity: 300,
-                })
-              else await browser.execute('mobile: tap', {x, y})
+              await browser.execute(
+                spec.kind === 'doubleTap' ? 'mobile: doubleTap' : 'mobile: tap',
+                {x, y},
+              )
             },
           })
         } else if (step.type === 'tapCaret') {
