@@ -402,3 +402,162 @@ test('fails a test recorded as not run whose expectation was rejected or is malf
     {name: 'undeclared', outcome: undefined, reason: undefined},
   ])
 })
+
+/** A call a refused touch ended as a mistake in the case. */
+const mistake = (
+  id: string,
+  overrides: Partial<CallRecord> = {},
+): CallRecord => {
+  const {pageException: _pageException, ...rest} = call(id, {
+    note: 'text is selected',
+    state: 'case-mistake',
+    reason: 'text is selected',
+    ...overrides,
+  })
+  return rest
+}
+
+test('fails a test whose call ended as a mistake in the case, whatever the test did with the rejection, and quotes the call’s reason', () => {
+  const entries = reported(
+    [
+      mistake('refused'),
+      mistake('caught'),
+      healthy('after'),
+      mistake('skipped'),
+      mistake('under-fails'),
+    ],
+    [
+      {name: 'fails', calls: ['under-fails'], state: 'failed'},
+      {name: 'caught, then passed', calls: ['caught'], state: 'passed'},
+      {
+        name: 'caught, then a healthy call and an assertion',
+        calls: ['refused', 'after'],
+        state: 'failed',
+      },
+      {name: 'caught, then skipped', calls: ['skipped'], state: 'not run'},
+    ],
+  )
+  expect(entries).toEqual([
+    {name: 'fails', outcome: 'failed', reason: 'text is selected'},
+    {
+      name: 'caught, then passed',
+      outcome: 'failed',
+      reason: 'text is selected',
+    },
+    {
+      name: 'caught, then a healthy call and an assertion',
+      outcome: 'failed',
+      reason: 'text is selected',
+    },
+    {
+      name: 'caught, then skipped',
+      outcome: 'failed',
+      reason: 'text is selected',
+    },
+  ])
+})
+
+test('fails a test that skipped after a mistake in the case and an undeclared page exception, in either order, and says why', () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-report-'))
+  appendCall(out, mistake('refused'))
+  appendCall(out, call('thrown'))
+  appendCall(out, call('thrown-first'))
+  appendCall(out, mistake('refused-second'))
+  for (const [name, calls] of [
+    ['mistake, then exception', ['refused', 'thrown']],
+    ['exception, then mistake', ['thrown-first', 'refused-second']],
+  ] as const) {
+    appendTest(out, {
+      version: RECORD_VERSION,
+      project: '',
+      platform: 'android',
+      file: 'editor.test.ts',
+      root: out,
+      name,
+      state: 'not run',
+      calls: [...calls],
+    })
+  }
+  writeReport({out, status: 1})
+  const verdict = JSON.parse(
+    readFileSync(join(out, 'verdict.json'), 'utf8'),
+  ) as {
+    counts: {failed: number}
+    tests: Array<{name: string; outcome?: string; reason?: string}>
+  }
+  expect(verdict.counts.failed).toBe(2)
+  expect(
+    verdict.tests.map(({name, outcome, reason}) => ({
+      name,
+      outcome,
+      reason: reason === undefined ? undefined : 'a reason',
+    })),
+  ).toEqual([
+    {name: 'mistake, then exception', outcome: 'failed', reason: 'a reason'},
+    {name: 'exception, then mistake', outcome: 'failed', reason: 'a reason'},
+  ])
+})
+
+test('says the call’s reason, not a later assertion, in the summary of a test that caught a mistake in the case', () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-report-'))
+  appendCall(out, mistake('refused'))
+  appendCall(out, healthy('after'))
+  appendTest(out, {
+    version: RECORD_VERSION,
+    project: '',
+    platform: 'android',
+    file: 'editor.test.ts',
+    root: out,
+    name: 'caught',
+    state: 'failed',
+    errorMessage: 'an unrelated assertion',
+    calls: ['refused', 'after'],
+  })
+  expect(writeReport({out, status: 1})).toContain(
+    '| 1 | caught | failed |  | text is selected |',
+  )
+})
+
+test('keeps an earlier mistake in the case failed beside a declared page exception that matched', () => {
+  expect(
+    reported(
+      [mistake('refused'), call('declared')],
+      [
+        {
+          name: 'earlier mistake',
+          calls: ['refused', 'declared'],
+          expectation: matched('declared'),
+        },
+      ],
+    ),
+  ).toEqual([
+    {name: 'earlier mistake', outcome: 'failed', reason: 'text is selected'},
+  ])
+})
+
+test('still accepts a declared page exception that matched when no call ended as a mistake in the case', () => {
+  expect(
+    reported(
+      [healthy('before'), call('declared')],
+      [
+        {
+          name: 'declared',
+          calls: ['before', 'declared'],
+          expectation: matched('declared'),
+        },
+      ],
+    ),
+  ).toEqual([
+    {name: 'declared', outcome: 'expected failure', reason: EXCEPTION},
+  ])
+})
+
+test('fails a call a mistake in the case ended when the run wrote no test records', () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-report-'))
+  appendCall(out, mistake('refused'))
+  writeReport({out, status: 0})
+  const verdict = JSON.parse(
+    readFileSync(join(out, 'verdict.json'), 'utf8'),
+  ) as {tests: Array<{outcome?: string}>}
+  expect(verdict.tests.map(({outcome}) => outcome)).toEqual(['failed'])
+})

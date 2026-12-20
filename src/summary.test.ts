@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'vitest'
-import {summaryLines, tapsBlock} from './summary.ts'
+import {summaryLines, tapsBlock, testOutcome} from './summary.ts'
 
 const taps = [
   {
@@ -373,5 +373,16 @@ describe(summaryLines.name, () => {
     ).toEqual(
       '`a.test.ts`: 0 passed, 0 failed, 0 expected failure, 0 inconclusive, 0 device offline, 1 driver fault\n\n| # | Test | Outcome | Duration | Failure |\n| --- | --- | --- | --- | --- |\n| 1 | foo | driver fault |  | driver stopped |\n\n',
     )
+  })
+})
+
+describe(testOutcome.name, () => {
+  test('fails a test whose last call ended as a mistake in the case, under `test.fails` too', () => {
+    expect([
+      testOutcome({passed: false, fails: false, state: 'case-mistake'}),
+      testOutcome({passed: true, fails: false, state: 'case-mistake'}),
+      testOutcome({passed: false, fails: true, state: 'case-mistake'}),
+      testOutcome({passed: true, fails: true, state: 'case-mistake'}),
+    ]).toEqual(['failed', 'failed', 'failed', 'failed'])
   })
 })

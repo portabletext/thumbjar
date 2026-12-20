@@ -152,4 +152,18 @@ describe(noSessionOpened.name, () => {
       )
     })
   })
+
+  test('leaves a test that caught a mistake in the case before a call that faulted, since a session opened for the mistake', () => {
+    const mistake: CallRecord = {
+      ...faulted('text is selected'),
+      id: 'mistake',
+      outcome: 'failed',
+      state: 'case-mistake',
+    }
+    expect(
+      noSessionOpened([mistake, faulted(WDA_FAILED)], NO_SESSION, [
+        ranTest({calls: ['mistake', faulted(WDA_FAILED).id]}),
+      ]),
+    ).toEqual(false)
+  })
 })

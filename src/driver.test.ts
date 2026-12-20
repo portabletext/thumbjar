@@ -464,6 +464,65 @@ describe('a page exception a test declares with `expectPageException`', () => {
   }, 60_000)
 })
 
+describe('a call a mistake in the case ended', () => {
+  test('fails the file and the report, under `test.fails`, caught and passed, caught and skipped, and beside a healthy call or retry, and leaves a declared page exception accepted', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/case-mistake-fails.ts',
+      setupFiles: [
+        'src/fixtures/suites/gboard-device.ts',
+        'src/vitest/setup.ts',
+      ],
+      testTimeout: 15_000,
+      session: {...EN_CONTEXT, out, keys: fixtureKeyMap},
+    })
+    const reason =
+      'the caret tap was refused: text is selected (0 to 1 in UTF-16 offsets), so there is no caret to tap'
+    const names = [
+      'Scenario: A refused caret tap under test.fails',
+      'Scenario: A refused caret tap, caught, and the test passes',
+      'Scenario: A refused caret tap, caught, then a skip',
+      'Scenario: A refused caret tap, caught, then a healthy call',
+      'Scenario: A refused caret tap on the first attempt, a healthy retry',
+      'Scenario: A refused caret tap, caught, then the declared page exception',
+    ]
+
+    expect({
+      file: result.file,
+      error: result.errors.join(' '),
+      raw: result.tests.map(({name, state}) => [name, state]),
+      verdict: verdictOutcomes(out),
+    }).toEqual({
+      file: 'failed',
+      error: expect.stringContaining(`"${names[0]}": ${reason}`),
+      raw: [
+        [names[0], 'passed'],
+        [names[1], 'passed'],
+        [names[2], 'skipped'],
+        [names[3], 'passed'],
+        [names[4], 'passed'],
+        [names[5], 'passed'],
+        [
+          'Scenario: The declared page exception, with no mistake in the case',
+          'passed',
+        ],
+      ],
+      verdict: [
+        ...names.map((name) => ({name, outcome: 'failed', reason})),
+        {
+          name: 'Scenario: The declared page exception, with no mistake in the case',
+          outcome: 'expected failure',
+          reason: expect.stringContaining('getSnapshot failed'),
+        },
+      ],
+    })
+    for (const name of names) {
+      expect(result.errors.join(' ')).toContain(`"${name}": ${reason}`)
+    }
+  }, 60_000)
+})
+
 describe('a page exception a test declares with `expectPageException` on iOS', () => {
   test('matches or rejects the recorded exception, and rejects a call whose cleanup finishes only after its test ended', async () => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-verdict-'))
@@ -816,6 +875,21 @@ describe('an adb process that outlives SIGKILL', () => {
         {name: 'Scenario: The next test types nothing', state: 'passed'},
       ],
     })
+  }, 30_000)
+
+  test('keeps the refusal of an earlier call in the error of the file it fails', async () => {
+    const {errors} = await runSuite({
+      root,
+      file: 'src/fixtures/suites/case-mistake-then-outlives-sigkill.ts',
+      setupFiles: [
+        'src/fixtures/suites/adb-outlives-sigkill-once.ts',
+        'src/vitest/setup.ts',
+      ],
+      session: JA_CONTEXT,
+    })
+    expect(errors).toEqual([
+      'adb shell am force-stop com.android.chrome (pid 4242) outlived SIGKILL and may still have touched the device during later tests, so no result in this file can be trusted. A call ended as a mistake in the case, not in the page, so its test fails whatever it did with the rejection: "Scenario: A refused call comes first": text is selected.',
+    ])
   }, 30_000)
 })
 
