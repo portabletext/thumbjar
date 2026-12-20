@@ -24,7 +24,22 @@
     connectJar({
       field,
       getText: () => planted ?? field.textContent,
+      getState: () => [...field.children].map((block) => block.textContent),
       actions: {
+        emptyBlock: () => {
+          field.innerHTML = ['a', '', 'b']
+            .map((text) => {
+              const content = text
+                ? `<span data-pt-text="true">${text}</span>`
+                : '<span data-pt-zero-width="true" data-pt-line-break="true"><br></span>'
+              return `<div data-pt-block="text"><div><span data-pt-inline="span"><span data-pt-marks="true">${content}</span></span></div></div>`
+            })
+            .join('')
+          getSelection().collapse(
+            field.querySelector('[data-pt-line-break]'),
+            0,
+          )
+        },
         load: (text) => {
           field.textContent = text
           // Put the caret after the loaded text, where the keyboard types next.

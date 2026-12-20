@@ -47,6 +47,18 @@ test('Scenario: Typing the after existing text, after a tap on the caret', async
   expect(run.text).toBeOneOf(['xthe ', 'xthe ', 'xthe'])
 })
 
+test('Scenario: Typing into an empty middle block after a tap on its caret', async (context) => {
+  const run = await jar(context)
+    .page('emptyBlock')
+    .thumb.tapCaret()
+    .type('x')
+    .run()
+
+  expect(run.steps[0]?.selectionAfter).toEqual({anchor: 1, focus: 1})
+  expect(run.steps[1]?.selectionAfter).toEqual(run.steps[0]?.selectionAfter)
+  expect(run.steps[2]?.stateAfter).toEqual(['a', 'x', 'b'])
+})
+
 /** 400 numbered words, far longer than the screen above the keyboard, as the P0 probe loaded. */
 const LONG_TEXT = Array.from(
   {length: 400},
