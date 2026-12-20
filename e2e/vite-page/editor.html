@@ -37,11 +37,11 @@
     let trace = false
     const dlog = []
     const t0 = performance.now()
-    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'focus', 'blur', 'scroll', 'resize', 'selectionchange']) {
-      const target = type === 'resize' ? visualViewport : document
-      target.addEventListener(type, (event) => {
+    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'dblclick', 'contextmenu', 'focus', 'blur', 'scroll', 'resize', 'vvscroll', 'selectionchange']) {
+      const target = type === 'resize' || type === 'vvscroll' ? visualViewport : document
+      target.addEventListener(type === 'vvscroll' ? 'scroll' : type, (event) => {
         const s = getSelection()
-        dlog.push([type, Math.round(performance.now() - t0), s.anchorOffset, s.focusOffset, event.target?.id ?? '', Math.round(scrollY), Math.round(visualViewport.height)])
+        dlog.push([type, Math.round(performance.now() - t0), s.anchorOffset, s.focusOffset, event.target?.id ?? '', Math.round(scrollY), Math.round(visualViewport.height), Math.round(visualViewport.offsetTop), event.clientY === undefined ? null : Math.round(event.clientY), event.clientX === undefined ? null : Math.round(event.clientX)])
       }, true)
     }
     document.addEventListener(
