@@ -62,10 +62,15 @@ const EXCLUDED = new Set([
   '絵文字',
   'Emoji',
   'emoji',
+  // SCRATCH iPad probe: iPad-only keys that move focus or hide the keyboard.
+  'tab',
+  'caps-lock',
+  'Hide keyboard',
+  'キーボードを非表示',
 ])
 
 /** The globe. Its value names an MRU "next" keyboard and lags a tap, so it never says which layout is on screen. */
-const GLOBE = new Set(['次のキーボード', 'Next keyboard'])
+const GLOBE = new Set(['次のキーボード', 'Next keyboard', 'emoji'])
 
 /**
  * The button of iOS's "キーボードを素早く切り替える" tip, which the first globe tap after a boot shows over the
