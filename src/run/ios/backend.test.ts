@@ -10,10 +10,11 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import {get} from 'node:http'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {JSDOM} from 'jsdom'
 import {beforeEach, describe, expect, onTestFinished, test, vi} from 'vitest'
+import {composing} from '../../composition.ts'
 import {PAGE_LOAD_MS} from '../../ios/budget.ts'
 import {typeIosText, type IosTypingSession} from '../../ios/key-map.ts'
 import {iosKeyMapDirectory} from '../../ios/keys.ts'
@@ -44,6 +45,10 @@ const fetchLocal = fetch
 const eventsFile = 'ios-key-map-events.json'
 const keyboardTimeout =
   'element ("//XCUIElementTypeKeyboard") still not existing after 15000ms'
+/** How WebdriverIO 9 rejects an expired waitForExist: its default message and code WAIT_UNTIL_TIMEOUT. */
+function keyboardTimedOut(): Error {
+  return Object.assign(new Error(keyboardTimeout), {code: 'WAIT_UNTIL_TIMEOUT'})
+}
 const keyboardFailure = `PREP FAILED: the simulator's keyboard could not be mapped: ${keyboardTimeout}`
 vi.mock('webdriverio', () => ({remote}))
 
@@ -522,25 +527,21 @@ describe('the iOS key map stage', () => {
 
   test('records page events and host marks when both keyboard waits expire', async () => {
     const host = fixture({appiumAnswers: true})
-    const {keyboardWait, fallback, click, url} = host.safari
-    keyboardWait.mockRejectedValue(new Error(keyboardTimeout))
+    const {keyboardWait, fallback, click, post} = host.safari
+    keyboardWait.mockRejectedValue(keyboardTimedOut())
     const event = {
       type: 'touchstart',
       pageTime: 123,
       target: {id: 'field', tag: 'TEXTAREA'},
     }
-    click.mockImplementationOnce(async () => {
-      await fetchLocal(`${url.mock.calls[0]![0]}events`, {
-        method: 'POST',
-        body: JSON.stringify(event),
-      })
-    })
+    click.mockImplementationOnce(() => post(event))
 
     expect((await iosBackend(WAITS).prepare(host.context)).failure).toBe(
       keyboardFailure,
     )
     expect(click).toHaveBeenCalledOnce()
     expect(fallback).toHaveBeenCalledOnce()
+    expect(host.safari.commands).toEqual(['WEBVIEW_1', 'NATIVE_APP'])
     expect(keyboardWait.mock.calls).toEqual([
       [{timeout: 15000}],
       [{timeout: 15000}],
@@ -582,6 +583,201 @@ describe('the iOS key map stage', () => {
     ])
   })
 
+  test.each([false, true])(
+    'starts the walk without diagnostic reads or output (fallback: %s)',
+    async (retry) => {
+      const host = fixture({appiumAnswers: true})
+      const {keyboardWait, fallback, click, commands, post} = host.safari
+      click.mockImplementationOnce(() => post({type: 'pointerdown'}))
+      if (retry) {
+        keyboardWait.mockRejectedValueOnce(keyboardTimedOut())
+      }
+      expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+      expect(commands.slice(0, 3)).toEqual([
+        'WEBVIEW_1',
+        'NATIVE_APP',
+        'mobile: source',
+      ])
+      expect(click).toHaveBeenCalledOnce()
+      expect(fallback).toHaveBeenCalledTimes(retry ? 1 : 0)
+      expect(keyboardWait).toHaveBeenCalledTimes(retry ? 2 : 1)
+      expectNoEvents(host)
+    },
+  )
+
+  test.each(['first wait', 'second wait', 'field click', 'fallback click'])(
+    'keeps a failure of the %s without reporting a missing keyboard',
+    async (stage) => {
+      const host = fixture({appiumAnswers: true})
+      const {keyboardWait, click, fallback} = host.safari
+      const lost = new Error('Invalid Session ID')
+      const failed = new Error('tap failed')
+      keyboardWait.mockRejectedValueOnce(
+        stage === 'first wait' ? lost : keyboardTimedOut(),
+      )
+      keyboardWait.mockRejectedValueOnce(
+        stage === 'first wait' ? keyboardTimedOut() : lost,
+      )
+      if (stage === 'field click') {
+        click.mockRejectedValueOnce(failed)
+      } else if (stage === 'fallback click') {
+        fallback.mockRejectedValueOnce(failed)
+      }
+      const reason =
+        stage === 'first wait'
+          ? keyboardTimeout
+          : stage === 'second wait'
+            ? lost.message
+            : failed.message
+      expect((await iosBackend(WAITS).prepare(host.context)).failure).toBe(
+        `PREP FAILED: the simulator's keyboard could not be mapped: ${reason}`,
+      )
+      expectNoEvents(host)
+    },
+  )
+
+  test('notes no event after the first click when the page posts nothing', async () => {
+    const host = fixture({appiumAnswers: true})
+    host.safari.keyboardWait.mockRejectedValue(keyboardTimedOut())
+    expect((await iosBackend(WAITS).prepare(host.context)).failure).toBe(
+      keyboardFailure,
+    )
+    expect(host.phases).toContain(
+      `device: iOS key map: keyboard never appeared; the page reported no event after the first click, see ${eventsFile}`,
+    )
+    expect(existsSync(join(host.out, eventsFile))).toBe(true)
+  })
+
+  test('notes an unwritable events file without replacing the keyboard timeout', async () => {
+    const host = fixture({appiumAnswers: true})
+    mkdirSync(join(host.out, eventsFile), {recursive: true})
+    host.safari.keyboardWait.mockRejectedValue(keyboardTimedOut())
+    expect((await iosBackend(WAITS).prepare(host.context)).failure).toBe(
+      keyboardFailure,
+    )
+    expect(
+      host.phases.filter((line) =>
+        line.includes(`could not write ${eventsFile}`),
+      ),
+    ).toHaveLength(1)
+  })
+
+  test('caps the combined timeline at 500 and counts dropped events', async () => {
+    const host = fixture({appiumAnswers: true})
+    const {keyboardWait, click, post} = host.safari
+    keyboardWait.mockRejectedValue(keyboardTimedOut())
+    click.mockImplementationOnce(async () => {
+      for (let batch = 0; batch < 25; batch++) {
+        await Promise.all(
+          Array.from({length: 20}, () => post({type: 'selectionchange'})),
+        )
+      }
+    })
+    expect((await iosBackend(WAITS).prepare(host.context)).failure).toBe(
+      keyboardFailure,
+    )
+    const trace = JSON.parse(readFileSync(join(host.out, eventsFile), 'utf8'))
+    expect(trace.records).toHaveLength(500)
+    expect(trace.records.at(-1).mark).toBe('second wait timed out')
+    expect(trace.dropped).toBe(8)
+  })
+
+  test('the served key map page reports events without changing focus, selection or composition', async () => {
+    const host = fixture({appiumAnswers: true})
+    await iosBackend(WAITS).prepare(host.context)
+    const beacon = vi.fn((_path: string, _body: string) => true)
+    const keepalive = vi.fn(() => Promise.resolve())
+    const {window} = new JSDOM(host.safari.html, {
+      runScripts: 'dangerously',
+      beforeParse(page) {
+        Object.assign(page.navigator, {sendBeacon: beacon})
+        Object.assign(page, {
+          fetch: keepalive,
+          visualViewport: Object.assign(new page.EventTarget(), {
+            width: 375,
+            height: 600,
+            offsetTop: 2,
+          }),
+        })
+      },
+    })
+    onTestFinished(() => window.close())
+    await new Promise((resolve) => window.addEventListener('load', resolve))
+    const {document} = window
+    const field = document.querySelector('textarea')!
+    const reports = () =>
+      beacon.mock.calls.map(([path, body]) => {
+        expect(path).toBe('/events')
+        return JSON.parse(body)
+      })
+    expect(reports().map((record) => record.type)).toEqual(['load'])
+    expect(document.activeElement).toBe(document.body)
+    field.value = 'abc'
+    field.setSelectionRange(1, 2)
+    const tap = new window.Event('touchstart', {cancelable: true})
+    expect(field.dispatchEvent(tap)).toBe(true)
+    expect(reports().at(-1)).toEqual({
+      type: 'touchstart',
+      pageTime: window.performance.timeOrigin + tap.timeStamp,
+      target: {id: 'field', tag: 'TEXTAREA'},
+      activeElement: {id: '', tag: 'BODY'},
+      hasFocus: false,
+      visibilityState: document.visibilityState,
+      viewport: {width: 375, height: 600, offsetTop: 2},
+    })
+    const types = [
+      'pointerdown',
+      'pointerup',
+      'pointercancel',
+      'touchend',
+      'touchcancel',
+      'click',
+      'focusin',
+      'focusout',
+      'selectionchange',
+      'visibilitychange',
+    ]
+    for (const type of types) {
+      expect(
+        document.body.dispatchEvent(new window.Event(type, {cancelable: true})),
+      ).toBe(true)
+    }
+    for (const type of ['focus', 'blur']) {
+      window.dispatchEvent(new window.Event(type))
+    }
+    for (const type of ['resize', 'scroll']) {
+      window.visualViewport!.dispatchEvent(new window.Event(type))
+    }
+    expect(reports().map((record) => record.type)).toEqual([
+      'load',
+      'touchstart',
+      ...types,
+      'focus',
+      'blur',
+      'resize',
+      'scroll',
+    ])
+    expect(reports()[2].target).toEqual({id: '', tag: 'BODY'})
+    expect(document.activeElement).toBe(document.body)
+    expect([field.selectionStart, field.selectionEnd]).toEqual([1, 2])
+    beacon.mockReturnValueOnce(false)
+    field.focus()
+    expect(keepalive).toHaveBeenCalledWith('/events', {
+      method: 'POST',
+      body: beacon.mock.calls.at(-2)![1],
+      keepalive: true,
+    })
+    expect(reports().at(-1).activeElement.id).toBe('field')
+    field.dispatchEvent(new window.Event('compositionstart'))
+    expect(composing(window.__thumbjarComposition)).toBe(true)
+    field.dispatchEvent(new window.Event('compositionend'))
+    expect(composing(window.__thumbjarComposition)).toBe(false)
+    expect(window.__thumbjarComposition).toEqual([
+      {type: 'compositionstart'},
+      {type: 'compositionend'},
+    ])
+  })
+
   test('waits for the key map page instead of tapping into a navigation that returned early', async () => {
     // The XCUITest driver navigates under a 6-second page-load deadline of its own and returns `POST /url`
     // at it whether or not the page loaded, so the field can arrive after the navigation answered.
@@ -603,6 +799,7 @@ describe('the iOS key map stage', () => {
     const host = fixture({appiumAnswers: true, field: 'never fetched'})
 
     const prepared = await iosBackend(WAITS).prepare(host.context)
+    expectNoEvents(host)
 
     expect(prepared.failure).toEqual(
       `PREP FAILED: the simulator's keyboard could not be mapped: The iOS key map page never loaded: Mobile Safari had no field ${PAGE_LOAD_MS / 1000}s after the navigation to ${host.safari.url.mock.calls[0]![0]} returned.`,
@@ -695,6 +892,7 @@ describe('the iOS key map stage', () => {
       ranOn: host.ranOn,
     })
 
+    expectNoEvents(host)
     expect({
       written: readKeyMap(join(host.out, 'thumbjar-keys.json')),
       sessions: host.remote.mock.calls.length,
@@ -2159,14 +2357,14 @@ type FieldLoad =
   | 'never fetched'
   | 'session lost'
 
-/** Safari fetching the key map page from the server the walk started, as it does when it loads it. */
-function fetchPage(address: string): Promise<void> {
-  return new Promise((resolve, reject) => {
-    get(address, (response) => {
-      response.resume()
-      response.once('end', resolve)
-    }).once('error', reject)
-  })
+function expectNoEvents(host: ReturnType<typeof fixture>) {
+  expect(existsSync(join(host.out, eventsFile))).toBe(false)
+  expect(
+    host.phases.filter(
+      (line) =>
+        line.includes('keyboard never appeared') || line.includes(eventsFile),
+    ),
+  ).toEqual([])
 }
 
 /**
@@ -2193,9 +2391,11 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
   }
   /** The timeout of each wait for the field, so a test can say the walk bounded it by thumbjar's budget. */
   const waits: Array<number | undefined> = []
+  let html = ''
+  const commands: string[] = []
   const url = vi.fn(async (address: string) => {
     if (field !== 'never fetched') {
-      await fetchPage(address)
+      html = await (await fetchLocal(address)).text()
     }
     missing =
       field === 'with the navigation'
@@ -2245,7 +2445,10 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
   }
   remote.mockResolvedValue({
     getContexts: () => Promise.resolve(['NATIVE_APP', 'WEBVIEW_1']),
-    switchContext: () => Promise.resolve(),
+    switchContext: (context: string) => {
+      commands.push(context)
+      return Promise.resolve()
+    },
     url,
     $: (selector: string) => {
       if (selector === '#field') {
@@ -2264,8 +2467,9 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
         click: () => Promise.resolve(),
       }
     },
-    execute: (script: string, args?: {x: number; y: number}) =>
-      script === 'mobile: source'
+    execute: (script: string, args?: {x: number; y: number}) => {
+      commands.push(script)
+      return script === 'mobile: source'
         ? session.source()
         : script === 'mobile: tap'
           ? session.tapAt(args!.x, args!.y)
@@ -2273,8 +2477,29 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
             ? session.clearField()
             : script.includes('__thumbjarComposition')
               ? Promise.resolve(state.events)
-              : session.fieldValue(),
+              : session.fieldValue()
+    },
     deleteSession,
   })
-  return {state, url, waits, deleteSession, keyboardWait, fallback, click}
+  async function post(event: {type: string}) {
+    const response = await fetchLocal(`${url.mock.calls[0]![0]}events`, {
+      method: 'POST',
+      body: JSON.stringify(event),
+    })
+    expect(response.status).toBe(204)
+  }
+  return {
+    state,
+    url,
+    waits,
+    deleteSession,
+    keyboardWait,
+    fallback,
+    click,
+    post,
+    commands,
+    get html() {
+      return html
+    },
+  }
 }
