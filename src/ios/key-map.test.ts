@@ -337,7 +337,7 @@ describe(typeIosText.name, () => {
     const deviceType = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
     const cacheFile = join(
       directory,
-      `${runtime}.thumbjar-keys-v2-${deviceType}-ja-JP-romaji.json`,
+      `${runtime}.thumbjar-keys-v3-${deviceType}-ja-JP-romaji.json`,
     )
     const map = {
       ...walked,

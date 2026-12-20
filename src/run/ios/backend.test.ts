@@ -2458,7 +2458,7 @@ function fixture(given: Fixture = {}) {
       join(
         home,
         '.thumbjar',
-        `${runtime}.thumbjar-keys-v2-${IPHONE_17}-${keyboard}-${layout}.json`,
+        `${runtime}.thumbjar-keys-v3-${IPHONE_17}-${keyboard}-${layout}.json`,
       ),
     /** The simulator's global preferences, which the key count is read from. */
     preferences: join(
