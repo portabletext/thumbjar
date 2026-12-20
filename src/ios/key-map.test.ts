@@ -205,6 +205,39 @@ describe('iPad English on iOS 26.2', () => {
   test.each(pages)('%s keeps one space key outside the walk', (_, keys) =>
     expectSingleSpace(keys),
   )
+
+  test('a walk that meets the numbers page before and after iOS moves Undo and Redo completes', async () => {
+    // The first numbers read holds Undo and Redo in other places than every later one, as in the recorded Pro sources
+    // 102 and 251. Numbering keys with them in place gave the page two identities and the walk never settled.
+    const {session, state} = simulator('english-letters', {
+      extra: {
+        'english-letters': source('pro-english-letters'),
+        'english-uppercase': source('pro-english-uppercase'),
+        'english-numbers': source('pro-english-numbers'),
+        'english-symbols': source('pro-english-symbols'),
+      },
+    })
+    const read = session.source
+    let visits = 0
+    let on = state.page
+    session.source = async () => {
+      const shown = await read()
+      if (state.page === 'english-numbers' && on !== state.page) {
+        visits++
+      }
+      on = state.page
+      return state.page === 'english-numbers' && visits > 1
+        ? source('pro-english-numbers-returned')
+        : shown
+    }
+    const map = await walkKeyboard(iosKeyboardWalk(session))
+    expect(map.pages.map(({name}) => name).sort()).toEqual([
+      'english letters',
+      'english numbers',
+      'english symbols',
+      'english uppercase',
+    ])
+  })
 })
 
 describe('Romaji letters on iOS 26.2', () => {
