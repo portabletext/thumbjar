@@ -281,6 +281,8 @@ Each entry in `run.steps` has:
 
 The driver reads the page at boundaries (text, state, selection, focus and event count in one read). The first boundary is after focusing the field; each subsequent boundary is after a step. A step's `events` are those between the boundary before it and the boundary after it, so events from loading or focusing the page are in no step.
 
+The driver does not wait for `keyup`. A release after a step's boundary normally lands in the next step, even if the `keydown` was in the previous one. A release after the final boundary may be missing. On iOS, a late duplicate `compositionend` goes back to the step that composed the word, along with any releases between the last boundary and that duplicate. A `keydown` between the two ends makes that attribution ambiguous and fails the run.
+
 `Run` and step-record selections count grapheme clusters. Event selections from `connectJar` count UTF-16 offsets. Both Chrome and Safari can leave a trailing non-breaking space (`\u00a0`) in a plain `contenteditable`; normalise it in assertions when testing a plain element.
 
 ## Failed steps

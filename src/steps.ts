@@ -1,7 +1,7 @@
 // A case is data: a list of steps that `jar(context).run()` drives on the keyboard, and one record per step
 // of what the page held after it.
 
-/** One `keydown`, input or composition event `connectJar` recorded on the page's field. */
+/** One `keydown`, `keyup`, input or composition event `connectJar` recorded on the page's field. */
 export type PageEvent = {type: string; [key: string]: unknown}
 
 /**

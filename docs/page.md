@@ -4,7 +4,7 @@ thumbjar types into a page you build and serve. Connect the page's field with `c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/page-dark.svg">
-  <img src="../assets/page.svg" alt="Your page, in Chrome on Android or Safari on iOS, calls connectJar from thumbjar/page with its field. connectJar records keydown, beforeinput, input and composition events on the field and answers the driver on your machine, which reads the page and calls its actions over the Chrome DevTools Protocol or, on iOS, WebDriver.">
+  <img src="../assets/page.svg" alt="Your page, in Chrome on Android or Safari on iOS, calls connectJar from thumbjar/page with its field. connectJar records keydown, keyup, beforeinput, input and composition events on the field and answers the driver on your machine, which reads the page and calls its actions over the Chrome DevTools Protocol or, on iOS, WebDriver.">
 </picture>
 
 ## connectJar
@@ -80,15 +80,16 @@ Once the field is ready, leave it to the keyboard. Writing the field's value bac
 
 ## What gets recorded
 
-`connectJar` listens on `field` for `keydown`, `beforeinput`, `input`, `compositionstart`, `compositionupdate` and `compositionend`. Each event record holds these properties.
+`connectJar` listens on `field` for `keydown`, `keyup`, `beforeinput`, `input`, `compositionstart`, `compositionupdate` and `compositionend`. Each event record holds these properties.
 
-- `type`, `inputType` and `data`. A `keydown` record has no `inputType` or `data`.
+- `type`, `inputType` and `data`. Key events have no `inputType` or `data`.
 - `text`: the field's text when `connectJar`'s listener saw the event. A listener that ran before it may already have changed the field.
 - `selection`: `{anchor, focus}` in UTF-16 offsets, keeping selection direction, or `null` when outside the field, read at the same moment as `text`.
 
-`keydown` records also include:
+`keydown` and `keyup` records also include:
 
 - `key`, `keyCode` and `shiftKey`. An IME key often reads `key: 'Unidentified'` and `keyCode: 229`.
+- `code` and `repeat`, exactly as the browser reports them. An empty `code` is valid. `repeat: false` does not rule out a repeat by the operating system.
 - `isComposing` and `cancelable`.
 
 `beforeinput` and `input` records also include:
@@ -96,10 +97,12 @@ Once the field is ready, leave it to the keyboard. Writing the field's value bac
 - `isComposing` and `cancelable`.
 - `targetRanges`, when the browser supports it. Each range is `{start, end}` in UTF-16 offsets, or `null` for a range outside the field (`[]` when empty).
 
-`keydown`, `beforeinput` and `input` records get `defaultPrevented`, read on a zero-delay timer after dispatch completes, so it covers listeners that run after `connectJar`'s. Absent means unread, not `false`.
+`keydown`, `beforeinput` and `input` records get `defaultPrevented`, read on a zero-delay timer after dispatch completes, so it covers listeners that run after `connectJar`'s. On those records, absent means unread, not `false`. `connectJar` deliberately does not sample cancellation on `keyup`, so a `keyup` record never has `defaultPrevented`.
 
 `connectJar` records the events its listener on the field sees. A `keydown` that a listener on an ancestor stops during capture, or that a listener on the field stops with `stopImmediatePropagation()` before `connectJar`'s listener runs, is not recorded.
 
 A property that throws when read is recorded as `null`.
+
+thumbjar does not infer missing events, pair downs with ups or wait for a release. You may see just one of the two, or see them in [different steps](cases.md#boundaries). After upgrading, rebuild the page bundle with the updated `thumbjar/page` to record releases and the new key fields.
 
 `connectJar` also counts trusted touches that end in `field`, one per touch by its `pointerup`, which [`.tapCaret()`](cases.md#tapping-the-caret) waits for to know its tap arrived. It counts the touches the browser cancels in `field` apart, by their `pointercancel`, as Chrome raises for a long press once it selected the word, and watches for a quiet selection: once the driver asks, after its native touch returned, it waits for three frames in a row, rendered after that request, with no trusted `selectionchange` and no touch ending. [`.tap(at)` and `.longPress(at)`](cases.md#tapping-and-long-pressing-the-text) wait for these. The quiet frames are a period the page observed, not a sign from the browser that the touch is done. The counts are not events: they are in no event list, and a page does not read them.

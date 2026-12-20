@@ -459,7 +459,7 @@ export async function runOnSimulator(
   }
   /**
    * Whether the page saw nothing of the taps a step has sent: read once, its text is still `text` and it
-   * has recorded no event past `events` but `keydown`s it left alone. A key that arrived and typed nothing
+   * has recorded only releases or uncancelled `keydown`s past the cut. A key that arrived and typed nothing
    * is as lost as one that never arrived, but a key the page cancelled is one the page consumed. A page
    * that is not connected cannot say, and is no reason to blame the keys.
    *
@@ -476,7 +476,8 @@ export async function runOnSimulator(
         .slice(stepStart(now.events, previousEvents))
         .every(
           (event) =>
-            event.type === 'keydown' && event.defaultPrevented !== true,
+            event.type === 'keyup' ||
+            (event.type === 'keydown' && event.defaultPrevented !== true),
         )
     )
   }
