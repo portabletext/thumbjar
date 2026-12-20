@@ -299,6 +299,39 @@ test('a late end goes to the step that composed the word, across a step that rec
   ])
 })
 
+test("a late end that lands before the next step's key goes to the step that composed the word, and the key stays with its own step", async (context) => {
+  device.candidate.mockReturnValue(true)
+  pickingKeyboard({afterReads: 2})
+  const key = {type: 'keydown', key: 'Enter', keyCode: 13}
+  device.onReturn = () => {
+    device.events.push(key)
+  }
+
+  const run = await runOnSimulator(context, {
+    url: 'http://localhost:8765/editor.html',
+    keyboard: 'ja-JP',
+    steps: [
+      {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+      {type: 'enter'},
+    ],
+    out: device.out,
+  })
+
+  expect(
+    run.steps.map((step) =>
+      step.events.filter(
+        (event) => event.type === 'compositionend' || event.type === 'keydown',
+      ),
+    ),
+  ).toEqual([
+    [
+      {type: 'compositionend', data: '今日', text: 'kyou今日'},
+      {type: 'compositionend', data: '', text: 'kyou今日'},
+    ],
+    [key],
+  ])
+})
+
 test('a release and the late end behind it stay together on the composition step', async (context) => {
   device.candidate.mockReturnValue(true)
   const release = {type: 'keyup', key: 'Unidentified', keyCode: 229}
@@ -336,6 +369,30 @@ test('a release and the late end behind it stay together on the composition step
     ],
     [key, up],
   ])
+  expect(run.steps.flatMap((step) => step.events)).toEqual(run.events)
+})
+
+test("a keyup and a late end that first show in the run's last read of the page both land in the record", async (context) => {
+  // The release and the second end land after the compose step read its boundary, so only the run's own
+  // read after the last step sees them. The record keeps the end, the release and the duplicate, in order.
+  device.candidate.mockReturnValue(true)
+  const release = {type: 'keyup', key: 'Unidentified', keyCode: 229}
+  pickingKeyboard({afterReads: 2, release})
+
+  const run = await runSteps(context, [
+    {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+  ])
+
+  const tail = [
+    {type: 'compositionend', data: '今日', text: 'kyou今日'},
+    release,
+    {type: 'compositionend', data: '', text: 'kyou今日'},
+  ]
+  const wanted = (events: PageEvent[]) =>
+    events.filter(
+      (event) => event.type === 'compositionend' || event.type === 'keyup',
+    )
+  expect(wanted(run.events)).toEqual(tail)
   expect(run.steps.flatMap((step) => step.events)).toEqual(run.events)
 })
 
