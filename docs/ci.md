@@ -86,6 +86,8 @@ Swap `npm ci` and `npm run build` for your package manager and page build. If th
 
 One `thumbjar run` step prepares one device for one keyboard, so a job per keyboard is a matrix with distinct artifact names, so uploads do not collide. The command itself can run as many files as you like. Each run's summary table is appended automatically to `$GITHUB_STEP_SUMMARY` (see [running.md](running.md#verdictjson)).
 
+The en-US rows also run one intentionally failing specimen (`e2e/case-mistake/specimen.test.ts`) in a child `vitest run` on the row's prepared device, with a copy of the session whose out directory is `out/case-mistake-specimen/`. It taps the caret against text the page selected by script, catches the refusal, and the row's test asserts the file still fails with the case-mistake message. Its records stay out of the row's `verdict.json`; its output and records are uploaded with `out/`. The selection is made by the page, not by a native gesture.
+
 ## Platform differences in CI
 
 | Topic           | Android (`ubuntu-latest`)                                                                                                                                                                                                                                                                                         | iOS (`macos-15`)                                                                                                                                                                                                                                                  |

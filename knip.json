@@ -11,6 +11,8 @@
     "src/fixtures/suites/*.ts",
     "e2e/vitest.config.ts!",
     "e2e/tests/*.test.ts",
+    "e2e/case-mistake/specimen.test.ts",
+    "e2e/case-mistake/vitest.config.ts",
     "site-src/copy.js"
   ],
   "ignoreBinaries": ["adb", "script", "thumbjar"]
