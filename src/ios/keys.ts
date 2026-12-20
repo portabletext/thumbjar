@@ -1,5 +1,6 @@
 import {spawnSync} from 'node:child_process'
-import {createServer} from 'node:http'
+import {writeFileSync} from 'node:fs'
+import {createServer, type IncomingMessage} from 'node:http'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
 import {remote} from 'webdriverio'
@@ -18,6 +19,27 @@ import {
 } from './key-map.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
 
+const DOCUMENT_EVENTS = [
+  'pointerdown',
+  'pointerup',
+  'pointercancel',
+  'touchstart',
+  'touchend',
+  'touchcancel',
+  'click',
+  'focusin',
+  'focusout',
+  'selectionchange',
+  'visibilitychange',
+]
+const WINDOW_EVENTS = ['focus', 'blur', 'load']
+const VIEWPORT_EVENTS = ['resize', 'scroll']
+const PAGE_EVENTS = new Set([
+  ...DOCUMENT_EVENTS,
+  ...WINDOW_EVENTS,
+  ...VIEWPORT_EVENTS,
+])
+
 const FIELD = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
 <textarea id="field" style="width:95vw"></textarea>
 <script>
@@ -26,7 +48,127 @@ const field = document.getElementById('field')
 for (const type of ['compositionstart', 'compositionend']) {
   field.addEventListener(type, () => window.__thumbjarComposition.push({type}))
 }
+const identity = element => ({id: element?.id || '', tag: element?.tagName || ''})
+const viewport = window.visualViewport
+function report(event) {
+  const body = JSON.stringify({
+    type: event.type,
+    pageTime: performance.timeOrigin + event.timeStamp,
+    target: identity(event.target),
+    activeElement: identity(document.activeElement),
+    hasFocus: document.hasFocus(),
+    visibilityState: document.visibilityState,
+    viewport: viewport ? {width: viewport.width, height: viewport.height, offsetTop: viewport.offsetTop} : null,
+  })
+  if (!navigator.sendBeacon?.('/events', body)) {
+    fetch('/events', {method: 'POST', body, keepalive: true}).catch(() => {})
+  }
+}
+const options = {capture: true, passive: true}
+for (const type of ${JSON.stringify(DOCUMENT_EVENTS)}) {
+  document.addEventListener(type, report, options)
+}
+for (const type of ${JSON.stringify(WINDOW_EVENTS)}) {
+  window.addEventListener(type, report, options)
+}
+for (const type of ${JSON.stringify(VIEWPORT_EVENTS)}) {
+  viewport?.addEventListener(type, report, options)
+}
 </script>`
+
+const EVENTS_FILE = 'ios-key-map-events.json'
+const KEYBOARD = '//XCUIElementTypeKeyboard'
+const KEYBOARD_WAIT = 15_000
+
+// WebdriverIO 9 rejects an expired waitForExist with code WAIT_UNTIL_TIMEOUT and this default message. Both are
+// checked, so a wait that failed any other way never counts as a keyboard that did not appear.
+function keyboardTimedOut(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error as {code?: unknown}).code === 'WAIT_UNTIL_TIMEOUT' &&
+    error.message ===
+      `element ("${KEYBOARD}") still not existing after ${KEYBOARD_WAIT}ms`
+  )
+}
+
+function keyMapEvents(out: string, note: (message: string) => void) {
+  const clockAnchor = Date.now()
+  const records: Array<
+    {hostTime: number; mark: string} | {hostTime: number; type: string}
+  > = []
+  let dropped = 0
+  let clicked = false
+  let count = 0
+  const types = new Set<string>()
+
+  function add(record: (typeof records)[number]) {
+    if (records.length === 500) {
+      dropped++
+      if ('type' in record) {
+        return
+      }
+      records.splice(
+        records.findLastIndex((entry) => 'type' in entry),
+        1,
+      )
+    }
+    records.push(record)
+  }
+
+  function mark(name: string) {
+    if (name === 'first click start') {
+      clicked = true
+    }
+    add({mark: name, hostTime: Date.now()})
+  }
+
+  function receive(request: IncomingMessage) {
+    let body = ''
+    request.setEncoding('utf8')
+    request.on('data', (chunk: string) => {
+      if (body.length <= 4096) {
+        body += chunk
+      }
+    })
+    request.once('end', () => {
+      if (body.length > 4096) {
+        return
+      }
+      let event
+      try {
+        event = JSON.parse(body)
+      } catch {
+        return
+      }
+      if (!PAGE_EVENTS.has(event?.type) || 'mark' in event) {
+        return
+      }
+      add({...event, hostTime: Date.now()})
+      if (clicked && event.type !== 'load') {
+        count++
+        types.add(event.type)
+      }
+    })
+  }
+
+  function save() {
+    const prefix = 'iOS key map: keyboard never appeared;'
+    try {
+      writeFileSync(
+        join(out, EVENTS_FILE),
+        JSON.stringify({version: 1, clockAnchor, records, dropped}),
+      )
+    } catch (error) {
+      note(`${prefix} could not write ${EVENTS_FILE}: ${error}`)
+      return
+    }
+    const summary = count
+      ? `${count} event${count === 1 ? '' : 's'} (${[...types].join(', ')})`
+      : 'no event after the first click'
+    note(`${prefix} the page reported ${summary}, see ${EVENTS_FILE}`)
+  }
+  return {mark, receive, save}
+}
 
 const FIELD_VALUE = "return document.getElementById('field').value"
 
@@ -94,9 +236,15 @@ export async function iosKeyMap(
     return provided({...cached, cacheFile}, out)
   }
   const enabled = enabledKeyboards(env)
-  // Each answered request is noted, once the response is out, so a walk that did not find its field says
-  // whether Safari ever asked for the page.
+  const events = keyMapEvents(out, note)
+  // Each answered GET is noted, once the response is out, so a walk that did not find its field says whether
+  // Safari ever asked for the page. The page's event reports (POST /events) are not noted.
   const server = createServer((request, response) => {
+    if (request.method === 'POST' && request.url === '/events') {
+      events.receive(request)
+      request.once('end', () => response.writeHead(204).end())
+      return
+    }
     response.once('finish', () =>
       note(`iOS key map page served ${request.method} ${request.url}`),
     )
@@ -144,6 +292,7 @@ export async function iosKeyMap(
     await page()
     const url = `http://127.0.0.1:${address.port}/`
     await browser.url(url)
+    events.mark('navigation returned')
     // The navigation returns on the driver's own page-load deadline whether or not the page loaded, so the
     // field is waited for rather than taken to be there. A tap into a page that is not up types nowhere.
     const field = browser.$('#field')
@@ -153,16 +302,32 @@ export async function iosKeyMap(
       timeout: PAGE_LOAD_MS,
       timeoutMsg: `The iOS key map page never loaded: Mobile Safari had no field ${PAGE_LOAD_MS / 1000}s after the navigation to ${url} returned.`,
     })
+    events.mark('field found')
+    events.mark('first click start')
     await field.click()
+    events.mark('first click end')
     await native()
-    const keyboard = browser.$('//XCUIElementTypeKeyboard')
+    const keyboard = browser.$(KEYBOARD)
     try {
-      await keyboard.waitForExist({timeout: 15_000})
-    } catch {
+      await keyboard.waitForExist({timeout: KEYBOARD_WAIT})
+    } catch (first) {
+      if (keyboardTimedOut(first)) {
+        events.mark('first keyboard wait timed out')
+      }
+      events.mark('fallback click start')
       await browser
         .$('(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]')
         .click()
-      await keyboard.waitForExist({timeout: 15_000})
+      events.mark('fallback click end')
+      try {
+        await keyboard.waitForExist({timeout: KEYBOARD_WAIT})
+      } catch (second) {
+        if (keyboardTimedOut(first) && keyboardTimedOut(second)) {
+          events.mark('second wait timed out')
+          events.save()
+        }
+        throw second
+      }
     }
     for (const selector of [KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON]) {
       const button = browser.$(selector)
