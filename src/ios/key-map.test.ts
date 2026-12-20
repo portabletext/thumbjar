@@ -121,6 +121,92 @@ describe(iosWalkableKeys.name, () => {
   )
 })
 
+function expectSingleSpace(keys: ReturnType<typeof iosKeyboardGrid>) {
+  const spaces = keys.filter(({id}) =>
+    ['space', ' ', '空白', '半角空白', '全角空白'].includes(id),
+  )
+  expect(spaces).toHaveLength(1)
+  expect(iosWalkableKeys(keys)).not.toContain(spaces[0])
+}
+
+describe('iPad English on iOS 26.2', () => {
+  const source = (page: string) =>
+    readFileSync(
+      new URL(`../fixtures/ios-ipad-${page}.xml`, import.meta.url),
+      'utf8',
+    )
+  const letters = iosKeyboardGrid(source('pro-english-letters'))
+  const uppercase = iosKeyboardGrid(source('pro-english-uppercase'))
+  const numbers = iosKeyboardGrid(source('pro-english-numbers'))
+  const returned = iosKeyboardGrid(source('pro-english-numbers-returned'))
+  const symbols = iosKeyboardGrid(source('pro-english-symbols'))
+  const mini = iosKeyboardGrid(source('mini-english-letters'))
+  const miniNumbers = iosKeyboardGrid(source('mini-english-numbers'))
+  const pages = Object.entries({
+    letters,
+    uppercase,
+    numbers,
+    returned,
+    symbols,
+    mini,
+    miniNumbers,
+  })
+
+  test('returning from symbols keeps the numbers page identity', () => {
+    expect(pageIdentity(iosWalkableKeys(returned))).toBe(
+      pageIdentity(iosWalkableKeys(numbers)),
+    )
+  })
+
+  test('excludes the hide control by its Japanese name', () => {
+    const localized = source('pro-english-letters').replace(
+      'name="Hide keyboard"',
+      'name="キーボードを非表示"',
+    )
+    expect(iosKeyboardGrid(localized)).toEqual(letters)
+  })
+
+  test.each(pages)('%s assigns no slots to iPad controls', (_, keys) => {
+    const controls = ['tab', 'caps-lock', 'Hide keyboard', 'Undo', 'Redo']
+    expect(
+      keys.map(({id}) => id).filter((id) => controls.includes(id)),
+    ).toEqual([])
+    expect(keys.map(({slot}) => slot)).toEqual(keys.map((_, index) => index))
+  })
+
+  test.each([
+    {keys: numbers, target: 'symbols'},
+    {keys: symbols, target: 'numbers'},
+  ])(
+    'keeps both switches to $target and both more keys distinct',
+    ({keys, target}) => {
+      const switches = iosWalkableKeys(keys).filter(({id}) =>
+        ['shift', target, 'more'].includes(id),
+      )
+      expect(switches.map(({id, label}) => [id, label])).toEqual([
+        ['shift', target],
+        [target, target],
+        ['more', 'letters'],
+        ['more', 'letters'],
+      ])
+      expect(new Set(switches.map(({slot}) => slot)).size).toBe(4)
+    },
+  )
+
+  test('shift changes comma and period to exclamation and question marks', () => {
+    const punctuation = (keys: typeof letters) =>
+      iosWalkableKeys(keys)
+        .map(({id}) => id)
+        .filter((id) => [',', '.', '!', '?'].includes(id))
+    expect(punctuation(letters)).toEqual([',', '.'])
+    expect(punctuation(uppercase)).toEqual(['!', '?'])
+  })
+
+  test.each(pages)('%s keeps one space key outside the walk', (_, keys) =>
+    expectSingleSpace(keys),
+  )
+})
+
 describe('Romaji letters on iOS 26.2', () => {
   // Probe run 48900721202: iOS 26.2 names the emoji key `emoji` and puts it between `more` and space.
   const keys = iosKeyboardGrid(
@@ -155,6 +241,14 @@ describe('Romaji letters on iOS 26.2', () => {
 })
 
 describe('the space key', () => {
+  test.each(
+    [...Object.entries(xml), ...Object.entries(dumped)].filter(
+      ([page]) => page !== 'kana-letters',
+    ),
+  )('iPhone %s keeps one space key outside the walk (%#)', (_, source) =>
+    expectSingleSpace(iosKeyboardGrid(source)),
+  )
+
   const identity = (source: string) =>
     pageIdentity(iosWalkableKeys(iosKeyboardGrid(source)))
 
