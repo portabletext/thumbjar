@@ -126,11 +126,39 @@ describe(trailingEnds.name, () => {
     ).toEqual(0)
   })
 
-  describe('with keydown in the log', () => {
+  describe('with key events in the log', () => {
     const late = {type: 'compositionend', data: '', text: '今日'}
     const key = {type: 'keydown', key: 'Unidentified', keyCode: 229}
+    const release = {...key, type: 'keyup', isComposing: true}
     const refused =
       "iOS closed a composition after the next step's key reached the page; thumbjar can't attribute that end"
+
+    test('moves a release with the late end but not a release after it', () => {
+      expect(
+        trailingEnds([...committed, release, late, release], committed.length),
+      ).toEqual(2)
+    })
+
+    test('looks past a release before the cut to find the original end', () => {
+      expect(
+        trailingEnds([...committed, release, late], committed.length + 1),
+      ).toEqual(1)
+    })
+
+    test('still refuses a late end after a keydown and its release', () => {
+      expect(() =>
+        trailingEnds([...committed, key, release, late], committed.length),
+      ).toThrow(refused)
+    })
+
+    test('leaves a release alone without a late end', () => {
+      expect(trailingEnds([...committed, release], committed.length)).toEqual(0)
+    })
+
+    test('a composing release neither opens nor closes a composition', () => {
+      expect(composing([release])).toBe(false)
+      expect(composing([{type: 'compositionstart'}, release])).toBe(true)
+    })
 
     test('counts nothing when the next step starts with a key and no late end follows it', () => {
       expect(trailingEnds([...committed, key], committed.length)).toEqual(0)

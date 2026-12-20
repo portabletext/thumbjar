@@ -521,7 +521,7 @@ describe('connectJar', () => {
   })
 })
 
-describe('connectJar records keydown', () => {
+describe('connectJar records key events', () => {
   /** The entries the jar reads, each with the properties a test picks from it. */
   function recorded() {
     return jar().state().events as Array<Record<string, unknown>>
@@ -531,7 +531,7 @@ describe('connectJar records keydown', () => {
     target.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, ...init}))
   }
 
-  test("records the field's keydown with its key, keyCode, shift and composing state, and whether the page cancelled it once the dispatch is over", () => {
+  test('records a cancelled repeated keydown and snapshots the field again at release without sampling keyup cancellation', () => {
     vi.useFakeTimers()
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
@@ -539,8 +539,11 @@ describe('connectJar records keydown', () => {
     field.setSelectionRange(3, 3)
     // Added after connectJar, so it runs after the recorder's listener.
     field.addEventListener('keydown', (event) => event.preventDefault())
+    field.addEventListener('keyup', (event) => event.preventDefault())
     keydown(field, {
       key: 'Enter',
+      code: 'Enter',
+      repeat: true,
       keyCode: 13,
       shiftKey: true,
       cancelable: true,
@@ -550,6 +553,8 @@ describe('connectJar records keydown', () => {
       inputType: undefined,
       data: undefined,
       key: 'Enter',
+      code: 'Enter',
+      repeat: true,
       keyCode: 13,
       shiftKey: true,
       isComposing: false,
@@ -559,11 +564,63 @@ describe('connectJar records keydown', () => {
     }
     expect(jar().state()).toEqual({text: null, events: [entry]})
     expect(recorded()[0]).not.toHaveProperty('defaultPrevented')
+    field.value = 'bar'
+    field.setSelectionRange(1, 2)
+    field.dispatchEvent(
+      new KeyboardEvent('keyup', {
+        key: 'Enter',
+        code: 'Enter',
+        keyCode: 13,
+        shiftKey: true,
+        cancelable: true,
+      }),
+    )
     vi.advanceTimersByTime(0)
     expect(jar().state()).toEqual({
       text: null,
-      events: [{...entry, defaultPrevented: true}],
+      events: [
+        {...entry, defaultPrevented: true},
+        {
+          ...entry,
+          type: 'keyup',
+          repeat: false,
+          text: 'bar',
+          selection: {anchor: 1, focus: 2},
+        },
+      ],
     })
+    expect(recorded()[1]).not.toHaveProperty('defaultPrevented')
+  })
+
+  test('keeps a composing release with keyCode 229 even when reading its code throws', () => {
+    document.body.innerHTML = '<textarea></textarea>'
+    const field = document.querySelector('textarea')!
+    connect({getText: () => null, field})
+    const release = new KeyboardEvent('keyup', {
+      key: 'Unidentified',
+      keyCode: 229,
+      isComposing: true,
+    })
+    Object.defineProperty(release, 'code', {
+      get() {
+        throw new Error('unreadable')
+      },
+    })
+    field.dispatchEvent(release)
+    expect(recorded()).toEqual([
+      {
+        type: 'keyup',
+        key: 'Unidentified',
+        keyCode: 229,
+        code: null,
+        shiftKey: false,
+        cancelable: false,
+        text: '',
+        selection: {anchor: 0, focus: 0},
+        isComposing: true,
+        repeat: false,
+      },
+    ])
   })
 
   test('leaves inputType and data out of the JSON the jar reads, rather than null', () => {
@@ -577,6 +634,8 @@ describe('connectJar records keydown', () => {
       {
         type: 'keydown',
         key: 'Backspace',
+        code: '',
+        repeat: false,
         keyCode: 8,
         shiftKey: false,
         isComposing: false,
@@ -662,6 +721,8 @@ describe('connectJar records keydown', () => {
         inputType: undefined,
         data: undefined,
         key: null,
+        code: '',
+        repeat: false,
         keyCode: 13,
         shiftKey: true,
         isComposing: null,
@@ -732,12 +793,15 @@ describe('connectJar records keydown', () => {
     document.body.innerHTML = '<textarea id="new"></textarea>'
     const field = document.querySelector('textarea')!
     connect({field, getText: () => field.value})
+    old.dispatchEvent(new KeyboardEvent('keyup', {key: 'x'}))
+    field.dispatchEvent(new KeyboardEvent('keyup', {key: 'a'}))
     keydown(field, {key: 'b', cancelable: true})
     vi.advanceTimersByTime(0)
     expect(
       recorded().map(({key, defaultPrevented}) => ({key, defaultPrevented})),
     ).toEqual([
       {key: 'Enter', defaultPrevented: true},
+      {key: 'a', defaultPrevented: undefined},
       {key: 'b', defaultPrevented: false},
     ])
   })
@@ -836,7 +900,7 @@ test('disconnect removes the bridge and every listener, and the page can connect
     events: bridge.state().events,
   }).toEqual({
     bridge: false,
-    added: 8,
+    added: 9,
     removed: add.mock.calls.map(([type, listener]) => [
       type,
       listener,
