@@ -48,7 +48,7 @@ npx thumbjar serve <dir> [--port 8765] # serve a built page directory, to open t
 
 - Never report a test as passed unless `out/verdict.json` from this run lists it with `"outcome": "passed"` (or `"expected failure"` for `test.fails`). An exit code, log line or green workflow alone is not a pass.
 - If the test could not run (no device, no workflow, no `gh` auth, no artifact), report it as **blocked**, with the reason.
-- Separate page bugs (`failed`) from infrastructure (`inconclusive`, `device offline`, `driver fault`, failed preparation). See [references/results.md](references/results.md).
+- Separate page bugs (`failed`, unless the call's state is `case-mistake` or the reason starts `Malformed step`, which are mistakes in the case) from infrastructure (`inconclusive`, `device offline`, `driver fault`, failed preparation). See [references/results.md](references/results.md).
 - Never loosen an assertion or manually rerun a failing test to get a pass; a failed assertion is a result about the page.
 
 ## References

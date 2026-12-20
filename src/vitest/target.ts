@@ -44,7 +44,7 @@ export type JarTarget =
  * const enterTest = jarTarget().device === 'ios' ? test.fails : test
  *
  * enterTest('types a word', async (context) => {
- *   await jar(context).type('hello').run()
+ *   await jar(context).thumb.type('hello').run()
  * })
  * ```
  *
