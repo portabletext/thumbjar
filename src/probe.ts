@@ -89,7 +89,7 @@ function inventory(xml: string, ios: boolean) {
       labels.some(
         (label) =>
           label &&
-          /^(More|More…|Show More Items|More Items|Next|›|chevron.right)$/i.test(
+          /^(More|More…|Show More Items|More Items|Forward|›|chevron.right)$/i.test(
             label,
           ),
       )

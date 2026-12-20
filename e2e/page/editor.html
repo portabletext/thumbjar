@@ -86,7 +86,7 @@
         !field.contains(selection.focusNode)
       if (tools.hidden) return
       const rect = selection.getRangeAt(0).getBoundingClientRect()
-      tools.style.top = `${scrollY + rect.top - tools.offsetHeight - 58}px`
+      tools.style.top = `${scrollY + rect.bottom + 48}px`
       tools.style.left = `${scrollX + Math.max(0, Math.min(innerWidth - tools.offsetWidth, rect.left))}px`
     })
     let planted

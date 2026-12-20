@@ -144,7 +144,7 @@ export function readTarget(
       if (!rect) return {refused: 'no collapsed edge rect', caseMistake: false}
       const height = at === 'selectionEnd' ? rect.bottom + 5 : rect.top - 5
       glyph = {x: rect.x, top: height, bottom: height}
-      expected = document.body
+      expected = document.documentElement
     } else {
       const button = document.querySelector(at)
       if (!button || field.contains(button) || !button.getClientRects().length)
