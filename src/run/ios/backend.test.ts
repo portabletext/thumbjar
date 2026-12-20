@@ -40,6 +40,11 @@ vi.mock('node:child_process', async (importOriginal) => ({
 }))
 
 const {remote} = vi.hoisted(() => ({remote: vi.fn()}))
+const fetchLocal = fetch
+const eventsFile = 'ios-key-map-events.json'
+const keyboardTimeout =
+  'element ("//XCUIElementTypeKeyboard") still not existing after 15000ms'
+const keyboardFailure = `PREP FAILED: the simulator's keyboard could not be mapped: ${keyboardTimeout}`
 vi.mock('webdriverio', () => ({remote}))
 
 const UDID = 'BBBB2222-0000-0000-0000-000000000003'
@@ -513,6 +518,68 @@ describe('the iOS key map stage', () => {
     expect(host.safari.url.mock.calls[0]?.[0]).toMatch(
       /^http:\/\/127\.0\.0\.1:\d+\/$/,
     )
+  })
+
+  test('records page events and host marks when both keyboard waits expire', async () => {
+    const host = fixture({appiumAnswers: true})
+    const {keyboardWait, fallback, click, url} = host.safari
+    keyboardWait.mockRejectedValue(new Error(keyboardTimeout))
+    const event = {
+      type: 'touchstart',
+      pageTime: 123,
+      target: {id: 'field', tag: 'TEXTAREA'},
+    }
+    click.mockImplementationOnce(async () => {
+      await fetchLocal(`${url.mock.calls[0]![0]}events`, {
+        method: 'POST',
+        body: JSON.stringify(event),
+      })
+    })
+
+    expect((await iosBackend(WAITS).prepare(host.context)).failure).toBe(
+      keyboardFailure,
+    )
+    expect(click).toHaveBeenCalledOnce()
+    expect(fallback).toHaveBeenCalledOnce()
+    expect(keyboardWait.mock.calls).toEqual([
+      [{timeout: 15000}],
+      [{timeout: 15000}],
+    ])
+    const trace = JSON.parse(readFileSync(join(host.out, eventsFile), 'utf8'))
+    const {clockAnchor, ...capture} = trace
+    expect(clockAnchor).toBeGreaterThan(0)
+    let previous = clockAnchor
+    for (const record of trace.records) {
+      expect(record.hostTime).toBeGreaterThanOrEqual(previous)
+      previous = record.hostTime
+      delete record.hostTime
+    }
+    const mark = (name: string) => ({mark: name})
+    expect(capture).toEqual({
+      version: 1,
+      dropped: 0,
+      records: [
+        mark('navigation returned'),
+        mark('field found'),
+        mark('first click start'),
+        event,
+        mark('first click end'),
+        mark('first keyboard wait timed out'),
+        mark('fallback click start'),
+        mark('fallback click end'),
+        mark('second wait timed out'),
+      ],
+    })
+    expect(
+      host.phases.filter(
+        (line) =>
+          line.includes('page served') ||
+          line.includes('keyboard never appeared'),
+      ),
+    ).toEqual([
+      'device: iOS key map page served GET /',
+      `device: iOS key map: keyboard never appeared; the page reported 1 event (touchstart), see ${eventsFile}`,
+    ])
   })
 
   test('waits for the key map page instead of tapping into a navigation that returned early', async () => {
@@ -2137,6 +2204,11 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
           ? 1
           : Infinity
   })
+  const keyboardWait = vi.fn((_options: {timeout: number}) =>
+    Promise.resolve(true),
+  )
+  const fallback = vi.fn(() => Promise.resolve())
+  const click = vi.fn(() => Promise.resolve())
   const fieldElement = {
     waitForExist: async ({
       timeout,
@@ -2168,21 +2240,30 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
           'Can\'t call click on element with selector "#field" because element wasn\'t found',
         )
       }
-      return Promise.resolve()
+      return click()
     },
   }
   remote.mockResolvedValue({
     getContexts: () => Promise.resolve(['NATIVE_APP', 'WEBVIEW_1']),
     switchContext: () => Promise.resolve(),
     url,
-    $: (selector: string) =>
-      selector === '#field'
-        ? fieldElement
-        : {
-            waitForExist: () => Promise.resolve(true),
-            isExisting: () => Promise.resolve(false),
-            click: () => Promise.resolve(),
-          },
+    $: (selector: string) => {
+      if (selector === '#field') {
+        return fieldElement
+      }
+      if (selector === '//XCUIElementTypeKeyboard') {
+        return {waitForExist: keyboardWait}
+      }
+      if (
+        selector === '(//XCUIElementTypeWebView//XCUIElementTypeTextView)[1]'
+      ) {
+        return {click: fallback}
+      }
+      return {
+        isExisting: () => Promise.resolve(false),
+        click: () => Promise.resolve(),
+      }
+    },
     execute: (script: string, args?: {x: number; y: number}) =>
       script === 'mobile: source'
         ? session.source()
@@ -2195,5 +2276,5 @@ function fakeSafari(cycle: Page[], field: FieldLoad = 'with the navigation') {
               : session.fieldValue(),
     deleteSession,
   })
-  return {state, url, waits, deleteSession}
+  return {state, url, waits, deleteSession, keyboardWait, fallback, click}
 }
