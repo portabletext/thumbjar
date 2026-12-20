@@ -200,9 +200,9 @@ describe(jar.name, () => {
     expect(await submittedSteps(chain)).toEqual([{type: 'enter'}])
   })
 
-  test('the module exports only both expectations and `jar`', async () => {
+  test('the module exports `jar` and the two expectation helpers', async () => {
     expect(Object.keys(await import('./jar.ts')).sort()).toEqual([
-      'expectCompositionEnded',
+      'expectConversionRowGone',
       'expectPageException',
       'jar',
     ])

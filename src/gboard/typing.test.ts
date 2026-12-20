@@ -1224,6 +1224,13 @@ describe(runInChrome.name, () => {
     ['unlabelled expand key', false],
     ['focus lost', false],
     ['reading changed', false],
+    ['no start', false],
+    ['wrong layout', false],
+    ['no toolbar', false],
+    ['focus lost during scan', false],
+    ['reading changed during scan', false],
+    ['compositionend during scan', false],
+    ['only final page read focused', false],
   ] as const)('missing candidate: %s', async (scenario, ended) => {
     writePreparedLayout(runOptions.out, 'ja-JP')
     const fixture = (name: string) =>
@@ -1253,7 +1260,9 @@ describe(runInChrome.name, () => {
           }
           field.value = 'ｋｙおう'
         }
-        fire('compositionstart')
+        if (scenario !== 'no start') {
+          fire('compositionstart')
+        }
         fire(
           'compositionupdate',
           scenario === 'decoration' ? 'う' : field.value,
@@ -1268,7 +1277,21 @@ describe(runInChrome.name, () => {
           field.value = 'きょ'
         }
         gboard.dump = toolbar
-        if (scenario === 'noop' || scenario === 'decoration') {
+        if (scenario === 'no toolbar') {
+          gboard.dump = toolbar.replace(
+            'key_pos_header_access_points_menu',
+            'other',
+          )
+        }
+        if (scenario === 'wrong layout') {
+          gboard.dump = fixture('wrapcomposing').replaceAll(
+            /あ|かな|変換|空白|確定|ABC|記号/g,
+            'other',
+          )
+        }
+        // The decoration dump is the same toolbar as `wrapcomposing`: the refusal comes from the
+        // page events above, not from the dump.
+        if (scenario === 'noop') {
           gboard.dump = fixture(scenario)
         }
         if (scenario === 'partial') {
@@ -1296,6 +1319,26 @@ describe(runInChrome.name, () => {
       device.dumpHierarchy = () => {
         if (composing) {
           reads++
+          const page = fake.window!
+          const field = page.document.querySelector('textarea')!
+          if (scenario === 'only final page read focused') {
+            if (reads === 7) {
+              field.focus()
+            } else {
+              field.blur()
+            }
+          }
+          if (reads === 7) {
+            if (scenario === 'focus lost during scan') {
+              field.blur()
+            }
+            if (scenario === 'reading changed during scan') {
+              field.value = 'きょ'
+            }
+            if (scenario === 'compositionend during scan') {
+              field.dispatchEvent(new page.CompositionEvent('compositionend'))
+            }
+          }
           if (
             (scenario === 'toolbar only on the last read' && reads < 7) ||
             (scenario === 'row restored on the last read' && reads === 7)
@@ -1322,7 +1365,7 @@ describe(runInChrome.name, () => {
     ).rejects.toMatchObject(
       ended
         ? {
-            name: 'CompositionEndedError',
+            name: 'ConversionRowGoneError',
             message: expect.stringMatching(/step 1.*未掲載.*きょう/),
           }
         : {

@@ -33,7 +33,7 @@ The chain has a page side and a finger side.
 On the finger side:
 
 - `.keys(letters)` taps one key per character using lowercase `a` to `z` (romaji on Japanese, such as `kyou`). The keyboard decides Shift state and capitalisation. Any other character is a malformed step: pass that text to `.type(text)`.
-- `.pick(candidate)` directly after `.keys` taps that conversion candidate on Japanese (`ja-JP`). The step fails if the keyboard does not offer it.
+- `.pick(candidate)` directly after `.keys` taps that conversion candidate on Japanese (`ja-JP`). The step fails if the keyboard does not offer it. On Android, when the conversion row is no longer shown for a reading the page still records as composing, the call can end `conversion-row-gone` (see [Expecting the conversion row to disappear](vitest.md#expecting-the-conversion-row-to-disappear)). On iOS a missing candidate remains a fault.
 - `.space()` directly after `.keys` taps Space, committing the word. It is one step, however many keys that takes: on Japanese iOS, Space converts without committing, so `.space()` then taps Return if the page still reports an open composition, and both taps and every event they cause belong to that one step. In `run.steps` the `.keys` and its commit are one record, so a step index means the same on every keyboard.
 - `.type(text)` taps the exact characters in `text`, case included. On Japanese, `.type` cannot take letters (pass romaji to `.keys`); on Japanese iOS a space commits an open composition with Return first (see [Platform differences](#platform-differences)).
 - `.enter()` taps the keyboard's action key on Android or Return on iOS, waits 1.5 seconds, and records the page.

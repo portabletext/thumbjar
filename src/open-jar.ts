@@ -346,7 +346,9 @@ function callRecord(
   const outcome =
     run.state === 'complete'
       ? ('passed' as const)
-      : run.state === 'page-exception' || run.state === 'case-mistake'
+      : run.state === 'page-exception' ||
+          run.state === 'conversion-row-gone' ||
+          run.state === 'case-mistake'
         ? ('failed' as const)
         : // A `type` character Gboard has no key for, which its search knows only on the device. The case
           // is one the keyboard cannot drive, as a case the pre-device check skips is, so it reads as

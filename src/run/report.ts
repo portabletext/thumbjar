@@ -103,7 +103,8 @@ export function writeReport({
         ...(call?.pageException === undefined
           ? {}
           : {pageException: call.pageException}),
-        ...(call?.reason === undefined ? {} : {reason: call.reason}),
+        reason:
+          entry.outcome === 'expected failure' ? entry.reason : call?.reason,
         ...(tapsName === undefined || call?.taps === undefined
           ? {}
           : {taps: call.taps, tapsName}),
@@ -124,9 +125,9 @@ type Entry = {
   root: string
   duration?: number
   errorMessage?: string
-  /** Why the page exception the test declared was not met. */
+  /** Why the failure the test declared was not met. */
   diagnostic?: string
-  /** The call that decides the test's outcome: a page exception it did not declare, else a mistake in the case, else its last. */
+  /** The call that decides the test's outcome: a page exception or `conversion-row-gone` call it did not declare, else a mistake in the case, else its last. */
   call?: CallRecord
   /** The test's own name without its suites, which heads its taps block, for a failed test. */
   tapsName?: string
@@ -150,11 +151,15 @@ function testEntries(tests: TestRecord[], calls: CallRecord[]): Entry[] {
     })
     const {accepted, diagnostic} = expectationOf(test, byId)
     // The call that decides the test's outcome and what the verdict says about the device: a page
-    // exception the test did not declare, which fails it wherever it came, else a call that ended as a
-    // mistake in the case, which fails it the same way, else the call that ended it.
+    // exception or `conversion-row-gone` call the test did not declare, which fails it wherever it came,
+    // else a call that ended as a mistake in the case, which fails it the same way, else the call that
+    // ended it.
     const last =
       made.find(
-        (call) => call.state === 'page-exception' && !accepted?.includes(call),
+        (call) =>
+          (call.state === 'page-exception' ||
+            call.state === 'conversion-row-gone') &&
+          !accepted?.includes(call),
       ) ??
       made.find((call) => call.state === 'case-mistake') ??
       made.at(-1)
@@ -208,23 +213,34 @@ function testEntries(tests: TestRecord[], calls: CallRecord[]): Entry[] {
 }
 
 /**
- * The call whose page exception `test` declared with `expectPageException` and matched, read back from the
+ * The call whose failure `test` declared and matched, read back from the
  * records rather than taken on the adapter's word: the decision is `matched`, the test passed under
- * `test.fails`, and the call it names is the test's own last one and ended on a page exception the
- * pattern matches. Otherwise why the declaration was not met, for a test that made one.
+ * `test.fails`, and the call it names is the test's own last one and ended with the
+ * declared result. Otherwise why the declaration was not met, for a test that made one.
  */
 function expectationOf(
   test: TestRecord,
   byId: Map<string, CallRecord>,
 ): {accepted?: CallRecord[]; diagnostic?: string} {
   // Read at the data boundary: a record written by anything but this adapter may hold any JSON here.
-  const expectation: unknown = test.expectation
-  if (expectation === undefined) {
+  const stored: unknown = test.expectation
+  if (stored === undefined) {
     return {}
   }
+  const expectation =
+    stored !== null && typeof stored === 'object' && !('kind' in stored)
+      ? {kind: 'page-exception', ...stored}
+      : stored
+  const label =
+    expectation !== null &&
+    typeof expectation === 'object' &&
+    'kind' in expectation &&
+    expectation.kind === 'conversion-row-gone'
+      ? 'conversion-row-gone result'
+      : 'page exception'
   if (!isExpectation(expectation)) {
     return {
-      diagnostic: `"${test.name}" recorded a page exception expectation that is not well formed.`,
+      diagnostic: `"${test.name}" recorded a ${label} expectation that is not well formed.`,
     }
   }
   if (expectation.decision === 'not run') {
@@ -233,7 +249,7 @@ function expectationOf(
     // call completed or threw, contradicts itself, and is not read as one that never declared.
     if (test.state !== 'not run') {
       return {
-        diagnostic: `"${test.name}" recorded a page exception expectation that its test's state contradicts: the decision is \`not run\` for a test that ran.`,
+        diagnostic: `"${test.name}" recorded a ${label} expectation that its test's state contradicts: the decision is \`not run\` for a test that ran.`,
       }
     }
     const last = test.calls.at(-1)
@@ -241,14 +257,14 @@ function expectationOf(
     return last === undefined || record?.outcome === 'unsupported'
       ? {}
       : {
-          diagnostic: `"${test.name}" recorded a page exception expectation that its calls contradict: the decision is \`not run\` for a test whose call observed the page.`,
+          diagnostic: `"${test.name}" recorded a ${label} expectation that its calls contradict: the decision is \`not run\` for a test whose call observed the page.`,
         }
   }
   if (expectation.decision !== 'matched') {
     return {
       diagnostic:
         expectation.diagnostic ??
-        `The page exception "${test.name}" expected was ${expectation.decision}.`,
+        `The ${label} "${test.name}" expected was ${expectation.decision}.`,
     }
   }
   // The final claimed call, looked up before unknown ids are dropped: a record that is missing cannot
@@ -259,11 +275,13 @@ function expectationOf(
     test.calls.every((id) => byId.has(id)) &&
     call !== undefined &&
     call.id === expectation.callId &&
-    call.state === 'page-exception' &&
-    matchesPattern(expectation.pattern, call.pageException)
+    call.state === expectation.kind &&
+    (expectation.kind === 'conversion-row-gone'
+      ? call.platform === 'android' && call.outcome === 'failed'
+      : matchesPattern(expectation.pattern, call.pageException))
     ? {accepted: [call]}
     : {
-        diagnostic: `"${test.name}" recorded a matched page exception that its calls do not show.`,
+        diagnostic: `"${test.name}" recorded a matched ${label} that its calls do not show.`,
       }
 }
 
@@ -279,15 +297,17 @@ function isExpectation(value: unknown): value is Expectation {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return false
   }
-  const {pattern, callId, decision, diagnostic} = value as Record<
+  const {kind, pattern, callId, decision, diagnostic} = value as Record<
     string,
     unknown
   >
   return (
-    typeof pattern === 'object' &&
-    pattern !== null &&
-    typeof (pattern as Record<string, unknown>).source === 'string' &&
-    typeof (pattern as Record<string, unknown>).flags === 'string' &&
+    ((kind === 'conversion-row-gone' && pattern === undefined) ||
+      (kind === 'page-exception' &&
+        typeof pattern === 'object' &&
+        pattern !== null &&
+        typeof (pattern as Record<string, unknown>).source === 'string' &&
+        typeof (pattern as Record<string, unknown>).flags === 'string')) &&
     (callId === undefined || typeof callId === 'string') &&
     DECISIONS.includes(decision) &&
     (diagnostic === undefined || typeof diagnostic === 'string')
@@ -295,7 +315,7 @@ function isExpectation(value: unknown): value is Expectation {
 }
 
 /**
- * `outcome`, or `failed` when the page exception the test declared was not met and the outcome would
+ * `outcome`, or `failed` when the failure the test declared was not met and the outcome would
  * otherwise say the test did what it should. An inconclusive call, a lost device or a driver fault keeps
  * its own outcome, which says nothing about the page either way.
  */

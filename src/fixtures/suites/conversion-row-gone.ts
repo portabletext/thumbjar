@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {inject, test, vi} from 'vitest'
 import {PageExceptionError} from '../../device/cdp.ts'
 import {
-  expectCompositionEnded,
+  expectConversionRowGone,
   expectPageException,
   jar,
 } from '../../vitest/index.ts'
@@ -17,7 +17,13 @@ const scenario = inject('compositionCase')!
 const options =
   scenario === 'retry' ? {retry: 1} : scenario === 'repeats' ? {repeats: 1} : {}
 
-test.fails(scenario, options, async (context) => {
+const runTest =
+  scenario === 'normal' ||
+  scenario === 'caught' ||
+  scenario === 'outside test.fails'
+    ? test
+    : test.fails
+runTest(scenario, options, async (context) => {
   vi.useFakeTimers()
   const device = globalThis.gboardDevice
   device.reset()
@@ -36,7 +42,12 @@ test.fails(scenario, options, async (context) => {
     expectPageException(context, /boom/)
   }
   const chain =
-    scenario === 'undeclared' ? jar(context) : expectCompositionEnded(context)
+    scenario === 'undeclared' || scenario === 'normal' || scenario === 'caught'
+      ? jar(context)
+      : expectConversionRowGone(context)
+  if (scenario === 'skipped') {
+    context.skip('no call')
+  }
   if (scenario === 'page exception') {
     device.pageActionErrors = [new PageExceptionError('boom')]
   }
@@ -44,9 +55,30 @@ test.fails(scenario, options, async (context) => {
     device.rejectedDumpsFrom = [1, 1]
   }
   const running =
-    scenario === 'completed' || scenario === 'page exception'
+    scenario === 'completed' ||
+    scenario === 'page exception' ||
+    scenario === 'skip after completion'
       ? chain.page('load', 'foo').run()
-      : chain.thumb.keys('kyou').pick('今日').run()
+      : chain.thumb
+          .keys('kyou')
+          .page('wrapComposing')
+          .thumb.keys('')
+          .pick('今日')
+          .run()
   await vi.runAllTimersAsync()
+  if (scenario === 'not last') {
+    await running.catch(() => {})
+    const next = jar(context).thumb.enter().run()
+    await vi.runAllTimersAsync()
+    await next
+    throw new Error('another failure')
+  }
+  if (scenario === 'caught') {
+    await running.catch(() => {})
+    return
+  }
   await running
+  if (scenario === 'skip after completion') {
+    context.skip('after completion')
+  }
 })

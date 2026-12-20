@@ -44,10 +44,11 @@ const healthy = (id: string): CallRecord => {
   return rest
 }
 
-const matched = (callId: string): TestRecord['expectation'] => ({
+const matched = (callId: string) => ({
+  kind: 'page-exception' as const,
   pattern: {source: 'getSnapshot failed', flags: 'g'},
   callId,
-  decision: 'matched',
+  decision: 'matched' as const,
 })
 
 test('grants an expected failure only for a matched declaration its own calls bear out, and reads records without one as before', () => {
@@ -178,19 +179,19 @@ function reported(
   }))
 }
 
-test('revalidates composition-ended against the last call, including not run decisions', () => {
+test('revalidates conversion-row-gone against the last call, including not run decisions', () => {
   const reason =
     'The conversion row is no longer shown in step 3 for 今日 with きょう in the field.'
   const ended = {
     ...healthy('ended'),
-    state: 'composition-ended',
+    state: 'conversion-row-gone',
     outcome: 'failed',
     reason,
     note: reason,
     keyboard: 'ja-JP',
   } as const
   const expectation = {
-    kind: 'composition-ended',
+    kind: 'conversion-row-gone',
     decision: 'matched',
     callId: 'ended',
   }
@@ -210,13 +211,13 @@ test('revalidates composition-ended against the last call, including not run dec
           name: 'observed',
           calls: ['ended'],
           state: 'not run',
-          expectation: {kind: 'composition-ended', decision: 'not run'},
+          expectation: {kind: 'conversion-row-gone', decision: 'not run'},
         },
         {
           name: 'skipped',
           calls: [],
           state: 'not run',
-          expectation: {kind: 'composition-ended', decision: 'not run'},
+          expectation: {kind: 'conversion-row-gone', decision: 'not run'},
         },
       ],
     ),

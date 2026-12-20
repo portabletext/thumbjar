@@ -48,6 +48,7 @@ import {unsupportedNote} from './gboard/support.ts'
 import {
   adbLostDevice,
   ChromeNotRestarted,
+  ConversionRowGoneError,
   closeChrome,
   dumpFailure,
   MistapError,
@@ -119,6 +120,8 @@ export type DriverRun = {
    * `page-exception` when an expression threw in the page, which can be an editor result and is never
    * retried. It takes precedence over every other state here, including when the read of the page after
    * a failed step raised it.
+   * `conversion-row-gone` when the conversion row is no longer shown for an open reading on Japanese
+   * Gboard. The call fails without a retry.
    * `skipped` when a `type` step named a character the keyboard has no key for, which Gboard knows only
    * once its search of the rich-symbol pages ended. The call skips its test and is never retried, unless
    * the read of the page after that failure raised an exception, which the call ends on and fails on.
@@ -135,7 +138,7 @@ export type DriverRun = {
   state: CallState
   /** The page's exception, for a `page-exception` run. */
   pageException?: string
-  /** Why an `inconclusive`, `device-offline`, `skipped` or `case-mistake` run ended there. */
+  /** Why an `inconclusive`, `device-offline`, `conversion-row-gone`, `skipped` or `case-mistake` run ended there. */
   reason?: string
   /**
    * Whether an adb call of an `inconclusive` run timed out and `adb get-state` then answered `device`, so
@@ -680,6 +683,7 @@ async function driveAfterPrevious<T>(
         run.state === 'faulted' ||
         run.state === 'device-offline' ||
         run.state === 'skipped' ||
+        run.state === 'conversion-row-gone' ||
         run.state === 'case-mistake') &&
       outcome.state === 'page-exception'
     ) {
@@ -807,6 +811,7 @@ type TerminalOutcome = {
     | 'device-offline'
     | 'faulted'
     | 'page-exception'
+    | 'conversion-row-gone'
     | 'skipped'
     | 'case-mistake'
   reason?: string
@@ -1048,6 +1053,12 @@ function terminalOutcome(
   if (isInstance(fault, KeylessCharacterError)) {
     // The search is over, so no retry can find the key. `driveSteps` skips the test on this.
     return {ended: {state: 'skipped', reason: inspection.message(fault)}, lost}
+  }
+  if (isInstance(fault, ConversionRowGoneError)) {
+    return {
+      ended: {state: 'conversion-row-gone', reason: inspection.message(fault)},
+      lost,
+    }
   }
   if (isInstance(fault, CaretCaseError)) {
     // A mistake in the case, which every retry would find again, before or after earlier input.

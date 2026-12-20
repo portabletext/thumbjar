@@ -24,7 +24,7 @@ describe(composing.name, () => {
     ).toEqual(true)
   })
 
-  test('answers no once the composition ended', () => {
+  test('answers no once a compositionend closed it', () => {
     expect(
       composing([
         {type: 'compositionstart'},

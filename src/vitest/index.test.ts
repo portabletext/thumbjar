@@ -24,7 +24,7 @@ import {jarProject} from './index.ts'
 
 test('exports both expectations, `jar`, `jarProject` and `jarTarget`, no time budget helpers', async () => {
   expect(Object.keys(await import('./index.ts')).sort()).toEqual([
-    'expectCompositionEnded',
+    'expectConversionRowGone',
     'expectPageException',
     'jar',
     'jarProject',

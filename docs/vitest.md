@@ -108,9 +108,10 @@ The device a chain types on does not come from here. `thumbjar run` writes the d
 `jarProject` adds a setup file of its own, which runs in `afterAll` after each test file. It:
 
 - prints the keys sent and page events recorded for each failed test;
-- appends one line per test to `out/tests.jsonl`: its name, file, state, `test.fails`, duration, first error, the ids of the device calls it made and the page exception it expected;
+- appends one line per test to `out/tests.jsonl`: its name, file, state, `test.fails`, duration, first error, the ids of the device calls it made and any declared expectation;
 - fails the file when an `adb` process outlived `SIGKILL` (Android) or when the page threw while the driver typed, unless a `test.fails` test expected that exception (see [Expecting a page exception](#expecting-a-page-exception));
-- fails the file when a `test.fails` test left an unrun or unawaited `jar(context)` chain, made no driver call, or ended inconclusive, with the device offline, on a driver fault or without finishing (`test.fails` accepts any error as expected, so this stops infrastructure errors from passing as page bugs).
+- fails the file when a `test.fails` test left an unrun or unawaited `jar(context)` chain, made no driver call, or ended inconclusive, with the device offline, on a driver fault or without finishing (`test.fails` accepts any error as expected, so this stops infrastructure errors from passing as page bugs);
+- fails the file when a call ended in `conversion-row-gone` in any test, unless a `test.fails` test expected it with `expectConversionRowGone` (see [Expecting the conversion row to disappear](#expecting-the-conversion-row-to-disappear)); and when a declared expectation was not met, whether `test.fails` passed the test on another error or the test skipped after its call.
 
 ## Expecting a page exception
 
@@ -139,7 +140,7 @@ The setup file fails the test file when:
 - the call had not finished when the test ended, such as one a timeout cut off: it stays rejected even if its cleanup finishes later;
 - the call completed and the test then failed on something else, such as an assertion;
 - the chain was never run with `.run()`, or what `.run()` returned was never awaited;
-- `expectPageException` was called more than once in a test, or in a test without `.fails`;
+- `expectPageException` was called more than once, alongside `expectConversionRowGone`, or in a test without `.fails`;
 - the test runs more than once: a test that uses `expectPageException` must not use `retry` or `repeats`.
 
 A skip does not undo these: a declared call that completed, or ended on a matching exception the test caught, still fails the file when the test then skips. Only a valid declaration whose call observed nothing is left undecided (`not run`): its chain never ran, or its call was skipped for a case the keyboard cannot drive. The refusals above fail the file even when the test catches the error and skips.
@@ -147,6 +148,30 @@ A skip does not undo these: a declared call that completed, or ended on a matchi
 Make the expected call the last awaited statement of the test, and match enough of the text to tell this exception from any other the page could throw. A `test.fails` test that does not call `expectPageException` gets no exception accepted: the setup file fails its file when the page throws.
 
 Every `jar(context).run()` call appends its own line to `out/calls.jsonl` as it settles. After your command exits, `thumbjar run` reads both files and writes [`out/verdict.json`](running.md#verdictjson) and the `$GITHUB_STEP_SUMMARY` table from them, so the verdict covers every worker of the run rather than one file at a time.
+
+## Expecting the conversion row to disappear
+
+On Japanese Gboard for Android, a page edit can leave the reading in the focused field with no `compositionend` event while the conversion row is no longer shown. To pin that result, use `expectConversionRowGone(context)` from `thumbjar/vitest`:
+
+```ts
+import {expectConversionRowGone} from 'thumbjar/vitest'
+import {test} from 'vitest'
+
+test.fails('Conversion after wrapping the reading in bold', async (context) => {
+  await expectConversionRowGone(context)
+    .thumb.keys('kyou')
+    .page('wrapComposing')
+    .thumb.keys('')
+    .pick('今日')
+    .run()
+})
+```
+
+Here `wrapComposing` is a page action that replaces the text node with the same text inside `<b>` and places the caret at its end. `.keys('')` adds no letters before the pick.
+
+Only a `conversion-row-gone` call matches. The page must still record one open composition with the same reading. The last keyboard read and at least one earlier read of that scan must show the toolbar instead of the conversion row on a complete Japanese layout, with the field still focused. A row without the requested word, repeated composition starts or incomplete evidence leaves a missing candidate as a fault. **On iOS a missing candidate is always a fault**, even with this declaration.
+
+Use one declaration per `test.fails` test across both helpers, without `retry` or `repeats`. Await `.run()` last and let it reject. The [same rules for skipped and unfinished calls](#expecting-a-page-exception) apply. A completed call, a page exception or a driver fault fails the file. An unaccepted `conversion-row-gone` call fails the file in every test, `test.fails` or not, as an unaccepted page exception does. That includes an ordinary test that catches the rejection: the verdict and the job summary count it as failed too.
 
 ## Migrating from 1.2.1
 

@@ -1,6 +1,6 @@
 // The Vitest adapter's bookkeeping: once a test file's tests have ended, it writes one line per test to
-// `<out>/tests.jsonl`, naming the calls each test made and the page exception it expected, and fails the
-// file for a `test.fails` test that says nothing about the editor, and for a call that ended as a mistake in
+// `<out>/tests.jsonl`, naming the calls each test made and any declared failure, and fails the file
+// for a `test.fails` test that says nothing about the editor, and for a call that ended as a mistake in
 // the case, whatever its test did with the rejection.
 //
 // Only the runner knows a test's state, whether it is marked `test.fails`, how long it took and what it
@@ -31,7 +31,7 @@ import {decide, isAcceptedRun} from './expectation.ts'
 
 // oxlint-disable-next-line no-empty-pattern -- Vitest reads a hook's first argument as the fixtures it uses and takes only an object pattern, and this hook uses none
 afterAll(({}, file) => {
-  // Each declared page exception decided once the file's tests ended, before the records that carry the
+  // Each declared failure decided once the file's tests ended, before the records that carry the
   // decisions and the gates that read them.
   const expectations = new Map(
     leafTests(file.tasks).map((test) => [test, decide(test)]),
@@ -140,6 +140,14 @@ afterAll(({}, file) => {
       `The page threw while the driver typed, which can be an editor failure, so it is not retried: ${pageExceptions.map((run) => `"${run.test}": ${run.pageException}`).join(', ')}.`,
     )
   }
+  const ended = driverRuns.filter(
+    (run) => run.state === 'conversion-row-gone' && !isAcceptedRun(run),
+  )
+  if (ended.length > 0) {
+    throw new Error(
+      `The conversion row is no longer shown while the page still records an open composition, which can be an editor failure, so it is not retried: ${ended.map((run) => `"${run.test}": ${run.reason}`).join(', ')}.`,
+    )
+  }
   const unresolved = driverRuns
     .filter(
       (run) =>
@@ -200,7 +208,7 @@ afterAll(({}, file) => {
   }
 })
 
-/** The `expectation` field of a test's record, for a test that declared a page exception. */
+/** The `expectation` field of a test's record, for a test that declared a failure. */
 function expectationField(
   expectation: Expectation | undefined,
 ): Pick<TestRecord, 'expectation'> {

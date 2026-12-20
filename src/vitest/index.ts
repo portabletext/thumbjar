@@ -5,7 +5,7 @@ import {IOS_TEST_TIMEOUT_SECONDS} from '../ios/budget.ts'
 import {regionalKeyboard, resolveKeyboard} from '../keyboard.ts'
 import type {} from './context.ts'
 
-export {expectPageException, jar} from './jar.ts'
+export {expectConversionRowGone, expectPageException, jar} from './jar.ts'
 export {jarTarget, type JarTarget} from './target.ts'
 
 /**
@@ -48,7 +48,8 @@ export type JarProjectOptions =
  * A setup file fails a test file in which an adb process outlived SIGKILL or the page threw while the
  * driver typed, other than the exception a `test.fails` test expects with `expectPageException`, or whose
  * `test.fails` test ended inconclusive, with the device offline, on a driver fault or never completed, or
- * did not get the page exception it expects. It appends each test file's outcome counts and a table of its tests to
+ * had an undeclared `conversion-row-gone` call or an unmet declaration. It appends each test file's
+ * outcome counts and a table of its tests to
  * `GITHUB_STEP_SUMMARY` when set, so a GitHub Actions run gets them in its job summary.
  *
  * The project is named `name` or after its keyboard tag, prefixed `ios-` on iOS, with `-<layout>` added
