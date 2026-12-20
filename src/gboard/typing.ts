@@ -3,13 +3,16 @@
 
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
-import type {CaretRead, GlyphRead, Touches} from '../caret-page.ts'
+import type {CaretRead, GlyphRead, PageRead, Touches} from '../caret-page.ts'
 import {
   androidFrame,
   CARET_KEY,
   READ_CARET,
-  readGlyphExpression,
+  readTargetExpression,
   tapCaret,
+  tapPage,
+  LONG_PRESS_MS,
+  PAGE_ARRIVAL,
   SETTLE,
   TOUCH_ENDS,
   TOUCHES,
@@ -17,6 +20,7 @@ import {
   type CaretBackend,
   type GlyphBackend,
 } from '../caret.ts'
+import {androidCoverage} from '../coverage.ts'
 import {
   adb,
   adbExit,
@@ -244,7 +248,10 @@ export async function runInChrome(
   )
   if (
     !steps.some(
-      (step) => step.type === 'page' || (keyMap && step.type === 'type'),
+      (step) =>
+        step.type === 'page' ||
+        step.type === 'tapPage' ||
+        (keyMap && step.type === 'type'),
     )
   ) {
     throwOnUnexpectedDigit(
@@ -672,21 +679,51 @@ async function runStep(
       await tapCaret(androidCaret(device, hooks, sent))
       await device.screenshot(`${out}/${name}-after${position}`)
       return
-    case 'tap':
-    case 'longPress':
-      await touchGlyph(
-        androidGlyph(device, hooks, sent),
-        step.at,
-        step.type === 'longPress',
+    case 'tapPage': {
+      const method = (
+        await adb([
+          'shell',
+          'settings',
+          'get',
+          'secure',
+          'default_input_method',
+        ])
+      ).trim()
+      const ime = method.split('/')[0]
+      if (!ime || !method.includes('/')) {
+        throw new Error(`cannot read the active IME package from ${method}`)
+      }
+      await tapPage(
+        {
+          ...androidGlyph(device, hooks, sent),
+          read: async (selector) =>
+            (await evalOnField(readTargetExpression(selector))) as PageRead,
+          sources: async () => [
+            await device.dumpHierarchy(false),
+            await device.dumpHierarchy(false),
+          ],
+          frame: androidFrame,
+          coverage: (nodes) => androidCoverage(nodes, ime),
+          unit: (read) => read.devicePixelRatio,
+          tap: ([x, y]) => device.clickOnce(x, y),
+          arrived: async () => (await cdpEval(PAGE_ARRIVAL)) as boolean | null,
+        },
+        step.selector,
       )
+      await device.screenshot(`${out}/${name}-after${position}`)
+      return
+    }
+    case 'tap':
+    case 'doubleTap':
+    case 'longPress':
+      await touchGlyph(androidGlyph(device, hooks, sent), step.at, step.type)
       await device.screenshot(`${out}/${name}-after${position}`)
       return
   }
 }
 
 /**
- * A tap or long press on a grapheme on Android: the page over CDP, Chrome's hierarchy over u2, and one u2
- * touch that is never repeated.
+ * Native gestures on a grapheme on Android: the page over CDP, Chrome's hierarchy and non-restarting touches over u2.
  */
 function androidGlyph(
   device: Device,
@@ -695,7 +732,7 @@ function androidGlyph(
 ): GlyphBackend {
   return {
     read: async (at) =>
-      (await evalOnField(readGlyphExpression(at))) as GlyphRead,
+      (await evalOnField(readTargetExpression(at))) as GlyphRead,
     frame: async () => androidFrame(await device.dumpHierarchy()),
     unit: (read) => read.devicePixelRatio,
     markSent: (label) => {
@@ -704,10 +741,15 @@ function androidGlyph(
         hooks.inputSent = true
       }
     },
-    touch: ([x, y], holdMs) =>
-      holdMs === undefined
-        ? device.clickOnce(x, y)
-        : device.holdOnce(x, y, holdMs),
+    touch: async ([x, y], gesture) => {
+      if (gesture === 'longPress') {
+        return device.holdOnce(x, y, LONG_PRESS_MS)
+      }
+      await device.clickOnce(x, y)
+      if (gesture === 'doubleTap') {
+        await device.clickOnce(x, y)
+      }
+    },
     touches: async () => (await cdpEval(TOUCHES)) as Touches | null,
     settle: async () => (await cdpEval(SETTLE)) as number | null,
     pause: (milliseconds) => sleep(milliseconds / 1000),
@@ -749,7 +791,7 @@ function androidCaret(
  *
  * A digit that neither the field's text before the first step nor the
  * letters hold can only come from a tap that landed as a long press on a key's number hint. A case with a
- * page step is not checked, since an action may put any text in the field. An editor that produced one
+ * page action or a tap on a page control is not checked, since either may put any text in the field. An editor that produced one
  * every time would fault twice and fail the test, so a retry can only hide an editor that produces it
  * intermittently.
  */

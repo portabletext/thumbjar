@@ -24,6 +24,8 @@ export type Bridge = {
    * not in the event log, so a test never sees it.
    */
   touchEnds: () => number
+  watchPageTarget: (element: Element) => number
+  pageArrival: () => boolean
   /**
    * How many trusted touches in the field the browser cancelled since the page loaded: each one's
    * `pointercancel`, as Chrome on Android raises for a long press once it selected the word. A long press

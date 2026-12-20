@@ -178,6 +178,7 @@ const device = vi.hoisted(() => {
      */
     glyph: undefined as unknown,
     glyphTouches: [] as string[],
+    onPageTap: undefined as (() => void) | undefined,
     /** How a touch on a grapheme ends on the page: a `pointerup`, a `pointercancel`, or not at all. */
     glyphEnd: 'end' as 'end' | 'cancel' | 'none',
     /** The bridge's count of trusted touch cancels, and its latest settle mark, each settled at once. */
@@ -380,7 +381,11 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
       if (device.glyph !== undefined) {
         device.glyphTouches.push(`tap at ${xCoordinate},${yCoordinate}`)
         device.calls.push(`tap at ${xCoordinate},${yCoordinate}`)
-        endGlyphTouch()
+        if (device.onPageTap) {
+          device.onPageTap()
+        } else {
+          endGlyphTouch()
+        }
         return Promise.resolve()
       }
       device.caretTaps.push(`${xCoordinate},${yCoordinate}`)
@@ -867,6 +872,9 @@ function pageReply(expression: string): unknown {
           },
         }
       : device.glyph
+  }
+  if (expression === '(window.__thumbjar?.pageArrival() ?? null)') {
+    return device.glyphTouches.length > 0
   }
   if (expression === '(window.__thumbjar?.settle() ?? null)') {
     // The fake page renders its quiet frames at once after each mark.

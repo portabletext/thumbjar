@@ -8,9 +8,11 @@ import {
   type CaretRead,
   type ClientRect,
   type GlyphRead,
+  type PageRead,
   type TargetLine,
   type Touches,
 } from './caret-page.ts'
+import {iosBox, type Cover} from './coverage.ts'
 import {PageExceptionError} from './device/cdp.ts'
 import {isInstance} from './device/util.ts'
 import {parseXml, nodeBounds} from './gboard/hierarchy.ts'
@@ -40,8 +42,8 @@ const TOUCH_END_POLL_MS = 100
 /** The page expression that reads the caret, {@link readTarget}: `null` while the page is not connected. */
 export const READ_CARET = `(${readTarget.toString()})(null)`
 
-/** The page expression that reads grapheme `at` of the field's text: `null` while the page is not connected. */
-export function readGlyphExpression(at: number): string {
+/** The page expression that reads a grapheme index or a page selector: `null` while the page is not connected. */
+export function readTargetExpression(at: number | string): string {
   return `(${readTarget.toString()})(${JSON.stringify(at)})`
 }
 
@@ -319,7 +321,7 @@ export type CaretBackend = {
   log(message: string): void
 }
 
-/** What a platform gives the tap and the long press on a grapheme of the field's text. */
+/** What a platform supplies for native gestures on a grapheme of the field's text. */
 export type GlyphBackend = {
   /** Grapheme `at` of the field's text, waiting for a page that is not connected. */
   read(at: number): Promise<GlyphRead>
@@ -329,11 +331,10 @@ export type GlyphBackend = {
   unit(read: Extract<GlyphRead, {glyph: unknown}>): number
   /** Mark the attempt's input sent and record `label` in the step's keys, before the touch. */
   markSent(label: string): void
-  /**
-   * Touch `point` once, never repeated, held `holdMs` when given and else the platform's own tap, failing when
-   * the platform rejects it.
-   */
-  touch(point: [number, number], holdMs: number | undefined): Promise<void>
+  touch(
+    point: [number, number],
+    gesture: 'tap' | 'doubleTap' | 'longPress',
+  ): Promise<void>
   /**
    * The bridge's counts of touches in the field and its latest settled mark, or `null` while the page is not
    * connected.
@@ -446,10 +447,10 @@ export async function tapCaret(backend: CaretBackend): Promise<void> {
 export async function touchGlyph(
   backend: GlyphBackend,
   at: number,
-  hold: boolean,
+  name: 'tap' | 'doubleTap' | 'longPress',
 ): Promise<void> {
-  const name = hold ? 'longPress' : 'tap'
-  const step = `the ${hold ? 'long press' : 'tap'} at ${at}`
+  const hold = name === 'longPress'
+  const step = `the ${hold ? 'long press' : name === 'doubleTap' ? 'double tap' : 'tap'} at ${at}`
   const {read: glyph, point} = await locate<
     Extract<GlyphRead, {glyph: unknown}>
   >(
@@ -465,13 +466,13 @@ export async function touchGlyph(
       JSON.stringify({...b, touches: undefined, selection: undefined}),
   )
   backend.log(
-    `grapheme ${at} at ${round(glyph.glyph.x)},${round((glyph.glyph.top + glyph.glyph.bottom) / 2)} CSS, ${hold ? `holding ${LONG_PRESS_MS} ms` : 'tapping'} at ${point.join(',')}`,
+    `grapheme ${at} at ${round(glyph.glyph.x)},${round((glyph.glyph.top + glyph.glyph.bottom) / 2)} CSS, ${hold ? `holding ${LONG_PRESS_MS} ms` : name === 'doubleTap' ? 'double tapping' : 'tapping'} at ${point.join(',')}`,
   )
   const seen = glyph.touches
   const ended = (touches: Touches) =>
     touches.ends > seen.ends || (hold && touches.cancels > seen.cancels)
   backend.markSent(name)
-  await backend.touch(point, hold ? LONG_PRESS_MS : undefined)
+  await backend.touch(point, name)
   await observe(
     backend,
     () => backend.touches(),
@@ -493,6 +494,80 @@ export async function touchGlyph(
     (touches) => touches.settled >= mark,
     `the selection after ${step} did not settle before the step was stopped`,
     `the selection after ${step} was not observed: the page was not connected when the step was stopped`,
+  )
+}
+
+type PageBackend = Watch &
+  Pick<GlyphBackend, 'markSent'> & {
+    read(selector: string): Promise<PageRead>
+    sources(): Promise<[string, string]>
+    frame(nodes: XmlNode[]): NativeFrame
+    coverage(nodes: XmlNode[]): Cover[]
+    unit(read: {devicePixelRatio: number}): number
+    tap(point: [number, number]): Promise<void>
+    arrived(): Promise<boolean | null>
+  }
+
+export const PAGE_ARRIVAL = '(window.__thumbjar?.pageArrival() ?? null)'
+
+export async function tapPage(
+  backend: PageBackend,
+  selector: string,
+): Promise<void> {
+  const step = `the page tap on ${JSON.stringify(selector)}`
+  const read = await backend.read(selector)
+  if (isRefusal(read)) {
+    throw refusal(step, read)
+  }
+  const [first, second] = await backend.sources()
+  const checkedPoint = (xml: string) => {
+    const nodes = parseXml(xml)
+    const mapped = targetPoint(
+      {...read, name: selector},
+      backend.frame(nodes),
+      backend.unit(read),
+    )
+    if (isRefusal(mapped)) {
+      throw refusal(step, mapped)
+    }
+    const [screenX, screenY] = mapped.point
+    for (const {by, rect} of backend.coverage(nodes)) {
+      if (
+        screenX >= rect.left &&
+        screenX <= rect.right &&
+        screenY >= rect.top &&
+        screenY <= rect.bottom
+      ) {
+        throw new CaretCaseError(
+          `${step} was refused: ${by} [${rect.left},${rect.top},${rect.right},${rect.bottom}] covers the mapped point [${screenX},${screenY}]`,
+        )
+      }
+    }
+    return mapped.point
+  }
+  const point = checkedPoint(first)
+  const next = checkedPoint(second)
+  if (point[0] !== next[0] || point[1] !== next[1]) {
+    throw new CaretCaseError(`${step} was refused: the mapped point changed`)
+  }
+  const again = await backend.read(selector)
+  if (isRefusal(again)) {
+    throw refusal(step, again)
+  }
+  if (JSON.stringify(read) !== JSON.stringify(again)) {
+    throw new CaretCaseError(
+      `${step} was refused: the target or page geometry changed`,
+    )
+  }
+  backend.markSent('tapPage')
+  await backend.tap(point)
+  const missing = `${step} at ${point.join(',')} received no trusted pointerdown on the target or a descendant`
+  await observe(
+    backend,
+    () => backend.arrived(),
+    (arrived) => arrived,
+    missing,
+    `${missing}: the page disconnected`,
   )
 }
 
@@ -562,7 +637,7 @@ function round(value: number): number {
  * web view is the area that shows the page: the P0 probe's touches landed where it put them, after a scroll
  * too.
  */
-export function androidFrame(xml: string): NativeFrame {
+export function androidFrame(xml: string | XmlNode[]): NativeFrame {
   return nativeFrame(
     xml,
     true,
@@ -581,39 +656,26 @@ export function androidFrame(xml: string): NativeFrame {
  * The web view and editable nodes of an iOS `mobile: source` XML: the first `XCUIElementTypeWebView` and the
  * `XCUIElementTypeTextView` nodes inside it, in points.
  */
-export function iosFrame(xml: string): NativeFrame {
+export function iosFrame(xml: string | XmlNode[]): NativeFrame {
   return nativeFrame(
     xml,
     false,
     (node) => node.tag === 'XCUIElementTypeWebView',
     (node) => node.tag === 'XCUIElementTypeTextView',
-    (node) => {
-      const [x, y, width, height] = ['x', 'y', 'width', 'height'].map(
-        (name) => {
-          const value = Number(node.attrs[name])
-          if (node.attrs[name] === undefined || !Number.isFinite(value)) {
-            throw new Error(
-              `${node.tag} has no number in ${name}: ${String(node.attrs[name])}`,
-            )
-          }
-          return value
-        },
-      ) as [number, number, number, number]
-      return {left: x, top: y, right: x + width, bottom: y + height}
-    },
+    iosBox,
   )
 }
 
 type XmlNode = ReturnType<typeof parseXml>[number]
 
 function nativeFrame(
-  xml: string,
+  xml: string | XmlNode[],
   webViewIsViewport: boolean,
   isWebView: (node: XmlNode) => boolean,
   isEditable: (node: XmlNode) => boolean,
   box: (node: XmlNode) => Box,
 ): NativeFrame {
-  const nodes = parseXml(xml)
+  const nodes = typeof xml === 'string' ? parseXml(xml) : xml
   const index = nodes.findIndex(isWebView)
   const web = nodes[index]
   if (web === undefined) {

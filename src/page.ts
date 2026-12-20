@@ -202,6 +202,22 @@ export function connectJar({
     field.addEventListener(type, listener)
     return [type, listener] as const
   })
+  let watched: Element | undefined
+  let identity = 0
+  let arrived = false
+  const onPointerDown = (event: PointerEvent) => {
+    if (
+      event.isTrusted &&
+      event.target instanceof Node &&
+      watched?.contains(event.target)
+    ) {
+      arrived = true
+    }
+  }
+  document.addEventListener('pointerdown', onPointerDown, {
+    capture: true,
+    passive: true,
+  })
   const inField = (event: PointerEvent) =>
     event.isTrusted &&
     event.pointerType === 'touch' &&
@@ -253,6 +269,15 @@ export function connectJar({
       const selection = fieldSelection(field)
       return selection ? {text: fieldText(field), ...selection} : null
     },
+    watchPageTarget: (element) => {
+      if (watched !== element) {
+        watched = element
+        identity += 1
+      }
+      arrived = false
+      return identity
+    },
+    pageArrival: () => arrived,
     touchEnds: () => touchEnds,
     touchCancels: () => touchCancels,
     settle: () => {
@@ -269,6 +294,7 @@ export function connectJar({
     }
     field.removeEventListener('pointerup', onTouchEnd, {capture: true})
     field.removeEventListener('pointercancel', onTouchCancel, {capture: true})
+    document.removeEventListener('pointerdown', onPointerDown, {capture: true})
     document.removeEventListener('selectionchange', onSelectionChange)
     if (host.__thumbjar === bridge) {
       delete host.__thumbjar

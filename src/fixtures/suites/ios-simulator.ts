@@ -120,6 +120,9 @@ const device = vi.hoisted(() => ({
    */
   glyph: undefined as unknown,
   touches: {ends: 0, cancels: 0, settled: 0},
+  onDoubleTap: undefined as ((point: unknown) => void) | undefined,
+  pageArrival: false,
+  pageSources: 0,
   /** Called with each `mobile: touchAndHold`: its point and how many seconds it held. */
   onScreenHold: undefined as
     | ((hold: {x: number; y: number; duration: number}) => void)
@@ -268,6 +271,9 @@ beforeEach(() => {
   device.touchEnds = 0
   device.glyph = undefined
   device.touches = {ends: 0, cancels: 0, settled: 0}
+  device.pageSources = 0
+  device.pageArrival = false
+  device.onDoubleTap = undefined
   device.onScreenHold = undefined
   device.onScreenTap = undefined
   device.globe = 'Next keyboard'
@@ -446,39 +452,41 @@ beforeEach(() => {
     // against the page's. Other scripts read the page's state.
     execute: (script: unknown, ...args: unknown[]) =>
       script === 'mobile: source'
-        ? device.caretSource || keys().session.source()
+        ? nativeSource(args[0])
         : script === 'mobile: tap'
           ? device.onScreenTap
             ? device.onScreenTap(args[0] as {x: number; y: number})
             : tapKeyboard(args[0] as {x: number; y: number})
-          : script === 'mobile: touchAndHold'
-            ? device.onScreenHold?.(
-                args[0] as {x: number; y: number; duration: number},
-              )
-            : typeof script === 'string' &&
-                script.includes('function readTarget') &&
-                script.includes('(null)')
-              ? caretAnswer()
+          : script === 'mobile: doubleTap'
+            ? device.onDoubleTap?.(args[0])
+            : script === 'mobile: touchAndHold'
+              ? device.onScreenHold?.(
+                  args[0] as {x: number; y: number; duration: number},
+                )
               : typeof script === 'string' &&
-                  script.includes('function readTarget')
-                ? glyphAnswer()
+                  script.includes('function readTarget') &&
+                  script.includes('(null)')
+                ? caretAnswer()
                 : typeof script === 'string' &&
-                    script.includes('__thumbjar?.settle()')
-                  ? settleMark()
+                    script.includes('function readTarget')
+                  ? glyphAnswer()
                   : typeof script === 'string' &&
-                      script.includes('touchCancels()')
-                    ? JSON.stringify(device.touches)
+                      script.includes('__thumbjar?.settle()')
+                    ? settleMark()
                     : typeof script === 'string' &&
-                        script.includes('touchEnds()')
-                      ? device.touchEnds
-                      : typeof script === 'function'
-                        ? (script as (...args: unknown[]) => unknown)(...args)
-                        : typeof script === 'string' &&
-                            script.includes('__thumbjarAction')
-                          ? pageScript(script, args)
-                          : typeof script === 'string'
-                            ? readPage(script)
-                            : true,
+                        script.includes('touchCancels()')
+                      ? JSON.stringify(device.touches)
+                      : typeof script === 'string' &&
+                          script.includes('touchEnds()')
+                        ? device.touchEnds
+                        : typeof script === 'function'
+                          ? (script as (...args: unknown[]) => unknown)(...args)
+                          : typeof script === 'string' &&
+                              script.includes('__thumbjarAction')
+                            ? pageScript(script, args)
+                            : typeof script === 'string'
+                              ? readPage(script)
+                              : true,
     $: element,
     $$: (selector: unknown) => ({
       map: () => (onScreen(selector) ? ['きょう'] : []),
@@ -600,12 +608,26 @@ export async function walkedMap(
   return {...walked, keyboard, layout}
 }
 
+function nativeSource(options: unknown) {
+  if (
+    options &&
+    typeof options === 'object' &&
+    !('excludedAttributes' in options)
+  ) {
+    device.pageSources += 1
+  }
+  return device.caretSource || keys().session.source()
+}
+
 /**
  * The page's answer to a read of its state or boundary, serialized as Safari returns it, and then what
  * the page records in the moment after the answer went out: an event the keyboard dispatches while the
  * answer is in flight reaches the page's log too late for this read and in time for the next one.
  */
-function readPage(script: string): string {
+function readPage(script: string): string | boolean {
+  if (script.includes('__thumbjar?.pageArrival()')) {
+    return device.pageArrival
+  }
   const serialized = JSON.stringify(
     script.includes('focused:')
       ? {

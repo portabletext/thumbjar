@@ -1051,6 +1051,7 @@ describe('touchCancels, settle and settled', () => {
     const of = (calls: unknown[][], type: string) =>
       calls.find(([each]) => each === type)?.[1] as (event: Event) => void
     const found = {
+      pointerdown: of(addToDocument.mock.calls, 'pointerdown'),
       pointerup: of(add.mock.calls, 'pointerup'),
       pointercancel: of(add.mock.calls, 'pointercancel'),
       selectionchange: of(addToDocument.mock.calls, 'selectionchange'),
@@ -1083,6 +1084,50 @@ describe('touchCancels, settle and settled', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  test('page targeting checks the whole document, visibility and trusted arrival on descendants', async () => {
+    const {readTarget} = await import('./caret-page.ts')
+    document.body.innerHTML =
+      '<div><button><span></span></button></div><iframe></iframe><p hidden></p>'
+    const field = document.querySelector('div')!
+    const button = document.querySelector('button')!
+    const child = document.querySelector('span')!
+    const send = listeners(field, () => connect({field, getText: () => ''}))
+    const refused = (selector: string, reason: string) =>
+      expect(readTarget(selector)).toEqual({
+        caseMistake: true,
+        refused: expect.stringContaining(reason),
+      })
+    refused('[', 'invalid')
+    refused('aside', 'matched 0')
+    refused('button,p', 'matched 2')
+    refused('iframe', 'iframe')
+    const inside = document.querySelector('iframe')!.contentDocument!
+    inside.body.innerHTML = '<button id="framed"></button>'
+    refused('#framed', 'matched 0')
+    refused('button', 'size')
+    document.elementFromPoint = () => field
+    button.getBoundingClientRect = () => new DOMRect(-1, 10, 40, 20)
+    refused('button', 'viewport')
+    button.getBoundingClientRect = () => new DOMRect(10, 10, 40, 20)
+    refused('button', 'covered')
+    document.elementFromPoint = () => child
+    const target = readTarget('button')
+    expect(target && 'line' in target ? target.line : target).toEqual({
+      x: 30,
+      top: 10,
+      bottom: 30,
+    })
+    send('pointerdown', {target: child, isTrusted: false})
+    send('pointerdown', {target: field})
+    expect(jar().pageArrival()).toBe(false)
+    send('pointerdown', {target: child})
+    expect(jar().pageArrival()).toBe(true)
+    expect(jar().state().events).toEqual([])
+    Object.defineProperty(button, 'isConnected', {value: false})
+    refused('button', 'detached')
+    delete (document as Partial<Document>).elementFromPoint
   })
 
   test('counts a trusted touch the browser cancelled in the field by its pointercancel, apart from the ends, and logs no event', () => {
@@ -1199,7 +1244,7 @@ describe('touchCancels, settle and settled', () => {
     field.getBoundingClientRect = () =>
       ({...box, width: 386, height: 62}) as DOMRect
     getSelection()!.collapse(text, 11)
-    const {touchGlyph, readGlyphExpression, TOUCHES, SETTLE} =
+    const {touchGlyph, readTargetExpression, TOUCHES, SETTLE} =
       await import('./caret.ts')
     // oxlint-disable-next-line typescript/no-implied-eval -- the drivers send these to the page as source the same way
     const evaluate = (source: string): unknown =>
@@ -1208,7 +1253,7 @@ describe('touchCancels, settle and settled', () => {
     let returned = false
     const backend = {
       read: (at: number) =>
-        Promise.resolve(evaluate(readGlyphExpression(at)) as GlyphRead),
+        Promise.resolve(evaluate(readTargetExpression(at)) as GlyphRead),
       frame: () =>
         Promise.resolve({
           webView: {left: 0, top: 0, right: 402, bottom: 874},
@@ -1248,7 +1293,7 @@ describe('touchCancels, settle and settled', () => {
     }
 
     try {
-      await touchGlyph(backend, 8, true)
+      await touchGlyph(backend, 8, 'longPress')
     } finally {
       delete (Range.prototype as Partial<Range>).getClientRects
       delete (document as Partial<Document>).elementFromPoint
@@ -1264,10 +1309,10 @@ describe('touchCancels, settle and settled', () => {
 describe('the grapheme read', () => {
   /** What the read of grapheme `at` answers in this document, as the drivers evaluate it: its source text. */
   async function readGlyphHere(at: number) {
-    const {readGlyphExpression} = await import('./caret.ts')
+    const {readTargetExpression} = await import('./caret.ts')
     // oxlint-disable-next-line typescript/no-implied-eval -- the drivers send it to the page as source the same way
     return new Function(
-      `return ${readGlyphExpression(at)}`,
+      `return ${readTargetExpression(at)}`,
     )() as GlyphRead | null
   }
 

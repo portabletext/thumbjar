@@ -122,8 +122,10 @@ test('Scenario: The menu covers the lower button', async (context) => {
     inject('thumbjarOutDir') ?? 'out',
     'ios-en-US/the-menu-covers-the-lower-button/1/the-menu-covers-the-lower-button.json',
   )
-  const run = JSON.parse(readFileSync(file, 'utf8')) as Run
-  expect(run.steps[3]?.stateAfter).toEqual({touch: null})
+  const artifact = JSON.parse(readFileSync(file, 'utf8')) as {
+    records: Run['steps']
+  }
+  expect(artifact.records[3]?.stateAfter).toEqual({touch: null})
 })
 
 test('Scenario: A tap past the last grapheme fails as a mistake in the case, without touching', async (context) => {

@@ -768,9 +768,9 @@ describe(touchGlyph.name, () => {
       },
       unit: () => 1,
       markSent: (label) => calls.push(`markSent ${label}`),
-      touch: (point, holdMs) => {
+      touch: (point, gesture) => {
         calls.push(
-          `touch ${point.join(',')}${holdMs === undefined ? '' : ` held ${holdMs}`}`,
+          `touch ${point.join(',')}${gesture === 'longPress' ? ` held ${LONG_PRESS_MS}` : ''}`,
         )
         return Promise.resolve()
       },
@@ -795,7 +795,7 @@ describe(touchGlyph.name, () => {
     return {
       calls,
       run: (at: number, hold: boolean) =>
-        touchGlyph(fake, at, hold).then(
+        touchGlyph(fake, at, hold ? 'longPress' : 'tap').then(
           () => undefined,
           (error: unknown) => error,
         ),

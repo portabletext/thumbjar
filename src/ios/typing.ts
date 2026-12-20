@@ -1,12 +1,15 @@
 import {join} from 'node:path'
 import {remote} from 'webdriverio'
-import type {CaretRead, GlyphRead, Touches} from '../caret-page.ts'
+import type {CaretRead, GlyphRead, PageRead, Touches} from '../caret-page.ts'
 import {
   CARET_KEY,
   iosFrame,
   READ_CARET,
-  readGlyphExpression,
+  readTargetExpression,
   tapCaret,
+  tapPage,
+  LONG_PRESS_MS,
+  PAGE_ARRIVAL,
   TOUCH_ENDS,
   SETTLE,
   TOUCHES,
@@ -15,6 +18,7 @@ import {
   type GlyphBackend,
 } from '../caret.ts'
 import {composing, lastComposition, trailingEnds} from '../composition.ts'
+import {iosCoverage} from '../coverage.ts'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {
@@ -523,7 +527,7 @@ export async function runOnSimulator(
     }
   }
   /**
-   * A tap or long press on a grapheme on iOS: the page in the web context, Safari's hierarchy and the touch
+   * Native gestures on a grapheme on iOS: the page in the web context, Safari's hierarchy and the touch
    * through `native`, the keyboard's own native source, taps and holds. The touch's label goes into the step's
    * `keys` before the touch, which is what marks an iOS call's input sent.
    */
@@ -536,7 +540,7 @@ export async function runOnSimulator(
         JSON.parse(
           String(
             await whenConnected(
-              `const read = ${readGlyphExpression(at)}; return read === null ? null : JSON.stringify(read)`,
+              `const read = ${readTargetExpression(at)}; return read === null ? null : JSON.stringify(read)`,
             ),
           ),
         ) as GlyphRead,
@@ -545,10 +549,12 @@ export async function runOnSimulator(
       markSent: (label) => {
         keys.push(label)
       },
-      touch: ([x, y], holdMs) =>
-        holdMs === undefined
-          ? native.tapAt(x, y)
-          : native.holdAt(x, y, holdMs / 1000),
+      touch: ([x, y], gesture) =>
+        gesture === 'doubleTap'
+          ? native.doubleTapAt(x, y)
+          : gesture === 'longPress'
+            ? native.holdAt(x, y, LONG_PRESS_MS / 1000)
+            : native.tapAt(x, y),
       touches: async () => {
         await web()
         const serialized: unknown = await browser.execute(
@@ -672,12 +678,39 @@ export async function runOnSimulator(
           await pageAction(step.name, step.args ?? null)
         } else if (step.type === 'tapCaret') {
           await tapCaret(iosCaret(keys, nativeKeys))
-        } else if (step.type === 'tap' || step.type === 'longPress') {
-          await touchGlyph(
-            iosGlyph(keys, nativeKeys),
-            step.at,
-            step.type === 'longPress',
+        } else if (step.type === 'tapPage') {
+          await tapPage(
+            {
+              ...iosCaret(keys, nativeKeys),
+              markSent: (label) => keys.push(label),
+              read: async (selector) =>
+                JSON.parse(
+                  String(
+                    await whenConnected(
+                      `const read = ${readTargetExpression(selector)}; return read === null ? null : JSON.stringify(read)`,
+                    ),
+                  ),
+                ) as PageRead,
+              unit: () => 1,
+              sources: () => nativeKeys.pageSources(),
+              frame: iosFrame,
+              coverage: iosCoverage,
+              arrived: async () => {
+                await web()
+                const arrived: unknown = await browser.execute(
+                  `return ${PAGE_ARRIVAL}`,
+                )
+                return typeof arrived === 'boolean' ? arrived : null
+              },
+            },
+            step.selector,
           )
+        } else if (
+          step.type === 'tap' ||
+          step.type === 'doubleTap' ||
+          step.type === 'longPress'
+        ) {
+          await touchGlyph(iosGlyph(keys, nativeKeys), step.at, step.type)
         } else if (step.type === 'enter') {
           // No page event is required: a single-line field, a keydown handler or the keyboard itself may
           // consume Return. The boundary below records what the page did.
@@ -939,6 +972,8 @@ export function simulatorUnsupportedNote(
       step.type === 'backspace' ||
       step.type === 'tapCaret' ||
       step.type === 'tap' ||
+      step.type === 'doubleTap' ||
+      step.type === 'tapPage' ||
       step.type === 'longPress'
     ) {
       return undefined

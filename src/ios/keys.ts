@@ -190,7 +190,11 @@ type Browser = Awaited<ReturnType<typeof remote>>
 export function nativeKeyboard(
   browser: Browser,
   native: () => Promise<void>,
-): IosKeys & {holdAt(x: number, y: number, seconds: number): Promise<void>} {
+): IosKeys & {
+  pageSources(): Promise<[string, string]>
+  doubleTapAt(x: number, y: number): Promise<void>
+  holdAt(x: number, y: number, seconds: number): Promise<void>
+} {
   return {
     async source() {
       await native()
@@ -202,6 +206,16 @@ export function nativeKeyboard(
     async tapAt(x, y) {
       await native()
       await browser.execute('mobile: tap', {x, y})
+    },
+    async pageSources() {
+      await native()
+      const source = () =>
+        browser.execute('mobile: source', {format: 'xml'}) as Promise<string>
+      return [await source(), await source()]
+    },
+    async doubleTapAt(x, y) {
+      await native()
+      await browser.execute('mobile: doubleTap', {x, y})
     },
     async holdAt(x, y, seconds) {
       await native()

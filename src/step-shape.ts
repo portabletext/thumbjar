@@ -89,6 +89,11 @@ function stepShapeReason(step: Step): string | undefined {
     case 'enter':
     case 'tapCaret':
       return undefined
+    case 'tapPage':
+      return typeof step.selector === 'string'
+        ? undefined
+        : `\`selector\` is ${pyRepr(step.selector)}, not a string`
+    case 'doubleTap':
     case 'tap':
     case 'longPress':
       return Number.isInteger(step.at) && step.at >= 0
@@ -116,6 +121,8 @@ function stepType(step: Step): Step['type'] | undefined {
     type === 'page' ||
     type === 'tapCaret' ||
     type === 'tap' ||
+    type === 'doubleTap' ||
+    type === 'tapPage' ||
     type === 'longPress'
     ? type
     : undefined
