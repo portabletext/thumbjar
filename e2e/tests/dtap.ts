@@ -4,17 +4,19 @@ import {inject, test} from 'vitest'
 
 // Scratch: repeat a double tap and record what each one selected. No assertions.
 export function dtapCases(device: string, keyboard: string) {
-  for (let i = 0; i < 24; i++) {
-    const mode = i % 2 === 0 ? 'wda' : 'actions'
+  const arms = [['wda', 'none'], ['wda', 'touch'], ['wda', 'pointer'], ['actions', 'none']]
+  for (let i = 0; i < 32; i++) {
+    const [mode, kind] = arms[i % 4]
     test(`dtap ${i}`, async (context) => {
       process.env.DTAP_MODE = mode
       let line: Record<string, unknown>
       try {
         const run = await jar(context)
           .page('load', 'hello brave new world')
+          .page('listen', kind)
           .thumb.doubleTap(8)
           .run()
-        line = {device, keyboard, i, mode, sel: run.steps[1]?.selectionAfter, dlog: (run.steps[1]?.stateAfter as {dlog?: unknown})?.dlog}
+        line = {device, keyboard, i, mode, kind, sel: run.steps.at(-1)?.selectionAfter, dlog: (run.steps.at(-1)?.stateAfter as {dlog?: unknown})?.dlog}
       } catch (error) {
         line = {device, keyboard, i, error: String(error).slice(0, 300)}
       }

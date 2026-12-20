@@ -37,12 +37,15 @@
     let read = false
     const dlog = []
     const t0 = performance.now()
-    for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'touchstart', 'touchend', 'click', 'dblclick', 'selectionchange']) {
-      document.addEventListener(type, (event) => {
-        const s = getSelection()
-        dlog.push([type, Math.round(performance.now() - t0), s.anchorOffset, s.focusOffset])
-      }, true)
+    const listen = (types) => {
+      for (const type of types) {
+        document.addEventListener(type, () => {
+          const s = getSelection()
+          dlog.push([type, Math.round(performance.now() - t0), s.anchorOffset, s.focusOffset])
+        }, true)
+      }
     }
+    listen(['selectionchange'])
     document.addEventListener(
       'pointerdown',
       (event) => {
@@ -78,6 +81,10 @@
       actions: {
         controls: () => {
           field.style.marginTop = '112px'
+        },
+        listen: (kind) => {
+          if (kind === 'touch') listen(['touchstart', 'touchend'])
+          if (kind === 'pointer') listen(['pointerdown', 'pointerup', 'click', 'dblclick'])
         },
         readButton: () => {
           read = true
