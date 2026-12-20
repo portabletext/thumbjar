@@ -59,7 +59,7 @@ const TIP =
 function withTip(source: string): string {
   return source.replace(
     /(<\/XCUIElementTypeWindow>\s*<\/XCUIElementTypeApplication>)/,
-    `${TIP}$1`,
+    `<XCUIElementTypeOther><XCUIElementTypeStaticText/><XCUIElementTypeTextView enabled="false"/>${TIP}</XCUIElementTypeOther>$1`,
   )
 }
 

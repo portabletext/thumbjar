@@ -196,7 +196,7 @@ export function nativeKeyboard(
       await native()
       return (await browser.execute('mobile: source', {
         format: 'xml',
-        excludedAttributes: 'visible,accessible,index,traits,enabled',
+        excludedAttributes: 'visible,accessible,index,traits',
       })) as string
     },
     async tapAt(x, y) {
