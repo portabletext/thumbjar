@@ -8,7 +8,15 @@ import {
 } from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
-import {describe, expect, onTestFinished, test} from 'vitest'
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest'
 import type {execute} from '../../process.ts'
 import {DeviceError} from '../backend.ts'
 import {chooseDevice} from './device.ts'
@@ -21,7 +29,117 @@ const ENGLISH_JP = 'en_JP@sw=QWERTY;hw=Automatic'
 const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
 const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
 
+const phone = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
+const tablet = 'com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M4-8GB'
+const mini = 'com.apple.CoreSimulator.SimDeviceType.iPad-mini--5th-generation-'
+
 describe(chooseDevice.name, () => {
+  // A shell's own THUMBJAR_IOS_UDID must not reach a test that passes none.
+  beforeEach(() => {
+    vi.stubEnv('THUMBJAR_IOS_UDID', '')
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+  for (const boot of [true, false]) {
+    test(`accepts a tablet UDID regardless of simulator name with boot=${boot}`, async () => {
+      const host = fixture({[BOOTED]: {identifier: tablet}})
+      const device = await chooseDevice(
+        host.run,
+        {boot, signal: signal(), keyboard: 'en-US', form: 'tablet'},
+        {...host.dependencies, udid: BOOTED},
+      )
+      expect(device.error).toBeUndefined()
+    })
+
+    test.each([
+      [
+        'com.apple.CoreSimulator.SimDeviceType.Apple-Watch',
+        'phone',
+        'en-US',
+        'Unsupported device type com.apple.CoreSimulator.SimDeviceType.Apple-Watch. thumbjar types on iPhone and iPad Pro 11-inch simulators. Set THUMBJAR_IOS_UDID to an iPhone or iPad Pro 11-inch simulator, or unset it to use the thumbjar simulator (`thumbjar setup ios`) or thumbjar-tablet (`thumbjar setup ios --tablet`).',
+      ],
+      [
+        phone,
+        'tablet',
+        'en-US',
+        `Requested form tablet, but ${BOOTED} is a phone (${phone}). Run with --form phone, or set THUMBJAR_IOS_UDID to a tablet simulator (or unset it to use the thumbjar-tablet simulator).`,
+      ],
+      [
+        tablet,
+        'phone',
+        'en-US',
+        `Requested form phone, but ${BOOTED} is a tablet (${tablet}). Run with --form tablet, or set THUMBJAR_IOS_UDID to a phone simulator (or unset it to use the thumbjar simulator).`,
+      ],
+      [
+        mini,
+        'tablet',
+        'en-US',
+        `Unsupported device type ${mini}. thumbjar types on iPhone and iPad Pro 11-inch simulators. Set THUMBJAR_IOS_UDID to an iPhone or iPad Pro 11-inch simulator, or unset it to use the thumbjar simulator (\`thumbjar setup ios\`) or thumbjar-tablet (\`thumbjar setup ios --tablet\`).`,
+      ],
+      [
+        tablet,
+        'tablet',
+        'ja-JP',
+        "The tablet form supports only the en-US keyboard, not ja-JP. Use `--keyboard en-US` (thumbjar run) or `keyboard: 'en-US'` (jarProject), or the phone form.",
+      ],
+    ] as const)(
+      `refuses %s for %s %s with boot=${boot}`,
+      async (identifier, form, keyboard, message) => {
+        const host = fixture({[BOOTED]: {identifier}})
+        const device = await chooseDevice(
+          host.run,
+          {boot, signal: signal(), keyboard, form},
+          {...host.dependencies, udid: BOOTED},
+        )
+        expect(device.error).toBe(message)
+        expect(device.error).not.toContain('simctl delete')
+        expect(
+          host.calls.filter(
+            (call) =>
+              !call.includes('list devices') && !call.includes('device.plist'),
+          ),
+        ).toEqual([])
+      },
+    )
+  }
+  test.each([
+    [
+      'thumbjar',
+      'phone',
+      tablet,
+      `The thumbjar simulator ${BOOTED} is a tablet (${tablet}), not a phone. Run with --form tablet, or delete it with \`xcrun simctl delete ${BOOTED}\` and run \`thumbjar setup ios\` to create a phone.`,
+    ],
+    [
+      'thumbjar-tablet',
+      'tablet',
+      phone,
+      `The thumbjar-tablet simulator ${BOOTED} is a phone (${phone}), not a tablet. Run with --form phone, or delete it with \`xcrun simctl delete ${BOOTED}\` and run \`thumbjar setup ios --tablet\` to create a tablet.`,
+    ],
+    [
+      'thumbjar',
+      'phone',
+      mini,
+      `The thumbjar simulator ${BOOTED} is ${mini}, which thumbjar does not type on. Delete it with \`xcrun simctl delete ${BOOTED}\` and run \`thumbjar setup ios\`.`,
+    ],
+    [
+      'thumbjar-tablet',
+      'tablet',
+      mini,
+      `The thumbjar-tablet simulator ${BOOTED} is ${mini}, which thumbjar does not type on. Delete it with \`xcrun simctl delete ${BOOTED}\` and run \`thumbjar setup ios --tablet\`.`,
+    ],
+  ] as const)(
+    'refuses the %s simulator picked by name for %s when it is %s',
+    async (name, form, identifier, message) => {
+      const host = fixture({[BOOTED]: {identifier, name}})
+      const device = await chooseDevice(
+        host.run,
+        {boot: true, signal: signal(), keyboard: 'en-US', form},
+        host.dependencies,
+      )
+      expect(device.error).toBe(message)
+    },
+  )
   test('chooses nothing without `boot`, so a plain `vitest run` keeps the simulator its caller set up', async () => {
     const host = fixture()
     const device = await chooseDevice(
@@ -30,11 +148,18 @@ describe(chooseDevice.name, () => {
       host.dependencies,
     )
     expect({
+      error: device.error,
       boots: device.boots,
       started: await device.start(host.out, signal(), host.log),
       closed: await device.close(),
       calls: host.calls,
-    }).toEqual({boots: false, started: {}, closed: undefined, calls: []})
+    }).toEqual({
+      error: undefined,
+      boots: false,
+      started: {},
+      closed: undefined,
+      calls: [],
+    })
   })
 
   test('reuses a booted simulator that already holds the keyboards, without shutting it down or writing a plist', async () => {
@@ -67,6 +192,7 @@ describe(chooseDevice.name, () => {
       closed: undefined,
       calls: [
         'xcrun simctl list devices -j',
+        'plutil -extract deviceType raw -o - device.plist',
         'plutil -extract AppleKeyboards xml1 -o - .GlobalPreferences.plist',
         'plutil -convert json -o - -',
         'plutil -extract keyboard-audio xml1 -o - com.apple.preferences.sounds.plist',
@@ -466,7 +592,13 @@ describe(chooseDevice.name, () => {
 
 type Plists = Record<
   string,
-  {global?: Record<string, unknown>; sounds?: Record<string, unknown>}
+  {
+    identifier?: string
+    /** The name `simctl` lists; the booted simulator is `thumbjar` unless given. */
+    name?: string
+    global?: Record<string, unknown>
+    sounds?: Record<string, unknown>
+  }
 >
 
 /**
@@ -495,6 +627,10 @@ function fixture(
     const prefs = join(devices, udid, 'data/Library/Preferences')
     mkdirSync(prefs, {recursive: true})
     writeFileSync(
+      join(devices, udid, 'device.plist'),
+      JSON.stringify({deviceType: device.identifier ?? phone}),
+    )
+    writeFileSync(
       join(prefs, '.GlobalPreferences.plist'),
       JSON.stringify(device.global ?? {}),
     )
@@ -517,7 +653,9 @@ function fixture(
     devices: {
       'com.apple.CoreSimulator.SimRuntime.iOS-26-2': [...states].map(
         ([udid, state]) => ({
-          name: udid === BOOTED ? 'thumbjar' : 'iPhone 17 Pro',
+          name:
+            plists[udid]?.name ??
+            (udid === BOOTED ? 'thumbjar' : 'iPhone 17 Pro'),
           udid,
           state,
         }),

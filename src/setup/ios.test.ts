@@ -82,12 +82,15 @@ type Fixture = {
   /** The installed iOS runtimes, newest last. */
   runtimes?: string[]
   deviceTypes?: string[]
+  /** The runtime lists no `supportedDeviceTypes` at all. */
+  noSupportedList?: boolean
   /** A simulator named `thumbjar` already exists, on this runtime: `18.4` for iOS, or `watchOS 26.2`. */
   simulator?: string
   /** Whether that simulator is available. One on a runtime that was removed is not. */
   simulatorAvailable?: boolean
   /** The device type that simulator is on. It defaults to the first of `deviceTypes`, an iPhone. */
   simulatorDeviceType?: string
+  simulatorName?: string
   /** The appium installed in ~/.thumbjar/appium, or none. */
   appium?: string | false
   /** The XCUITest driver installed in the APPIUM_HOME inside it, or none. */
@@ -156,7 +159,7 @@ function fixture(given: Fixture = {}) {
       name: `iOS ${version}`,
       platform: 'iOS',
       isAvailable: true,
-      supportedDeviceTypes: deviceTypes,
+      ...(given.noSupportedList ? {} : {supportedDeviceTypes: deviceTypes}),
     })),
     ...otherRuntimes,
   ]
@@ -183,7 +186,7 @@ function fixture(given: Fixture = {}) {
           ].find((candidate) => candidate.name === given.simulatorDeviceType)!
     devices[identifier] = [
       {
-        name: SIMULATOR,
+        name: given.simulatorName ?? SIMULATOR,
         udid: EXISTING_UDID,
         state: 'Shutdown',
         isAvailable: given.simulatorAvailable ?? true,
@@ -377,12 +380,14 @@ console.log('added 1 package')`,
   const run = (
     options: {
       platform?: NodeJS.Platform
+      tablet?: boolean
       nodeArch?: string
       simctlSeconds?: number
       npmSeconds?: number
     } = {},
   ) =>
     setupIos({
+      tablet: options.tablet ?? false,
       platform: options.platform ?? 'darwin',
       nodeArch: options.nodeArch ?? 'arm64',
       resolveWebdriverio: () => {
@@ -694,6 +699,49 @@ test.each([
 
   expect(await f.run()).toEqual(0)
   expect(f.stdout()).toContain(`✓ simulator thumbjar (${picked}, iOS 18.4)\n`)
+})
+
+test('adds the newest supported 11-inch Pro only with --tablet', async () => {
+  const host = fixture({
+    deviceTypes: [
+      'iPhone 17',
+      'iPad Pro 11-inch-M4-8GB',
+      'iPad Pro 13-inch-M5',
+      'iPad Pro 11-inch-M10-8GB',
+      'iPad Pro 11-inch-M5-8GB',
+    ],
+  })
+  expect(await host.run()).toBe(0)
+  expect(host.devices()).toEqual(['thumbjar'])
+  expect(await host.run({tablet: true})).toBe(0)
+  expect(host.calls()).toContain(
+    'xcrun simctl create thumbjar-tablet com.apple.CoreSimulator.SimDeviceType.iPad-Pro-11-inch-M10-8GB com.apple.CoreSimulator.SimRuntime.iOS-18-4',
+  )
+  expect(await host.run({tablet: true})).toBe(0)
+  expect(host.devices()).toEqual(['thumbjar', 'thumbjar-tablet'])
+})
+
+test('treats phone and tablet alike when the runtime lists no supported device types', async () => {
+  const host = fixture({
+    noSupportedList: true,
+    deviceTypes: ['iPhone 17', 'iPad Pro 11-inch-M4-8GB'],
+  })
+  expect(await host.run({tablet: true})).toBe(0)
+  expect(host.devices()).toEqual(['thumbjar', 'thumbjar-tablet'])
+})
+
+test('does not substitute another iPad', async () => {
+  const host = fixture({deviceTypes: ['iPhone 17', 'iPad mini']})
+  expect(await host.run({tablet: true})).toBe(1)
+  expect(host.stderr()).toContain('iPad Pro 11-inch')
+})
+
+test('refuses a phone named thumbjar-tablet', async () => {
+  const host = fixture({simulator: '18.4', simulatorName: 'thumbjar-tablet'})
+  expect(await host.run({tablet: true})).toBe(1)
+  expect(host.stderr()).toMatch(
+    /thumbjar-tablet.*iPad Pro 11-inch.*setup ios --tablet/,
+  )
 })
 
 test('fails when the runtime supports no iPhone to create the simulator on', async () => {

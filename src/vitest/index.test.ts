@@ -33,6 +33,76 @@ test('exports both expectations, `jar`, `jarProject` and `jarTarget`, no time bu
 })
 
 describe(jarProject.name, () => {
+  test.each([
+    [{}, 'phone', 'ios-en-US'],
+    [{form: 'phone'}, 'phone', 'ios-en-US'],
+    [{form: 'tablet'}, 'tablet', 'ios-tablet-en-US'],
+  ] as const)('provides the iOS form for %o', (options, form, name) => {
+    const project = jarProject({
+      device: 'ios',
+      keyboard: 'en-US',
+      include: [],
+      ...options,
+    })
+    expect(project.test?.name).toBe(name)
+    expect(project.test?.provide?.thumbjar).toEqual({
+      version: 3,
+      device: 'ios',
+      keyboard: 'en-US',
+      form,
+    })
+  })
+
+  test.each([
+    [
+      'android',
+      'phone',
+      'en-US',
+      '`form` is for iOS projects; Android projects take none.',
+    ],
+    [
+      'ios',
+      'other',
+      'en-US',
+      "Unknown form \"other\". Use 'phone' or 'tablet'.",
+    ],
+    [
+      'ios',
+      'tablet',
+      'ja-JP',
+      "The tablet form supports only the en-US keyboard, not ja-JP. Use `--keyboard en-US` (thumbjar run) or `keyboard: 'en-US'` (jarProject), or the phone form.",
+    ],
+  ])('refuses %s %s %s at runtime', (device, form, keyboard, message) => {
+    expect(() =>
+      Reflect.apply(jarProject, undefined, [
+        {device, form, keyboard, include: []},
+      ]),
+    ).toThrow(new Error(message))
+  })
+
+  test('treats an explicit undefined form on iOS as a phone project', () => {
+    const project = Reflect.apply(jarProject, undefined, [
+      {device: 'ios', keyboard: 'en-US', include: [], form: undefined},
+    ]) as ReturnType<typeof jarProject>
+    expect(project.test?.name).toBe('ios-en-US')
+    expect(project.test?.provide?.thumbjar).toEqual({
+      version: 3,
+      device: 'ios',
+      keyboard: 'en-US',
+      form: 'phone',
+    })
+  })
+
+  test('accepts an explicit undefined form on Android like any absent option', () => {
+    expect(
+      (
+        Reflect.apply(jarProject, undefined, [
+          {device: 'android', keyboard: 'en-US', include: [], form: undefined},
+        ]) as ReturnType<typeof jarProject>
+      ).test?.name,
+    ).toBe('en-US')
+  })
+
   test('allows device hooks the same worst-case timeout as device tests', () => {
     const project = jarProject({
       device: 'android',
@@ -181,7 +251,7 @@ describe(jarProject.name, () => {
     })
     expect(project.test?.provide).toEqual({
       thumbjar: {
-        version: 2,
+        version: 3,
         device: 'android',
         keyboard: 'ja-JP',
       },
@@ -197,7 +267,7 @@ test('canonicalizes a regional keyboard tag and carries its layout', () => {
     include: [],
   })
   expect(project.test?.provide?.thumbjar).toEqual({
-    version: 2,
+    version: 3,
     device: 'android',
     keyboard: 'ru-RU',
     layout: 'Русский',
