@@ -411,10 +411,77 @@ describe(typeIosText.name, () => {
     return {
       source: () => session.source(),
       tapAt: tapAt ?? ((x, y) => session.tapAt(x, y)),
-      input: async () => ({text: await session.fieldValue(), events: []}),
+      input: async () => ({
+        text: await session.fieldValue(),
+        events: [],
+        keydowns: [],
+      }),
       composing: () => session.composing(),
     }
   }
+
+  test.each([' ', 'q', ' ab', 'qab'])(
+    'keeps the map when the field disappears on the first keydown of %j',
+    async (text) => {
+      const map = await cachedMap()
+      const key = text.charAt(0)
+      let taps = 0
+      let reads = 0
+      let sources = 0
+      const live = liveKeyboard('romaji-letters', {}, () => {
+        taps++
+        return Promise.resolve()
+      })
+      live.source = () => {
+        if (!taps) {
+          return Promise.resolve(xml['romaji-letters'])
+        }
+        sources++
+        return Promise.resolve('<App/>')
+      }
+      live.input = () => {
+        if (taps) {
+          reads++
+        }
+        return Promise.resolve({
+          text: '',
+          events: [],
+          keydowns: taps ? [{key, keyCode: 229, isComposing: false}] : [],
+        })
+      }
+      const result = await typeThrough(live, map, text)
+      if (text.length > 1) {
+        expect(result).toBeInstanceOf(Error)
+        expect(result).not.toBeInstanceOf(StaleKeyMapError)
+        expect((result as Error).message).toContain(
+          `received ${JSON.stringify(key)} but the page recorded no input after it. Did not type "ab"`,
+        )
+      } else {
+        expect(result).toBeUndefined()
+      }
+      expect(taps).toBe(1)
+      expect(reads).toBe(10)
+      expect(sources).toBe(key === ' ' ? 0 : 10)
+      expect(existsSync(map.cacheFile!)).toBe(true)
+    },
+  )
+
+  test.each(['q', 'w'])(
+    'keydown %j does not excuse a mismatched insertion on the last read',
+    async (key) => {
+      const map = await cachedMap()
+      let reads = 0
+      const live = liveKeyboard('romaji-letters')
+      live.input = () =>
+        Promise.resolve({
+          text: reads++ === 10 ? 'w' : '',
+          events: [],
+          keydowns: reads > 1 ? [{key, keyCode: 229, isComposing: false}] : [],
+        })
+      expect(await typeThrough(live, map, 'q')).toBeInstanceOf(StaleKeyMapError)
+      expect(existsSync(map.cacheFile!)).toBe(false)
+    },
+  )
 
   test('removes the cached map when the keyboard on screen is not a page of the map', async () => {
     const map = await cachedMap()

@@ -3,7 +3,25 @@ import {join} from 'node:path'
 import {type Run} from 'thumbjar'
 import {jar} from 'thumbjar/vitest'
 import {expect, inject, test} from 'vitest'
+import {readKeyMap} from '../../src/key-map.ts'
+import {readSession} from '../../src/session.ts'
 import {runSpecimen, SPECIMEN_TEST} from '../case-mistake/run-specimen.ts'
+
+test('Scenario: The page removes the field on the last space', async (context) => {
+  const session = readSession(process.env.THUMBJAR_SESSION!)!
+  const cache = readKeyMap(session.keyMapFile)!.cacheFile!
+  const run = await jar(context).page('dropOnSpace').thumb.type('ab ').run()
+  const step = run.steps[1]
+  expect(step?.type).toBe('type')
+  expect(step?.status).toBe('done')
+  expect(step?.stateAfter).toEqual({field: 'removed'})
+  expect(
+    step?.events
+      .filter((event) => event.type === 'keydown')
+      .map((event) => event.key),
+  ).toContain(' ')
+  expect(existsSync(cache)).toBe(true)
+})
 
 // The keyboard starts with Shift on even after loaded text, because it reads the field's text only on a
 // native selection change, so it types "The".
