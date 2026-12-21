@@ -275,7 +275,7 @@ export async function iosKeyMap(
   const cacheFile = deviceType
     ? join(
         iosKeyMapDirectory(),
-        `${runtime}.thumbjar-keys-v3-${deviceType}-${tag}-${layout}.json`,
+        `${runtime}.thumbjar-keys-v4-${deviceType}-${tag}-${layout}.json`,
       )
     : undefined
   if (cacheFile) {

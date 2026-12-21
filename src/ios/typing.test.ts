@@ -3160,6 +3160,26 @@ test('a type step taps the keys the map routes to each character, returns to the
   expect(device.keys!.state.page).toEqual('english-letters')
 })
 
+test.for([
+  ['a', ['shift', 'a']],
+  ['A', ['A']],
+  [',', [',']],
+  ['Hi. Ok', ['H', 'i', '.', ' ', 'O', 'k']],
+  ['Hi. ok', ['H', 'i', '.', ' ', 'shift', 'o', 'k']],
+  ['a!', ['shift', 'a', 'shift', '!']],
+] as const)(
+  'types %j from iPad auto-capitals',
+  async ([text, taps], context) => {
+    device.keyboard = 'en-US'
+    device.start = 'ipad-auto'
+    device.keyMap = await walkedMap('ipad-auto', 'en-US', 'english')
+    const run = await runSteps(context, [{type: 'type', text}])
+    expect(run.text).toBe(text)
+    expect(device.keys!.state.taps).toEqual(taps)
+    expect(device.keys!.state.page).toBe('ipad-letters')
+  },
+)
+
 test('runs type steps when the key map is provided, and skips them without one', () => {
   const options = {
     url: 'http://localhost:8765/editor.html',
