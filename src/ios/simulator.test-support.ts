@@ -132,6 +132,8 @@ export function simulator(
     tip: false,
     taps: [] as string[],
     clears: 0,
+    // Deletes the fake ignored, so a test can tell its trigger fired.
+    ignoredDeletes: 0,
     events: [] as Array<{type: string}>,
     // The open composition: its text, its candidates if it has any, and how much of the field's end it is.
     composition: undefined as
@@ -320,6 +322,7 @@ export function simulator(
         state.taps.at(-2) === 'more'
       ) {
         ignoreFirstIpadDeleteOnRestore = false
+        state.ignoredDeletes++
         return Promise.resolve()
       }
       if (to) {
