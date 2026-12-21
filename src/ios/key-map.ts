@@ -367,12 +367,43 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
  * Walk the keyboard and fail on a key that did nothing. Every key on the English and Romaji pages types or changes
  * the page, so a key that did neither had its taps swallowed, and a map with it would lack what it types.
  */
+
+async function probeAutocap(session: IosKeyboardSession): Promise<void> {
+  const look = async (tag: string) => {
+    const xml = await session.source()
+    probeSave('autocap-' + tag, xml)
+    const grid = iosKeyboardGrid(xml)
+    const at = (slot: number) => grid.find((k) => k.slot === slot)
+    probeLog(`AUTOCAP ${tag} page=${iosPage(grid)} s29=${at(29)?.label} s30=${at(30)?.label} s0=${at(0)?.label} field=${JSON.stringify(await session.fieldValue())}`)
+    return grid
+  }
+  const settle = async () => { for (let i = 0; i < 3; i++) await session.source() }
+  let grid = await look('start')
+  const tapSlot = async (slot: number, tag: string) => {
+    const key = grid.find((k) => k.slot === slot)
+    if (!key) { probeLog(`AUTOCAP no slot ${slot} at ${tag}`); return }
+    await session.tapAt(...key.center); await settle(); grid = await look(tag)
+  }
+  const clear = async (tag: string) => { await session.clearField(); for (let i = 0; i < 10 && (await session.fieldValue()) !== ''; i++); await settle(); grid = await look(tag) }
+  await tapSlot(29, 'after-s29-on-start')
+  await clear('after-clear-1')
+  await tapSlot(30, 'after-s30-on-cleared')
+  const space = iosSpaceKey(grid)
+  if (space) { await session.tapAt(...space.center); await settle(); grid = await look('after-period-space') }
+  await tapSlot(29, 'after-s29-after-period-space')
+  await clear('after-clear-2')
+  await tapSlot(21, 'after-shift-on-cleared')
+  await tapSlot(29, 'after-s29-on-manual-shift')
+  await clear('after-clear-3')
+}
+
 export async function walkIosKeyboard(
   session: IosKeyboardSession,
 ): Promise<Omit<KeyMap, 'keyboard' | 'layout'>> {
   let map
   try {
-    map = await walkKeyboard(iosKeyboardWalk(session))
+    await probeAutocap(session)
+    throw new Error('AUTOCAP probe done; walk skipped')
   } catch (error) {
     probeLog(`walk failed: ${error}`)
     if ((error as {detail?: unknown}).detail) { try { probeWrite(`${PROBE_DIR}/stranded.json`, JSON.stringify((error as {detail: unknown}).detail, null, 2)) } catch {} }
