@@ -4,13 +4,9 @@ import {inject, test} from 'vitest'
 
 // Scratch: repeat the shipped iOS double tap (W3C actions) on the plain page, with page event timing. No assertions.
 export function idtCases(keyboard: string) {
-  const arms = [
-    {arm: 'current', hold: 50, gap: 80},
-    {arm: 'human', hold: 90, gap: 120},
-    {arm: 'slow', hold: 90, gap: 220},
-  ]
-  for (let i = 0; i < 48; i++) {
-    const timing = arms[i % 3]!
+  const arms = [{arm: 'human', hold: 90, gap: 120}]
+  for (let i = 0; i < 40; i++) {
+    const timing = arms[0]!
     test(`idt ${i} ${timing.arm}`, async (context) => {
       let line: Record<string, unknown>
       writeFileSync('/tmp/thumbjar-dtap-timing.json', JSON.stringify(timing))
