@@ -960,7 +960,40 @@ describe(iosKeyboardWalk.name, () => {
     },
   )
 
-  test.each([1, 2, 5])(
+  test('reset never retries delete on unchanged iPhone letters', async () => {
+    const {session, state} = simulator('english-letters')
+    await iosKeyboardWalk(session).reset()
+    expect(state.taps).toEqual(['delete'])
+  })
+
+  test('reset stops after two deletes on unchanged iPad letters', async () => {
+    const {session, state} = simulator('ipad-letters', {keyLag: 100})
+    await iosKeyboardWalk(session).reset()
+    expect(state.taps).toEqual(['delete', 'delete'])
+  })
+
+  test.each([
+    ['text', 'not empty before tapping delete'],
+    ['composition', 'open composition before tapping delete'],
+  ])('reset refuses a retry when %s appears', async (change, message) => {
+    const {session, state} = simulator('ipad-letters', {keyLag: 100})
+    const source = session.source
+    let reads = 0
+    session.source = () => {
+      if (state.taps.length === 1 && ++reads === 13) {
+        if (change === 'text') {
+          state.text = 'x'
+        } else {
+          state.events.push({type: 'compositionstart'})
+        }
+      }
+      return source()
+    }
+    await expect(iosKeyboardWalk(session).reset()).rejects.toThrow(message)
+    expect(state.taps).toEqual(['delete'])
+  })
+
+  test.each([1, 2, 5, 12])(
     'reset taps delete once and waits out %i lagged reads',
     async (keyLag) => {
       const {session, state} = simulator('ipad-letters', {keyLag})
