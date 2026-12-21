@@ -385,15 +385,20 @@ async function probeAutocap(session: IosKeyboardSession): Promise<void> {
     await session.tapAt(...key.center); await settle(); grid = await look(tag)
   }
   const clear = async (tag: string) => { await session.clearField(); for (let i = 0; i < 10 && (await session.fieldValue()) !== ''; i++); await settle(); grid = await look(tag) }
-  await tapSlot(29, 'after-s29-on-start')
-  await clear('after-clear-1')
-  await tapSlot(30, 'after-s30-on-cleared')
-  const space = iosSpaceKey(grid)
-  if (space) { await session.tapAt(...space.center); await settle(); grid = await look('after-period-space') }
-  await tapSlot(29, 'after-s29-after-period-space')
-  await clear('after-clear-2')
-  await tapSlot(21, 'after-shift-on-cleared')
-  await tapSlot(29, 'after-s29-on-manual-shift')
+  const raw = parseXml(await session.source())
+  const field = raw.find((n) => n.tag === 'XCUIElementTypeTextView')
+  const tapField = async (tag: string) => { if (!field) { probeLog('AUTOCAP no field'); return } const x = Number(field.attrs.x) + Number(field.attrs.width) / 2, y = Number(field.attrs.y) + Number(field.attrs.height) / 2; await session.tapAt(x, y); await settle(); grid = await look(tag) }
+  const tapDelete = async (tag: string) => { const xml = await session.source(); const del = parseXml(xml).find((n) => n.tag === 'XCUIElementTypeKey' && /^delete$/i.test(n.attrs.name ?? '')); if (!del) { probeLog('AUTOCAP no delete key'); return } await session.tapAt(Number(del.attrs.x) + Number(del.attrs.width) / 2, Number(del.attrs.y) + Number(del.attrs.height) / 2); await settle(); grid = await look(tag) }
+  await tapSlot(21, 'A-shift-on-autocap')
+  await tapSlot(21, 'A-shift-again')
+  await clear('B-clear')
+  await tapField('B-tap-field-after-clear')
+  await tapField('B-tap-field-again')
+  await tapSlot(0, 'C-type-q')
+  await tapDelete('C-delete-to-empty')
+  await tapSlot(0, 'D-type-q')
+  await session.clearField(); await settle(); grid = await look('D-clear')
+  await tapDelete('D-delete-on-empty')
   await clear('after-clear-3')
 }
 
