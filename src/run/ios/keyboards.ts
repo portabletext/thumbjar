@@ -4,6 +4,7 @@
 const ENGLISH = 'en_US@sw=QWERTY;hw=Automatic'
 const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
 const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
+const EMOJI = 'emoji@sw=Emoji'
 
 /**
  * The English keyboard of a Japanese device. A ja-JP run sets `AppleLocale` to `ja_JP`, and iOS then rewrites
@@ -14,10 +15,13 @@ const ENGLISH_ON_JAPANESE = 'en_JP@sw=QWERTY;hw=Automatic'
 /**
  * The `AppleKeyboards` the simulator needs for `keyboard`, the first being the one it comes up on. Japanese gets
  * Romaji first, then Kana, then English, since the backend taps Next keyboard to reach the one the test types on
- * and a Japanese device still needs English for the Latin letters.
+ * and a Japanese device still needs English for the Latin letters. Emoji comes last for every tag so the
+ * bottom row keeps the same keys across boots.
  */
 export function keyboardsFor(keyboard: string): string[] {
-  return keyboard === 'ja-JP' ? [ROMAJI, KANA, ENGLISH_ON_JAPANESE] : [ENGLISH]
+  return keyboard === 'ja-JP'
+    ? [ROMAJI, KANA, ENGLISH_ON_JAPANESE, EMOJI]
+    : [ENGLISH, EMOJI]
 }
 
 /** `KeyboardLastUsedForLanguage`, which maps each keyboard's input mode to the entry it was last used as. */
@@ -44,12 +48,6 @@ export function holdsKeyboards(
   const modes = new Set(found.map(inputMode))
   return wanted.every((entry) => modes.has(inputMode(entry)))
 }
-
-/**
- * The emoji keyboard, which iOS adds to every list of its own accord. No step taps it, and it carries no
- * multilingual typing, so a list that gained it is still the list thumbjar set up.
- */
-const EMOJI = 'emoji'
 
 /**
  * What iOS changed about `found` since thumbjar wrote `wanted`, as the sentence to fail the run with, or
@@ -79,9 +77,7 @@ export function keyboardsChanged(
     return `the simulator no longer holds ${gone}. ${lists}`
   }
   const modes = new Set(wanted.map(inputMode))
-  const added = found.find(
-    (entry) => inputMode(entry) !== EMOJI && !modes.has(inputMode(entry)),
-  )
+  const added = found.find((entry) => !modes.has(inputMode(entry)))
   return added === undefined
     ? undefined
     : `iOS added the keyboard ${inputMode(added)}. ${lists}`

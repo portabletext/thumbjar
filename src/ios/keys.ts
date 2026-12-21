@@ -272,10 +272,12 @@ export async function iosKeyMap(
   const deviceType = 'identifier' in read ? read.identifier : undefined
   const {tag, layout} = iosKeyboard(keyboard)
   // v2 leaves the space key out. v3 numbers keys after dropping iPad-only controls and duplicate space nodes.
+  // v4 adds the iPad auto-capitals page, reached by tapping delete.
+  // v5 maps are walked with the emoji keyboard enabled.
   const cacheFile = deviceType
     ? join(
         iosKeyMapDirectory(),
-        `${runtime}.thumbjar-keys-v4-${deviceType}-${tag}-${layout}.json`,
+        `${runtime}.thumbjar-keys-v5-${deviceType}-${tag}-${layout}.json`,
       )
     : undefined
   if (cacheFile) {
