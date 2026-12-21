@@ -121,6 +121,9 @@ jobs:
         form: [tablet]
         rep: [1, 2, 3]
 
+    env:
+      THUMBJAR_REP: ${{ matrix.rep }}
+
     steps:
       - uses: actions/checkout@v7
 

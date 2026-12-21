@@ -385,6 +385,22 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
           if (await session.fieldValue()) {
             throw new Error('The iOS field was not empty after tapping delete.')
           }
+          if (iosPage(landed) === 'letters') {
+            const sum = (g: IosKey[]) => `${iosPage(g)} s0=${g.find((k) => k.slot === 0)?.label} s29=${g.find((k) => k.slot === 29)?.label}`
+            probeLog(`P6 delete ignored; field=${JSON.stringify(await session.fieldValue())}`)
+            for (let i = 0; i < 6; i++) probeLog(`P6 wait r${i} ${sum(iosKeyboardGrid(await session.source()))}`)
+            const fieldNode = parseXml(await session.source()).find((n) => n.tag === 'XCUIElementTypeTextView')
+            if (fieldNode && process.env.GITHUB_JOB && Number(process.env.THUMBJAR_REP ?? '0') % 2 === 1) {
+              await session.tapAt(Number(fieldNode.attrs.x) + Number(fieldNode.attrs.width) / 2, Number(fieldNode.attrs.y) + Number(fieldNode.attrs.height) / 2)
+              for (let i = 0; i < 6; i++) probeLog(`P6 after field tap r${i} ${sum(iosKeyboardGrid(await session.source()))} field=${JSON.stringify(await session.fieldValue())}`)
+            }
+            const del2 = iosKeyboardGrid(await session.source()).find(({id}) => id === 'delete')
+            if (del2 && !(await session.fieldValue())) {
+              await session.tapAt(...del2.center)
+              for (let i = 0; i < 6; i++) probeLog(`P6 after delete 2 r${i} ${sum(iosKeyboardGrid(await session.source()))} field=${JSON.stringify(await session.fieldValue())}`)
+            }
+            landed = iosKeyboardGrid(await settledSource(session))
+          }
           probeLog(`P5 reset landed ${`${iosPage(landed)} s0=${landed.find((k) => k.slot === 0)?.label} s29=${landed.find((k) => k.slot === 29)?.label} n=${landed.length}`}`)
           const after = iosPage(landed)
           if (
