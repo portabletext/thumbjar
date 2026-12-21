@@ -473,7 +473,8 @@ export async function walkIosKeyboard(
   let map
   try {
     await probeAutocap3(session)
-    throw new Error('P3 probe done; walk skipped')
+    if (Date.now()) throw new Error('P3 probe done; walk skipped')
+    map = await walkKeyboard(iosKeyboardWalk(session))
   } catch (error) {
     probeLog(`walk failed: ${error}`)
     if ((error as {detail?: unknown}).detail) { try { probeWrite(`${PROBE_DIR}/stranded.json`, JSON.stringify((error as {detail: unknown}).detail, null, 2)) } catch {} }
