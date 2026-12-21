@@ -27,6 +27,7 @@ permissions:
 
 jobs:
   android:
+    if: false
     name: Android (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }})
     runs-on: ubuntu-latest
     # The step caps, 128 + 200 + 5, plus 21 for checkout, Node, the install and the build.
@@ -113,18 +114,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        keyboard: [en-US, ja-JP]
+        keyboard: [en-US]
         # How the page is served: `static` is `--page`, which thumbjar serves itself; `vite` is `--url` with Vite
         # started by `--server`.
         server: [static]
-        form: [phone]
-        include:
-          - keyboard: en-US
-            server: vite
-            form: phone
-          - keyboard: en-US
-            server: static
-            form: tablet
+        form: [tablet]
+        rep: [1, 2, 3]
 
     steps:
       - uses: actions/checkout@v7

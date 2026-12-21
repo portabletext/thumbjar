@@ -20,6 +20,11 @@ import {
   type TapInput,
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
+import {mkdirSync as probeMkdir, writeFileSync as probeWrite, appendFileSync as probeAppend} from 'node:fs'
+const PROBE_DIR = `${process.env.GITHUB_WORKSPACE ?? process.cwd()}/e2e/out/walk`
+let probeN = 0
+function probeSave(kind: string, body: string) { try { probeMkdir(PROBE_DIR, {recursive: true}); probeN++; probeWrite(`${PROBE_DIR}/${String(probeN).padStart(4, '0')}-${kind}.xml`, body) } catch {} }
+function probeLog(line: string) { try { probeMkdir(PROBE_DIR, {recursive: true}); probeAppend(`${PROBE_DIR}/walk.log`, `${Date.now()} ${line}\n`) } catch {} }
 import {keyboardTipButton} from './tips.ts'
 
 /**
@@ -272,6 +277,7 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
     async source() {
       reads++
       const xml = await raw.source()
+      probeSave('source', xml)
       const tip = keyboardTipButton(xml)
       if (!tip) {
         return xml
@@ -315,12 +321,14 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
           `iOS key ${JSON.stringify(key.label)} is not on the keyboard page last read.`,
         )
       }
+      probeLog(`tap ${key.id} ${JSON.stringify(key.label)} slot=${key.slot} at ${live.center}`)
       await session.tapAt(...live.center)
     },
     clear() {
       return clearComposedField(session)
     },
     async reset() {
+      probeLog('reset')
       await session.source()
       await clearComposedField(session)
       // Clearing can shift the letters, so the keys are read after it has landed. From numbers or symbols `more`
@@ -425,7 +433,14 @@ async function resetLetters(
 export async function walkIosKeyboard(
   session: IosKeyboardSession,
 ): Promise<Omit<KeyMap, 'keyboard' | 'layout'>> {
-  const map = await walkKeyboard(iosKeyboardWalk(session))
+  let map
+  try {
+    map = await walkKeyboard(iosKeyboardWalk(session))
+  } catch (error) {
+    probeLog(`walk failed: ${error}`)
+    if ((error as {detail?: unknown}).detail) { try { probeWrite(`${PROBE_DIR}/stranded.json`, JSON.stringify((error as {detail: unknown}).detail, null, 2)) } catch {} }
+    throw error
+  }
   for (const page of map.pages) {
     const key = page.keys.find(({effect}) => effect === 'inert')
     if (key) {
