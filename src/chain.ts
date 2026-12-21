@@ -36,7 +36,10 @@ export type Thumb = {
    * `.pick` or `.space` directly after it commits the word; without either it stays open.
    */
   keys(letters: string): Keys
-  /** Tap the keys for `text`, case included, with no commit. */
+  /**
+   * Tap the keys for `text`, case included, with no commit. On iOS, a step can end `done` with the page
+   * having dropped the last key's input; check `events`/`stateAfter`.
+   */
   type(text: string): Thumb
   /** Tap Enter. */
   enter(): Thumb

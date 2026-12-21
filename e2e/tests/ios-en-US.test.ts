@@ -9,7 +9,8 @@ import {runSpecimen, SPECIMEN_TEST} from '../case-mistake/run-specimen.ts'
 
 test('Scenario: The page removes the field on the last space', async (context) => {
   const session = readSession(process.env.THUMBJAR_SESSION!)!
-  const cache = readKeyMap(session.keyMapFile)!.cacheFile!
+  const cache = readKeyMap(session.keyMapFile)!.cacheFile
+  expect(cache).not.toEqual(undefined)
   const run = await jar(context).page('dropOnSpace').thumb.type('ab ').run()
   const step = run.steps[1]
   expect(step?.type).toBe('type')
@@ -20,7 +21,7 @@ test('Scenario: The page removes the field on the last space', async (context) =
       .filter((event) => event.type === 'keydown')
       .map((event) => event.key),
   ).toContain(' ')
-  expect(existsSync(cache)).toBe(true)
+  expect(existsSync(cache!)).toBe(true)
 })
 
 // The keyboard starts with Shift on even after loaded text, because it reads the field's text only on a

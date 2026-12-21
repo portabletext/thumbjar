@@ -36,7 +36,8 @@ export type Json =
  * - `compose` taps one key per character of `letters`, named by its lowercase letter `a` to `z` (romaji
  *   on Japanese), and ends with `commit`: tap the conversion `candidate`, tap Space, or leave the word
  *   open with `'none'`. Any other character in `letters` fails the test as a malformed step.
- * - `type` taps the keys for `text`, case included, and adds no commit.
+ * - `type` taps the keys for `text`, case included, and adds no commit. On iOS, a step can end `done` with
+ *   the page having dropped the last key's input; check `events`/`stateAfter`.
  * - `enter` taps Enter, `backspace` taps Backspace `times` times, once by default.
  * - `page` calls the action the page registered under `name` with `args`.
  * - `tapCaret` taps the field's caret natively, so the keyboard sees a user's tap there. It fails without

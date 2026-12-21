@@ -528,7 +528,7 @@ export function receivedKeySince(
 export function finishDroppedTap(key: string, rest: string[]): void {
   if (rest.length) {
     throw new Error(
-      `The page received ${JSON.stringify(key)} but the page recorded no input after it. Did not type ${JSON.stringify(rest.join(''))}.`,
+      `The page received ${JSON.stringify(key)} but recorded no input for it. Did not type ${JSON.stringify(rest.join(''))}.`,
     )
   }
 }

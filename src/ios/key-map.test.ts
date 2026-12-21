@@ -454,7 +454,7 @@ describe(typeIosText.name, () => {
         expect(result).toBeInstanceOf(Error)
         expect(result).not.toBeInstanceOf(StaleKeyMapError)
         expect((result as Error).message).toContain(
-          `received ${JSON.stringify(key)} but the page recorded no input after it. Did not type "ab"`,
+          `received ${JSON.stringify(key)} but recorded no input for it. Did not type "ab"`,
         )
       } else {
         expect(result).toBeUndefined()

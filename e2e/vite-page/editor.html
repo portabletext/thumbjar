@@ -24,8 +24,16 @@
     connectJar({
       field,
       getText: () => planted ?? field.textContent,
-      getState: () => [...field.children].map((block) => block.textContent),
+      getState: () =>
+        field.isConnected
+          ? [...field.children].map((block) => block.textContent)
+          : {field: 'removed'},
       actions: {
+        dropOnSpace: () => {
+          field.addEventListener('keydown', (event) => {
+            if (event.key === ' ') field.remove()
+          })
+        },
         emptyBlock: () => {
           field.innerHTML = ['a', '', 'b']
             .map((text) => {
