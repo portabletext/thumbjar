@@ -121,6 +121,7 @@ export function simulator(
     clearLag = 0,
     globeLag = 0,
     keyLag = 0,
+    ignoreFirstIpadDeleteOnRestore = false,
     tipLag = 0,
   } = {},
 ) {
@@ -312,6 +313,15 @@ export function simulator(
         state.page === 'ipad-letters' && key.id === 'delete' && !state.text
           ? 'ipad-auto'
           : edges[state.page]?.[key.id]
+      if (
+        to === 'ipad-auto' &&
+        ignoreFirstIpadDeleteOnRestore &&
+        state.taps.at(-3) === 'shift' &&
+        state.taps.at(-2) === 'more'
+      ) {
+        ignoreFirstIpadDeleteOnRestore = false
+        return Promise.resolve()
+      }
       if (to) {
         if (state.composition) {
           state.composition = undefined
