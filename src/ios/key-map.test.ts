@@ -1335,7 +1335,7 @@ describe(selectIosLayout.name, () => {
     expect(taps).toBe(1)
   })
 
-  test('reaches Kana through an unknown page with four Japanese keyboards enabled', async () => {
+  test('reaches Kana through an unknown page in a four-keyboard Japanese cycle', async () => {
     const {session, state} = simulator('english-letters', {
       cycle: [...cycle, 'ä'],
       extra: {ä: unknown('ä')},
