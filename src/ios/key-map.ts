@@ -160,7 +160,7 @@ export function iosKeyboardGrid(xml: string): IosKey[] {
  * `空白`, `次候補` while a composition is open, or `全角空白` or `半角空白` on the capitals, by input state. So it
  * is found by its position, never by its name. Only the grid's duplicate check goes by name.
  */
-function iosSpaceKey(keys: IosKey[]): IosKey | undefined {
+export function iosSpaceKey(keys: IosKey[]): IosKey | undefined {
   const more = keys.findIndex(({id}) => id === 'more')
   const end = keys.findIndex(
     ({id}, index) => index > more && (id === 'Return' || id === 'more'),

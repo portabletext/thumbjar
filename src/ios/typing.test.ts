@@ -15,7 +15,6 @@ import {
   bridge,
   callArtifact,
   device,
-  keys,
   pageActions,
   safariError,
   walkedMap,
@@ -2824,6 +2823,7 @@ async function useConnectedPage(
     page.edit('deleteContentBackward', (text) => text.slice(0, -1))
   device.onKey = (name) =>
     page.edit('insertText', (text) => text + (name === 'space' ? ' ' : name))
+  device.onTyped = (typed) => page.edit('insertText', (text) => text + typed)
   const session = await device.remote()
   device.remote.mockClear()
   device.remote.mockResolvedValue({
@@ -2839,18 +2839,7 @@ async function useConnectedPage(
         return (script as (...args: unknown[]) => unknown)(...args)
       }
       // The keyboard's native reads go to the simulated keyboard, and what a tap types goes into the field.
-      if (script === 'mobile: tap') {
-        const {x, y} = args[0] as {x: number; y: number}
-        const {session: keyboard, state} = keys()
-        return keyboard.tapAt(x, y).then(() => {
-          const typed = state.text
-          state.text = ''
-          if (typed) {
-            page.edit('insertText', (text) => text + typed)
-          }
-        })
-      }
-      if (script === 'mobile: source') {
+      if (script === 'mobile: tap' || script === 'mobile: source') {
         return session.execute(script, ...args)
       }
       page.beforeScript(String(script))

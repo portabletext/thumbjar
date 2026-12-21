@@ -44,6 +44,8 @@ const device = vi.hoisted(() => ({
   onDelete: undefined as (() => void) | undefined,
   /** Replaces the default effect and events of a tap on any other key when set. */
   onKey: undefined as ((name: string) => void) | undefined,
+  /** Receives what a positional tap typed, in place of the default field text and events, when set. */
+  onTyped: undefined as ((text: string) => void) | undefined,
   keyboard: 'ja-JP',
   spaceName: 'space',
   /** The name the simulator's language gives the globe key, the only one its keyboard answers to. */
@@ -200,6 +202,7 @@ function keyNames(selector: unknown): string[] {
   )
 }
 
+/** The letters page the session starts on, its space key renamed to the test's `device.spaceName`. */
 function letterKeyboard() {
   const page =
     device.start ??
@@ -210,6 +213,10 @@ function letterKeyboard() {
   )
 }
 
+/**
+ * The key the live letters keyboard has among the `selector`'s names, `undefined` when it has none. Besides
+ * its letters it has the globe, under the name its language gives it, and the candidate cells.
+ */
 function keyOnKeyboard(selector: unknown): string | undefined {
   const names = keyNames(selector)
   if (
@@ -283,6 +290,7 @@ beforeEach(() => {
   ]
   device.onDelete = undefined
   device.onKey = undefined
+  device.onTyped = undefined
   device.noSelection = false
   device.keyboard = 'ja-JP'
   device.spaceName = 'space'
@@ -323,6 +331,11 @@ beforeEach(() => {
   device.options = {}
   device.keyMap = undefined
   vi.stubGlobal('window', device.window)
+  /**
+   * Set while the last named tap was a letter. Until the next positional tap, source reads and taps resolve
+   * against `letterKeyboard()` and ignore `device.keys`, which models only letters typed by name followed by
+   * a positional tap such as the compose space commit.
+   */
   let composingLetters = false
   const element = (selector: unknown) => ({
     waitForExist: ({timeout}: {timeout: number} = {timeout: 0}) => {
@@ -388,6 +401,7 @@ beforeEach(() => {
       press(name)
     },
   })
+  /** Records a named key tap, reporting the test's space name as the logical `space`. */
   function press(id: string) {
     const name = id === device.spaceName ? 'space' : id
     composingLetters = /^[a-z]$/.test(name)
@@ -452,6 +466,7 @@ beforeEach(() => {
     device.text += name
     device.events.push({type: name === '今日' ? 'compositionend' : 'input'})
   }
+  /** Taps the key at `point`, throwing `No key at x, y` when none is there. */
   function tapPoint(point: {x: number; y: number}) {
     if (composingLetters) {
       const key = iosKeyboardGrid(letterKeyboard()).find(
@@ -602,7 +617,7 @@ beforeEach(() => {
 })
 
 /** The simulated keyboard, on the letters of the session's keyboard unless `device.start` says otherwise. */
-export function keys() {
+function keys() {
   device.keys ??= simulator(
     device.start ??
       (device.keyboard === 'ja-JP' ? 'romaji-letters' : 'english-letters'),
@@ -652,6 +667,10 @@ async function tapKeyboard({x, y}: {x: number; y: number}) {
   const typed = state.text
   state.text = ''
   if (typed) {
+    if (device.onTyped) {
+      device.onTyped(typed)
+      return
+    }
     device.text += typed
     device.events.push(
       {type: 'beforeinput', inputType: 'insertText', data: typed},
