@@ -8,6 +8,7 @@ import {
   withDeadline,
 } from '../device/util.ts'
 import {
+  finishDroppedTap,
   followKeyRoute,
   graphemes,
   hasCharacter,
@@ -18,6 +19,7 @@ import {
   pageIdentity,
   READ_TAP_INPUT,
   readKeyMap,
+  receivedKeySince,
   routeToCharacter,
   routeToPage,
   StaleKeyMapError,
@@ -483,6 +485,8 @@ export async function prepareMappedText(
   }
 }
 
+/** Verify each insertion against the map. A delivered key without insertion ends typing without
+ * restoring letters: the page may have dismissed the keyboard. Fail if any characters remain. */
 export async function typeMappedText(
   device: Device,
   map: KeyMap,
@@ -500,7 +504,8 @@ export async function typeMappedText(
     map.panelComplete = false
     writeKeyMap(artifact, map)
   }
-  let state = await readGrid()
+  let state = requireGrid(await pollGrid())
+  let dropped = false
 
   const isLetters = (keys: Key[]) =>
     keys.some(
@@ -509,7 +514,14 @@ export async function typeMappedText(
         (!composes(map.keyboard) || label === 'アルファベット入力キーボード'),
     )
 
-  async function readGrid() {
+  function requireGrid(grid: Awaited<ReturnType<typeof pollGrid>>) {
+    if (!grid) {
+      throw new Error('Gboard did not settle on a keyboard page.')
+    }
+    return grid
+  }
+
+  async function pollGrid() {
     let previous: string | undefined
     for (let attempt = 0; attempt < 6; attempt++) {
       const xml = await device.dumpHierarchy()
@@ -521,24 +533,34 @@ export async function typeMappedText(
       previous = page
       await sleep(0.15)
     }
-    throw new Error('Gboard did not settle on a keyboard page.')
   }
 
   async function tapMapped(next: ClassifiedKey) {
-    const before = await readInput()
     const source = state.page
     const expected =
       next.effect === 'types' ? next.typed.replaceAll('\u00a0', ' ') : ''
     const key = await visibleKey(device, state.xml, next)
+    const before = await readInput()
     await tap(key, next.effect === 'types' ? next.typed : undefined)
+    let grid: typeof state | undefined = state
+    let delivered = false
     for (let poll = 0; poll < 4; poll++) {
-      state = await readGrid()
+      // If the grid disappears, finish the input reads without starting another grid wait.
+      grid = grid && (await pollGrid())
       const after = await readInput()
       const actual = typedSince(before, after)
+      delivered =
+        !actual &&
+        next.effect === 'types' &&
+        receivedKeySince(before, after, expected)
+      if (delivered) {
+        continue
+      }
+      state = requireGrid(grid)
       if (actual || (next.effect !== 'types' && state.page !== source)) {
         const typed = actual.replaceAll('\u00a0', ' ')
         if (typed !== expected) {
-          state = await readGrid()
+          state = requireGrid(await pollGrid())
           // An automatic Shift can land between a stable dump and the tap.
           const lowercase = expected.toLocaleLowerCase(map.keyboard)
           const switchedCase =
@@ -561,6 +583,10 @@ export async function typeMappedText(
         verifyTyped(expected, typed, invalidate)
         return state.page
       }
+    }
+    if (delivered) {
+      dropped = true
+      return source
     }
     throw new Error(
       `Gboard typed nothing for the ${JSON.stringify(next.label)} tap.`,
@@ -600,8 +626,8 @@ export async function typeMappedText(
   }
 
   const recoveryPages = map.pages
-  try {
-    for (const character of characters) {
+  for (const [index, character] of characters.entries()) {
+    try {
       await followKeyRoute(
         state.page,
         (page, tried) =>
@@ -613,16 +639,19 @@ export async function typeMappedText(
           ),
         tapMapped,
       )
+    } catch (error) {
+      await restoreLetters(true).catch(() => {})
+      throw error
     }
-  } catch (error) {
-    await restoreLetters(true).catch(() => {})
-    throw error
+    if (dropped) {
+      return finishDroppedTap(character, characters.slice(index + 1))
+    }
   }
   await restoreLetters()
 
   async function restoreLetters(refresh = false) {
     if (refresh) {
-      state = await readGrid()
+      state = requireGrid(await pollGrid())
     }
     if (isLetters(state.keys)) {
       return

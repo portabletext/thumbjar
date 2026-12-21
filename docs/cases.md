@@ -35,7 +35,7 @@ On the finger side:
 - `.keys(letters)` taps one key per character using lowercase `a` to `z` (romaji on Japanese, such as `kyou`). The keyboard decides Shift state and capitalisation. Any other character is a malformed step: pass that text to `.type(text)`.
 - `.pick(candidate)` directly after `.keys` taps that conversion candidate on Japanese (`ja-JP`). The step fails if the keyboard does not offer it. On Android, when the conversion row is no longer shown for a reading the page still records as composing, the call can end `conversion-row-gone` (see [Expecting the conversion row to disappear](vitest.md#expecting-the-conversion-row-to-disappear)). On iOS a missing candidate remains a fault.
 - `.space()` directly after `.keys` taps Space, committing the word. It is one step, however many keys that takes: on Japanese iOS, Space converts without committing, so `.space()` then taps Return if the page still reports an open composition, and both taps and every event they cause belong to that one step. In `run.steps` the `.keys` and its commit are one record, so a step index means the same on every keyboard.
-- `.type(text)` taps the exact characters in `text`, case included. On Japanese, `.type` cannot take letters (pass romaji to `.keys`); on Japanese iOS a space commits an open composition with Return first (see [Platform differences](#platform-differences)).
+- `.type(text)` taps the exact characters in `text`, case included. If the page receives the last key but drops the input, the step is still `done`. Check `events` and `stateAfter` for the page's response. If characters remain, the step fails and names the text not typed. On Japanese, `.type` cannot take letters (pass romaji to `.keys`); on Japanese iOS a space commits an open composition with Return first (see [Platform differences](#platform-differences)).
 - `.enter()` taps the keyboard's action key on Android or Return on iOS, waits 1.5 seconds, and records the page.
 - `.backspace(times = 1)` taps Delete `times` times, waits 1.5 seconds, and records the page.
 - `.tapCaret()` taps the screen where the field's caret is, so the keyboard sees a user's tap at the caret. See [Tapping the caret](#tapping-the-caret).
@@ -92,6 +92,8 @@ See [ios.md](ios.md) for iOS-specific notes on simulator tips, focus fallback an
 - **iOS:** `thumbjar run` walks the simulator's keyboard during preparation, in Mobile Safari on a scratch page, and caches the map in `~/.thumbjar` (one file per simulator runtime, device type identifier, keyboard and layout). If the device type is missing, unreadable or not a simulator device type identifier, the run logs why it skips the cache and walks the keyboard for that run only. Space is not stored because its label changes with keyboard state and is read live. If `.type(text)` asks for a character not in the map, the test skips before Safari opens, with a note naming the character.
 
 If a key types something unexpected or the keyboard shows an unmapped page, the step fails with `Key map out of date` (or `Gboard key map out of date, run thumbjar again.`) and deletes the cached map so the next run rebuilds it.
+
+Missing input never invalidates the map when the page recorded a `keydown` for the requested character. The key must match exactly, including case. A non-breaking space counts as a space, but an ideographic space is distinct. If this was the last tap, the step ends `done` with the page's state, even if the field and keyboard disappeared.
 
 ## Steps as data
 

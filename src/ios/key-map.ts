@@ -1,9 +1,11 @@
 import {parseXml, type XmlNode} from '../gboard/hierarchy.ts'
 import {
+  finishDroppedTap,
   followKeyRoute,
   graphemes,
   KeyUnavailableError,
   pageIdentity,
+  receivedKeySince,
   routeToCharacter,
   routeToPage,
   StaleKeyMapError,
@@ -577,7 +579,7 @@ export async function selectIosLayout(
   }
 }
 
-/** What typing through the key map needs: the walk's reads and taps, and the page's text, `beforeinput` and composition state. */
+/** The walk's reads and taps, and the page's text, keydowns, `beforeinput` and composition state. */
 export type IosTypingSession = IosKeys & {
   input(): Promise<TapInput>
   composing(): Promise<boolean>
@@ -585,9 +587,9 @@ export type IosTypingSession = IosKeys & {
 
 /**
  * Type `text` by following the key map from the page on screen to each character's key, checking each tap typed
- * what the map says, then go back to the letters. `onTap` hears each key before its tap. When the keyboard no
- * longer fits the map, because it shows a page the map lacks, a tap types something else, or a key the map says
- * types types nothing, this calls `invalidate` and fails with a `StaleKeyMapError`.
+ * what the map says, then go back to the letters. `onTap` runs before each tap. An unmapped page, wrong
+ * insertion or silent tap invalidates the map. A matching keydown without insertion ends typing instead:
+ * the keyboard may be gone, so neither settle nor return to letters, and fail if any text remains.
  */
 export async function typeIosText(
   session: IosTypingSession,
@@ -598,6 +600,7 @@ export async function typeIosText(
 ): Promise<void> {
   let grid: IosKey[] = []
   let page = ''
+  let dropped = false
   // Typing can move the keyboard on, a capital back to the letters, so each route starts from a settled read.
   async function settle(): Promise<string> {
     const keys = iosKeyboardGrid(await settledSource(session))
@@ -626,17 +629,23 @@ export async function typeIosText(
     const before = await session.input()
     onTap(next)
     await session.tapAt(...live.center)
+    let after = before
     for (let read = 0; read < 10; read++) {
       const shown = pageIdentity(
         iosWalkableKeys(iosKeyboardGrid(await session.source())),
       )
-      const typed = typedSince(before, await session.input())
+      after = await session.input()
+      const typed = typedSince(before, after)
       if (typed || (next.effect !== 'types' && shown !== page)) {
         verifyTyped(expected, typed.replaceAll('\u00a0', ' '), invalidate)
         return settle()
       }
     }
     if (next.effect === 'types') {
+      if (receivedKeySince(before, after, expected)) {
+        dropped = true
+        return page
+      }
       verifyTyped(expected, '', invalidate)
     }
     throw new Error(
@@ -647,7 +656,7 @@ export async function typeIosText(
    * Type a space on the space key, read live. Any open composition is committed with Return first: while
    * composing, space reads `次候補` and would pick the next candidate instead of typing a space. On a label that
    * types another character, such as `半角空白` on the Romaji capitals, it goes to the letters and reads the key
-   * again. A label that still types another character, or one never seen to type, fails rather than toggling the key.
+   * again. Check delivery after the same ten reads as a mapped key when no insertion arrives.
    */
   async function typeSpace(character: string): Promise<void> {
     await commitOpenComposition(session, onTap)
@@ -678,8 +687,14 @@ export async function typeIosText(
     await session.tapAt(...space.center)
     // As a mapped key: what it typed, from the first read that shows any, else nothing after ten reads.
     let typed = ''
+    let after = before
     for (let read = 0; read < 10 && !typed; read++) {
-      typed = typedSince(before, await session.input())
+      after = await session.input()
+      typed = typedSince(before, after)
+    }
+    if (!typed && receivedKeySince(before, after, character)) {
+      dropped = true
+      return
     }
     verifyTyped(character, typed.replaceAll('\u00a0', ' '), invalidate)
     await settle()
@@ -687,16 +702,20 @@ export async function typeIosText(
   // Letters and compose steps after this one tap keys by name on the letters.
   const letters = ({name}: KeyPage) => name.endsWith(' letters')
   await settle()
-  for (const character of graphemes(text)) {
+  const characters = graphemes(text)
+  for (const [index, character] of characters.entries()) {
     if (SPACES.has(character)) {
       await typeSpace(character)
-      continue
+    } else {
+      await followKeyRoute(
+        page,
+        (from, tried) => routeToCharacter(map.pages, from, character, tried),
+        tap,
+      )
     }
-    await followKeyRoute(
-      page,
-      (from, tried) => routeToCharacter(map.pages, from, character, tried),
-      tap,
-    )
+    if (dropped) {
+      return finishDroppedTap(character, characters.slice(index + 1))
+    }
   }
   await followKeyRoute(
     page,

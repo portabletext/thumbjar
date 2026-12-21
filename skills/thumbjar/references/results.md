@@ -32,6 +32,8 @@ There are no video recordings; use the screenshots and XML dumps.
 
 `keys` are taps sent, not a count of page events. Check `docs/page.md#what-gets-recorded` at the installed version's tag and which `thumbjar/page` the page bundled. A recorder that logs `keyup` can increase diagnostic event counts without any extra taps. A release may appear in a later step or not at all. An empty `code` is valid and `repeat: false` does not rule out OS repetition.
 
+A `done` `.type()` step can end with the page dropping the last key's input. Check `events` for the matching `keydown` and compare `textAfter` and `stateAfter` with the expected page result. The step's status alone does not establish that the page inserted the character.
+
 ## Classifying failures
 
 - **Test failure (page bug):** `verdict.json` lists `"outcome": "failed"` and the call is not a case failure (below). `reason` is the page exception or assertion message; `firstDivergingStep` (when present) shows the first step not `'done'`. Inspect `<project>/<test>/<n>/<test>.json` for each step's `keys`, `events` and `textAfter`. Report as a page or test failure; never rerun to mask it.
