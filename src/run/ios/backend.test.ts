@@ -1107,12 +1107,12 @@ describe('the iOS key map stage', () => {
     })
   })
 
-  test('walks again over a v2 map with matching device and keyboard', async () => {
+  test('walks again over a v3 map with matching device and keyboard', async () => {
     const host = fixture({appiumAnswers: true})
     const old = join(
       host.home,
       '.thumbjar',
-      `${RUNTIME}.thumbjar-keys-v2-${IPHONE_17}-en-US-english.json`,
+      `${RUNTIME}.thumbjar-keys-v3-${IPHONE_17}-en-US-english.json`,
     )
     writeKeyMap(old, {
       runtime: RUNTIME,
@@ -2506,7 +2506,7 @@ function fixture(given: Fixture = {}) {
       join(
         home,
         '.thumbjar',
-        `${runtime}.thumbjar-keys-v3-${IPHONE_17}-${keyboard}-${layout}.json`,
+        `${runtime}.thumbjar-keys-v4-${IPHONE_17}-${keyboard}-${layout}.json`,
       ),
     /** The simulator's global preferences, which the key count is read from. */
     preferences: join(
