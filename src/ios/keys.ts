@@ -215,6 +215,11 @@ export function nativeKeyboard(
     },
     async doubleTapAt(x, y) {
       await native()
+      let timing = {hold: 50, gap: 80}
+      try {
+        timing = JSON.parse((await import('node:fs')).readFileSync('/tmp/thumbjar-dtap-timing.json', 'utf8'))
+      } catch {}
+      console.log(`IDT-TIMING ${JSON.stringify(timing)}`)
       // Two touch taps as pointer actions: WDA's own double tap often left the word unselected.
       await browser.performActions([
         {
@@ -229,11 +234,11 @@ export function nativeKeyboard(
               y: Math.round(y),
             },
             {type: 'pointerDown', button: 0},
-            {type: 'pause', duration: 50},
+            {type: 'pause', duration: timing.hold},
             {type: 'pointerUp', button: 0},
-            {type: 'pause', duration: 80},
+            {type: 'pause', duration: timing.gap},
             {type: 'pointerDown', button: 0},
-            {type: 'pause', duration: 50},
+            {type: 'pause', duration: timing.hold},
             {type: 'pointerUp', button: 0},
           ],
         },
