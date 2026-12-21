@@ -335,9 +335,33 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
             : page !== 'letters' && id === 'more',
         )
         if (!key || step === 3) {
-          if (page !== 'letters' || !iosLayout(grid)) {
+          const layout = iosLayout(grid)
+          if (page !== 'letters' || !layout) {
             throw new Error(
               `iOS did not return to the letters of a known keyboard; it shows ${describe(grid)}.`,
+            )
+          }
+          const deletion = grid.find(({id}) => id === 'delete')
+          if (!deletion) {
+            throw new Error(`iOS shows no delete key on ${describe(grid)}.`)
+          }
+          if (await session.fieldValue()) {
+            throw new Error(
+              'The iOS field was not empty before tapping delete.',
+            )
+          }
+          await session.tapAt(...deletion.center)
+          const landed = iosKeyboardGrid(await settledSource(session))
+          if (await session.fieldValue()) {
+            throw new Error('The iOS field was not empty after tapping delete.')
+          }
+          const after = iosPage(landed)
+          if (
+            iosLayout(landed) !== layout ||
+            (after !== 'letters' && after !== 'uppercase')
+          ) {
+            throw new Error(
+              `iOS expected ${layout} letters or uppercase after tapping delete; it shows ${describe(landed)}.`,
             )
           }
           return

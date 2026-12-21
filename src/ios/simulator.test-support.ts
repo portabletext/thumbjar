@@ -338,7 +338,13 @@ export function simulator(
       } else {
         state.text += text
       }
-      if (state.page === 'ipad-auto' || state.page === 'ipad-manual') {
+      if (
+        state.page === 'ipad-letters' &&
+        text === ' ' &&
+        state.taps.at(-2) === '.'
+      ) {
+        state.page = 'ipad-auto'
+      } else if (state.page === 'ipad-auto' || state.page === 'ipad-manual') {
         state.page = 'ipad-letters'
       } else if (state.page.endsWith('-uppercase')) {
         state.page = state.page.replace('uppercase', 'letters')

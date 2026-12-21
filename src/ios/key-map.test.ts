@@ -4,7 +4,6 @@ import {join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, test} from 'vitest'
 import {
   invalidateKeyMap,
-  KeyWalkStrandedError,
   KeyUnavailableError,
   pageIdentity,
   routeToCharacter,
@@ -336,21 +335,7 @@ describe(walkIosKeyboard.name, () => {
     const identity = (page: Page) =>
       pageIdentity(iosWalkableKeys(iosKeyboardGrid(xml[page])))
     const identities = ipadPages.map(identity)
-    const {pages} = await walkIosKeyboard(session).catch((error: unknown) => {
-      if (error instanceof KeyWalkStrandedError) {
-        for (const page of error.detail.pages) {
-          const index = identities.indexOf(page.id)
-          console.error(
-            ipadPages[index],
-            page.observedKeys,
-            'observed,',
-            page.pendingKeys.length,
-            'pending',
-          )
-        }
-      }
-      throw error
-    })
+    const {pages} = await walkIosKeyboard(session)
     expect(pages.map(({id}) => id).sort()).toEqual([...identities].sort())
     for (const [name, typed] of [
       ['ipad-auto', ','],
@@ -405,7 +390,7 @@ describe(typeIosText.name, () => {
     const deviceType = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
     const cacheFile = join(
       directory,
-      `${runtime}.thumbjar-keys-v3-${deviceType}-ja-JP-romaji.json`,
+      `${runtime}.thumbjar-keys-v4-${deviceType}-ja-JP-romaji.json`,
     )
     const map = {
       ...walked,
@@ -584,6 +569,7 @@ describe('keyboard switching tip', () => {
   const letters = fixture('ipad-pro-japanese-after-tip')
   const numbers = xml['romaji-numbers']
   const button = [417, 1174]
+  const deletion = [790, 964]
 
   function script(...pages: string[]) {
     const taps: number[][] = []
@@ -618,12 +604,20 @@ describe('keyboard switching tip', () => {
   })
 
   test('rejects a recurrence on a walk read after reset confirmed dismissal', async () => {
-    const {walk, taps} = script(tip, letters, letters, letters, tip)
+    const {walk, taps} = script(
+      tip,
+      letters,
+      letters,
+      letters,
+      letters,
+      letters,
+      tip,
+    )
     await walk.reset()
     await expect(walk.read()).rejects.toThrow(
-      /keyboard switching tip again on read 4 of the key-map walk, after it was dismissed on read 1\./,
+      /keyboard switching tip again on read 6 of the key-map walk, after it was dismissed on read 1\./,
     )
-    expect(taps).toEqual([button])
+    expect(taps).toEqual([button, deletion])
   })
 
   test('ignores Continue outside the sheet without spending the dismissal', async () => {
@@ -680,13 +674,13 @@ describe('keyboard switching tip', () => {
   test('dismisses a tip while settling reset before tapping more', async () => {
     const {walk, taps} = script(numbers, numbers, tip, tip, numbers, numbers)
     await walk.reset()
-    expect(taps).toEqual([button, [25, 775]])
+    expect(taps).toEqual([button, [25, 775], deletion])
   })
 
   test('dismisses a tip during the change after a reset tap', async () => {
     const {walk, taps} = script(numbers, numbers, numbers, tip, tip, letters)
     await walk.reset()
-    expect(taps).toEqual([[25, 775], button])
+    expect(taps).toEqual([[25, 775], button, deletion])
   })
 
   test('does not retap a reset step when the sheet comes late in the reads', async () => {
@@ -702,7 +696,7 @@ describe('keyboard switching tip', () => {
       letters,
     )
     await walk.reset()
-    expect(taps).toEqual([[25, 775], button])
+    expect(taps).toEqual([[25, 775], button, deletion])
   })
 
   test('fails without a retap when the page never changes after the sheet went', async () => {
@@ -734,7 +728,7 @@ describe('keyboard switching tip', () => {
       letters,
     )
     await walk.reset()
-    expect(taps).toEqual([[25, 775], button])
+    expect(taps).toEqual([[25, 775], button, deletion])
   })
 })
 
@@ -789,17 +783,17 @@ describe(iosKeyboardWalk.name, () => {
       '',
       false,
     ])
-    expect(state.taps).toEqual(['続ける', 'more'])
+    expect(state.taps).toEqual(['続ける', 'more', 'delete'])
 
     const upper = simulator('english-uppercase')
     await iosKeyboardWalk(upper.session).reset()
     expect(upper.state.page).toBe('english-letters')
-    expect(upper.state.taps).toEqual(['shift'])
+    expect(upper.state.taps).toEqual(['shift', 'delete'])
 
     const letters = simulator('kana-letters')
     letters.state.text = 'か'
     await iosKeyboardWalk(letters.session).reset()
-    expect(letters.state.taps).toEqual([])
+    expect(letters.state.taps).toEqual(['delete'])
     expect(letters.state.clears).toBe(1)
   })
 
@@ -808,14 +802,14 @@ describe(iosKeyboardWalk.name, () => {
     state.tip = true
     await iosKeyboardWalk(session).reset()
     expect(state.page).toBe('english-letters')
-    expect(state.taps).toEqual(['続ける', 'more'])
+    expect(state.taps).toEqual(['続ける', 'more', 'delete'])
   })
 
   test('reset waits for each switch to land before the next', async () => {
     const {session, state} = simulator('english-symbols', {keyLag: 2})
     await iosKeyboardWalk(session).reset()
     expect(state.page).toBe('english-letters')
-    expect(state.taps).toEqual(['more'])
+    expect(state.taps).toEqual(['more', 'delete'])
   })
 
   test('reset fails when the keyboard goes away after a switch', async () => {
@@ -860,7 +854,7 @@ describe(iosKeyboardWalk.name, () => {
       composing: () => Promise.resolve(false),
     }
     await iosKeyboardWalk(session).reset()
-    expect(taps).toBe(1)
+    expect(taps).toBe(2)
   })
 
   test('reset turns off the shift a clear turned on', async () => {
@@ -868,7 +862,7 @@ describe(iosKeyboardWalk.name, () => {
     state.text = 'x'
     await iosKeyboardWalk(session).reset()
     expect([state.page, state.text]).toEqual(['english-letters', ''])
-    expect(state.taps).toEqual(['shift'])
+    expect(state.taps).toEqual(['shift', 'delete'])
   })
 
   test('reset waits for a lagging clear and the shift it turns on', async () => {
@@ -879,10 +873,10 @@ describe(iosKeyboardWalk.name, () => {
     state.text = 'x'
     await iosKeyboardWalk(session).reset()
     expect([state.page, state.text]).toEqual(['english-letters', ''])
-    expect(state.taps).toEqual(['shift'])
+    expect(state.taps).toEqual(['shift', 'delete'])
   })
 
-  test('reset leaves an empty field alone', async () => {
+  test('reset taps delete without clearing an already empty field', async () => {
     const {session, state} = simulator('english-letters', {
       clearShifts: true,
       clearLag: 5,
@@ -892,8 +886,78 @@ describe(iosKeyboardWalk.name, () => {
       await session.source()
     }
     expect(state.clears).toBe(0)
+    expect(state.taps).toEqual(['delete'])
     expect(state.page).toBe('english-letters')
   })
+
+  test('reset refuses to delete text that appeared while switching to letters', async () => {
+    const {session, state} = simulator('english-uppercase')
+    const tap = session.tapAt
+    session.tapAt = async (x, y) => {
+      await tap(x, y)
+      state.text = 'x'
+    }
+    await expect(iosKeyboardWalk(session).reset()).rejects.toThrow(
+      'not empty before tapping delete',
+    )
+    expect(state.taps).toEqual(['shift'])
+  })
+
+  test('reset rejects text after delete', async () => {
+    const {session, state} = simulator('english-letters')
+    const tap = session.tapAt
+    session.tapAt = async (x, y) => {
+      await tap(x, y)
+      state.text = 'x'
+    }
+    await expect(iosKeyboardWalk(session).reset()).rejects.toThrow(
+      'not empty after tapping delete',
+    )
+    expect(state.taps).toEqual(['delete'])
+  })
+
+  test('reset requires delete on the settled letters page', async () => {
+    const {session, state} = simulator('ipad-letters', {
+      extra: {
+        'ipad-letters': xml['ipad-letters'].replace('name="delete"', 'name=""'),
+      },
+    })
+    await expect(iosKeyboardWalk(session).reset()).rejects.toThrow(
+      'no delete key on english letters',
+    )
+    expect(state.taps).toEqual([])
+  })
+
+  test.each([
+    [xml['romaji-uppercase'], 'romaji uppercase'],
+    [xml['english-numbers'], 'english numbers'],
+    [xml['english-symbols'], 'english symbols'],
+    [unknown('ä'), 'unknown letters'],
+    ['<App/>', 'no keyboard'],
+  ])(
+    'reset rejects an invalid landing after delete (%#)',
+    async (source, description) => {
+      const {session, state} = simulator('ipad-letters', {
+        extra: {'ipad-auto': source},
+      })
+      await expect(iosKeyboardWalk(session).reset()).rejects.toThrow(
+        `after tapping delete; it shows ${description}`,
+      )
+      expect(state.taps).toEqual(['delete'])
+    },
+  )
+
+  test.each([1, 2])(
+    'reset taps delete once with %i lagged reads',
+    async (keyLag) => {
+      const {session, state} = simulator('ipad-letters', {keyLag})
+      const walk = iosKeyboardWalk(session)
+      await walk.reset()
+      expect(state.page).toBe(keyLag === 1 ? 'ipad-auto' : 'ipad-letters')
+      expect((await walk.read()).name).toBe('english uppercase')
+      expect(state.taps).toEqual(['delete'])
+    },
+  )
 
   test('reset fails when the field does not clear', async () => {
     const {session, state} = simulator('english-letters')
@@ -1025,7 +1089,7 @@ describe('an open composition', () => {
     await tap(session, 'more')
     await tap(session, '1')
     await iosKeyboardWalk(session).reset()
-    expect(state.taps).toEqual(['more', '1', 'Return', 'more'])
+    expect(state.taps).toEqual(['more', '1', 'Return', 'more', 'delete'])
     expect([state.page, state.text, state.composition]).toEqual([
       'romaji-letters',
       '',
