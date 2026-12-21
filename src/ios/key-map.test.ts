@@ -340,6 +340,7 @@ describe(walkIosKeyboard.name, () => {
     )
     expect(pages.map(({id}) => id).sort()).toEqual(identities.sort())
     expect(state.page).toBe('ipad-auto')
+    expect(state.ignoredDeletes).toBe(1)
   })
 
   test('walks both iPad capitals pages and restores auto-capitals', async () => {
@@ -977,17 +978,17 @@ describe(iosKeyboardWalk.name, () => {
     ['composition', 'open composition before tapping delete'],
   ])('reset refuses a retry when %s appears', async (change, message) => {
     const {session, state} = simulator('ipad-letters', {keyLag: 100})
-    const source = session.source
-    let reads = 0
-    session.source = () => {
-      if (state.taps.length === 1 && ++reads === 13) {
+    // The change lands after the first delete's checks and before the retry's.
+    const composing = session.composing
+    session.composing = () => {
+      if (state.taps.length === 1) {
         if (change === 'text') {
           state.text = 'x'
         } else {
           state.events.push({type: 'compositionstart'})
         }
       }
-      return source()
+      return composing()
     }
     await expect(iosKeyboardWalk(session).reset()).rejects.toThrow(message)
     expect(state.taps).toEqual(['delete'])
