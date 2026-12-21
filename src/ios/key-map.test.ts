@@ -611,11 +611,12 @@ describe('keyboard switching tip', () => {
       letters,
       letters,
       letters,
+      ...Array<string>(10).fill(letters),
       tip,
     )
     await walk.reset()
     await expect(walk.read()).rejects.toThrow(
-      /keyboard switching tip again on read 6 of the key-map walk, after it was dismissed on read 1\./,
+      /keyboard switching tip again on read 16 of the key-map walk, after it was dismissed on read 1\./,
     )
     expect(taps).toEqual([button, deletion])
   })
@@ -947,13 +948,13 @@ describe(iosKeyboardWalk.name, () => {
     },
   )
 
-  test.each([1, 2])(
-    'reset taps delete once with %i lagged reads',
+  test.each([1, 2, 5])(
+    'reset taps delete once and waits out %i lagged reads',
     async (keyLag) => {
       const {session, state} = simulator('ipad-letters', {keyLag})
       const walk = iosKeyboardWalk(session)
       await walk.reset()
-      expect(state.page).toBe(keyLag === 1 ? 'ipad-auto' : 'ipad-letters')
+      expect(state.page).toBe('ipad-auto')
       expect((await walk.read()).name).toBe('english uppercase')
       expect(state.taps).toEqual(['delete'])
     },

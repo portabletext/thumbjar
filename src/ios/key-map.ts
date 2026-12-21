@@ -325,6 +325,8 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
       await clearComposedField(session)
       // Clearing can shift the letters, so the keys are read after it has landed. From numbers or symbols `more`
       // goes to the letters, which can open shifted. Each step starts from a fresh settled read.
+      // On the letters, with the field empty, one `delete` returns an iPad to automatic capitals, the page the walk
+      // starts on, which Shift never reaches: there `,` and `.` sit where manual Shift shows `!` and `?`.
       for (let step = 0; ; step++) {
         const xml = await settledSource(session)
         const grid = iosKeyboardGrid(xml)
@@ -351,7 +353,25 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
             )
           }
           await session.tapAt(...deletion.center)
-          const landed = iosKeyboardGrid(await settledSource(session))
+          // Two equal reads can both come before the switch lands, so unchanged letters are read ten more times
+          // before they are taken as the keyboard's answer. A keyboard that does not capitalise an empty field
+          // stays on letters; the delete is never tapped again.
+          let landed = iosKeyboardGrid(await settledSource(session))
+          for (
+            let read = 0;
+            read < 10 &&
+            pageIdentity(iosWalkableKeys(landed)) ===
+              pageIdentity(iosWalkableKeys(grid));
+            read++
+          ) {
+            landed = iosKeyboardGrid(await session.source())
+          }
+          if (
+            pageIdentity(iosWalkableKeys(landed)) !==
+            pageIdentity(iosWalkableKeys(grid))
+          ) {
+            landed = iosKeyboardGrid(await settledSource(session))
+          }
           if (await session.fieldValue()) {
             throw new Error('The iOS field was not empty after tapping delete.')
           }
