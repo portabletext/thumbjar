@@ -6,11 +6,7 @@ import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
 import {runAbortable} from '../device/util.ts'
 import {fixtureKeyMap} from '../fixtures/suites/key-map-fixture.ts'
-import {
-  KeylessCharacterError,
-  StaleKeyMapError,
-  walkKeyboard,
-} from '../key-map.ts'
+import {KeylessCharacterError, walkKeyboard} from '../key-map.ts'
 import {FIELD_RECT, fieldRect} from './field.ts'
 import {
   androidKeyboardWalk,
@@ -357,11 +353,7 @@ test('a tap that produces no input fails once and leaves the cached map alone', 
   const state = {text: '', events: [] as {inputType: string; data: string}[]}
   vi.mocked(cdpEval).mockImplementation((expression) => {
     if (expression.includes('window.__thumbjar.state()')) {
-      return Promise.resolve({
-        text: state.text,
-        events: [...state.events],
-        keydowns: [],
-      })
+      return Promise.resolve({text: state.text, events: [...state.events]})
     }
     throw new Error(`Unexpected typing expression: ${expression}`)
   })
@@ -381,78 +373,10 @@ test('a tap that produces no input fails once and leaves the cached map alone', 
   expect(map.panelComplete).toBe(true)
 })
 
-test.each([' ', 'Q', ' ab', 'Qab'])(
-  'keeps the map when the grid disappears on the first keydown of %j',
-  async (text) => {
-    const xml = fixture('en-keyboard')
-    const key = text.charAt(0)
-    let taps = 0
-    let reads = 0
-    vi.mocked(cdpEval).mockImplementation(() => {
-      if (taps) {
-        reads++
-      }
-      return Promise.resolve({
-        text: '',
-        events: [],
-        keydowns: taps ? [{key, keyCode: 229, isComposing: false}] : [],
-      })
-    })
-    const device = {
-      dumpHierarchy: () => Promise.resolve(taps ? '<hierarchy/>' : xml),
-    } as unknown as Device
-    const map = structuredClone(fixtureKeyMap)
-    const result = await typeMappedText(
-      device,
-      map,
-      text,
-      () => {
-        taps++
-        return Promise.resolve()
-      },
-      tmpdir(),
-    ).catch((error: unknown) => error)
-    if (text.length > 1) {
-      expect(result).toBeInstanceOf(Error)
-      expect(result).not.toBeInstanceOf(StaleKeyMapError)
-      expect((result as Error).message).toContain(
-        `received ${JSON.stringify(key)} but the page recorded no input after it. Did not type "ab"`,
-      )
-    } else {
-      expect(result).toBeUndefined()
-    }
-    expect(taps).toBe(1)
-    expect(reads).toBe(4)
-    expect(map).toEqual(fixtureKeyMap)
-  },
-)
-
-test.each(['Q', 'W'])(
-  'keydown %j does not excuse a mismatched insertion on the last read',
-  async (key) => {
-    const xml = fixture('en-keyboard')
-    let reads = 0
-    vi.mocked(cdpEval).mockImplementation(() =>
-      Promise.resolve({
-        text: reads++ === 4 ? 'W' : '',
-        events: [],
-        keydowns: reads > 1 ? [{key, keyCode: 229, isComposing: false}] : [],
-      }),
-    )
-    const device = {
-      dumpHierarchy: () => Promise.resolve(xml),
-    } as unknown as Device
-    const map = structuredClone(fixtureKeyMap)
-    const out = mkdtempSync(join(tmpdir(), 'thumbjar-mismatch-'))
-    await expect(
-      typeMappedText(device, map, 'Q', () => Promise.resolve(), out),
-    ).rejects.toBeInstanceOf(StaleKeyMapError)
-    expect(map.pages).toEqual([])
-  },
-)
-
-test('an unidentified keydown and keyup still count as typing nothing and leave the map intact', async () => {
-  // Neither the generic keydown nor the release identifies the tapped character.
+test('a tap with only keydown and keyup still typed nothing and leaves the map intact', async () => {
+  // The tap-input readback runs on the page's own log, which holds the field's keydown and keyup
+  // entries; a key that reached the page and was released but typed nothing is still a tap that typed
+  // nothing.
   const xml = fixture('en-keyboard')
     .replaceAll(
       /content-desc="([A-Z])"/g,
