@@ -442,7 +442,7 @@ async function probeAutocap3(session: IosKeyboardSession): Promise<void> {
     await look(`R${rep}-start`)
     await slot(21, `R${rep}-shift-to-letters`)
     await slot(21, `R${rep}-shift-to-manual`)
-    await slot(30, `R${rep}-type-?`)
+    await slot(30, `R${rep}-type-question`)
     await clearComposedField(session); await settle(); await look(`R${rep}-cleared`)
     for (const [i, n] of path.entries()) await slot(n, `R${rep}-path${i}-s${n}`)
     await clearComposedField(session); await settle(); await look(`R${rep}-reset-cleared`)
