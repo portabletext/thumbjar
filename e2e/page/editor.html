@@ -69,18 +69,17 @@
           ? [...field.children].map((block) => block.textContent)
           : {field: 'removed'}),
       actions: {
-<<<<<<< HEAD
         dropOnSpace: () => {
           field.addEventListener('keydown', (event) => {
             if (event.key === ' ') field.remove()
-=======
+          })
+        },
         identity: () => {
           const {userAgent, platform, maxTouchPoints} = navigator
           field.textContent = JSON.stringify({
             userAgent,
             platform,
             maxTouchPoints,
->>>>>>> 46a40dc (test: check iPad Safari identity and keyboard cache reuse in device CI)
           })
         },
         emptyBlock: () => {
