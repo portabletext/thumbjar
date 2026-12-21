@@ -413,12 +413,67 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
  * Walk the keyboard and fail on a key that did nothing. Every key on the English and Romaji pages types or changes
  * the page, so a key that did neither had its taps swallowed, and a map with it would lack what it types.
  */
+
+async function probeAutocap3(session: IosKeyboardSession): Promise<void> {
+  const settle = async () => { for (let i = 0; i < 4; i++) await session.source() }
+  let grid: IosKey[] = []
+  const look = async (tag: string) => {
+    const xml = await session.source()
+    probeSave('p3-' + tag, xml)
+    grid = iosKeyboardGrid(xml)
+    const at = (slot: number) => grid.find((k) => k.slot === slot)
+    probeLog(`P3 ${tag} page=${iosPage(grid)} s0=${at(0)?.label} s29=${at(29)?.label} s30=${at(30)?.label} field=${JSON.stringify(await session.fieldValue())}`)
+  }
+  const tapId = async (id: string, tag: string) => {
+    const key = grid.find((k) => k.id === id)
+    if (!key) { probeLog(`P3 no ${id} at ${tag}`); return }
+    await session.tapAt(...key.center); await settle(); await look(tag)
+  }
+  const tapSlot = async (slot: number, tag: string) => {
+    const key = grid.find((k) => k.slot === slot)
+    if (!key) { probeLog(`P3 no slot ${slot} at ${tag}`); return }
+    await session.tapAt(...key.center); await settle(); await look(tag)
+  }
+  const field = parseXml(await session.source()).find((n) => n.tag === 'XCUIElementTypeTextView' || n.tag === 'XCUIElementTypeTextField' && n.attrs.value !== undefined && !/127\.0\.0\.1/.test(n.attrs.value ?? ''))
+  probeLog(`P3 field node ${field?.tag} ${field?.attrs.x},${field?.attrs.y} ${field?.attrs.width}x${field?.attrs.height}`)
+  const tapField = async (tag: string) => { if (!field) { probeLog('P3 no field'); return } await session.tapAt(Number(field.attrs.x) + Number(field.attrs.width) / 2, Number(field.attrs.y) + Number(field.attrs.height) / 2); await settle(); await look(tag) }
+  const restore = async (tag: string) => { await tapSlot(0, tag + '-type'); await session.clearField(); await settle(); await look(tag + '-cleared'); await tapId('delete', tag + '-delete') }
+  await look('start')
+  for (let n = 1; n <= 3; n++) {
+    await tapId('shift', `A${n}-shift`)
+    await tapId('delete', `A${n}-delete`)
+    await tapId('delete', `A${n}-delete2`)
+    await restore(`A${n}-restore`)
+  }
+  for (let n = 1; n <= 3; n++) {
+    await tapId('more', `B${n}-more`)
+    await tapId('more', `B${n}-more2`)
+    await tapId('delete', `B${n}-delete`)
+    await tapId('delete', `B${n}-delete2`)
+    await restore(`B${n}-restore`)
+  }
+  for (let n = 1; n <= 3; n++) {
+    await tapId('shift', `C${n}-shift`)
+    await tapField(`C${n}-field`)
+    await tapId('more', `D${n}-more`)
+    await tapId('more', `D${n}-more2`)
+    await tapField(`D${n}-field`)
+  }
+  for (let n = 1; n <= 3; n++) {
+    await tapId('shift', `E${n}-shift`)
+    await session.clearField(); await settle(); await look(`E${n}-clear-empty`)
+    await tapId('delete', `E${n}-delete`)
+    await restore(`E${n}-restore`)
+  }
+}
+
 export async function walkIosKeyboard(
   session: IosKeyboardSession,
 ): Promise<Omit<KeyMap, 'keyboard' | 'layout'>> {
   let map
   try {
-    map = await walkKeyboard(iosKeyboardWalk(session))
+    await probeAutocap3(session)
+    throw new Error('P3 probe done; walk skipped')
   } catch (error) {
     probeLog(`walk failed: ${error}`)
     if ((error as {detail?: unknown}).detail) { try { probeWrite(`${PROBE_DIR}/stranded.json`, JSON.stringify((error as {detail: unknown}).detail, null, 2)) } catch {} }
