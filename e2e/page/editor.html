@@ -23,6 +23,14 @@
       getText: () => planted ?? field.textContent,
       getState: () => [...field.children].map((block) => block.textContent),
       actions: {
+        identity: () => {
+          const {userAgent, platform, maxTouchPoints} = navigator
+          field.textContent = JSON.stringify({
+            userAgent,
+            platform,
+            maxTouchPoints,
+          })
+        },
         emptyBlock: () => {
           field.innerHTML = ['a', '', 'b']
             .map((text) => {
