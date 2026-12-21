@@ -2,7 +2,16 @@ import {readFileSync} from 'node:fs'
 import {composing as isComposing} from '../composition.ts'
 import {iosKeyboardGrid, type IosKeyboardSession} from './key-map.ts'
 
+export const ipadPages = [
+  'ipad-auto',
+  'ipad-letters',
+  'ipad-manual',
+  'ipad-numbers',
+  'ipad-symbols',
+] as const
+
 const PAGES = [
+  ...ipadPages,
   'romaji-letters',
   'romaji-uppercase',
   'romaji-numbers',
@@ -129,6 +138,19 @@ export function simulator(
       | undefined,
   }
   const edges: Partial<Record<string, Record<string, string>>> = {
+    'ipad-auto': {shift: 'ipad-letters', more: 'ipad-numbers'},
+    'ipad-letters': {shift: 'ipad-manual', more: 'ipad-numbers'},
+    'ipad-manual': {shift: 'ipad-letters', more: 'ipad-numbers'},
+    'ipad-numbers': {
+      shift: 'ipad-symbols',
+      symbols: 'ipad-symbols',
+      more: 'ipad-letters',
+    },
+    'ipad-symbols': {
+      shift: 'ipad-numbers',
+      numbers: 'ipad-numbers',
+      more: 'ipad-letters',
+    },
     'romaji-letters': {shift: 'romaji-uppercase', more: 'romaji-numbers'},
     'romaji-uppercase': {shift: 'romaji-letters', more: 'romaji-numbers'},
     'romaji-numbers': {shift: 'romaji-symbols', more: 'romaji-letters'},
@@ -286,7 +308,10 @@ export function simulator(
         state.page = state.page.replace(/-(numbers|symbols)$/, '-letters')
         return Promise.resolve()
       }
-      const to = edges[state.page]?.[key.id]
+      const to =
+        state.page === 'ipad-letters' && key.id === 'delete' && !state.text
+          ? 'ipad-auto'
+          : edges[state.page]?.[key.id]
       if (to) {
         if (state.composition) {
           state.composition = undefined
@@ -313,7 +338,9 @@ export function simulator(
       } else {
         state.text += text
       }
-      if (state.page.endsWith('-uppercase')) {
+      if (state.page === 'ipad-auto' || state.page === 'ipad-manual') {
+        state.page = 'ipad-letters'
+      } else if (state.page.endsWith('-uppercase')) {
         state.page = state.page.replace('uppercase', 'letters')
       }
       return Promise.resolve()
