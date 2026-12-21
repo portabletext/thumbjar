@@ -61,7 +61,13 @@ import {
   safariCapabilities,
 } from './capabilities.ts'
 import {focusField, readyField} from './field.ts'
-import {iosSpaceTypes, typeIosText, type IosKeys} from './key-map.ts'
+import {
+  iosKeyboardGrid,
+  iosSpaceKey,
+  iosSpaceTypes,
+  typeIosText,
+  type IosKeys,
+} from './key-map.ts'
 import {iosKeyMapDirectory, nativeKeyboard} from './keys.ts'
 import {requirePortrait} from './orientation.ts'
 import {KEYBOARD_TIP_BUTTON, SAFARI_TIP_BUTTON} from './tips.ts'
@@ -432,6 +438,28 @@ export async function runOnSimulator(
     await key.waitForExist({timeout: 5000})
     activeKeys?.push(name)
     await key.click()
+  }
+  async function tapComposeSpace(keyboard: IosKeys) {
+    let grid: ReturnType<typeof iosKeyboardGrid> = []
+    await browser.waitUntil(
+      async () => {
+        grid = iosKeyboardGrid(await keyboard.source())
+        return grid.length > 0
+      },
+      {
+        timeout: 5000,
+        timeoutMsg:
+          'iOS showed no keyboard grid within 5000 ms for the space commit.',
+      },
+    )
+    const space = iosSpaceKey(grid)
+    if (!space) {
+      throw new Error(
+        `iOS showed no single space key between more and Return, or between the two more keys on iPad, for the space commit; the keyboard showed ${pyRepr(grid.map(({id}) => id))}.`,
+      )
+    }
+    activeKeys?.push('space')
+    await keyboard.tapAt(...space.center)
   }
   /**
    * Tap the globe, which cycles keyboards. iOS names the key in the simulator's own language, so a
@@ -812,7 +840,7 @@ export async function runOnSimulator(
               `iOS keyboard did not offer the candidate ${pyRepr(word.candidate)} in step ${index + 1}, candidates ${pyRepr(candidates)}`,
             )
           } else {
-            await tap('space')
+            await tapComposeSpace(nativeKeys)
             if (composes(options.keyboard) && word.letters.length > 0) {
               // Let the Space's events reach the page before reading them, as an enter step does after its
               // own tap, since what they say decides the next tap.
