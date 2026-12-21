@@ -646,6 +646,59 @@ function composeKyouWithSpace(context: Parameters<typeof runOnSimulator>[0]) {
   })
 }
 
+for (const spaceName of [' ', 'space']) {
+  test(`compose commits after existing text with a key named ${JSON.stringify(spaceName)}`, async (context) => {
+    device.keyboard = 'en-US'
+    device.spaceName = spaceName
+    device.start = spaceName === ' ' ? 'ipad-letters' : 'english-letters'
+    device.text = 'before '
+    device.onKey = (name) => {
+      device.text += name === 'space' ? ' ' : name
+      device.events.push({type: 'input', inputType: 'insertText'})
+    }
+
+    const run = await runOnSimulator(context, {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: device.keyboard,
+      steps: [{type: 'compose', letters: 'the', commit: 'space'}],
+      out: device.out,
+    })
+
+    expect(run.text).toBe('before the ')
+    expect(run.steps[0]?.keys).toEqual(['t', 'h', 'e', 'space'])
+  })
+}
+
+test('compose reports the keyboard when no key occupies the space position', async (context) => {
+  device.keyboard = 'en-US'
+  device.spaceName = ''
+  await expect(
+    runSteps(context, [{type: 'compose', letters: 'the', commit: 'space'}]),
+  ).rejects.toThrow(/no single space key.*more.*Return/)
+  expect(device.taps).toEqual(['t', 'h', 'e'])
+})
+
+for (const spaceName of ['空白', '次候補']) {
+  test(`compose commits with a key named ${spaceName}`, async (context) => {
+    device.spaceName = spaceName
+    const converts = spaceName === '次候補'
+    romajiKeyboard({space: converts ? 'converts' : 'commits'})
+
+    const run = await composeKyouWithSpace(context)
+
+    expect(run.text).toBe('kyou')
+    expect(run.steps[0]?.keys).toEqual([
+      'k',
+      'y',
+      'o',
+      'u',
+      'space',
+      ...(converts ? ['Return'] : []),
+    ])
+    expect(run.steps[0]?.events.at(-1)).toEqual({type: 'compositionend'})
+  })
+}
+
 test('a Japanese compose step taps Return to commit the conversion Space left open', async (context) => {
   romajiKeyboard({space: 'converts'})
 
