@@ -138,6 +138,7 @@ const JAPANESE = {
     'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
     'ja_JP-Kana@sw=Kana;hw=Automatic',
     'en_JP@hw=Automatic;sw=QWERTY',
+    'emoji@sw=Emoji',
   ],
 } as const
 
@@ -207,12 +208,7 @@ describe('the iOS prepare stage', () => {
   test('writes sim.txt with the simulator and the keyboards it came up with', async () => {
     const host = fixture({
       appiumAnswers: true,
-      keyboards: [
-        'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
-        'ja_JP-Kana@sw=Kana;hw=Automatic',
-        'en_JP@hw=Automatic;sw=QWERTY',
-      ],
-      keyboard: 'ja-JP',
+      ...JAPANESE,
     })
     await iosBackend(WAITS).prepare(host.context)
     expect(readFileSync(join(host.out, 'sim.txt'), 'utf8')).toEqual(
@@ -220,8 +216,8 @@ describe('the iOS prepare stage', () => {
         `udid ${UDID}`,
         'ios 26.2',
         'keyboard ja-JP',
-        'wanted ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana-Japanese;hw=Automatic en_JP@sw=QWERTY;hw=Automatic',
-        'AppleKeyboards after boot: ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana;hw=Automatic en_JP@hw=Automatic;sw=QWERTY',
+        'wanted ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana-Japanese;hw=Automatic en_JP@sw=QWERTY;hw=Automatic emoji@sw=Emoji',
+        'AppleKeyboards after boot: ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic ja_JP-Kana@sw=Kana;hw=Automatic en_JP@hw=Automatic;sw=QWERTY emoji@sw=Emoji',
         'settled yes',
         '',
       ].join('\n'),
@@ -243,7 +239,7 @@ describe('the iOS prepare stage', () => {
     })
     const prepared = await iosBackend(WAITS).prepare(host.context)
     const failure =
-      'PREP FAILED: iOS turned multilingual typing on. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic;ml=1, da_DK@ml=1], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic]. A test typing on those keyboards would not be typing on the ones this run set up.'
+      'PREP FAILED: iOS turned multilingual typing on. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic;ml=1, da_DK@ml=1], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji]. A test typing on those keyboards would not be typing on the ones this run set up.'
     expect({
       prepared,
       // The stages after the check never ran, so nothing was written to or started on a simulator the run
@@ -265,7 +261,7 @@ describe('the iOS prepare stage', () => {
     })
   })
 
-  test('fails when iOS no longer holds a keyboard the run set up, and leaves the emoji one it adds alone', async () => {
+  test('fails when iOS no longer holds the Japanese device’s English keyboard', async () => {
     const changed = fixture({
       appiumAnswers: true,
       keyboard: 'ja-JP',
@@ -273,19 +269,31 @@ describe('the iOS prepare stage', () => {
         'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic',
         'ja_JP-Kana@sw=Kana;hw=Automatic',
         'en_US@sw=QWERTY;hw=Automatic',
+        'emoji@sw=Emoji',
       ],
     })
-    const emoji = fixture({
+    expect((await iosBackend(WAITS).prepare(changed.context)).failure).toEqual(
+      'PREP FAILED: the simulator no longer holds en_JP@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_JP@sw=QWERTY;hw=Automatic, emoji@sw=Emoji]. A test typing on those keyboards would not be typing on the ones this run set up.',
+    )
+  })
+
+  test('stops before later stages when emoji is missing after boot', async () => {
+    const host = fixture({
       appiumAnswers: true,
-      keyboards: ['en_US@sw=QWERTY;hw=Automatic', 'emoji@sw=Emoji'],
+      keyboards: ['en_US@sw=QWERTY;hw=Automatic'],
     })
-    expect([
-      (await iosBackend(WAITS).prepare(changed.context)).failure,
-      (await iosBackend(WAITS).prepare(emoji.context)).failure,
-    ]).toEqual([
-      'PREP FAILED: the simulator no longer holds en_JP@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_US@sw=QWERTY;hw=Automatic], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_JP@sw=QWERTY;hw=Automatic]. A test typing on those keyboards would not be typing on the ones this run set up.',
-      undefined,
-    ])
+    const prepared = await iosBackend(WAITS).prepare(host.context)
+    const failure =
+      'PREP FAILED: the simulator no longer holds emoji@sw=Emoji. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji]. A test typing on those keyboards would not be typing on the ones this run set up.'
+    expect(prepared).toEqual({status: 1, failure, timing: [failure]})
+    expect(readFileSync(join(host.out, 'sim.txt'), 'utf8')).toContain(
+      'settled no\n',
+    )
+    expect(
+      host.calls.filter(
+        (call) => !call.startsWith('plutil') && !DIAGNOSTIC.test(call),
+      ),
+    ).toEqual([])
   })
 
   test('starts the Appium thumbjar setup installed when nothing answers, and hands it to the run to stop', async () => {
@@ -1107,27 +1115,30 @@ describe('the iOS key map stage', () => {
     })
   })
 
-  test('walks again over a v3 map with matching device and keyboard', async () => {
-    const host = fixture({appiumAnswers: true})
-    const old = join(
-      host.home,
-      '.thumbjar',
-      `${RUNTIME}.thumbjar-keys-v3-${IPHONE_17}-en-US-english.json`,
-    )
-    writeKeyMap(old, {
-      runtime: RUNTIME,
-      deviceType: IPHONE_17,
-      keyboard: 'en-US',
-      layout: 'english',
-      pages: [{id: 'letters', name: 'english letters', keys: []}],
-    })
+  test.each(['v3', 'v4'])(
+    'walks again over a %s map with matching device and keyboard',
+    async (version) => {
+      const host = fixture({appiumAnswers: true})
+      const old = join(
+        host.home,
+        '.thumbjar',
+        `${RUNTIME}.thumbjar-keys-${version}-${IPHONE_17}-en-US-english.json`,
+      )
+      writeKeyMap(old, {
+        runtime: RUNTIME,
+        deviceType: IPHONE_17,
+        keyboard: 'en-US',
+        layout: 'english',
+        pages: [{id: 'letters', name: 'english letters', keys: []}],
+      })
 
-    expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
-    expect(host.remote).toHaveBeenCalledTimes(1)
-    expect(
-      readKeyMap(host.cacheFile(RUNTIME, 'en-US', 'english'))?.pages,
-    ).toHaveLength(4)
-  })
+      expect((await iosBackend(WAITS).prepare(host.context)).status).toBe(0)
+      expect(host.remote).toHaveBeenCalledTimes(1)
+      expect(
+        readKeyMap(host.cacheFile(RUNTIME, 'en-US', 'english'))?.pages,
+      ).toHaveLength(4)
+    },
+  )
 
   test('walks again over a map cached before the space key left the page identity', async () => {
     // A map cached before then holds iOS's space key on every page, so its pages never match the keyboard on screen.
@@ -1170,12 +1181,12 @@ describe('the iOS key map stage', () => {
     const host = fixture({appiumAnswers: true, ...JAPANESE})
     host.fakePlutil(
       [
-        'if [ "$1" = -convert ]; then cat > /dev/null; echo \'["ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic","en_US@sw=QWERTY;hw=Automatic"]\'; exit 0; fi',
+        `if [ "$1" = -convert ]; then cat > /dev/null; echo '${JSON.stringify(JAPANESE.keyboards)}'; exit 0; fi`,
         'case "$2:$3" in',
         `  runtime:raw) echo com.apple.CoreSimulator.SimRuntime.${RUNTIME} ;;`,
         `  deviceType:raw) echo ${IPHONE_17} ;;`,
         '  AppleKeyboards:json) echo "invalid object in plist for destination format" >&2; exit 1 ;;',
-        '  AppleKeyboards:xml1) echo "<plist><array><string>ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic</string><string>en_US@sw=QWERTY;hw=Automatic</string></array></plist>" ;;',
+        `  AppleKeyboards:xml1) echo "<plist><array><string>${JAPANESE.keyboards.join('</string><string>')}</string></array></plist>" ;;`,
         '  *) exit 1 ;;',
         'esac',
       ].join('\n'),
@@ -2087,7 +2098,7 @@ async function walksAgainAfter(
 type Fixture = {
   keyboard?: string
   /**
-   * What the simulator's `AppleKeyboards` holds, the English keyboard unless given. `null` is a plutil that
+   * What the simulator's `AppleKeyboards` holds, English and emoji unless given. `null` is a plutil that
    * cannot read it, as it cannot on a device whose plist has no such key.
    */
   keyboards?: readonly string[] | null
@@ -2172,7 +2183,10 @@ function fixture(given: Fixture = {}) {
     writeFileSync(join(directory, 'plutil'), `#!/bin/sh\n${body}\n`)
     chmodSync(join(directory, 'plutil'), 0o755)
   }
-  const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
+  const keyboards = given.keyboards ?? [
+    'en_US@sw=QWERTY;hw=Automatic',
+    'emoji@sw=Emoji',
+  ]
   let identifier: string | null
   const setDeviceType = (deviceType: string | null) => {
     identifier = deviceType
@@ -2273,7 +2287,6 @@ function fixture(given: Fixture = {}) {
           : shown,
       )
       if (action === '-extract') {
-        const keyboards = given.keyboards ?? ['en_US@sw=QWERTY;hw=Automatic']
         if (key === 'deviceType') {
           // A string root: `raw` prints it as it is, and the xml1 read of it cannot be converted to JSON.
           return Promise.resolve(
@@ -2506,7 +2519,7 @@ function fixture(given: Fixture = {}) {
       join(
         home,
         '.thumbjar',
-        `${runtime}.thumbjar-keys-v4-${IPHONE_17}-${keyboard}-${layout}.json`,
+        `${runtime}.thumbjar-keys-v5-${IPHONE_17}-${keyboard}-${layout}.json`,
       ),
     /** The simulator's global preferences, which the key count is read from. */
     preferences: join(
