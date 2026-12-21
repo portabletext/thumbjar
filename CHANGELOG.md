@@ -1,5 +1,75 @@
 # thumbjar
 
+## 2.5.0
+
+### Minor Changes
+
+- [#161](https://github.com/portabletext/thumbjar/pull/161) [`79798d8`](https://github.com/portabletext/thumbjar/commit/79798d813c22f7e4ff5e9dd586cbd88befa82813) Thanks [@christianhg](https://github.com/christianhg)! - feat: run iOS tests on a tablet simulator with form
+
+  Use `thumbjar setup ios --tablet` to add an iPad Pro 11-inch simulator alongside the iPhone. Set `form: 'tablet'` in `jarProject` and pass `--form tablet` to `thumbjar run --device ios`. Use `en-US` in portrait. Other iPads are refused, including through `THUMBJAR_IOS_UDID`. On iOS, `jarTarget()` returns the project's `form`, which defaults to `'phone'`. A simulator in landscape is now refused instead of typing, on iPhone and iPad.
+
+- [#150](https://github.com/portabletext/thumbjar/pull/150) [`786f45f`](https://github.com/portabletext/thumbjar/commit/786f45f548f07a9a1339fbeac1e2274c1394018d) Thanks [@christianhg](https://github.com/christianhg)! - feat: let a test expect Gboard's conversion row to disappear
+
+  Use `expectConversionRowGone(context)` from `thumbjar/vitest` in a `test.fails` test on Android. It matches only when the conversion row is no longer shown for a Japanese reading that the page still records as composing. A missing word in a visible row or a missing candidate on iOS remains a fault. A `conversion-row-gone` call that no test expects fails the file in every test.
+
+- [#159](https://github.com/portabletext/thumbjar/pull/159) [`3eb23ce`](https://github.com/portabletext/thumbjar/commit/3eb23ce37a7fe2538df4c2d00113568d894a9cdf) Thanks [@christianhg](https://github.com/christianhg)! - feat: record keyup and the code and repeat of key events on the page
+
+  Rebuild your page bundle with the updated `thumbjar/page`. `Run.events`, `Run.steps[].events` and failure summaries now include `keyup` events observed on the field. Exact event arrays and counts can change, including larger event counts in diagnostic taps.
+
+  Both `keydown` and `keyup` records include the browser's `code` and `repeat`. Update exact object assertions even if you only check `keydown`. thumbjar does not pair events or wait for a release.
+
+- [#151](https://github.com/portabletext/thumbjar/pull/151) [`be23c7d`](https://github.com/portabletext/thumbjar/commit/be23c7dffda5e08f566e4d5c86b5b4bc40661f0e) Thanks [@christianhg](https://github.com/christianhg)! - feat: double-tap the text and tap page controls with .doubleTap(at) and .tapPage(selector)
+
+  Double tap a grapheme and assert the recorded `selectionAfter`, then tap a page control. Both platforms selected an English word; Japanese ranges differed (iOS `今日`, Android `は`), as did selections around emoji. The double tap has the same refusals as `.tap(at)` and does not promise a menu. A double tap that leaves no text selected fails its step, without a repeat: the iOS simulator sometimes takes one as two taps that only place the caret.
+
+  A page tap requires one stable, fully visible top-document match. Invalid selectors, iframe targets, detached or empty elements and page, menu or keyboard coverage refuse without touching. The iOS menu can cover controls below the selection; Android's toolbar can appear after both checks. A trusted pointerdown confirms arrival, not a click. Missing arrival fails without a resend.
+
+### Patch Changes
+
+- [#156](https://github.com/portabletext/thumbjar/pull/156) [`f39466c`](https://github.com/portabletext/thumbjar/commit/f39466c1a55691333a142c388fa0326f7be4e3d0) Thanks [@christianhg](https://github.com/christianhg)! - fix: fail a test whose touch was refused as a case mistake, also under test.fails
+
+  A `.tapCaret()`, `.tap(at)` or `.longPress(at)` refused as a mistake in the case now fails its test and its file in `test.fails` tests, in tests that catch the rejection and pass or skip, and when later calls succeed. The verdict and summary quote the refusal. Suites that passed only because a case mistake counted as the expected failure now fail.
+
+- [#160](https://github.com/portabletext/thumbjar/pull/160) [`7edd3e8`](https://github.com/portabletext/thumbjar/commit/7edd3e80f3bccca74dae44b1c8aababc7309c543) Thanks [@christianhg](https://github.com/christianhg)! - fix: dismiss the keyboard switching tip during the iOS key-map walk
+
+  The walk dismisses the switching sheet once, waits for it to close and reads the uncovered keys before tapping. If the sheet returns, the walk stops and reports the read. Unrelated Continue buttons are left alone.
+
+- [#154](https://github.com/portabletext/thumbjar/pull/154) [`47c58d0`](https://github.com/portabletext/thumbjar/commit/47c58d04efc468e48082e65d0148681591cea41e) Thanks [@christianhg](https://github.com/christianhg)! - fix: correct the jarTarget example and the UnsupportedStepsError timing in the docs
+
+  The `jarTarget()` example types through `jar(context).thumb.type(...)`, which compiles. `UnsupportedStepsError` and `openJar` say that an Android `.type` character Gboard has no key for rejects only once its key search on the device ends, after earlier steps may have run. The results guide reads a call with state `case-mistake` as a mistake in the case, and the `jarProject` docs give the readiness check of `--url` (any status below 400, no redirect followed) beside the HTTP 200 check of `--page`.
+
+- [#166](https://github.com/portabletext/thumbjar/pull/166) [`d305b7b`](https://github.com/portabletext/thumbjar/commit/d305b7bbad71d0de5a39f63811e654001fabf285) Thanks [@christianhg](https://github.com/christianhg)! - fix: tap the iOS space key by position when committing a compose step
+
+  `commit: 'space'` now taps the center of the space key on the live keyboard, even when its name is a blank on iPad or `次候補` during Romaji conversion. The step still records `space` and taps Return only if the composition stays open.
+
+- [#167](https://github.com/portabletext/thumbjar/pull/167) [`057c268`](https://github.com/portabletext/thumbjar/commit/057c268ea9634296572d9ac8471dcd7c5cb31d9d) Thanks [@christianhg](https://github.com/christianhg)! - fix: keep the emoji keyboard enabled across iOS simulator reboots
+
+  iOS runs now enable the emoji keyboard after the text keyboards, so the keyboard's bottom row is the same on every boot and the cached key map keeps matching. A booted simulator without emoji is reseeded once, and preparation fails if iOS drops emoji after boot. The next iOS run rebuilds its cached key map once.
+
+- [#165](https://github.com/portabletext/thumbjar/pull/165) [`d8a6cbf`](https://github.com/portabletext/thumbjar/commit/d8a6cbfeb263aea288068c321ce27615c8442318) Thanks [@christianhg](https://github.com/christianhg)! - fix: reach the iPad auto-capitals page when the iOS key-map walk resets
+
+  On the English iPad keyboard, automatic capitals keep `,` and `.` where manual Shift shows `!` and `?`. The walk now taps delete on the empty letters page to return to automatic capitals and map both pages. If the same letters remain after waiting and reading the keyboard again, the walk taps delete a second time, on the English iPad keyboard only. This change invalidates cached iOS key maps, so the next run rebuilds them.
+
+- [#157](https://github.com/portabletext/thumbjar/pull/157) [`efa1f72`](https://github.com/portabletext/thumbjar/commit/efa1f722231ca6b1030808e1293d74e715e3ed64) Thanks [@christianhg](https://github.com/christianhg)! - fix: keep iPad-only keys out of the iOS key map
+
+  The iOS key map now leaves out iPad-only controls (tab, caps lock, Hide keyboard, Undo, Redo) before it numbers the keys, so a keyboard page keeps one identity when Undo and Redo move between reads. Where the iPad lists two space nodes at the same place, the map keeps one. Cached iOS key maps are rebuilt on the next run.
+
+- [#163](https://github.com/portabletext/thumbjar/pull/163) [`fa4ea8a`](https://github.com/portabletext/thumbjar/commit/fa4ea8a9ba5cc59a71243fbe21870ee7498f9291) Thanks [@christianhg](https://github.com/christianhg)! - fix: keep the key map when the page receives a key but drops the input
+
+  On iOS, if the page records the expected `keydown` without an insertion on the last tap of `.type()`, the step ends `done`. Check `events` and `stateAfter` for the page's response. If characters remain, the step fails and names the text not typed, without deleting the cached map. Android is unchanged: Gboard's keydowns never name the key, so a tap that types nothing still fails the step and keeps the map.
+
+- [#149](https://github.com/portabletext/thumbjar/pull/149) [`dffb96b`](https://github.com/portabletext/thumbjar/commit/dffb96b4b1b9da36ba38ac7186023f8e39ae27ed) Thanks [@christianhg](https://github.com/christianhg)! - fix: keep iOS key maps apart by simulator device type
+
+  The first run for each simulator device type rebuilds the keyboard map. If the device type is missing, unreadable or not a simulator device type identifier, the run notes why and walks the keyboard without reading or writing the cache.
+
+- [#152](https://github.com/portabletext/thumbjar/pull/152) [`b8ec8f9`](https://github.com/portabletext/thumbjar/commit/b8ec8f983f028bf6fd76f2c77627ed62235acdd4) Thanks [@christianhg](https://github.com/christianhg)! - fix: fail the file when a declared call completed and its test then skipped
+
+  A `test.fails` test that declares `expectPageException`, whose call completes without a page exception and which then calls `context.skip()`, now fails the file, as the docs describe. Before, the file passed when no other test in it failed.
+
+- [#153](https://github.com/portabletext/thumbjar/pull/153) [`e0b5c04`](https://github.com/portabletext/thumbjar/commit/e0b5c04438a5ac61f3c98e1f90321c68272f9b5c) Thanks [@christianhg](https://github.com/christianhg)! - fix: tap the caret on an empty line whose br sits in inline wrappers
+
+  When the caret has no rectangle, `.tapCaret()` can now tap the content start of an empty block containing a single chain of plain inline wrappers around one `<br>`. The selection check still compares text offsets, not DOM points.
+
 ## 2.4.1
 
 ### Patch Changes
