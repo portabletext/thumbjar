@@ -1,6 +1,7 @@
 import {existsSync, mkdtempSync, readFileSync, rmSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
+import {JSDOM} from 'jsdom'
 import {expect, test, vi} from 'vitest'
 import type {Device} from './device/u2.ts'
 import {fixtureKeyMap} from './fixtures/suites/key-map-fixture.ts'
@@ -12,13 +13,55 @@ import {
   invalidateKeyMap,
   KeyWalkStrandedError,
   pageIdentity,
+  READ_TAP_INPUT,
+  receivedKeySince,
   routeToCharacter,
+  typedSince,
   verifyTyped,
   walkKeyboard,
   writeKeyMap,
   type Key,
   type KeyPage,
+  type TapInput,
 } from './key-map.ts'
+
+test('reads keydowns separately from the input used to verify a tap', () => {
+  const {window} = new JSDOM('', {runScripts: 'outside-only'})
+  const events: object[] = []
+  Object.assign(window, {__thumbjar: {state: () => ({text: '', events})}})
+  const read = () => window.eval(READ_TAP_INPUT) as TapInput
+  const key = {key: 'a', keyCode: 229, isComposing: true}
+  events.push({type: 'keydown', ...key})
+  const before = read()
+  expect(before.keydowns).toEqual([key])
+  events.push({type: 'keyup', ...key}, {type: 'keydown', ...key, key: 'b'})
+  expect(receivedKeySince(before, read(), 'a')).toBe(false)
+  expect(receivedKeySince(before, read(), 'b')).toBe(true)
+  expect(typedSince(before, read())).toBe('')
+  events.push({type: 'beforeinput', inputType: 'insertText', data: 'c'})
+  expect(typedSince(before, read())).toBe('c')
+  window.close()
+})
+
+test.each([
+  ['a', 'a', 65, true],
+  ['a', 'A', 65, false],
+  [' ', '\u00a0', 32, true],
+  ['\u00a0', ' ', 32, true],
+  [' ', '\u3000', 32, false],
+  ['\u3000', '\u3000', 32, true],
+  ['a', 'Process', 229, false],
+  ['a', 'Unidentified', 229, false],
+  ['a', null, 229, false],
+  ['a', 'a', 229, true],
+] as const)(
+  'matches %j against keydown %j (%i)',
+  (expected, key, keyCode, matches) => {
+    const before = {text: '', events: [], keydowns: []}
+    const after = {...before, keydowns: [{key, keyCode, isComposing: true}]}
+    expect(receivedKeySince(before, after, expected)).toBe(matches)
+  },
+)
 
 const fixture = (name: string) =>
   readFileSync(new URL(`./fixtures/${name}.xml`, import.meta.url), 'utf8')

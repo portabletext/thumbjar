@@ -1,3 +1,4 @@
+import {existsSync} from 'node:fs'
 import {jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 import {ATTEMPT_SECONDS} from '../../src/device/budget.ts'
@@ -9,8 +10,25 @@ import {
 import {pyRepr, runAbortable, withDeadline} from '../../src/device/util.ts'
 import {packageKeys} from '../../src/gboard/hierarchy.ts'
 import {closeChrome, openKeyboard} from '../../src/gboard/typing.ts'
+import {readKeyMap} from '../../src/key-map.ts'
 import {readSession} from '../../src/session.ts'
 import {runSpecimen, SPECIMEN_TEST} from '../case-mistake/run-specimen.ts'
+
+test('Scenario: The page removes the field on the last space', async (context) => {
+  const session = readSession(process.env.THUMBJAR_SESSION!)!
+  const cache = readKeyMap(session.keyMapFile)!.cacheFile!
+  const run = await jar(context).page('dropOnSpace').thumb.type('ab ').run()
+  const step = run.steps[1]
+  expect(step?.type).toBe('type')
+  expect(step?.status).toBe('done')
+  expect(step?.stateAfter).toEqual({field: 'removed'})
+  expect(
+    step?.events
+      .filter((event) => event.type === 'keydown')
+      .map((event) => event.key),
+  ).toContain(' ')
+  expect(existsSync(cache)).toBe(true)
+})
 
 test('Scenario: Typing kyou twice into an empty field', async (context) => {
   const run = await jar(context)
