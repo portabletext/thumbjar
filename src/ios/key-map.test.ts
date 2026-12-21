@@ -330,6 +330,18 @@ describe('the space key', () => {
 })
 
 describe(walkIosKeyboard.name, () => {
+  test('restores iPad auto-capitals after the first delete is ignored', async () => {
+    const {session, state} = simulator('ipad-auto', {
+      ignoreFirstIpadDeleteOnRestore: true,
+    })
+    const {pages} = await walkIosKeyboard(session)
+    const identities = ipadPages.map((page) =>
+      pageIdentity(iosWalkableKeys(iosKeyboardGrid(xml[page]))),
+    )
+    expect(pages.map(({id}) => id).sort()).toEqual(identities.sort())
+    expect(state.page).toBe('ipad-auto')
+  })
+
   test('walks both iPad capitals pages and restores auto-capitals', async () => {
     const {session, state} = simulator('ipad-auto')
     const identity = (page: Page) =>
