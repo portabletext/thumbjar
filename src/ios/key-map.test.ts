@@ -403,7 +403,7 @@ describe(typeIosText.name, () => {
     const deviceType = 'com.apple.CoreSimulator.SimDeviceType.iPhone-17'
     const cacheFile = join(
       directory,
-      `${runtime}.thumbjar-keys-v4-${deviceType}-ja-JP-romaji.json`,
+      `${runtime}.thumbjar-keys-v5-${deviceType}-ja-JP-romaji.json`,
     )
     const map = {
       ...walked,
@@ -1333,6 +1333,16 @@ describe(selectIosLayout.name, () => {
     }
     await selectIosLayout(session, 'kana', 3)
     expect(taps).toBe(1)
+  })
+
+  test('reaches Kana through an unknown page with four Japanese keyboards enabled', async () => {
+    const {session, state} = simulator('english-letters', {
+      cycle: [...cycle, 'ä'],
+      extra: {ä: unknown('ä')},
+    })
+    await selectIosLayout(session, 'kana', 4)
+    expect(state.page).toBe('kana-letters')
+    expect(state.taps).toEqual(['globe', 'globe', 'globe'])
   })
 
   test('passes keyboards it does not know on the way', async () => {

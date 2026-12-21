@@ -24,6 +24,7 @@ import {chooseDevice} from './device.ts'
 const BOOTED = 'BBBB2222-0000-0000-0000-000000000003'
 const SHUTDOWN = 'AAAA1111-0000-0000-0000-000000000002'
 
+const EMOJI = 'emoji@sw=Emoji'
 const ENGLISH = 'en_US@sw=QWERTY;hw=Automatic'
 const ENGLISH_JP = 'en_JP@sw=QWERTY;hw=Automatic'
 const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
@@ -165,7 +166,7 @@ describe(chooseDevice.name, () => {
   test('reuses a booted simulator that already holds the keyboards, without shutting it down or writing a plist', async () => {
     const host = fixture({
       [BOOTED]: {
-        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP]},
+        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP, EMOJI]},
         sounds: {'keyboard-audio': false},
       },
     })
@@ -208,6 +209,7 @@ describe(chooseDevice.name, () => {
             ROMAJI,
             'ja_JP-Kana@sw=Kana;hw=Automatic',
             ENGLISH_JP,
+            EMOJI,
           ],
         },
         sounds: {'keyboard-audio': false},
@@ -227,7 +229,7 @@ describe(chooseDevice.name, () => {
   test('does not reuse a booted simulator whose keyboard-audio is the string "false", which is not the boolean', async () => {
     const host = fixture({
       [BOOTED]: {
-        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP]},
+        global: {AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP, EMOJI]},
         sounds: {'keyboard-audio': 'false'},
       },
     })
@@ -270,14 +272,20 @@ describe(chooseDevice.name, () => {
     }).toEqual({
       reused: false,
       shutdown: [`xcrun simctl shutdown ${BOOTED}`],
-      keyboards: [ENGLISH],
+      keyboards: [ENGLISH, EMOJI],
     })
   })
 
-  test('shuts a booted simulator down to rewrite its keyboards when it holds one the project did not ask for', async () => {
+  test.each([
+    ['is missing emoji', [ENGLISH]],
+    [
+      'holds an extra keyboard',
+      [ENGLISH, EMOJI, 'da_DK@sw=Danish;hw=Automatic'],
+    ],
+  ] as const)('reseeds a booted simulator that %s', async (_, keyboards) => {
     const host = fixture({
       [BOOTED]: {
-        global: {AppleKeyboards: [ENGLISH, 'da_DK@sw=Danish;hw=Automatic']},
+        global: {AppleKeyboards: [...keyboards]},
         sounds: {'keyboard-audio': false},
       },
     })
@@ -294,12 +302,14 @@ describe(chooseDevice.name, () => {
     }).toEqual({
       reused: false,
       shutdown: [`xcrun simctl shutdown ${BOOTED}`],
-      keyboards: [ENGLISH],
+      keyboards: [ENGLISH, EMOJI],
     })
   })
 
   test('shuts a booted simulator down to silence it when it holds the keyboards but still clicks', async () => {
-    const host = fixture({[BOOTED]: {global: {AppleKeyboards: [ENGLISH]}}})
+    const host = fixture({
+      [BOOTED]: {global: {AppleKeyboards: [ENGLISH, EMOJI]}},
+    })
     const device = await chooseDevice(
       host.run,
       {boot: true, signal: signal(), keyboard: 'en-US'},
@@ -320,7 +330,9 @@ describe(chooseDevice.name, () => {
   })
 
   test("writes the Japanese keyboards, language and locale into a booted simulator's plists while it is shut down, then boots it", async () => {
-    const host = fixture({[BOOTED]: {global: {AppleKeyboards: [ENGLISH]}}})
+    const host = fixture({
+      [BOOTED]: {global: {AppleKeyboards: [ENGLISH, EMOJI]}},
+    })
     const device = await chooseDevice(
       host.run,
       {boot: true, signal: signal(), keyboard: 'ja-JP'},
@@ -374,25 +386,26 @@ describe(chooseDevice.name, () => {
         `xcrun simctl bootstatus ${BOOTED} -b`,
       ],
       global: {
-        AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP],
+        AppleKeyboards: [ROMAJI, KANA, ENGLISH_JP, EMOJI],
         AppleKeyboardsExpanded: 1,
         AppleLanguages: ['ja', 'en'],
         AppleLocale: 'ja_JP',
       },
       preferences: {
-        KeyboardsCurrentAndNext: [ROMAJI, KANA, ENGLISH_JP],
+        KeyboardsCurrentAndNext: [ROMAJI, KANA, ENGLISH_JP, EMOJI],
         KeyboardLastUsed: ROMAJI,
         KeyboardLastUsedForLanguage: {
           'ja_JP-Romaji': ROMAJI,
           'ja_JP-Kana': KANA,
           'en_JP': ENGLISH_JP,
+          'emoji': EMOJI,
         },
       },
       sounds: {'keyboard-audio': false},
     })
   })
 
-  test('leaves the language and locale alone for English, which needs only the one keyboard', async () => {
+  test('leaves the language and locale alone for English and starts on the text keyboard', async () => {
     const host = fixture({[SHUTDOWN]: {}})
     const device = await chooseDevice(
       host.run,
@@ -402,13 +415,16 @@ describe(chooseDevice.name, () => {
     await device.start(host.out, signal(), host.log)
     expect({
       global: host.plist(SHUTDOWN, '.GlobalPreferences.plist'),
-      lastUsed: host.plist(SHUTDOWN, 'com.apple.Preferences.plist')
-        .KeyboardLastUsed,
+      preferences: host.plist(SHUTDOWN, 'com.apple.Preferences.plist'),
       // Nothing to shut down: this one was not booted.
       shutdown: host.calls.filter((call) => call.includes('shutdown')),
     }).toEqual({
-      global: {AppleKeyboards: [ENGLISH], AppleKeyboardsExpanded: 1},
-      lastUsed: ENGLISH,
+      global: {AppleKeyboards: [ENGLISH, EMOJI], AppleKeyboardsExpanded: 1},
+      preferences: {
+        KeyboardsCurrentAndNext: [ENGLISH, EMOJI],
+        KeyboardLastUsed: ENGLISH,
+        KeyboardLastUsedForLanguage: {en_US: ENGLISH, emoji: EMOJI},
+      },
       shutdown: [],
     })
   })
@@ -417,7 +433,7 @@ describe(chooseDevice.name, () => {
     const host = fixture({
       [SHUTDOWN]: {},
       [BOOTED]: {
-        global: {AppleKeyboards: [ENGLISH]},
+        global: {AppleKeyboards: [ENGLISH, EMOJI]},
         sounds: {'keyboard-audio': false},
       },
     })
@@ -504,7 +520,7 @@ describe(chooseDevice.name, () => {
     }).toEqual({
       kind: true,
       message:
-        'Error: the simulator\'s keyboard preferences could not be written: `plutil -insert AppleKeyboards -json ["en_US@sw=QWERTY;hw=Automatic"] <plist>` exited with status 1',
+        'Error: the simulator\'s keyboard preferences could not be written: `plutil -insert AppleKeyboards -json ["en_US@sw=QWERTY;hw=Automatic","emoji@sw=Emoji"] <plist>` exited with status 1',
       booted: false,
     })
   })

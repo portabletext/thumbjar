@@ -6,16 +6,17 @@ import {
   lastUsedForLanguage,
 } from './keyboards.ts'
 
+const EMOJI = 'emoji@sw=Emoji'
 const ENGLISH = 'en_US@sw=QWERTY;hw=Automatic'
 const ENGLISH_JP = 'en_JP@sw=QWERTY;hw=Automatic'
 const ROMAJI = 'ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic'
 const KANA = 'ja_JP-Kana@sw=Kana-Japanese;hw=Automatic'
 
 describe(keyboardsFor.name, () => {
-  test('gives Japanese Romaji first, then Kana and English, and English alone otherwise', () => {
+  test('puts emoji last after the text keyboards for each tag', () => {
     expect([keyboardsFor('ja-JP'), keyboardsFor('en-US')]).toEqual([
-      [ROMAJI, KANA, ENGLISH_JP],
-      [ENGLISH],
+      [ROMAJI, KANA, ENGLISH_JP, EMOJI],
+      [ENGLISH, EMOJI],
     ])
   })
 })
@@ -26,6 +27,7 @@ describe(lastUsedForLanguage.name, () => {
       'ja_JP-Romaji': ROMAJI,
       'ja_JP-Kana': KANA,
       'en_JP': ENGLISH_JP,
+      'emoji': EMOJI,
     })
   })
 })
@@ -34,7 +36,7 @@ describe(holdsKeyboards.name, () => {
   test('finds the Japanese keyboards after iOS rewrote Kana-Japanese to Kana on boot, as it did on a runner', () => {
     expect(
       holdsKeyboards(
-        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH_JP],
+        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH_JP, EMOJI],
         keyboardsFor('ja-JP'),
       ),
     ).toEqual(true)
@@ -42,9 +44,14 @@ describe(holdsKeyboards.name, () => {
 
   test('finds them whatever the layouts after @ are, and whatever order they are in', () => {
     expect([
-      holdsKeyboards([ENGLISH_JP, KANA, ROMAJI], keyboardsFor('ja-JP')),
+      holdsKeyboards([ENGLISH_JP, KANA, ROMAJI, EMOJI], keyboardsFor('ja-JP')),
       holdsKeyboards(
-        ['ja_JP-Romaji@sw=QWERTY;hw=', 'ja_JP-Kana@sw=Kana', 'en_JP@sw=AZERTY'],
+        [
+          'ja_JP-Romaji@sw=QWERTY;hw=',
+          'ja_JP-Kana@sw=Kana',
+          'en_JP@sw=AZERTY',
+          EMOJI,
+        ],
         keyboardsFor('ja-JP'),
       ),
     ]).toEqual([true, true])
@@ -52,8 +59,8 @@ describe(holdsKeyboards.name, () => {
 
   test('misses a device that holds only some of them, or none, or whose keyboards could not be read', () => {
     expect([
-      holdsKeyboards([ROMAJI, ENGLISH_JP], keyboardsFor('ja-JP')),
-      holdsKeyboards([ENGLISH_JP], keyboardsFor('ja-JP')),
+      holdsKeyboards([ROMAJI, ENGLISH_JP, EMOJI], keyboardsFor('ja-JP')),
+      holdsKeyboards([ENGLISH_JP, EMOJI], keyboardsFor('ja-JP')),
       holdsKeyboards([], keyboardsFor('en-US')),
       holdsKeyboards(undefined, keyboardsFor('en-US')),
     ]).toEqual([false, false, false, false])
@@ -70,18 +77,24 @@ describe(holdsKeyboards.name, () => {
 describe(keyboardsChanged.name, () => {
   test('finds nothing changed in the list thumbjar set up, nor in one whose layouts iOS rewrote after @', () => {
     expect([
-      keyboardsChanged([ENGLISH], keyboardsFor('en-US')),
+      keyboardsChanged([ENGLISH, EMOJI], keyboardsFor('en-US')),
       keyboardsChanged(
-        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH_JP],
+        [ROMAJI, 'ja_JP-Kana@sw=Kana;hw=Automatic', ENGLISH_JP, EMOJI],
         keyboardsFor('ja-JP'),
       ),
     ]).toEqual([undefined, undefined])
   })
 
-  test('leaves the emoji keyboard iOS adds to every list alone, since no step taps it', () => {
-    expect(
-      keyboardsChanged([ENGLISH, 'emoji@sw=Emoji'], keyboardsFor('en-US')),
-    ).toEqual(undefined)
+  test('reports a missing emoji keyboard after boot', () => {
+    expect(keyboardsChanged([ENGLISH], keyboardsFor('en-US'))).toEqual(
+      `the simulator no longer holds ${EMOJI}. AppleKeyboards is [${ENGLISH}], and thumbjar set up [${ENGLISH}, ${EMOJI}].`,
+    )
+  })
+
+  test('reports emoji as added when the wanted list omits it', () => {
+    expect(keyboardsChanged([ENGLISH, EMOJI], [ENGLISH])).toEqual(
+      `iOS added the keyboard emoji. AppleKeyboards is [${ENGLISH}, ${EMOJI}], and thumbjar set up [${ENGLISH}].`,
+    )
   })
 
   test('names multilingual typing and the whole list, as iOS left it on a Mac that added Danish to an English run', () => {
@@ -91,15 +104,18 @@ describe(keyboardsChanged.name, () => {
         keyboardsFor('en-US'),
       ),
     ).toEqual(
-      'iOS turned multilingual typing on. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic;ml=1, da_DK@ml=1, emoji@sw=Emoji], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic].',
+      'iOS turned multilingual typing on. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic;ml=1, da_DK@ml=1, emoji@sw=Emoji], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji].',
     )
   })
 
-  test('names a keyboard iOS added on its own, which the emoji one is not', () => {
+  test('names a keyboard iOS added on its own, such as Danish', () => {
     expect(
-      keyboardsChanged([ENGLISH, 'da_DK@sw=QWERTY'], keyboardsFor('en-US')),
+      keyboardsChanged(
+        [ENGLISH, EMOJI, 'da_DK@sw=QWERTY'],
+        keyboardsFor('en-US'),
+      ),
     ).toEqual(
-      'iOS added the keyboard da_DK. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic, da_DK@sw=QWERTY], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic].',
+      'iOS added the keyboard da_DK. AppleKeyboards is [en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji, da_DK@sw=QWERTY], and thumbjar set up [en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji].',
     )
   })
 
@@ -120,7 +136,7 @@ describe(keyboardsChanged.name, () => {
       ),
     ]).toEqual([
       undefined,
-      'the simulator no longer holds en_JP@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_JP@sw=QWERTY;hw=Automatic].',
+      'the simulator no longer holds en_JP@sw=QWERTY;hw=Automatic. AppleKeyboards is [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana;hw=Automatic, en_US@sw=QWERTY;hw=Automatic, emoji@sw=Emoji], and thumbjar set up [ja_JP-Romaji@sw=QWERTY-Japanese;hw=Automatic, ja_JP-Kana@sw=Kana-Japanese;hw=Automatic, en_JP@sw=QWERTY;hw=Automatic, emoji@sw=Emoji].',
     ])
   })
 
