@@ -1985,7 +1985,11 @@ function liveKeyboard(
   return {
     source: () => session.source(),
     tapAt: tapAt ?? ((x, y) => session.tapAt(x, y)),
-    input: async () => ({text: await session.fieldValue(), events: []}),
+    input: async () => ({
+      text: await session.fieldValue(),
+      events: [],
+      keydowns: [],
+    }),
     composing: () => session.composing(),
   }
 }

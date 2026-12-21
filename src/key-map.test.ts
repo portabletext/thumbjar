@@ -553,7 +553,7 @@ test('a Cyrillic Shift race preserves the key map', async () => {
   const device = {dumpHierarchy: () => Promise.resolve(xml)} as Device
   let text = ''
   vi.mocked(evalOnField).mockImplementation(() =>
-    Promise.resolve({text, events: []}),
+    Promise.resolve({text, events: [], keydowns: []}),
   )
   try {
     await expect(

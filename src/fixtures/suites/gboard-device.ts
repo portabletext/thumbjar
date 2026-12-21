@@ -819,6 +819,7 @@ function pageReply(expression: string): unknown {
   ) {
     return {
       text: device.rewrittenText ?? device.text + device.composing,
+      keydowns: [],
       events: device.recordEvents
         ? device.events
             .filter((event) => event.type === 'beforeinput')

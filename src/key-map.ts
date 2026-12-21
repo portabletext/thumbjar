@@ -484,18 +484,53 @@ export function graphemes(text: string): string[] {
 }
 
 /**
- * Reads the field's text and its `beforeinput` events, so a tap's input can be told from what the editor did with
- * it. `null` while the page is not connected.
+ * Read keydowns separately from text and `beforeinput`: a key can reach the page without inserting
+ * anything. Each list's length marks its own cut before the tap. `null` while the page is not connected.
  */
 export const READ_TAP_INPUT = `(() => {
   if (window.__thumbjar === undefined) return null
   const {text, events} = window.__thumbjar.state()
-  return {text, events: events.filter(event => event.type === 'beforeinput').map(({inputType, data}) => ({inputType, data}))}
+  return {
+    text,
+    events: events.filter(event => event.type === 'beforeinput').map(({inputType, data}) => ({inputType, data})),
+    keydowns: events.filter(event => event.type === 'keydown').map(({key, keyCode, isComposing}) => ({key, keyCode, isComposing}))
+  }
 })()`
 
 export type TapInput = {
   text: string | null
   events: {inputType: string; data: string | null}[]
+  keydowns: {
+    key: string | null
+    keyCode: number | null
+    isComposing: boolean | null
+  }[]
+}
+
+/** Only the literal key identifies the character, even during composition or with keyCode 229. */
+export function receivedKeySince(
+  before: TapInput,
+  after: TapInput,
+  expected: string,
+): boolean {
+  const character = expected.replaceAll('\u00a0', ' ')
+  return after.keydowns
+    .slice(before.keydowns.length)
+    .some(
+      ({key}) =>
+        key !== 'Process' &&
+        key !== 'Unidentified' &&
+        key?.replaceAll('\u00a0', ' ') === character,
+    )
+}
+
+/** A delivered tap with no insertion completes the step only if every character was tapped. */
+export function finishDroppedTap(key: string, rest: string[]): void {
+  if (rest.length) {
+    throw new Error(
+      `The page received ${JSON.stringify(key)} but the page recorded no input after it. Did not type ${JSON.stringify(rest.join(''))}.`,
+    )
+  }
 }
 
 /** What one tap typed, from the `beforeinput` data it raised, else from how the field's text changed. */

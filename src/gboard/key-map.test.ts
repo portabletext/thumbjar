@@ -452,9 +452,7 @@ test.each(['Q', 'W'])(
 )
 
 test('an unidentified keydown and keyup still count as typing nothing and leave the map intact', async () => {
-  // The tap-input readback runs on the page's own log, which holds the field's keydown and keyup
-  // entries; a key that reached the page and was released but typed nothing is still a tap that typed
-  // nothing.
+  // Neither the generic keydown nor the release identifies the tapped character.
   const xml = fixture('en-keyboard')
     .replaceAll(
       /content-desc="([A-Z])"/g,
