@@ -339,6 +339,7 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
         const xml = await settledSource(session)
         const grid = iosKeyboardGrid(xml)
         const page = iosPage(grid)
+        probeLog(`P5 reset step=${step} settled ${`${iosPage(grid)} s0=${grid.find((k) => k.slot === 0)?.label} s29=${grid.find((k) => k.slot === 29)?.label} n=${grid.length}`}`)
         const key = grid.find(({id}) =>
           page === 'uppercase'
             ? id === 'shift'
@@ -360,6 +361,7 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
               'The iOS field was not empty before tapping delete.',
             )
           }
+          probeLog(`P5 reset delete at ${deletion.center}`)
           await session.tapAt(...deletion.center)
           // Two equal reads can both come before the switch lands, so unchanged letters are read ten more times
           // before they are taken as the keyboard's answer. A keyboard that does not capitalise an empty field
@@ -383,6 +385,7 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
           if (await session.fieldValue()) {
             throw new Error('The iOS field was not empty after tapping delete.')
           }
+          probeLog(`P5 reset landed ${`${iosPage(landed)} s0=${landed.find((k) => k.slot === 0)?.label} s29=${landed.find((k) => k.slot === 29)?.label} n=${landed.length}`}`)
           const after = iosPage(landed)
           if (
             iosLayout(landed) !== layout ||
@@ -394,6 +397,7 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
           }
           return
         }
+        probeLog(`P5 reset tap ${key.id} at ${key.center}`)
         await session.tapAt(...key.center)
         // A dismissal during the reads does not say the tap was swallowed: the switch can land after it. The reads
         // start again after the dismissal, and a page still unchanged when they end fails; the key is never tapped

@@ -350,6 +350,7 @@ export async function walkKeyboard(
           return page
         },
       )
+      try { (await import('node:fs')).appendFileSync(`${process.env.GITHUB_WORKSPACE ?? process.cwd()}/e2e/out/walk/walk.log`, `${Date.now()} P5 go target=${pages.get(target)?.name}#${target.length}:${target.slice(0, 60)} attempt=${attempt} landing=${pages.get(landing)?.name}#${landing.length}:${landing.slice(0, 60)} same=${landing === target} diff=${(() => { try { const A = new Set(JSON.parse(target) as string[]), B = new Set(JSON.parse(landing) as string[]); return JSON.stringify({onlyTarget: [...A].filter((x) => !B.has(x)), onlyLanding: [...B].filter((x) => !A.has(x))}) } catch (e) { return String(e) } })()} live=${live.page === landing} text=${JSON.stringify(live.text)}\n`) } catch {}
       goAttempts.push({
         target,
         kind: attempt === 0 ? 'route' : 'reset',
