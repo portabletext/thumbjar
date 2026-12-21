@@ -34,6 +34,14 @@
             if (event.key === ' ') field.remove()
           })
         },
+        identity: () => {
+          const {userAgent, platform, maxTouchPoints} = navigator
+          field.textContent = JSON.stringify({
+            userAgent,
+            platform,
+            maxTouchPoints,
+          })
+        },
         emptyBlock: () => {
           field.innerHTML = ['a', '', 'b']
             .map((text) => {
