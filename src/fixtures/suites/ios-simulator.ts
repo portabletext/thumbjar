@@ -10,8 +10,8 @@ import {join} from 'node:path'
 import {afterEach, beforeEach, vi} from 'vitest'
 import {sleep} from '../../device/util.ts'
 import {slug} from '../../driver.ts'
-import {iosKeyboardWalk} from '../../ios/key-map.ts'
-import {simulator, type Page} from '../../ios/simulator.test-support.ts'
+import {iosKeyboardGrid, iosKeyboardWalk} from '../../ios/key-map.ts'
+import {simulator, xml, type Page} from '../../ios/simulator.test-support.ts'
 import {walkKeyboard, type KeyMap} from '../../key-map.ts'
 import type {Json, PageEvent} from '../../steps.ts'
 
@@ -45,6 +45,7 @@ const device = vi.hoisted(() => ({
   /** Replaces the default effect and events of a tap on any other key when set. */
   onKey: undefined as ((name: string) => void) | undefined,
   keyboard: 'ja-JP',
+  spaceName: 'space',
   /** The name the simulator's language gives the globe key, the only one its keyboard answers to. */
   globe: 'Next keyboard',
   /** The keyboard on screen, which a globe tap flips. Defaults to the one `keyboard` asks for. */
@@ -199,13 +200,29 @@ function keyNames(selector: unknown): string[] {
   )
 }
 
-/**
- * The key the simulator's keyboard has among the `selector`'s names, `undefined` when it has none. It has
- * one globe key, under the name its language gives it, and every other name the driver asks for.
- */
+function letterKeyboard() {
+  const page =
+    device.start ??
+    (device.keyboard === 'ja-JP' ? 'romaji-letters' : 'english-letters')
+  return xml[page].replace(
+    /name="(?:space| |空白)"/,
+    `name="${device.spaceName}"`,
+  )
+}
+
 function keyOnKeyboard(selector: unknown): string | undefined {
-  return keyNames(selector).find(
-    (name) => !GLOBE_NAMES.has(name) || name === device.globe,
+  const names = keyNames(selector)
+  if (
+    typeof selector === 'string' &&
+    selector.includes('XCUIElementTypeCell')
+  ) {
+    return names[0]
+  }
+  const grid = iosKeyboardGrid(letterKeyboard())
+  return names.find(
+    (name) =>
+      name === device.globe ||
+      grid.some(({id}) => id.toLowerCase() === name.toLowerCase()),
   )
 }
 
@@ -268,6 +285,7 @@ beforeEach(() => {
   device.onKey = undefined
   device.noSelection = false
   device.keyboard = 'ja-JP'
+  device.spaceName = 'space'
   // The session names no simulator and no Appium unless the test does, so a call goes to the defaults.
   device.udid = undefined
   device.iosVersion = undefined
@@ -305,6 +323,7 @@ beforeEach(() => {
   device.options = {}
   device.keyMap = undefined
   vi.stubGlobal('window', device.window)
+  let composingLetters = false
   const element = (selector: unknown) => ({
     waitForExist: ({timeout}: {timeout: number} = {timeout: 0}) => {
       if (
@@ -366,68 +385,86 @@ beforeEach(() => {
       if (name === undefined) {
         return
       }
-      device.taps.push(name)
-      if (GLOBE_NAMES.has(name)) {
-        // Safari's popover floats over the page, so it swallows this tap as it does a key's.
-        if (device.safariTip) {
-          return
-        }
-        device.layout = device.layout === 'ja' ? 'en' : 'ja'
-        if (device.tipOnGlobe) {
-          device.tipOnGlobe = false
-          device.keyboardTip = true
-        }
-        return
-      }
-      // A tip covers the keyboard: the key is still found and clicked, and the tap types nothing.
-      if (device.keyboardTip || device.safariTip) {
-        return
-      }
-      if (device.dropped && device.taps.length === 1) {
-        return
-      }
-      if (name === 'Return') {
-        if (device.onReturn) {
-          device.onReturn()
-          return
-        }
-        // A prevented `beforeinput` keeps Return's text out of the field, as in a browser.
-        if (
-          !device.returnEvents.some(
-            (event) =>
-              event.type === 'beforeinput' && event.defaultPrevented === true,
-          )
-        ) {
-          device.text += device.returnText
-        }
-        device.events.push(...device.returnEvents)
-        return
-      }
-      if (name === 'delete') {
-        if (device.onDelete) {
-          device.onDelete()
-          return
-        }
-        // A prevented `beforeinput` keeps Delete from removing a character, as in a browser.
-        if (
-          !device.deleteEvents.some(
-            (event) =>
-              event.type === 'beforeinput' && event.defaultPrevented === true,
-          )
-        ) {
-          device.text = [...device.text].slice(0, -1).join('')
-        }
-        device.events.push(...device.deleteEvents)
-        return
-      }
-      if (device.onKey) {
-        device.onKey(name)
-        return
-      }
-      device.text += name
-      device.events.push({type: name === '今日' ? 'compositionend' : 'input'})
+      press(name)
     },
   })
+  function press(id: string) {
+    const name = id === device.spaceName ? 'space' : id
+    composingLetters = /^[a-z]$/.test(name)
+    device.taps.push(name)
+    if (GLOBE_NAMES.has(name)) {
+      // Safari's popover floats over the page, so it swallows this tap as it does a key's.
+      if (device.safariTip) {
+        return
+      }
+      device.layout = device.layout === 'ja' ? 'en' : 'ja'
+      if (device.tipOnGlobe) {
+        device.tipOnGlobe = false
+        device.keyboardTip = true
+      }
+      return
+    }
+    // A tip covers the keyboard: the key is still found and clicked, and the tap types nothing.
+    if (device.keyboardTip || device.safariTip) {
+      return
+    }
+    if (device.dropped && device.taps.length === 1) {
+      return
+    }
+    if (name === 'Return') {
+      if (device.onReturn) {
+        device.onReturn()
+        return
+      }
+      // A prevented `beforeinput` keeps Return's text out of the field, as in a browser.
+      if (
+        !device.returnEvents.some(
+          (event) =>
+            event.type === 'beforeinput' && event.defaultPrevented === true,
+        )
+      ) {
+        device.text += device.returnText
+      }
+      device.events.push(...device.returnEvents)
+      return
+    }
+    if (name === 'delete') {
+      if (device.onDelete) {
+        device.onDelete()
+        return
+      }
+      // A prevented `beforeinput` keeps Delete from removing a character, as in a browser.
+      if (
+        !device.deleteEvents.some(
+          (event) =>
+            event.type === 'beforeinput' && event.defaultPrevented === true,
+        )
+      ) {
+        device.text = [...device.text].slice(0, -1).join('')
+      }
+      device.events.push(...device.deleteEvents)
+      return
+    }
+    if (device.onKey) {
+      device.onKey(name)
+      return
+    }
+    device.text += name
+    device.events.push({type: name === '今日' ? 'compositionend' : 'input'})
+  }
+  function tapPoint(point: {x: number; y: number}) {
+    if (composingLetters) {
+      const key = iosKeyboardGrid(letterKeyboard()).find(
+        ({center}) => center[0] === point.x && center[1] === point.y,
+      )
+      if (!key) {
+        throw new Error(`No key at ${point.x}, ${point.y}`)
+      }
+      press(key.id)
+      return
+    }
+    return device.onScreenTap ? device.onScreenTap(point) : tapKeyboard(point)
+  }
   device.settings = {keyboardAutocorrection: false, keyboardPrediction: false}
   device.appliesSettings = true
   device.calls = []
@@ -435,6 +472,7 @@ beforeEach(() => {
   device.orientationError = undefined
   // Each session opens on a keyboard of its own.
   device.remote.mockImplementation(() => {
+    composingLetters = false
     // Appium relaunches Safari for each session, so the keyboard starts down.
     device.keyboardUp = false
     device.keys = undefined
@@ -479,11 +517,11 @@ beforeEach(() => {
     // against the page's. Other scripts read the page's state.
     execute: (script: unknown, ...args: unknown[]) =>
       script === 'mobile: source'
-        ? nativeSource(args[0])
+        ? composingLetters
+          ? letterKeyboard()
+          : nativeSource(args[0])
         : script === 'mobile: tap'
-          ? device.onScreenTap
-            ? device.onScreenTap(args[0] as {x: number; y: number})
-            : tapKeyboard(args[0] as {x: number; y: number})
+          ? tapPoint(args[0] as {x: number; y: number})
           : script === 'mobile: doubleTap'
             ? device.onDoubleTap?.(args[0])
             : script === 'mobile: touchAndHold'
