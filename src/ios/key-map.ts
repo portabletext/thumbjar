@@ -325,8 +325,8 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
       await clearComposedField(session)
       // Clearing can shift the letters, so the keys are read after it has landed. From numbers or symbols `more`
       // goes to the letters, which can open shifted. Each step starts from a fresh settled read.
-      // On the letters, with the field empty, one `delete` returns an iPad to automatic capitals, the page the walk
-      // starts on, which Shift never reaches: there `,` and `.` sit where manual Shift shows `!` and `?`.
+      // Delete on empty letters can restore automatic capitals, where iPad shows `,` and `.` instead of Shift's
+      // `!` and `?`. Only on English iPad letters, retry once if the first delete leaves the same page in place.
       for (let step = 0; ; step++) {
         const xml = await settledSource(session)
         const grid = iosKeyboardGrid(xml)
@@ -343,48 +343,7 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
               `iOS did not return to the letters of a known keyboard; it shows ${describe(grid)}.`,
             )
           }
-          const deletion = grid.find(({id}) => id === 'delete')
-          if (!deletion) {
-            throw new Error(`iOS shows no delete key on ${describe(grid)}.`)
-          }
-          if (await session.fieldValue()) {
-            throw new Error(
-              'The iOS field was not empty before tapping delete.',
-            )
-          }
-          await session.tapAt(...deletion.center)
-          // Two equal reads can both come before the switch lands, so unchanged letters are read ten more times
-          // before they are taken as the keyboard's answer. A keyboard that does not capitalise an empty field
-          // stays on letters; the delete is never tapped again.
-          let landed = iosKeyboardGrid(await settledSource(session))
-          for (
-            let read = 0;
-            read < 10 &&
-            pageIdentity(iosWalkableKeys(landed)) ===
-              pageIdentity(iosWalkableKeys(grid));
-            read++
-          ) {
-            landed = iosKeyboardGrid(await session.source())
-          }
-          if (
-            pageIdentity(iosWalkableKeys(landed)) !==
-            pageIdentity(iosWalkableKeys(grid))
-          ) {
-            landed = iosKeyboardGrid(await settledSource(session))
-          }
-          if (await session.fieldValue()) {
-            throw new Error('The iOS field was not empty after tapping delete.')
-          }
-          const after = iosPage(landed)
-          if (
-            iosLayout(landed) !== layout ||
-            (after !== 'letters' && after !== 'uppercase')
-          ) {
-            throw new Error(
-              `iOS expected ${layout} letters or uppercase after tapping delete; it shows ${describe(landed)}.`,
-            )
-          }
-          return
+          return resetLetters(session, grid, layout)
         }
         await session.tapAt(...key.center)
         // A dismissal during the reads does not say the tap was swallowed: the switch can land after it. The reads
@@ -398,6 +357,64 @@ export function iosKeyboardWalk(raw: IosKeyboardSession): KeyboardWalkBackend {
         )
       }
     },
+  }
+}
+
+async function resetLetters(
+  session: IosKeyboardSession,
+  letters: IosKey[],
+  layout: IosLayout,
+): Promise<void> {
+  const identity = pageIdentity(iosWalkableKeys(letters))
+  const unchanged = (grid: IosKey[]) =>
+    pageIdentity(iosWalkableKeys(grid)) === identity
+  const ipad = (grid: IosKey[]) =>
+    layout === 'english' && grid.filter(({id}) => id === 'more').length === 2
+  function checkLanding(grid: IosKey[]) {
+    const page = iosPage(grid)
+    if (
+      iosLayout(grid) !== layout ||
+      (page !== 'letters' && page !== 'uppercase')
+    ) {
+      throw new Error(
+        `iOS expected ${layout} letters or uppercase after tapping delete; it shows ${describe(grid)}.`,
+      )
+    }
+  }
+  async function tapDelete(grid: IosKey[]) {
+    const deletion = grid.find(({id}) => id === 'delete')
+    if (!deletion) {
+      throw new Error(`iOS shows no delete key on ${describe(grid)}.`)
+    }
+    if (await session.composing()) {
+      throw new Error('iOS had an open composition before tapping delete.')
+    }
+    if (await session.fieldValue()) {
+      throw new Error('The iOS field was not empty before tapping delete.')
+    }
+    await session.tapAt(...deletion.center)
+    // Two equal reads can both come before the switch lands.
+    let landed = iosKeyboardGrid(await settledSource(session))
+    for (let read = 0; read < 10 && unchanged(landed); read++) {
+      landed = iosKeyboardGrid(await session.source())
+    }
+    if (!unchanged(landed)) {
+      landed = iosKeyboardGrid(await settledSource(session))
+    }
+    if (await session.fieldValue()) {
+      throw new Error('The iOS field was not empty after tapping delete.')
+    }
+    checkLanding(landed)
+    return landed
+  }
+
+  const landed = await tapDelete(letters)
+  if (ipad(letters) && unchanged(landed)) {
+    const fresh = iosKeyboardGrid(await settledSource(session))
+    checkLanding(fresh)
+    if (ipad(fresh) && unchanged(fresh)) {
+      await tapDelete(fresh)
+    }
   }
 }
 
