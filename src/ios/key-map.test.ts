@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {afterEach, beforeEach, describe, expect, test} from 'vitest'
 import {
   invalidateKeyMap,
+  KeyWalkStrandedError,
   KeyUnavailableError,
   pageIdentity,
   routeToCharacter,
@@ -27,6 +28,7 @@ import {
 import {
   composing,
   dumped,
+  ipadPages,
   simulator,
   unknown,
   xml,
@@ -278,7 +280,7 @@ describe('the space key', () => {
     [...Object.entries(xml), ...Object.entries(dumped)].filter(
       ([page]) => page !== 'kana-letters',
     ),
-  )('iPhone %s keeps one space key outside the walk (%#)', (_, source) =>
+  )('%s keeps one space key outside the walk (%#)', (_, source) =>
     expectSingleSpace(iosKeyboardGrid(source)),
   )
 
@@ -329,6 +331,39 @@ describe('the space key', () => {
 })
 
 describe(walkIosKeyboard.name, () => {
+  test('walks both iPad capitals pages and restores auto-capitals', async () => {
+    const {session, state} = simulator('ipad-auto')
+    const identity = (page: Page) =>
+      pageIdentity(iosWalkableKeys(iosKeyboardGrid(xml[page])))
+    const identities = ipadPages.map(identity)
+    const {pages} = await walkIosKeyboard(session).catch((error: unknown) => {
+      if (error instanceof KeyWalkStrandedError) {
+        for (const page of error.detail.pages) {
+          const index = identities.indexOf(page.id)
+          console.error(
+            ipadPages[index],
+            page.observedKeys,
+            'observed,',
+            page.pendingKeys.length,
+            'pending',
+          )
+        }
+      }
+      throw error
+    })
+    expect(pages.map(({id}) => id).sort()).toEqual([...identities].sort())
+    for (const [name, typed] of [
+      ['ipad-auto', ','],
+      ['ipad-manual', '!'],
+    ] as const) {
+      const page = pages.find(({id}) => id === identity(name))
+      const key = page?.keys.find(({slot}) => slot === 29)
+      expect(key?.effect === 'types' && key.typed).toBe(typed)
+    }
+    expect(state.page).toBe('ipad-auto')
+    expect(state.text).toBe('')
+  })
+
   test('fails, naming the key, when a key typed nothing and stayed on its page', async () => {
     // Every key on the English and Romaji pages types or changes the page, so a key that did neither had its taps swallowed.
     const {session} = simulator('english-letters')
