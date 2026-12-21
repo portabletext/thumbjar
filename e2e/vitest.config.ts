@@ -35,12 +35,12 @@ export default defineConfig({
       jarProject({
         device: 'ios',
         keyboard: 'en-US',
-        include: ['tests/ios-en-US.test.ts'],
+        include: ['tests/ios-idt-en-US.test.ts'],
       }),
       jarProject({
         device: 'ios',
         keyboard: 'ja-JP',
-        include: ['tests/ios-ja-JP.test.ts'],
+        include: ['tests/ios-idt-ja-JP.test.ts'],
       }),
     ],
   },
