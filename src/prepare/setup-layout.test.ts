@@ -42,6 +42,87 @@ test('waits for Android to report the selected Japanese subtype', async () => {
   expect(reads).toBe(3)
 })
 
+const GBOARD_IME = `${GBOARD}/com.android.inputmethod.latin.LatinIME`
+const VOICE_IME =
+  'com.google.android.tts/com.google.android.apps.speech.tts.googletts.settings.asr.voiceime.VoiceInputMethodService'
+
+// Records are from a scratch emulator on Gboard 15.1.08 (Input Methods section of dumpsys input_method).
+const manifestJa =
+  'mSubtypeNameOverride= mLayoutLabelNonLocalized= mPkLanguageTag= mPkLayoutType= mSubtypeId=0 mSubtypeLocale=ja_JP mSubtypeLanguageTag= mSubtypeMode=keyboard mIsAuxiliary=false mOverridesImplicitlyEnabledSubtype=false mIsAsciiCapable=false mSubtypeHashCode=1061519467'
+const english =
+  'mSubtypeNameOverride=English (US) mLayoutLabelNonLocalized= mPkLanguageTag= mPkLayoutType=qwerty mSubtypeId=1594443099 mSubtypeLocale=en_US mSubtypeLanguageTag=en-US mSubtypeMode=keyboard mIsAuxiliary=false mOverridesImplicitlyEnabledSubtype=false mIsAsciiCapable=true mSubtypeHashCode=1594443099'
+const japaneseQwerty =
+  'mSubtypeNameOverride=日本語（QWERTY） mLayoutLabelNonLocalized= mPkLanguageTag=ja-Latn-JP mPkLayoutType=extended mSubtypeId=-1318396357 mSubtypeLocale=ja_JP mSubtypeLanguageTag=ja-JP mSubtypeMode=keyboard mIsAuxiliary=false mOverridesImplicitlyEnabledSubtype=false mIsAsciiCapable=false mSubtypeHashCode=-1318396357'
+
+// Same nesting as the dump: InputMethod header, mId line, subtype array, records.
+function inputMethod(component: string, records: string[]) {
+  return [
+    '      InputMethod #0:',
+    `        mId=${component} mSettingsActivityName=null`,
+    `        InputMethodSubtype array: count=${records.length}`,
+    ...records.flatMap((record, index) => [
+      `          InputMethodSubtype #${index}:`,
+      `            ${record}`,
+    ]),
+  ].join('\n')
+}
+
+// Android with Gboard's registered subtypes in `dump` and `enabled` as the setting.
+function android(enabled: string, dump: string) {
+  const state = {enabled, selected: undefined as string | undefined, puts: 0}
+  vi.mocked(adb).mockImplementation((args) => {
+    if (args.includes('enabled_input_methods')) {
+      if (args.includes('put')) {
+        state.enabled = args.at(-1)!.replace(/^'|'$/g, '')
+        state.puts++
+      }
+      return Promise.resolve(state.enabled)
+    }
+    if (
+      args.includes('selected_input_method_subtype') &&
+      args.includes('put')
+    ) {
+      state.selected = args.at(-1)
+    }
+    if (args.includes('dumpsys')) {
+      const hash = state.selected ?? '1594443099'
+      return Promise.resolve(
+        `mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@${(Number(hash) >>> 0).toString(16)}\n${dump}`,
+      )
+    }
+    return Promise.resolve('')
+  })
+  return state
+}
+
+test('Japanese setup enables the QWERTY subtype Gboard registered but Android has not enabled', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
+  const settings = vi
+    .spyOn(Device, 'connect')
+    .mockRejectedValue(new Error('opened the Add keyboard UI'))
+  const addJapanese = vi.fn()
+  const state = android(
+    `${GBOARD_IME};1594443099:${VOICE_IME}`,
+    inputMethod(GBOARD_IME, [manifestJa, english, japaneseQwerty]),
+  )
+  try {
+    await setupLayout('ja-JP', 'qwerty', out, addJapanese)
+
+    expect(state.enabled).toBe(
+      `${GBOARD_IME};-1318396357;1594443099:${VOICE_IME}`,
+    )
+    expect(state.selected).toBe('-1318396357')
+    expect(addJapanese).not.toHaveBeenCalled()
+    expect(settings).not.toHaveBeenCalled()
+    expect(
+      JSON.parse(readFileSync(join(out, 'gboard-layout.json'), 'utf8')),
+    ).toEqual({keyboard: 'ja-JP', layout: 'qwerty', hash: '-1318396357'})
+  } finally {
+    settings.mockRestore()
+    rmSync(out, {recursive: true, force: true})
+  }
+})
+
 test('Japanese setup keeps romaji QWERTY and English for dictionary prep', async () => {
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
   const settings = vi.spyOn(Device, 'connect')
