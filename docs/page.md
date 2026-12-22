@@ -34,7 +34,7 @@ connectJar({
 
 `connectJar` takes these options.
 
-- `field`: the element the keyboard types into (`textarea`, text `input` or `contenteditable`). Events are recorded on it.
+- `field`: the element the keyboard types into (`textarea`, text `input` or `contenteditable`). Events are recorded on it. On Android, give the field at least one CSS pixel of width and height. The driver taps its center without resizing it, and a smaller field fails a test call without a retry (`case-mistake`). Preparation also taps the field, in the English warm-up and the Japanese dictionary check, so the page needs a tappable field there too.
 - `getText`: returns the text your test asserts on, as a string or `null`. Read it from your editor's model when it has one.
 - `getState` (optional): returns extra state as JSON, such as your editor's document. It is typed `Json`, so a value JSON cannot hold, such as a DOM `Selection`, is a compile error. Readonly arrays and objects are fine. A value typed by an `interface` is not, because TypeScript does not treat an interface as having an index signature; declare its shape with `type` instead.
 - `actions` (optional): maps names to handlers that page steps await. A step without `args` passes `null`. See [cases.md](cases.md#page-steps).

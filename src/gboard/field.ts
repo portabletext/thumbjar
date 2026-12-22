@@ -1,3 +1,4 @@
+import {CaretCaseError, type NativeFrame} from '../caret.ts'
 import {cdpEval} from '../device/cdp.ts'
 import {sleep} from '../device/util.ts'
 
@@ -7,9 +8,62 @@ import {sleep} from '../device/util.ts'
 // while the page is not connected, which the driver waits out.
 const FIELD = `(window.__thumbjar?.field() ?? null)`
 
-/** The center of `field`, an expression for an element or `null`, after stretching it to half the viewport. */
+export type FieldRect = {
+  x: number
+  y: number
+  width: number
+  height: number
+  devicePixelRatio: number
+  /** Where the visual viewport starts in client pixels: its page position less the scroll, as `placement()` reads it. */
+  viewportLeft: number
+  viewportTop: number
+  scale: number
+}
+
+/** The box and viewport for `field`, an expression for an element or `null`. */
 export function fieldRect(field: string): string {
-  return `(() => { const field = ${field}; if (field === null) return null; field.style.minHeight = '50vh'; const rect = field.getBoundingClientRect(); return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, devicePixelRatio, innerHeight, screenHeight: screen.height}; })()`
+  return `(() => {
+    const field = ${field};
+    if (field === null) return null;
+    const {left, top, width, height} = field.getBoundingClientRect();
+    const visual = window.visualViewport ?? null;
+    const viewportLeft = visual === null ? 0 : visual.pageLeft - scrollX;
+    const viewportTop = visual === null ? 0 : visual.pageTop - scrollY;
+    const scale = visual === null ? 1 : visual.scale;
+    return {x: left + width / 2, y: top + height / 2, width, height, devicePixelRatio, viewportLeft, viewportTop, scale};
+  })()`
+}
+
+/**
+ * The screen point, in pixels, of the middle of `field` from Chrome's web view in `frame`, by the same
+ * arithmetic as the caret tap's fallback origin. Throws when the hierarchy has no web view, which is a
+ * driver fault, or when the field has no area. A `userField` with no area is a mistake in the case
+ * (`CaretCaseError`, not retried). The driver's own scratch field with none is a driver fault.
+ * The scratch iframe's coordinates count as the top window's only because it is fixed and borderless at 0,0.
+ */
+export function fieldPoint(
+  field: FieldRect,
+  {webView}: NativeFrame,
+  userField: boolean,
+): [number, number] {
+  if (webView === undefined) {
+    throw new Error('the native hierarchy has no web view')
+  }
+  if (field.width < 1 || field.height < 1) {
+    if (userField) {
+      throw new CaretCaseError(
+        'the field tap was refused: the field has no area to tap, so give it a size of at least one CSS pixel each way',
+      )
+    }
+    throw new Error(
+      'the scratch field has no area to tap, so the driver cannot reset the keyboard',
+    )
+  }
+  const scale = field.devicePixelRatio * field.scale
+  return [
+    Math.round(webView.left + (field.x - field.viewportLeft) * scale),
+    Math.round(webView.top + (field.y - field.viewportTop) * scale),
+  ]
 }
 
 export const FIELD_RECT = fieldRect(FIELD)

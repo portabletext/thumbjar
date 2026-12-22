@@ -1,4 +1,5 @@
 import {join} from 'node:path'
+import {androidFrame} from '../caret.ts'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
 import {
@@ -34,7 +35,13 @@ import {
 } from '../key-map.ts'
 import {composes} from '../keyboard.ts'
 import {avdHome} from '../setup/android.ts'
-import {FIELD_RECT, evalOnField, fieldRect} from './field.ts'
+import {
+  FIELD_RECT,
+  evalOnField,
+  fieldPoint,
+  fieldRect,
+  type FieldRect,
+} from './field.ts'
 import {nodeBounds, parseXml} from './hierarchy.ts'
 import {cutOffKeys, panelTabs, scrollIntoView} from './symbols.ts'
 
@@ -281,20 +288,9 @@ export function androidKeyboardWalk(
       // Chrome can complete an IME hide after DOM focus changes. A native
       // tap requests the IME for the new input session. The scratch iframe
       // starts at the top-left of the viewport and has no border.
-      const rect = (await cdpEval(rectExpression)) as {
-        x: number
-        y: number
-        devicePixelRatio: number
-        screenHeight: number
-        innerHeight: number
-      }
-      await device.click(
-        Math.trunc(rect.x * rect.devicePixelRatio),
-        Math.trunc(
-          (rect.y + rect.screenHeight - rect.innerHeight) *
-            rect.devicePixelRatio,
-        ),
-      )
+      const frame = androidFrame(await device.dumpHierarchy())
+      const rect = (await cdpEval(rectExpression)) as FieldRect
+      await device.click(...fieldPoint(rect, frame, false))
     },
   }
 }

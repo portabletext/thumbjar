@@ -60,7 +60,7 @@ connectJar({
 })
 ```
 
-- `field`: `textarea`, text `input` or `contenteditable`.
+- `field`: `textarea`, text `input` or `contenteditable`. On Android, give the field at least one CSS pixel of width and height. The driver taps its center without resizing it, and a smaller field fails a test call without a retry (`case-mistake`). Preparation also taps the field, in the English warm-up and the Japanese dictionary check, so the page needs a tappable field there too.
 - `getText`: returns `string | null` (read from your editor's model when it has one).
 - `getState` (optional): state as `Json`, returned as `run.state`. A value JSON cannot hold, such as a DOM `Selection`, is a compile error. Readonly values are fine; a value typed by an `interface` is not, so declare its shape with `type`.
 - `actions` (optional): named handlers awaited by `.page(name, args?)` (omitted `args` passes `null`).

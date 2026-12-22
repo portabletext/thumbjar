@@ -85,6 +85,8 @@ import {
   NOT_CONNECTED,
   PAGE_STATE,
   evalOnField,
+  fieldPoint,
+  type FieldRect,
   pageAction,
 } from './field.ts'
 import {nodeKeys, packageNodes, type PackageNode} from './hierarchy.ts'
@@ -398,23 +400,18 @@ export async function openKeyboard(
   }
   // Chrome exposes the field as an EditText. Tapping it focuses it and raises Gboard.
   // Web content is not reliably in the UiAutomator tree, so locate the field through the page and tap it on screen.
-  const field = (await evalOnField(FIELD_RECT)) as {
-    x: number
-    y: number
-    devicePixelRatio: number
-    innerHeight: number
-    screenHeight: number
-  }
   const [screenWidth, screenHeight] = await device.windowSize()
-  // Chrome's content area starts below the status bar and toolbar, so derive its offset from the screen/viewport difference.
-  const offset =
-    (field.screenHeight - field.innerHeight) * field.devicePixelRatio
-  const tapX = Math.trunc(field.x * field.devicePixelRatio)
-  const tapY = Math.trunc(field.y * field.devicePixelRatio + offset)
-  phase(
-    `field rect ${pyRepr(field)}, tapping ${tapX},${tapY} on ${screenWidth}x${screenHeight}`,
-  )
-  await device.click(tapX, tapY)
+  const tapField = async () => {
+    // Dump first: it is the slow read, and the page is measured as late as possible before the touch.
+    const frame = androidFrame(await device.dumpHierarchy())
+    const field = (await evalOnField(FIELD_RECT)) as FieldRect
+    const [tapX, tapY] = fieldPoint(field, frame, true)
+    phase(
+      `field rect ${pyRepr(field)}, tapping ${tapX},${tapY} on ${screenWidth}x${screenHeight}`,
+    )
+    await device.click(tapX, tapY)
+  }
+  await tapField()
   await waitForFieldFocus()
   await evalOnField(FOCUS_FIELD)
   phase(`field focused: activeElement=${pyRepr(await cdpEval(FIELD_FOCUSED))}`)
@@ -442,7 +439,7 @@ export async function openKeyboard(
       await openInChrome(url)
       await waitForChrome(device)
     }
-    await device.click(tapX, tapY)
+    await tapField()
   }
   const focus = (await adb(['shell', 'dumpsys', 'window']))
     .split(/\r?\n/)
