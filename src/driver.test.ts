@@ -91,6 +91,133 @@ function verdictOutcomes(out: string): unknown {
 
 describe(runSteps.name, () => {
   test.each([
+    'split',
+    'gone',
+    'page',
+    'normal',
+    'caught',
+    'caught skip',
+    'undeclared',
+    'core',
+    'expected split',
+    'expected gone',
+    'expected page',
+    'mix page',
+    'mix gone',
+    'twice',
+    'caught misuse',
+    'skip',
+    'outside',
+    'retry',
+    'repeats',
+    'later',
+    'unawaited',
+    'completed',
+    'late exception',
+  ])(
+    'expectFailure: %s',
+    async (compositionCase) => {
+      const out = mkdtempSync(join(tmpdir(), 'thumbjar-split-'))
+      const core = compositionCase === 'core'
+      const result = await runSuite({
+        root,
+        file: 'src/fixtures/suites/composition-split.ts',
+        setupFiles: [
+          'src/fixtures/suites/gboard-device.ts',
+          ...(core ? [] : ['src/vitest/setup.ts']),
+        ],
+        provide: {compositionCase},
+        session: {...JA_CONTEXT, out, keys: fixtureJapaneseKeyMap},
+      })
+      const matched = ['split', 'gone', 'page'].includes(compositionCase)
+      expect(result.file, result.errors.join(' ')).toBe(
+        matched || core || compositionCase === 'skip' ? 'passed' : 'failed',
+      )
+      const expectation = readTests(out)?.[0]?.expectation
+      const calls = readCalls(out)
+      if (
+        [
+          'split',
+          'normal',
+          'caught',
+          'caught skip',
+          'undeclared',
+          'core',
+        ].includes(compositionCase)
+      ) {
+        expect(
+          calls.map(({state, outcome, reason}) => ({state, outcome, reason})),
+        ).toEqual([
+          {
+            state: 'composition-split',
+            outcome: 'failed',
+            reason: expect.stringMatching(/step 3.*今日.*きょ.*う/),
+          },
+        ])
+        expect(verdictOutcomes(out)).toEqual([
+          {
+            name: compositionCase,
+            outcome: matched ? 'expected failure' : 'failed',
+            reason: calls[0]!.reason,
+          },
+        ])
+        expect(report(out)).toContain(calls[0]!.reason)
+        if (!matched) {
+          return
+        }
+      }
+      if (matched) {
+        expect(expectation).toEqual({
+          decision: 'matched',
+          callId: calls[0]!.id,
+          kind: calls[0]!.state,
+          ...(compositionCase === 'page'
+            ? {pattern: {source: 'BOOM', flags: 'i'}}
+            : {}),
+        })
+      } else {
+        expect(expectation?.decision).toBe(
+          compositionCase === 'skip'
+            ? 'not run'
+            : compositionCase === 'completed'
+              ? 'missing'
+              : 'rejected',
+        )
+        if (compositionCase === 'late exception') {
+          expect(calls.map((call) => call.state)).toEqual(['page-exception'])
+        }
+        if (
+          ['mix page', 'mix gone', 'twice', 'caught misuse'].includes(
+            compositionCase,
+          )
+        ) {
+          expect(expectation?.diagnostic).toContain('a test declares one')
+        }
+      }
+    },
+    30000,
+  )
+
+  test('iOS cannot leave the reading open for a split declaration', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-ios-'))
+    const result = await runSuite({
+      root,
+      file: 'src/fixtures/suites/ios-conversion-row-gone.ts',
+      setupFiles: [
+        'src/fixtures/suites/ios-simulator.ts',
+        'src/vitest/setup.ts',
+      ],
+      provide: {compositionCase: 'split'},
+      session: {device: 'ios', keyboard: 'ja-JP', out},
+    })
+    expect(result.file).toBe('passed')
+    expect(readTests(out)?.[0]?.expectation).toEqual({
+      kind: 'composition-split',
+      decision: 'not run',
+    })
+    expect(readCalls(out).map((call) => call.outcome)).toEqual(['unsupported'])
+  })
+  test.each([
     'declared',
     'undeclared',
     'normal',

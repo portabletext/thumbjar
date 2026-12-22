@@ -12,9 +12,11 @@ import {
   test,
   vi,
 } from 'vitest'
+import type {Bridge} from '../bridge.ts'
 import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, type Device} from '../device/u2.ts'
+import split from '../fixtures/ja-split.json' with {type: 'json'}
 import {graphemeOffset} from '../graphemes.ts'
 import {connectJar} from '../page.ts'
 import type {Json, PageEvent, ResolvedRunOptions} from '../steps.ts'
@@ -1375,6 +1377,253 @@ describe(runInChrome.name, () => {
             ),
           },
     )
+  })
+
+  test.each([
+    'wrap',
+    'insertbefore',
+    'control-noop',
+    'late candidate',
+    'two pages',
+    'unicode',
+    'no page',
+    'enter',
+    'backspace',
+    'stale model',
+    'changed history',
+    'wrong start text',
+    'wrong input',
+    'late row gone',
+    'no transliteration',
+    'page end',
+    'late end',
+    'extra start',
+    'missing start',
+    'missing input',
+    'missing update',
+    'wrong offset',
+    'range',
+    'ambiguous',
+    'lost focus',
+    'late text',
+    'late relocation',
+    'partial',
+    'wrong layout',
+    'row gone',
+    'hidden history',
+    'null update',
+    'committed input',
+    'disconnected',
+  ])('composition split: %s', async (scenario) => {
+    writePreparedLayout(runOptions.out, 'ja-JP')
+    const fixture = (file: string) =>
+      readFileSync(new URL(`../fixtures/ja-${file}`, import.meta.url), 'utf8')
+    const source =
+      scenario === 'insertbefore' || scenario === 'control-noop'
+        ? scenario
+        : 'wrap'
+    const probe: Record<
+      'after2' | 'after3' | 'composing4',
+      {text: string; events: PageEvent[]}
+    > = structuredClone({after2: split.after2, ...split[source]})
+    const events: PageEvent[] = []
+    const next = probe.composing4.events
+    const start = next.find((event) => event.type === 'compositionstart')
+    if (scenario === 'extra start') {
+      next.push(start!)
+    }
+    if (scenario === 'wrong start text') {
+      start!.text = 'other'
+    }
+    if (scenario === 'wrong input') {
+      next.find((event) => event.type === 'input')!.data = 'え'
+    }
+    if (scenario === 'no transliteration') {
+      probe.composing4.text = 'fooきょえ'
+      for (const event of next) {
+        if (event.data === 'う') {
+          event.data = 'え'
+        }
+        if (event.text === 'fooきょう') {
+          event.text = probe.composing4.text
+        }
+      }
+    }
+    if (scenario === 'wrong offset') {
+      start!.selection = {anchor: 4, focus: 4}
+    }
+    if (scenario === 'null update') {
+      next.find((event) => event.type === 'compositionupdate')!.data = null
+    }
+    if (scenario === 'committed input') {
+      next.find((event) => event.type === 'input')!.isComposing = false
+    }
+    if (scenario === 'hidden history') {
+      probe.after2.events = []
+    }
+    const prefix =
+      scenario === 'unicode' ? '😀' : scenario === 'ambiguous' ? 'きょ' : ''
+    if (prefix) {
+      for (const snapshot of Object.values(probe)) {
+        snapshot.text = prefix + snapshot.text
+        for (const event of snapshot.events) {
+          event.text = prefix + String(event.text)
+          const selection = event.selection as {anchor: number; focus: number}
+          selection.anchor += prefix.length
+          selection.focus += prefix.length
+        }
+      }
+    }
+    let taps = 0
+    let scans = 0
+    fake.opened = () => {
+      loadGboardTextareaPage(
+        `${prefix}foo`,
+        'ja-keyboard.xml',
+        undefined,
+        undefined,
+        {
+          edit: () => {
+            field.value = probe.after3.text
+            events.push(...probe.after3.events)
+            if (scenario === 'range') {
+              field.setSelectionRange(3, 5)
+            }
+            if (scenario === 'page end') {
+              events.push({type: 'compositionend'})
+            }
+          },
+        },
+      )
+      const page = fake.window!
+      const field = page.document.querySelector('textarea')!
+      const connect = fake.pageModule!
+      fake.pageModule = () => {
+        connect()
+        const bridge = (page as unknown as {__thumbjar: Bridge}).__thumbjar
+        bridge.state = () => ({
+          text:
+            scenario === 'stale model' && scans >= 7 ? 'fooきょ' : field.value,
+          events: structuredClone(events),
+        })
+      }
+      gboard.tap = (left) => {
+        if (left === 110) {
+          return
+        }
+        taps++
+        if (taps === 3) {
+          field.value = probe.after2.text
+          events.push(...probe.after2.events)
+        } else if (
+          taps === (scenario === 'enter' || scenario === 'backspace' ? 5 : 4)
+        ) {
+          field.value = probe.composing4.text
+          events.push(
+            ...next.filter(
+              (event) =>
+                scenario !== `missing ${event.type.replace('composition', '')}`,
+            ),
+          )
+        } else if (taps === 5) {
+          field.value = 'foo今日'
+        }
+      }
+    }
+    const connect = async () => {
+      const device: Device = await connectGboard()
+      const hierarchy = () => {
+        if (taps < 4) {
+          return gboard.dump
+        }
+        scans++
+        const field = fake.window!.document.querySelector('textarea')!
+        if (scans === 7) {
+          if (scenario === 'late end') {
+            events.push({type: 'compositionend'})
+          }
+          if (scenario === 'changed history') {
+            events.splice(1, 1)
+          }
+          if (scenario === 'late text') {
+            field.value += '!'
+          }
+          if (scenario === 'late relocation') {
+            field.setSelectionRange(0, 0)
+          }
+          if (scenario === 'lost focus') {
+            field.blur()
+          }
+          if (scenario === 'disconnected') {
+            field.remove()
+          }
+          if (scenario === 'late candidate') {
+            return fixture('noop.xml')
+          }
+        }
+        if (scenario === 'control-noop') {
+          return fixture('noop.xml')
+        }
+        if (
+          scenario === 'row gone' ||
+          (scenario === 'late row gone' && scans >= 7)
+        ) {
+          return fixture('wrapcomposing.xml')
+        }
+        const dump = fixture('split.xml')
+        if (scenario === 'partial' && scans >= 7) {
+          return dump.replace('content-desc="q"', 'content-desc=""')
+        }
+        if (scenario === 'wrong layout') {
+          return dump.replaceAll(/あ|かな|変換|空白|確定|ABC|記号/g, 'other')
+        }
+        return dump
+      }
+      device.dumpHierarchy = () => Promise.resolve(hierarchy())
+      return device
+    }
+    const edit = {type: 'page', name: 'edit'} as const
+    const running = runInChrome(
+      'split',
+      {
+        ...runOptions,
+        keyboard: 'ja-JP',
+        steps: [
+          {type: 'compose', letters: 'kyo', commit: 'none'},
+          ...(scenario === 'no page' ? [] : [edit]),
+          ...(scenario === 'two pages' ? [edit] : []),
+          ...(scenario === 'enter' || scenario === 'backspace'
+            ? [{type: scenario} as const]
+            : []),
+          {type: 'compose', letters: 'u', commit: {candidate: '今日'}},
+        ],
+      },
+      connect,
+    )
+    if (scenario === 'control-noop' || scenario === 'late candidate') {
+      await expect(running).resolves.toMatchObject({text: 'foo今日'})
+    } else if (
+      [
+        'wrap',
+        'insertbefore',
+        'two pages',
+        'unicode',
+        'no transliteration',
+      ].includes(scenario)
+    ) {
+      await expect(running).rejects.toMatchObject({
+        name: 'CompositionSplitError',
+        message: expect.stringMatching(/step .*今日.*きょ.*[うえ]/),
+      })
+      const artifact = JSON.parse(
+        readFileSync(join(runOptions.out, 'split.json'), 'utf8'),
+      ) as {records: Array<{events: PageEvent[]}>}
+      expect(artifact.records.at(-1)?.events).toEqual(next)
+    } else {
+      await expect(running).rejects.toThrow(
+        'Gboard did not offer the candidate',
+      )
+    }
   })
 
   test('Enter taps the action key and records the line break', async () => {

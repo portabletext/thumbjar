@@ -64,6 +64,9 @@ const device = vi.hoisted(() => {
     layout: 'letters' as Layout,
     text: '',
     recordEvents: false,
+    snapshot: undefined as
+      | (() => {text: string; events: unknown[]})
+      | undefined,
     conversionDump: undefined as string | undefined,
     pageState: undefined as unknown,
     pageActions: [] as string[],
@@ -945,8 +948,10 @@ function pageReply(expression: string): unknown {
     if (lostFrom !== undefined && device.reads >= lostFrom) {
       throw new Error(`read ${device.reads} of the page failed`)
     }
-    const text = device.rewrittenText ?? device.text + device.composing
-    const state = {
+    const snapshot = device.snapshot?.()
+    const text =
+      snapshot?.text ?? device.rewrittenText ?? device.text + device.composing
+    const state = snapshot ?? {
       text,
       ...(device.pageState === undefined ? {} : {state: device.pageState}),
       events: device.recordEvents

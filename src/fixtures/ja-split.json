@@ -1,0 +1,361 @@
+{
+  "after2": {
+    "text": "fooきょ",
+    "events": [
+      {
+        "type": "keydown",
+        "text": "foo",
+        "selection": {
+          "anchor": 3,
+          "focus": 3
+        },
+        "isComposing": false
+      },
+      {
+        "type": "compositionstart",
+        "data": "",
+        "text": "foo",
+        "selection": {
+          "anchor": 3,
+          "focus": 3
+        }
+      },
+      {
+        "type": "compositionupdate",
+        "data": "ｋ",
+        "text": "foo",
+        "selection": {
+          "anchor": 3,
+          "focus": 3
+        }
+      },
+      {
+        "type": "beforeinput",
+        "inputType": "insertCompositionText",
+        "data": "ｋ",
+        "text": "foo",
+        "selection": {
+          "anchor": 3,
+          "focus": 3
+        },
+        "isComposing": true
+      },
+      {
+        "type": "input",
+        "inputType": "insertCompositionText",
+        "data": "ｋ",
+        "text": "fooｋ",
+        "selection": {
+          "anchor": 4,
+          "focus": 4
+        },
+        "isComposing": true
+      },
+      {
+        "type": "keyup",
+        "text": "fooｋ",
+        "selection": {
+          "anchor": 4,
+          "focus": 4
+        },
+        "isComposing": true
+      },
+      {
+        "type": "keydown",
+        "text": "fooｋ",
+        "selection": {
+          "anchor": 4,
+          "focus": 4
+        },
+        "isComposing": true
+      },
+      {
+        "type": "compositionupdate",
+        "data": "ｋｙ",
+        "text": "fooｋ",
+        "selection": {
+          "anchor": 3,
+          "focus": 4
+        }
+      },
+      {
+        "type": "beforeinput",
+        "inputType": "insertCompositionText",
+        "data": "ｋｙ",
+        "text": "fooｋ",
+        "selection": {
+          "anchor": 3,
+          "focus": 4
+        },
+        "isComposing": true
+      },
+      {
+        "type": "input",
+        "inputType": "insertCompositionText",
+        "data": "ｋｙ",
+        "text": "fooｋｙ",
+        "selection": {
+          "anchor": 5,
+          "focus": 5
+        },
+        "isComposing": true
+      },
+      {
+        "type": "keyup",
+        "text": "fooｋｙ",
+        "selection": {
+          "anchor": 5,
+          "focus": 5
+        },
+        "isComposing": true
+      },
+      {
+        "type": "keydown",
+        "text": "fooｋｙ",
+        "selection": {
+          "anchor": 5,
+          "focus": 5
+        },
+        "isComposing": true
+      },
+      {
+        "type": "compositionupdate",
+        "data": "きょ",
+        "text": "fooｋｙ",
+        "selection": {
+          "anchor": 3,
+          "focus": 5
+        }
+      },
+      {
+        "type": "beforeinput",
+        "inputType": "insertCompositionText",
+        "data": "きょ",
+        "text": "fooｋｙ",
+        "selection": {
+          "anchor": 3,
+          "focus": 5
+        },
+        "isComposing": true
+      },
+      {
+        "type": "input",
+        "inputType": "insertCompositionText",
+        "data": "きょ",
+        "text": "fooきょ",
+        "selection": {
+          "anchor": 5,
+          "focus": 5
+        },
+        "isComposing": true
+      },
+      {
+        "type": "keyup",
+        "text": "fooきょ",
+        "selection": {
+          "anchor": 5,
+          "focus": 5
+        },
+        "isComposing": true
+      }
+    ]
+  },
+  "control-noop": {
+    "after3": {
+      "text": "fooきょ",
+      "events": []
+    },
+    "composing4": {
+      "text": "fooきょう",
+      "events": [
+        {
+          "type": "keydown",
+          "text": "fooきょ",
+          "selection": {
+            "anchor": 5,
+            "focus": 5
+          },
+          "isComposing": true
+        },
+        {
+          "type": "compositionupdate",
+          "data": "きょう",
+          "text": "fooきょ",
+          "selection": {
+            "anchor": 3,
+            "focus": 5
+          }
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "きょう",
+          "text": "fooきょ",
+          "selection": {
+            "anchor": 3,
+            "focus": 5
+          },
+          "isComposing": true
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "きょう",
+          "text": "fooきょう",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          },
+          "isComposing": true
+        },
+        {
+          "type": "keyup",
+          "text": "fooきょう",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          },
+          "isComposing": true
+        }
+      ]
+    }
+  },
+  "insertbefore": {
+    "after3": {
+      "text": "Xfooきょ",
+      "events": []
+    },
+    "composing4": {
+      "text": "Xfooきょう",
+      "events": [
+        {
+          "type": "keydown",
+          "text": "Xfooきょ",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          },
+          "isComposing": false
+        },
+        {
+          "type": "compositionstart",
+          "data": "",
+          "text": "Xfooきょ",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          }
+        },
+        {
+          "type": "compositionupdate",
+          "data": "う",
+          "text": "Xfooきょ",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          }
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "う",
+          "text": "Xfooきょ",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          },
+          "isComposing": true
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "う",
+          "text": "Xfooきょう",
+          "selection": {
+            "anchor": 7,
+            "focus": 7
+          },
+          "isComposing": true
+        },
+        {
+          "type": "keyup",
+          "text": "Xfooきょう",
+          "selection": {
+            "anchor": 7,
+            "focus": 7
+          },
+          "isComposing": true
+        }
+      ]
+    }
+  },
+  "wrap": {
+    "after3": {
+      "text": "fooきょ",
+      "events": []
+    },
+    "composing4": {
+      "text": "fooきょう",
+      "events": [
+        {
+          "type": "keydown",
+          "text": "fooきょ",
+          "selection": {
+            "anchor": 5,
+            "focus": 5
+          },
+          "isComposing": false
+        },
+        {
+          "type": "compositionstart",
+          "data": "",
+          "text": "fooきょ",
+          "selection": {
+            "anchor": 5,
+            "focus": 5
+          }
+        },
+        {
+          "type": "compositionupdate",
+          "data": "う",
+          "text": "fooきょ",
+          "selection": {
+            "anchor": 5,
+            "focus": 5
+          }
+        },
+        {
+          "type": "beforeinput",
+          "inputType": "insertCompositionText",
+          "data": "う",
+          "text": "fooきょ",
+          "selection": {
+            "anchor": 5,
+            "focus": 5
+          },
+          "isComposing": true
+        },
+        {
+          "type": "input",
+          "inputType": "insertCompositionText",
+          "data": "う",
+          "text": "fooきょう",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          },
+          "isComposing": true
+        },
+        {
+          "type": "keyup",
+          "text": "fooきょう",
+          "selection": {
+            "anchor": 6,
+            "focus": 6
+          },
+          "isComposing": true
+        }
+      ]
+    }
+  }
+}
