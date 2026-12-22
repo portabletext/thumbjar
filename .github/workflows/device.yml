@@ -49,7 +49,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 24.24.0
 
       - name: Install project dependencies
         timeout-minutes: 8
@@ -134,7 +134,7 @@ jobs:
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 24.24.0
 
       - name: Install project dependencies
         timeout-minutes: 8
