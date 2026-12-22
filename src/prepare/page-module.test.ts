@@ -4,7 +4,7 @@ import {join} from 'node:path'
 import {expect, test} from 'vitest'
 import {readPageModule} from './page-module.ts'
 
-test('key discovery from source without a build fails telling the reader to build first', () => {
+test('the private Gboard page from source without a build fails telling the reader to build first', () => {
   const file = join(
     mkdtempSync(join(tmpdir(), 'thumbjar-no-dist-')),
     'dist/page.js',
@@ -12,7 +12,7 @@ test('key discovery from source without a build fails telling the reader to buil
 
   expect(() => readPageModule(file)).toThrow(
     new Error(
-      `Gboard key discovery serves the built thumbjar/page, and ${file} does not exist. Run \`pnpm run build\` first.`,
+      `thumbjar's private Gboard page serves the built thumbjar/page, and ${file} does not exist. Run \`pnpm run build\` first.`,
     ),
   )
 })

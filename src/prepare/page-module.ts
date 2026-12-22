@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 
-/** The built `thumbjar/page`, which key discovery's own page connects with. */
+/** The built `thumbjar/page` for the private textarea used by discovery and dictionary reload. */
 export const PAGE_MODULE = fileURLToPath(
   new URL('dist/page.js', import.meta.resolve('thumbjar/package.json')),
 )
@@ -16,7 +16,7 @@ export function readPageModule(file = PAGE_MODULE): Buffer {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       throw new Error(
-        `Gboard key discovery serves the built thumbjar/page, and ${file} does not exist. Run \`pnpm run build\` first.`,
+        `thumbjar's private Gboard page serves the built thumbjar/page, and ${file} does not exist. Run \`pnpm run build\` first.`,
         {cause: error},
       )
     }

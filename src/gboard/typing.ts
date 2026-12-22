@@ -316,6 +316,11 @@ function field(convert: () => string, fallback = UNPRINTABLE_ERROR): string {
   }
 }
 
+export interface KeyboardPage {
+  url: string
+  onReverse?: (port: string) => void
+}
+
 /**
  * Open the page in Chrome, tap its field and wait until Gboard shows a layout. With `keyboard`, switch
  * Gboard to that language's layout, and without it leave Gboard on the layout it opened on.
@@ -324,10 +329,12 @@ export async function openKeyboard(
   name: string,
   {
     url: pageUrl,
+    onReverse,
     keyboard,
     layout,
     out,
-  }: Pick<ResolvedRunOptions, 'url' | 'out'> &
+  }: KeyboardPage &
+    Pick<ResolvedRunOptions, 'out'> &
     Partial<Pick<ResolvedRunOptions, 'keyboard' | 'layout'>>,
   connect: () => Promise<Device>,
   result: Record<string, unknown>,
@@ -340,6 +347,7 @@ export async function openKeyboard(
   const port = localhostPort(pageUrl)
   if (port !== undefined) {
     await adb(['reverse', `tcp:${port}`, `tcp:${port}`])
+    onReverse?.(port)
   }
   await adb([
     'forward',

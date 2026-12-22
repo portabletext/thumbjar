@@ -5,9 +5,13 @@ import {JSDOM} from 'jsdom'
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
+import {Device} from '../device/u2.ts'
 import {connectJar} from '../page.ts'
+import {withKeyboardPage} from '../prepare/keyboard-page.ts'
+import {FIELD_FOCUSED} from './field.ts'
 import {
   openScratchKeyboard,
+  raiseJapaneseKeyboard,
   scratchKeyboard,
   selectGboard,
 } from './scratch-keyboard.ts'
@@ -102,6 +106,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.restoreAllMocks()
   vi.unstubAllEnvs()
   vi.unstubAllGlobals()
 })
@@ -191,6 +196,148 @@ describe(openScratchKeyboard.name, () => {
     },
   )
 })
+
+describe(raiseJapaneseKeyboard.name, () => {
+  test.each(['reverse', 'forward'])(
+    'cleans up only an installed reverse when adb %s fails before connecting',
+    async (command) => {
+      if (command === 'forward') {
+        vi.mocked(adb).mockResolvedValueOnce('')
+      }
+      vi.mocked(adb).mockRejectedValueOnce(new Error(`${command} failed`))
+      let url = ''
+      await expect(
+        withKeyboardPage(async (page, connect) => {
+          url = page.url
+          await raiseJapaneseKeyboard(page, connect, out)
+        }, 'ignore'),
+      ).rejects.toThrow(`${command} failed`)
+      const port = `tcp:${new URL(url).port}`
+      expect(reverseCalls()).toEqual(
+        command === 'forward'
+          ? [
+              ['reverse', port, port],
+              ['reverse', '--remove', port],
+            ]
+          : [['reverse', port, port]],
+      )
+      await expect(fetch(url)).rejects.toThrow()
+    },
+  )
+
+  test.each([true, false])(
+    'opens an unfocused connected textarea and releases both connections and its reverse (switch succeeds: %s)',
+    async (switches) => {
+      fake.foreground = 'com.android.chrome'
+      const first = fakeDevice({dumps: [GBOARD_KEYS.english]})
+      first.info.mockRejectedValueOnce(new Error('uiautomator2 not ready'))
+      const next = fakeDevice({
+        dumps: [GBOARD_KEYS.englishWithLanguageKey],
+        onTap: (label) =>
+          switches && label === 'Next language'
+            ? [GBOARD_KEYS.japanese]
+            : undefined,
+      })
+      if (!switches) {
+        fake.subtype = () => 'ja-JP'
+      }
+      vi.spyOn(Device, 'connect')
+        .mockResolvedValueOnce(first.device)
+        .mockResolvedValueOnce(next.device)
+      let url = ''
+      const run = withKeyboardPage(async (page, connect) => {
+        url = page.url
+        const field = await mountKeyboardPage(url)
+        expect(field.hasAttribute('autofocus')).toBe(false)
+        expect(fake.window!.eval('window.__thumbjar.field()')).toBe(field)
+        expect(fake.window!.eval(FIELD_FOCUSED)).toBe(false)
+        await raiseJapaneseKeyboard(page, connect, out)
+        expect((await fetch(url)).ok).toBe(true)
+      }, 'ignore')
+      if (switches) {
+        await run
+      } else {
+        await expect(run).rejects.toThrow('Gboard did not switch to Japanese')
+      }
+      expect(fake.currentUrls).toEqual([`${url}?thumbjar=dictionary-reload`])
+      expect(fake.timeline).toContain('tap 110,335')
+      expect(fake.timeline).toContain('tap Next language')
+      expect(first.close).toHaveBeenCalledOnce()
+      expect(next.close).toHaveBeenCalledOnce()
+      const port = `tcp:${new URL(url).port}`
+      expect(reverseCalls()).toEqual([
+        ['reverse', port, port],
+        ['reverse', '--remove', port],
+      ])
+      expect(vi.mocked(adb).mock.calls.map(([args]) => args)).toContainEqual([
+        'shell',
+        'am',
+        'force-stop',
+        'com.android.chrome',
+      ])
+      await expect(fetch(url)).rejects.toThrow()
+    },
+  )
+})
+
+describe(withKeyboardPage.name, () => {
+  const closeFailure = new Error('stopServer: ping failed')
+
+  function connectTwo(closeFailures: 'throw' | 'ignore', primary?: Error) {
+    const first = fakeDevice({dumps: [GBOARD_KEYS.english]})
+    const second = fakeDevice({dumps: [GBOARD_KEYS.english]})
+    first.close.mockRejectedValueOnce(closeFailure)
+    vi.spyOn(Device, 'connect')
+      .mockResolvedValueOnce(first.device)
+      .mockResolvedValueOnce(second.device)
+    let url = ''
+    const run = withKeyboardPage(async (page, connect) => {
+      url = page.url
+      page.onReverse?.('4321')
+      await connect()
+      await connect()
+      if (primary) {
+        throw primary
+      }
+    }, closeFailures)
+    return {run, first, second, url: () => url}
+  }
+
+  test('fails discovery when a device close rejects, after closing every device and tearing down', async () => {
+    const {run, first, second, url} = connectTwo('throw')
+
+    await expect(run).rejects.toThrow(closeFailure)
+    expect(first.close).toHaveBeenCalledOnce()
+    expect(second.close).toHaveBeenCalledOnce()
+    expect(reverseCalls()).toEqual([['reverse', '--remove', 'tcp:4321']])
+    await expect(fetch(url())).rejects.toThrow()
+  })
+
+  test('keeps the primary failure when a device close also rejects', async () => {
+    const primary = new Error('walk failed')
+    const {run, second} = connectTwo('throw', primary)
+
+    await expect(run).rejects.toThrow(primary)
+    expect(second.close).toHaveBeenCalledOnce()
+  })
+
+  test('ignores a rejecting device close for the dictionary reload, still closing every device', async () => {
+    const {run, first, second, url} = connectTwo('ignore')
+
+    await run
+    expect(first.close).toHaveBeenCalledOnce()
+    expect(second.close).toHaveBeenCalledOnce()
+    expect(reverseCalls()).toEqual([['reverse', '--remove', 'tcp:4321']])
+    await expect(fetch(url())).rejects.toThrow()
+  })
+})
+
+function reverseCalls() {
+  return vi
+    .mocked(adb)
+    .mock.calls.map(([args]) => args)
+    .filter(([command]) => command === 'reverse')
+}
 
 describe(scratchKeyboard.name, () => {
   test('swipes Space to reach Japanese when the English layout shows no language key', async () => {
@@ -334,8 +481,29 @@ function withoutKey(xml: string, label: string): string {
 
 /** A page with a textarea at (110, 60) that connects to the jar, as the scratch page does. */
 function loadScratchPage(): void {
-  const {window} = new JSDOM('<textarea></textarea>', {
-    url: 'https://example.test/textarea.html',
+  const field = mountPage(
+    '<textarea></textarea>',
+    'https://example.test/textarea.html',
+  )
+  connectJar({getText: () => field.value, field})
+}
+
+async function mountKeyboardPage(url: string) {
+  const moduleUrl = (source: string) =>
+    `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`
+  const field = mountPage(await (await fetch(url)).text(), url)
+  const script = field.ownerDocument.querySelector(
+    'script[type=module]',
+  )!.textContent
+  const module = await (await fetch(new URL('./page.js', url))).text()
+  const source = script.replace('./page.js', moduleUrl(module))
+  await import(`${moduleUrl(source)}#${new URL(url).pathname}`)
+  return field
+}
+
+function mountPage(html: string, url: string) {
+  const {window} = new JSDOM(html, {
+    url,
     runScripts: 'outside-only',
   })
   const field = window.document.querySelector('textarea')!
@@ -352,7 +520,7 @@ function loadScratchPage(): void {
     vi.stubGlobal(global, window[global])
   }
   vi.stubGlobal('window', window)
-  connectJar({getText: () => field.value, field})
+  return field
 }
 
 /**
@@ -395,7 +563,8 @@ function fakeDevice({
     )?.[1]
   const device = {
     waitTimeout: 10,
-    info: () => Promise.resolve({productName: 'fake'}),
+    info: vi.fn(() => Promise.resolve({productName: 'fake'})),
+    close: vi.fn(() => Promise.resolve()),
     windowSize: () => Promise.resolve([1080, 2400]),
     appCurrent: () =>
       Promise.resolve({package: fake.foreground, activity: 'Main', pid: 1}),
@@ -439,5 +608,5 @@ function fakeDevice({
       return Promise.resolve()
     },
   }
-  return {device: device as never}
+  return {device: device as never, info: device.info, close: device.close}
 }

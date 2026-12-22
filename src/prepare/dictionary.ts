@@ -6,7 +6,7 @@
 //
 // Usage, run by `thumbjar prepare --keyboard ja-JP`:
 //   node dist/prepare/dictionary.js wait <outdir> <booted>                wait for the load line until `DICTIONARY_LOAD_SECONDS` after `booted`, host epoch seconds
-//   node dist/prepare/dictionary.js reload <outdir> <booted> <page url>  on an emulator thumbjar found running, restart Gboard on the page's field and wait as `wait` does for a load line after the restart
+//   node dist/prepare/dictionary.js reload <outdir> <booted>              restart Gboard on a private textarea and wait for a load line after the restart
 //   node dist/prepare/dictionary.js check <outdir> <page url> [marker]    switch to Japanese, type `kyou` in the page's field and delete it, never committing; after `reload`, with the marker it logged
 // All read `<outdir>/boot-logcat.txt`, and exit non-zero with a `DICTIONARY FAILED:` line when the
 // dictionary is not ready: `wait` and `reload` exit `NOT_LOADED_STATUS`, 3, when no load line came by their
@@ -15,7 +15,6 @@
 import {randomUUID} from 'node:crypto'
 import {readFileSync} from 'node:fs'
 import {adb, adbOutput} from '../device/adb.ts'
-import {Device} from '../device/u2.ts'
 import {errorRepr, pyRepr, sleep} from '../device/util.ts'
 import {
   bootLines,
@@ -36,8 +35,8 @@ import {
   scratchKeyboard,
   selectGboard,
 } from '../gboard/scratch-keyboard.ts'
-import {closeChrome} from '../gboard/typing.ts'
 import {versionName} from './diagnose.ts'
+import {withKeyboardDevices, withKeyboardPage} from './keyboard-page.ts'
 
 const GBOARD = 'com.google.android.inputmethod.latin'
 // The status `wait` exits with when no load line came by its deadline. `prepare` exits with it too, as
@@ -49,22 +48,14 @@ const ADB_SECONDS = 10
 function main(): Promise<void> {
   const [mode, out, argument] = process.argv.slice(2)
   if (
-    mode === 'wait' &&
+    (mode === 'wait' || mode === 'reload') &&
     out !== undefined &&
     argument !== undefined &&
     /^\d+$/.test(argument)
   ) {
-    return wait(out, Number(argument))
-  }
-  const pageUrl = process.argv[5]
-  if (
-    mode === 'reload' &&
-    out !== undefined &&
-    argument !== undefined &&
-    /^\d+$/.test(argument) &&
-    pageUrl !== undefined
-  ) {
-    return reload(out, Number(argument), pageUrl)
+    return mode === 'wait'
+      ? wait(out, Number(argument))
+      : reload(out, Number(argument))
   }
   if (mode === 'check' && out !== undefined && argument !== undefined) {
     return check(out, argument, process.argv[5])
@@ -72,7 +63,7 @@ function main(): Promise<void> {
   // A rejection, not a throw, so the usage error goes out as a `DICTIONARY FAILED:` line too.
   return Promise.reject(
     new Error(
-      'usage: node dist/prepare/dictionary.js wait <outdir> <booted> | reload <outdir> <booted> <page url> | check <outdir> <page url> [marker]',
+      'usage: node dist/prepare/dictionary.js wait <outdir> <booted> | reload <outdir> <booted> | check <outdir> <page url> [marker]',
     ),
   )
 }
@@ -89,17 +80,12 @@ async function wait(out: string, booted: number): Promise<void> {
   )
 }
 
-async function reload(
-  out: string,
-  booted: number,
-  pageUrl: string,
-): Promise<void> {
+async function reload(out: string, booted: number): Promise<void> {
   const bootId = await deviceBootId()
   log(
     `DICTIONARY restarting Gboard on this running emulator and waiting for the load line after the restart until 360s after the run started, now ${secondsSince(booted)}s`,
   )
-  let device: Device | undefined
-  try {
+  await withKeyboardPage(async (page, connect) => {
     const outcome = await reloadDictionary(
       {
         markCapture: async () => {
@@ -118,11 +104,7 @@ async function reload(
           log('DICTIONARY selected Gboard as the input method')
         },
         raise: async () => {
-          device = await raiseJapaneseKeyboard(
-            pageUrl,
-            () => Device.connect(),
-            out,
-          )
+          await raiseJapaneseKeyboard(page, connect, out)
           log('DICTIONARY raised Gboard on Japanese')
         },
       },
@@ -130,10 +112,7 @@ async function reload(
       booted,
     )
     report(outcome, booted, 'after the run started')
-  } finally {
-    await closeChrome()
-    await device?.close().catch(() => {})
-  }
+  }, 'ignore')
 }
 
 function waitSource(out: string, bootId: string): WaitSource {
@@ -168,9 +147,8 @@ async function check(
   restart: string | undefined,
 ): Promise<void> {
   const bootId = await deviceBootId()
-  let device: Device | undefined
-  try {
-    device = await openScratchKeyboard(pageUrl, () => Device.connect(), out)
+  await withKeyboardDevices(async (connect) => {
+    const device = await openScratchKeyboard(pageUrl, connect, out)
     const confirmation = await confirmDictionary(
       scratchKeyboard(device, out),
       bootId,
@@ -206,10 +184,7 @@ async function check(
         `Gboard did not convert with its Japanese dictionary after the switch: ${confirmation.failure}.${fault === undefined ? '' : ` The boot capture is incomplete: ${fault}.`}\nLog excerpt:\n${excerpt.join('\n') || '(no dictionary line)'}`,
       )
     }
-  } finally {
-    await closeChrome()
-    await device?.close().catch(() => {})
-  }
+  }, 'ignore')
 }
 
 class NotLoadedError extends Error {
