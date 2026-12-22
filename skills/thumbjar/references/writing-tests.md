@@ -40,6 +40,8 @@ To vary a test by platform, read the project's device in the test file with `jar
 
 ## Page (`thumbjar/page`)
 
+To compare the live field with the editor model, rebuild the page with the matching `thumbjar/page` and call `connectJar({field, getText, getState, timeline: true})`. Recording is off by default. Use cheap, side-effect-free readers for the extra boundary samples. The recording covers events and boundaries, not frames or persistence. Keep assertions on `Run`, not the recording.
+
 Bundle `connectJar` into the page under test:
 
 ```ts

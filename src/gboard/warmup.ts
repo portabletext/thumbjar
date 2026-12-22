@@ -43,6 +43,11 @@ export async function prepareEnglishKeyboard(
             out,
           },
           connect,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          false,
         )
         if (!isWarm(run.text)) {
           dumped = true

@@ -54,17 +54,31 @@ Runs drive the device one at a time in the order started. Time waiting behind ea
 
 `openJar()` from `thumbjar` returns the same chain as `jar(context)`, for `node --test` or a script of your own. Start the command with `thumbjar run`, which prepares the device the chain types on.
 
-```ts
+Save the interaction in `interaction.mjs` so you can [reuse it in Vitest](vitest.md#reusing-a-script).
+
+```js
+export const steps = [
+  {type: 'compose', letters: 'kyou', commit: {candidate: '今日'}},
+]
+```
+
+In `explore.mjs`:
+
+```js
 import {openJar} from 'thumbjar'
+import {steps} from './interaction.mjs'
 
-const run = await openJar({name: 'kyou'})
-  .page('load', 'x')
-  .thumb.keys('kyou')
-  .pick('今日')
-  .run()
-
+const run = await openJar({name: 'kyou'}).steps(steps).run()
 console.log(run.text)
 ```
+
+With the device set up and your [connected page](page.md) running on port 5173:
+
+```sh
+npx thumbjar run --device android --keyboard ja-JP --url http://localhost:5173 -- node explore.mjs
+```
+
+To compare the events from picking 今日 with the model even if a later action throws, enable `timeline: true` on the page and [read the recording](running.md#reading-a-timeline). The file is separate from `Run` and the verdict.
 
 `name` names the call's folder under `out/`, `jar` by default. `signal` aborts the device work in flight, for a runner that times a test out. A step the keyboard cannot drive rejects `.run()` with `UnsupportedStepsError`, and its `note` names each step and why. The check runs before any device work, except for an Android `.type` character with no key, which is found only during the run, so earlier steps may already have run. Workers of one command take turns on the device.
 

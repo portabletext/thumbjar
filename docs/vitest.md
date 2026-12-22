@@ -26,6 +26,23 @@ export default defineConfig({
 
 Each test file belongs to one device project, which sets the test timeouts and the setup files its cases need. The device, keyboard and page themselves come from `thumbjar run --device`, `--form`, `--keyboard`, `--layout` and `--page`. The project's `device`, `form`, `keyboard` and `layout` say which keyboard its test files are written for, and its global setup fails before any test when the run prepared another (see [Global setup](#global-setup)).
 
+## Reusing a script
+
+Import the [script's steps](cases.md#without-vitest) into a JavaScript test in a matching `ja-JP` project. For an initially empty editor whose `getText()` reads the model at commit:
+
+```js
+import {jar} from 'thumbjar/vitest'
+import {expect, test} from 'vitest'
+import {steps} from './interaction.mjs'
+
+test('commits 今日', async (context) => {
+  const run = await jar(context).steps(steps).run()
+  expect(run.text).toBe('今日')
+})
+```
+
+If you need to wait for persistence, check an editor-specific condition. Set [`timeline: true`](page.md#recording-a-timeline) on the page to inspect a failed call, not in `jarProject`. The [recording](running.md#reading-a-timeline) doesn't change what `test.fails` can expect.
+
 ## Options
 
 | Option     | Android (`device: 'android'`)                                                    | iOS (`device: 'ios'`)                                                                 |

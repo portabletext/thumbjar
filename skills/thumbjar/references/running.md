@@ -17,6 +17,8 @@ If this host lacks `/dev/kvm` or Android SDK (for Android) or is not macOS with 
 
 ## `thumbjar run`
 
+For a connected page already served on port 5173, run `npx thumbjar run --device android --keyboard ja-JP --url http://localhost:5173 -- node explore.mjs`. In the script, import `openJar` from `thumbjar` and use `await openJar({name: 'kyou'}).steps(steps).run()`. Reuse the same steps with `jar(context)` in a matching Vitest project. Enable `timeline: true` on the page and copy the call's `<test name>.timeline.jsonl` before the next run clears `out/`.
+
 ```sh
 npx thumbjar run --device android --keyboard ja-JP --page dist/index.html \
   -- vitest run tests/android/ja-JP.test.ts

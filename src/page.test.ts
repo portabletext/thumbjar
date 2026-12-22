@@ -127,6 +127,135 @@ describe('connectJar', () => {
     expect(() => jar().state()).toThrow('model')
   })
 
+  test('a step-zero failure after a baseline adds no second baseline, and one without a baseline says it was unavailable', () => {
+    const request = {
+      limits: PAGE_LIMITS,
+      attempt: 'one',
+      step: 0,
+      steps: 0,
+      cursor: 0,
+    } as const
+    connect({
+      field: document.createElement('textarea'),
+      getText: () => '',
+      timeline: true,
+    })
+    const kinds = (reply: string | null) =>
+      JSON.parse(reply!).lines.map((line: string) => {
+        const row = JSON.parse(line)
+        return [row.kind, row.errors]
+      })
+    jar().timeline!({...request, kind: 'baseline'})
+    expect(kinds(jar().timeline!({...request, kind: 'failed'}))).toEqual([
+      ['baseline', undefined],
+      ['failed', undefined],
+    ])
+    expect(
+      kinds(jar().timeline!({...request, attempt: 'two', kind: 'failed'})),
+    ).toEqual([
+      ['baseline', ['boundary']],
+      ['failed', undefined],
+    ])
+  })
+
+  test('timeline copies keep an unreadable array item as null, as JSON does', () => {
+    const field = document.createElement('textarea')
+    connect({
+      field,
+      timeline: true,
+      getText: () => '',
+      getState: () => [undefined, 1, undefined, 2] as never,
+    })
+    const reply = jar().timeline!({
+      limits: PAGE_LIMITS,
+      kind: 'baseline',
+      attempt: 'one',
+      step: 0,
+      steps: 0,
+      cursor: 0,
+    })!
+    const row = JSON.parse(JSON.parse(reply).lines[0])
+    expect([row.state, row.errors]).toEqual([[null, 1, null, 2], undefined])
+  })
+
+  describe('timeline copies of undefined properties', () => {
+    let attempts = 0
+    function sample(state: unknown) {
+      const disconnect = connectJar({
+        field: document.createElement('textarea'),
+        getText: () => '',
+        getState: () => state as never,
+        timeline: true,
+      })
+      const reply = jar().timeline!({
+        limits: PAGE_LIMITS,
+        kind: 'baseline',
+        attempt: `sample ${++attempts}`,
+        step: 0,
+        steps: 0,
+        cursor: 0,
+      })!
+      disconnect()
+      const row = JSON.parse(JSON.parse(reply).lines[0])
+      return [row.state, row.errors]
+    }
+
+    test('omit them as JSON does, reading each property once', () => {
+      const reads: Record<string, number> = {}
+      const counted = (name: string, value: unknown) => ({
+        enumerable: true,
+        get() {
+          reads[name] = (reads[name] ?? 0) + 1
+          return value
+        },
+      })
+      const inner = Object.defineProperties(
+        {},
+        {
+          skip: counted('inner skip', undefined),
+          kept: counted('inner kept', 'x'),
+        },
+      )
+      const state = Object.defineProperties(
+        {},
+        {
+          skip: counted('skip', undefined),
+          deep: counted('deep', inner),
+          list: counted('list', [undefined, 1]),
+        },
+      )
+      expect(sample(state)).toEqual([
+        {deep: {kept: 'x'}, list: [null, 1]},
+        undefined,
+      ])
+      expect(reads).toEqual({
+        'skip': 1,
+        'deep': 1,
+        'list': 1,
+        'inner skip': 1,
+        'inner kept': 1,
+      })
+    })
+
+    test('charge only the retained JSON, up to exactly 16,384 bytes', () => {
+      // `{"kept":"` plus `"}` is 11 bytes around the value.
+      expect(sample({skip: undefined, kept: 'x'.repeat(16373)})).toEqual([
+        {kept: 'x'.repeat(16373)},
+        undefined,
+      ])
+      expect(sample({skip: undefined, kept: 'x'.repeat(16374)})).toEqual([
+        undefined,
+        ['state'],
+      ])
+    })
+
+    test('ignore the length of an omitted key', () => {
+      expect(
+        sample({kept: 'x'.repeat(16000), ['k'.repeat(1000)]: undefined}),
+      ).toEqual([{kept: 'x'.repeat(16000)}, undefined])
+    })
+  })
+
   test('reads the optional state on each call', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!

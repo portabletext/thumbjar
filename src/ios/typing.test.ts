@@ -7,6 +7,8 @@ import {expect, test, vi} from 'vitest'
 import {PageExceptionError} from '../device/cdp.ts'
 import {sleep} from '../device/util.ts'
 import {
+  callArtifacts,
+  callDirectory,
   driverRuns,
   failedStepRecords,
   slug,
@@ -3061,6 +3063,90 @@ test('iOS saves the timeline before the next action and before fault diagnostics
   expect(fault.message).toContain('Editor state did not settle')
   expect(fail).toHaveBeenCalledOnce()
   expect(later).toHaveBeenCalledOnce()
+})
+
+test('iOS writes each call its own timeline in the call directory and registers it', async (context) => {
+  device.keyboard = 'en-US'
+  await useConnectedPage(undefined, undefined, {model: () => ''})
+  await jar(context).steps([]).run()
+  await jar(context).steps([]).run()
+  const calls = driverRuns.filter((run) => run.test === context.task.name)
+  const directories = calls.map((run) => callDirectory(run)!)
+  expect(new Set(directories).size).toBe(2)
+  for (const [index, run] of calls.entries()) {
+    const stem = readdirSync(join(device.out, directories[index]!)).filter(
+      (file) => file.endsWith('.timeline.jsonl'),
+    )
+    expect(stem).toHaveLength(1)
+    expect(
+      callArtifacts(run).filter((file) => file.endsWith('.timeline.jsonl')),
+    ).toEqual([join(directories[index]!, stem[0]!)])
+  }
+  expect(new Set(timelines().map((rows) => rows[0].attempt)).size).toBe(2)
+})
+
+test('iOS keeps the timeline when only the boundary getter throws after a step', async (context) => {
+  device.keyboard = 'en-US'
+  let changed = false
+  const error = new Error('model unavailable')
+  await useConnectedPage(
+    () => ({
+      change: () => {
+        changed = true
+      },
+    }),
+    undefined,
+    {
+      model: () => {
+        if (changed) {
+          throw error
+        }
+        return ''
+      },
+    },
+  )
+  await expect(jar(context).page('change').run()).rejects.toThrow(
+    'model unavailable',
+  )
+  const rows = timelines()[0]!
+  expect(rows.map((row) => row.kind)).toEqual([
+    'baseline',
+    'start',
+    'failed',
+    'complete',
+  ])
+  expect([rows[2].phase, rows[2].skipped]).toEqual(['boundary', 0])
+})
+
+test('iOS tells a baseline that could not be read from a failure of the final read at step zero', async (context) => {
+  device.keyboard = 'ja-JP'
+  const page = await useConnectedPage(undefined, undefined, {
+    model: () => '',
+  })
+  const field = page.field()
+  const dom = field.ownerDocument.defaultView!
+  vi.stubGlobal('KeyboardEvent', dom.KeyboardEvent)
+  field.value = '今日'
+  field.dispatchEvent(
+    new dom.CompositionEvent('compositionend', {data: '今日'}),
+  )
+  page.beforeScript = (script) => {
+    if (script.startsWith('return window.__thumbjar === undefined')) {
+      field.dispatchEvent(new dom.KeyboardEvent('keydown', {key: 'a'}))
+      field.dispatchEvent(
+        new dom.CompositionEvent('compositionend', {data: ''}),
+      )
+    }
+  }
+  await expect(jar(context).steps([]).run()).rejects.toThrow(
+    "thumbjar can't attribute that end",
+  )
+  const rows = timelines()[0]!
+  expect(
+    rows.map((row) => row.kind).filter((kind) => kind !== 'event'),
+  ).toEqual(['baseline', 'failed', 'complete'])
+  expect(rows.filter((row) => row.kind === 'baseline')).toHaveLength(1)
+  expect(rows[0].errors).toBeUndefined()
 })
 
 test('a page that re-mounts its field inside a page action keeps the events of both fields in the step and the run', async (context) => {

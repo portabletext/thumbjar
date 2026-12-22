@@ -4,6 +4,8 @@ Run Android device tests on GitHub's `ubuntu-latest` runners and iOS device test
 
 ## The workflow
 
+If you enable [page recording](page.md#recording-a-timeline), uploading `out/` includes every `*.timeline.jsonl` with field text, markup and editor state. Exclude those files or use non-sensitive test data before copying this workflow.
+
 Run thumbjar as plain workflow steps (`thumbjar setup`, `thumbjar run`, then `actions/upload-artifact`). Running the CLI from your lockfile keeps the workflow and package version in sync.
 
 <picture>

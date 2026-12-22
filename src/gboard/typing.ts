@@ -78,6 +78,7 @@ import type {
   Step,
   StepRecord,
 } from '../steps.ts'
+import {Timeline} from '../timeline.ts'
 import {
   FIELD_FOCUSED,
   FIELD_RECT,
@@ -140,6 +141,8 @@ export type StepTaps = {keys: string[]; events: PageEvent[]}
  * What one `jar(context).run()` attempt shares with the call around it.
  */
 export type AttemptHooks = {
+  /** Set while an attempt runs, and called once with the attempt's error before its failure is recovered or its screen dumped. */
+  beforeRecovery?: (error: unknown) => void
   /**
    * Set immediately before the attempt's first tap on a key that types is issued, a letter, a symbol, a
    * candidate, Space, Enter or Delete, so a tap whose reply failed or never came counts as sent. The taps
@@ -171,6 +174,7 @@ export async function runInChrome(
   hooks?: AttemptHooks,
   onTaps?: (taps: StepTaps[]) => void,
   keyMap?: KeyMap,
+  recordTimeline = true,
 ): Promise<Run> {
   const result: Record<string, unknown> = {url: pageUrl, steps}
   const records: StepRecord[] = []
@@ -185,6 +189,7 @@ export async function runInChrome(
     }
   }
   let run: Run
+  let timeline: Timeline | undefined
   let initialText: string | null = null
   try {
     const texts = keyMap
@@ -193,12 +198,19 @@ export async function runInChrome(
     if (keyMap && texts.length) {
       refreshKeyMap(keyMap, out)
     }
+    let recording = false
     const device = await openKeyboard(
       name,
       {url: pageUrl, keyboard, out, ...(layout === undefined ? {} : {layout})},
       connect,
       result,
       hooks?.previousChrome,
+      true,
+      recordTimeline
+        ? () => {
+            recording = true
+          }
+        : undefined,
     )
     if (keyMap && texts.length) {
       try {
@@ -215,7 +227,13 @@ export async function runInChrome(
         throw error
       }
     }
+    if (recording) {
+      timeline = new Timeline(out, name, steps.length, (expression) =>
+        cdpEval(expression, false),
+      )
+    }
     const outcome = await runSteps(device, name, result, steps, {
+      timeline,
       records,
       keyboard,
       out,
@@ -234,6 +252,12 @@ export async function runInChrome(
   } catch (error) {
     if (records.length > 0) {
       onStepFailure?.(error, records)
+    }
+    if (timeline) {
+      hooks?.beforeRecovery?.(error)
+      await timeline.checkpoint('failed')
+    }
+    if (records.length > 0) {
       writeRecords()
       const failed = records.find((record) => record.status === 'failed')
       if (hooks !== undefined && failed !== undefined) {
@@ -340,6 +364,7 @@ export async function openKeyboard(
   result: Record<string, unknown>,
   previousChrome?: string[],
   screenshots = true,
+  onTimeline?: () => void,
 ): Promise<Device> {
   if (keyboard !== undefined) {
     regionalKeyboard(keyboard)
@@ -421,7 +446,9 @@ export async function openKeyboard(
   }
   await tapField()
   await waitForFieldFocus()
-  await evalOnField(FOCUS_FIELD)
+  if ((await evalOnField(FOCUS_FIELD)) === 'timeline') {
+    onTimeline?.()
+  }
   phase(`field focused: activeElement=${pyRepr(await cdpEval(FIELD_FOCUSED))}`)
   let shown = false
   let inputMethodDump = ''
@@ -497,6 +524,7 @@ async function runSteps(
   result: Record<string, unknown>,
   steps: Step[],
   {
+    timeline,
     records,
     keyboard,
     out,
@@ -504,6 +532,7 @@ async function runSteps(
     onTaps,
     keyMap,
   }: {
+    timeline: Timeline | undefined
     records: StepRecord[]
     keyboard: string
     out: string
@@ -523,6 +552,9 @@ async function runSteps(
 }> {
   const taps: StepTaps[] = []
   let last = await readBoundary()
+  if (timeline) {
+    await timeline.checkpoint('baseline')
+  }
   const initialText = last.state.text
   const firstEnd = last.state.events.length
   let eventsBefore = firstEnd
@@ -538,6 +570,10 @@ async function runSteps(
     const beforeText = last.state.text
     let after: PageState
     try {
+      if (timeline) {
+        timeline.step = position
+        timeline.phase = 'action'
+      }
       if (step.type === 'compose' && step.letters.length > 0) {
         readingStart ??= eventsBefore
       }
@@ -556,6 +592,9 @@ async function runSteps(
           ? {...history, eventsBefore}
           : undefined,
       )
+      if (timeline) {
+        timeline.phase = 'boundary'
+      }
       last = await readBoundary()
       after = last.state
       if (keyMap && step.type === 'compose') {
@@ -595,9 +634,15 @@ async function runSteps(
       keys: [...entry.keys],
     })
     eventsBefore = after.events.length
+    if (timeline) {
+      await timeline.checkpoint('boundary')
+    }
     if (step.type === 'compose' && step.commit !== 'none') {
       readingStart = undefined
     }
+  }
+  if (timeline) {
+    await timeline.checkpoint('finish')
   }
   result.state = last.state
   return {

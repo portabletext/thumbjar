@@ -24,7 +24,7 @@ import {adb} from '../device/adb.ts'
 import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, Device} from '../device/u2.ts'
-import {driverRuns, testArtifacts} from '../driver.ts'
+import {callDirectory, driverRuns, testArtifacts} from '../driver.ts'
 import split from '../fixtures/ja-split.json' with {type: 'json'}
 import {graphemeOffset} from '../graphemes.ts'
 import {openJar} from '../open-jar.ts'
@@ -49,6 +49,7 @@ import {
   unexpectedDigit,
   withStepRecords,
 } from './typing.ts'
+import {prepareEnglishKeyboard} from './warmup.ts'
 
 const FIELD_EXPRESSIONS = new Map([
   [FIELD_RECT, 'FIELD_RECT'],
@@ -2715,6 +2716,187 @@ describe(runInChrome.name, () => {
       'complete',
     ])
     expect([rows[3].phase, rows[3].skipped]).toEqual(['boundary', 1])
+  })
+
+  test('Android keeps each attempt of a strict retry in its own timeline file', async (context) => {
+    const implementation = vi.mocked(adb).getMockImplementation()!
+    const pids = ['100 pidof exit 0\n', 'pidof exit 1\n', '200 pidof exit 0\n']
+    vi.mocked(adb).mockImplementation((args, ...rest) =>
+      args.join(' ').includes('pidof')
+        ? Promise.resolve(pids.shift() ?? '200 pidof exit 0\n')
+        : implementation(args, ...rest),
+    )
+    fake.opened = (opens) => {
+      loadGboardTextareaPage(
+        '',
+        'ja-keyboard.xml',
+        undefined,
+        undefined,
+        {
+          input: () => {
+            const field = fake.window!.document.querySelector('textarea')!
+            field.value = '今日'
+            field.dispatchEvent(new fake.window!.InputEvent('input'))
+          },
+          stall: () => {},
+        },
+        true,
+      )
+      if (opens === 1) {
+        fake.evaluating = (expression) => {
+          if (expression.includes('.action("stall"')) {
+            throw new Error('Gboard window did not appear')
+          }
+        }
+      } else {
+        fake.evaluating = () => {}
+      }
+    }
+    writePreparedLayout(runOptions.out, 'ja-JP')
+    await timelineSession('ja-JP')
+    const run = await jar(context).page('input').page('stall').run()
+    expect(run.steps.map((step) => step.status)).toEqual(['done', 'done'])
+    const call = driverRuns.findLast(
+      (entry) => entry.test === context.task.name,
+    )!
+    const directory = callDirectory(call)!
+    const stem = readdirSync(join(runOptions.out, directory))
+      .filter((file) => file.endsWith('.timeline.jsonl'))
+      .sort()
+    expect(
+      stem.map((file) => file.replace(/^.*?(-retry)?\.timeline\.jsonl$/, '$1')),
+    ).toEqual(['-retry', ''])
+    const [retry, first] = stem.map((file) =>
+      readFileSync(join(runOptions.out, directory, file), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line)),
+    ) as [ReturnType<typeof timelineRows>, ReturnType<typeof timelineRows>]
+    expect(first.map((row) => row.kind)).toEqual([
+      'baseline',
+      'start',
+      'event',
+      'boundary',
+      'start',
+      'failed',
+      'complete',
+    ])
+    expect(retry.map((row) => row.kind)).toEqual([
+      'baseline',
+      'start',
+      'event',
+      'boundary',
+      'start',
+      'boundary',
+      'complete',
+    ])
+    expect(first[0].attempt).not.toEqual(retry[0].attempt)
+    expect(
+      new Set(first.map((row) => row.attempt)).size +
+        new Set(retry.map((row) => row.attempt)).size,
+    ).toBe(2)
+    expect(
+      testArtifacts(context.task).filter((file) =>
+        file.endsWith('.timeline.jsonl'),
+      ),
+    ).toEqual(stem.map((file) => join(directory, file)).sort())
+  })
+
+  test('Android keeps the saved prefix and the page error when the connection is lost before the tail', async (context) => {
+    const error = new PageExceptionError('Editor state did not settle')
+    fake.opened = () => {
+      loadGboardTextareaPage(
+        '',
+        'ja-keyboard.xml',
+        undefined,
+        undefined,
+        {
+          input: () => {
+            const field = fake.window!.document.querySelector('textarea')!
+            field.value = '今日'
+            field.dispatchEvent(new fake.window!.InputEvent('input'))
+          },
+          fail: () => {
+            throw error
+          },
+        },
+        true,
+      )
+      fake.evaluating = (expression) => {
+        if (expression.includes('"kind":"failed"')) {
+          throw new Error('socket closed')
+        }
+      }
+    }
+    writePreparedLayout(runOptions.out, 'ja-JP')
+    await timelineSession('ja-JP')
+    const fault = await jar(context)
+      .page('input')
+      .page('fail')
+      .run()
+      .catch((thrown: Error) => thrown)
+    expect((fault as Error).cause).toBe(error)
+    const rows = timelineRows()
+    expect(rows.map((row) => row.kind)).toEqual([
+      'baseline',
+      'start',
+      'event',
+      'boundary',
+      'start',
+      'incomplete',
+    ])
+    expect(rows.at(-1)).toEqual({
+      version: 1,
+      attempt: rows[0].attempt,
+      seq: rows.length,
+      step: 2,
+      kind: 'incomplete',
+      reason: 'transport',
+    })
+  })
+
+  test('Android warm-up records no timeline on a page that opts in', async () => {
+    const implementation = vi.mocked(adb).getMockImplementation()!
+    vi.mocked(adb).mockImplementation((args, ...rest) =>
+      args.includes('input_method')
+        ? Promise.resolve(inputMethodDump())
+        : implementation(args, ...rest),
+    )
+    fake.opened = () => {
+      loadGboardTextareaPage(
+        '',
+        'en-keyboard.xml',
+        undefined,
+        undefined,
+        undefined,
+        true,
+      )
+      const field = fake.window!.document.querySelector('textarea')!
+      const keys = packageNodes(
+        gboard.dump,
+        'com.google.android.inputmethod.latin',
+      )
+      gboard.tap = (x, y) => {
+        const key = keys.find(
+          (node) => node.center[0] === x && node.center[1] === y,
+        )
+        if (key !== undefined && key.label.length === 1) {
+          field.value += key.label.toLowerCase()
+          field.dispatchEvent(
+            new fake.window!.InputEvent('input', {inputType: 'insertText'}),
+          )
+        }
+      }
+    }
+    writePreparedLayout(runOptions.out, 'en-US')
+    await timelineSession('en-US')
+    await prepareEnglishKeyboard(runOptions.out, runOptions.url).catch(() => {})
+    expect(fake.opens).toBeGreaterThan(0)
+    expect(
+      readdirSync(runOptions.out, {recursive: true}).filter((file) =>
+        String(file).includes('timeline'),
+      ),
+    ).toEqual([])
   })
 
   test('a page that re-mounts its field inside a page action keeps the events of both fields in the step and the run', async () => {

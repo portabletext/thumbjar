@@ -8,6 +8,8 @@ Never report a test as passed without a `verdict.json` from this run whose entry
 
 ## What `out/` holds
 
+For an opted-in page, find `<test name>.timeline.jsonl` in each call directory (`<test name>-retry.timeline.jsonl` for an Android driver retry). Compare `live`, `model` and `state` at `baseline` and `boundary`. Follow `seq` for raw events and `generation` across remounts. Selection is directional UTF-16. `isTrusted: false` doesn't identify the source. `failed` can follow a saved event even if the action threw. A partial line or missing final `complete` means incomplete, not a verdict. Limits: 1,024 lines, 1 MiB total, 16 KiB per sampled channel, depth 32. Check `errors` and `dropped` before drawing conclusions.
+
 Start with `verdict.json`, then `phases.log` and `timing.txt`.
 
 | File                                                                                                                                        | Platform | What it holds                                                                                                                                                                                                                                                                                               |
