@@ -289,12 +289,10 @@ export class Device {
 
   /** Restart the server after a call failed because it died. Any other error is thrown again. */
   async #restartAfter(error: unknown): Promise<void> {
-    if (
-      !(
-        isInstance(error, HTTPError) ||
-        isInstance(error, UiAutomationNotConnectedError)
-      )
-    ) {
+    if (!(
+      isInstance(error, HTTPError) ||
+      isInstance(error, UiAutomationNotConnectedError)
+    )) {
       throw error
     }
     throwIfAborted()
