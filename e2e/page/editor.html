@@ -30,7 +30,38 @@
 
     const field = document.getElementById('ed')
     const purpose = new URLSearchParams(location.search).get('thumbjar')
-    if (purpose?.startsWith('unbound-focus-')) field.focus()
+    if (purpose?.startsWith('unbound-')) {
+      const events = []
+      const name = (node) => node?.id || node?.nodeName
+      window.unbound = () => ({
+        time: performance.timeOrigin + performance.now(),
+        focused: document.hasFocus(),
+        active: name(document.activeElement),
+        events,
+      })
+      for (const type of ['focus', 'blur', 'pointerdown', 'click']) {
+        window.addEventListener(
+          type,
+          (event) => {
+            const {clientX, clientY} = event
+            events.push({
+              type,
+              time: performance.timeOrigin + event.timeStamp,
+              active: name(document.activeElement),
+              target: name(event.target),
+              clientX,
+              clientY,
+              hit:
+                clientX === undefined
+                  ? undefined
+                  : name(document.elementFromPoint(clientX, clientY)),
+            })
+          },
+          true,
+        )
+      }
+      if (purpose.startsWith('unbound-focus-')) field.focus()
+    }
     let planted
     let down = null
     document.addEventListener(
