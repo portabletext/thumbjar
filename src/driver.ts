@@ -872,6 +872,7 @@ async function strictRetry<T>(
         number === 1 ? name : `${name}-retry`,
         out,
         inspection,
+        hooks,
         // Only the attempt's own work and the restart run strict. The failure dump and the other diagnostics
         // run once the outcome is recorded, and can only add to it.
         (attemptName, connect) =>
@@ -1228,8 +1229,9 @@ async function timedAttempt<T>(
   name: string,
   out: string,
   inspection: Inspection,
+  hooks: AttemptHooks,
   attempt: Attempt<T>,
-  onFailure?: (fault: unknown) => void,
+  onFailure: (fault: unknown) => void,
 ): Promise<T> {
   assertNoUnstoppedProcess()
   resetPhaseClock()
@@ -1242,12 +1244,16 @@ async function timedAttempt<T>(
     return device
   }
   phase(`start ${name}`)
+  hooks.beforeRecovery = (error) => {
+    delete hooks.beforeRecovery
+    onFailure(error)
+  }
   try {
     return await withDeadline(`attempt ${name}`, ATTEMPT_SECONDS, () =>
       attempt(name, connect),
     )
   } catch (error) {
-    onFailure?.(error)
+    hooks.beforeRecovery?.(error)
     await withDeadline('failure dump', FAILURE_DUMP_SECONDS, () =>
       dumpFailure(name, connect, out),
     ).catch((dumpError: unknown) =>

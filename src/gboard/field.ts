@@ -68,7 +68,7 @@ export function fieldPoint(
 
 export const FIELD_RECT = fieldRect(FIELD)
 
-export const FOCUS_FIELD = `(() => { const field = ${FIELD}; if (field === null) return null; field.focus(); if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) { field.setSelectionRange(field.value.length, field.value.length); return; } const range = document.createRange(); range.selectNodeContents(field); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`
+export const FOCUS_FIELD = `(() => { const field = ${FIELD}; if (field === null) return null; field.focus(); if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) { field.setSelectionRange(field.value.length, field.value.length); } else { const range = document.createRange(); range.selectNodeContents(field); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); } if (typeof window.__thumbjar?.timeline === 'function') return 'timeline'; })()`
 
 export const FIELD_FOCUSED = `(() => { const field = ${FIELD}; return field !== null && document.activeElement !== null && field.contains(document.activeElement); })()`
 

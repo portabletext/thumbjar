@@ -143,8 +143,33 @@ Each `jar(context).run()` writes to `out/<project>/<test name>/<n>/` under the w
 | `<test name>.json`                  | Options, step records and result.                       | Same (plus `firstTap` focus info).                                   |
 | `<test name>-keyboard.xml` / `.png` | Keyboard hierarchy and screenshot after loading.        | —                                                                    |
 | `<test name>-fail.xml` / `.png`     | Screen hierarchy and screenshot after a failed attempt. | —                                                                    |
+| `<test name>.timeline.jsonl`        | [Recording](#reading-a-timeline) of an opted-in page.   | Same.                                                                |
 | `<test name>*-retry*`               | Artifacts of a driver retry inside `.run()`.            | —                                                                    |
 | `<test name>.xml` / `.png`          | —                                                       | Native view hierarchy and screenshot captured when the session ends. |
+
+### Reading a timeline
+
+With [recording enabled](page.md#recording-a-timeline), look next to `<test name>.json` for `<test name>.timeline.jsonl`. For `openJar()`, the test name comes from `name` (default `jar`). Android keyboard preparation writes no recording. If Android retries inside `.run()`, the second file is `<test name>-retry.timeline.jsonl` in the same directory. If `thumbjar run` [restarts the entire command](#the-retry), the earlier files move to `out/attempt-1/`. Copy files you need before the next `thumbjar run` clears `out/`. Keep them private: workflows that upload `out/` also upload the recording.
+
+Choose the exact call and attempt. For example, to read the first call of a test named `kyou` in project `android`:
+
+```sh
+file=out/android/kyou/1/kyou.timeline.jsonl
+jq -c 'select(.kind == "boundary") | {step,live,model}' "$file"
+tail -1 "$file"
+```
+
+For example, this sample shows 今日 in the field while `getText()` returned an empty string:
+
+```json
+{"step": 1, "live": "今日", "model": ""}
+```
+
+Each file covers one attempt. Every line has `version: 1`, the same `attempt` id and a `seq` number giving its order. Page rows have a connection `generation` and a monotonic page time `ms`. A `disconnect` ends a connection. A remount changes the generation. `baseline` is step 0. `start` and `boundary` bracket numbered steps. On an `event` row, `eventIndex` refers to the page event log, not the index in `Run.events`. For example, a throw in the second and last action can produce `{"kind":"failed","step":2,"phase":"action","skipped":0}` followed by `{"kind":"complete","step":2}` (other fields omitted). The driver saves each checkpoint before the next step and tries to retrieve buffered events before diagnostics without repeating the action or reading the model again.
+
+Only a newline-terminated `complete` at the end of an intact file means recording finished, not that the call passed. Treat `incomplete`, a partial line or missing completion as a lost tail. Cancellation, an expired call deadline, navigation or a stalled connection can leave only the saved prefix, and `reason` says which. Each checkpoint is a separate read of the page, bounded by the transport's own limits and the call's deadline. A write failure warns separately and may leave no file.
+
+The file is limited to 1,024 rows and 1,048,576 UTF-8 bytes including metadata and newlines. Page records use at most 1,022 rows and 1,047,552 bytes, reserving space for the ending. At capacity, `incomplete` reports `dropped` records counted through the checkpoint. Each sampled channel (including the event copy) is limited to 16,384 encoded JSON bytes and 32 levels below the root. These limits can't bound the time spent in your getters or reading the DOM.
 
 ### Run-level files (`out/`)
 

@@ -54,6 +54,7 @@ import type {
   Run,
   StepRecord,
 } from '../steps.ts'
+import {Timeline} from '../timeline.ts'
 import {SESSION_START_MS} from './budget.ts'
 import {
   appiumEndpoint,
@@ -162,10 +163,9 @@ export async function runOnSimulator(
   context.signal.throwIfAborted()
   const records: StepRecord[] = []
   let activeKeys: string[] | undefined
-  const artifact = join(
-    options.out,
-    claimArtifactName(options.out, context.task, options.keyboard),
-  )
+  const name = claimArtifactName(options.out, context.task, options.keyboard)
+  const artifact = join(options.out, name)
+  let timeline: Timeline | undefined
   const result: Record<string, unknown> = {
     options,
     records,
@@ -671,7 +671,8 @@ export async function runOnSimulator(
       `first tap: Safari tip ${firstTap.safariTip}, focused by the ${firstTap.focused}`,
     )
     await web()
-    if ((await browser.execute(focusField)) === false) {
+    const focus = await browser.execute(focusField)
+    if (focus === false) {
       throw new Error(NOT_CONNECTED)
     }
     await dismissTips()
@@ -699,13 +700,33 @@ export async function runOnSimulator(
       {timeout: 5000},
     )
     const nativeKeys = nativeKeyboard(browser, native)
+    if (focus === 'timeline') {
+      timeline = new Timeline(
+        options.out,
+        name,
+        options.steps.length,
+        async (expression, signal) => {
+          await web()
+          signal.throwIfAborted()
+          return browser.execute(`return ${expression}`)
+        },
+        context.signal,
+      )
+    }
     let last = await boundary()
+    if (timeline) {
+      await timeline.checkpoint('baseline')
+    }
     const firstEvent = last.state.events.length
     for (const [index, step] of options.steps.entries()) {
       const previousEvents = last.state.events.length
       const keys: string[] = []
       activeKeys = keys
       try {
+        if (timeline) {
+          timeline.step = index + 1
+          timeline.phase = 'action'
+        }
         if (step.type === 'page') {
           await pageAction(step.name, step.args ?? null)
         } else if (step.type === 'tapCaret') {
@@ -877,6 +898,9 @@ export async function runOnSimulator(
             throw error
           }
         }
+        if (timeline) {
+          timeline.phase = 'boundary'
+        }
         last = await boundary()
         records.push({
           type: step.type,
@@ -890,9 +914,15 @@ export async function runOnSimulator(
           events: recordedEvents(last.state.events, previousEvents),
           keys: [...keys],
         })
+        if (timeline) {
+          await timeline.checkpoint('boundary')
+        }
       } catch (error) {
         if (error instanceof PageExceptionError) {
           onPageException?.(error)
+        }
+        if (timeline) {
+          await timeline.checkpoint('failed')
         }
         // Diagnostics of the failed step, read once: a page that is not connected has none.
         const after = await boundary(false).catch(() => undefined)
@@ -953,9 +983,15 @@ export async function runOnSimulator(
       events: [...last.state.events.slice(firstEvent), ...trailing],
       ...(Object.hasOwn(last.state, 'state') ? {state: last.state.state} : {}),
     }
+    if (timeline) {
+      await timeline.checkpoint('finish')
+    }
     result.run = run
     return run
   } catch (error) {
+    if (timeline) {
+      await timeline.checkpoint('failed')
+    }
     result.error = String(error)
     throw error
   } finally {

@@ -4,6 +4,8 @@ Full docs at the installed version's tag: `docs/ci.md` (complete workflows, KVM 
 
 ## Workflow steps
 
+The upload steps below include every `*.timeline.jsonl` under `out/`. Before enabling `timeline: true`, use non-sensitive test data or exclude the recordings from uploads. They can contain typed text, markup and editor state.
+
 In GitHub Actions, run thumbjar as plain steps on `ubuntu-latest` (Android) and `macos-15` (iOS) after checkout, Node 24, dependency install and building the test page:
 
 ```yaml

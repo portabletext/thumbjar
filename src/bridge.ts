@@ -1,11 +1,13 @@
 /// <reference lib="dom" />
 import type {Json} from './steps.ts'
+import type {Checkpoint} from './timeline-protocol.ts'
 
 /**
  * What `connectJar` installs on `window.__thumbjar` for the drivers to read. Private to thumbjar: the
  * public types never name it, so a page cannot come to depend on it.
  */
 export type Bridge = {
+  timeline?: (request: Checkpoint) => string | null
   /** The page's text, recorded events and optional state. */
   state: () => {text: string | null; events: unknown[]; state?: Json}
   /** Await the page's action `name`; a missing `args` arrives as `null`. */

@@ -38,12 +38,34 @@ connectJar({
 - `getText`: returns the text your test asserts on, as a string or `null`. Read it from your editor's model when it has one.
 - `getState` (optional): returns extra state as JSON, such as your editor's document. It is typed `Json`, so a value JSON cannot hold, such as a DOM `Selection`, is a compile error. Readonly arrays and objects are fine. A value typed by an `interface` is not, because TypeScript does not treat an interface as having an index signature; declare its shape with `type` instead.
 - `actions` (optional): maps names to handlers that page steps await. A step without `args` passes `null`. See [cases.md](cases.md#page-steps).
+- `timeline` (optional, off by default): set it to `true` to [compare the field with your model](#recording-a-timeline) during a run.
 
 `thumbjar/page` also exports the types `ConnectJarOptions`, for code that builds the options, and `Json`, for the value `getState` returns and the `args` an action takes.
 
 Exceptions thrown from `getText`, `getState` and actions fail the step that read or called them.
 
 In event records, a field's text is its `value` for an `input` or `textarea` and its `textContent` otherwise.
+
+## Recording a timeline
+
+If the field shows a conversion but your editor drops it, set `timeline: true` in your existing `connectJar` call. Have `getText()` read your editor's model, not the DOM:
+
+```js
+connectJar({
+  field,
+  getText: () => editor.getText(),
+  getState: () => ({hintVisible, patchCount}),
+  timeline: true,
+})
+```
+
+Rebuild the page with the same version of `thumbjar/page` as your driver. A page built before this option was available produces no timeline file. Use cheap, side-effect-free getters. Recording reads them synchronously before the first step (even with zero steps) and after successful steps. These extra reads can affect timing. If a value is too large or throws during sampling, the row omits it and lists its name in `errors`. A getter that throws when the driver reads the result of a step still fails the call.
+
+Compare `live` (`value` for controls, `textContent` otherwise) with `model` (`getText()`) and `state` (`getState()`, if supplied). `markup` is the field's `innerHTML`, not its live value or the visibility of a sibling hint. Supply those editor details yourself. `focused` is true when the field or a descendant has focus. `selection.anchor` and `selection.focus` preserve direction in UTF-16 offsets, not the grapheme offsets of step records.
+
+Each `boundary` row is a separate read after the driver records the step, so `model` can differ from `textAfter` in `Run.steps`. Each `event` row records dispatch order, `isTrusted` and a provisional copy of the event. Later changes such as `defaultPrevented` aren't reflected. A false trust flag doesn't identify the source or explain a lost edit. On iOS, `Run.steps` can group a late `compositionend` with an earlier step. Use the timeline for dispatch order. A matching field and model at a boundary doesn't establish that an edit was saved elsewhere.
+
+[Inspect the local file](running.md#reading-a-timeline) before starting another run. It can contain sensitive text, markup and editor state.
 
 ## Connecting from a component
 

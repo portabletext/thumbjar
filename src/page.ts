@@ -1,4 +1,5 @@
 import type {Bridge} from './bridge.ts'
+import {pageTimeline} from './page-timeline.ts'
 import type {Json} from './steps.ts'
 
 export type {Json} from './steps.ts'
@@ -16,6 +17,8 @@ export type ConnectJarOptions = {
   getText: () => string | null
   /** Optional JSON state read at each step. Its exceptions fail the step. */
   getState?: () => Json
+  /** Record events and step boundaries in a local `timeline.jsonl` during driven interactions. */
+  timeline?: boolean
   /** Named handlers a test calls on the page, each awaited. A call without args passes `null`. */
   actions?: Record<string, (args: Json) => void | Promise<void>>
 }
@@ -135,11 +138,22 @@ export function connectJar({
   getText,
   getState,
   actions = {},
+  timeline = false,
 }: ConnectJarOptions): () => void {
   const host = window as {__thumbjar?: Bridge}
   if (host.__thumbjar !== undefined) {
     throw new Error('this page is already connected to the jar')
   }
+  const recording = timeline
+    ? pageTimeline({
+        markup: () => field.innerHTML,
+        live: () => fieldText(field),
+        selection: () => fieldSelection(field),
+        focused: () => field.contains(document.activeElement),
+        model: getText,
+        ...(getState && {state: getState}),
+      })
+    : undefined
   const listeners = EVENT_TYPES.map((type) => {
     const listener = (event: Event) => {
       const entry: Record<string, unknown> = {
@@ -203,6 +217,7 @@ export function connectJar({
         }, 0)
       }
       events.push(entry)
+      recording?.event(entry, event.isTrusted, events.length - 1)
     }
     field.addEventListener(type, listener)
     return [type, listener] as const
@@ -258,6 +273,7 @@ export function connectJar({
     passive: true,
   })
   const bridge: Bridge = {
+    ...(recording && {timeline: recording.read}),
     state: () => ({
       text: getText(),
       events,
@@ -302,6 +318,7 @@ export function connectJar({
     document.removeEventListener('pointerdown', onPointerDown, {capture: true})
     document.removeEventListener('selectionchange', onSelectionChange)
     if (host.__thumbjar === bridge) {
+      recording?.disconnect()
       delete host.__thumbjar
     }
   }
