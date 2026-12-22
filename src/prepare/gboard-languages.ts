@@ -89,10 +89,15 @@ export async function reachLanguages(
       acted = screen.kind
       readResult = true
     }
-    if (performance.now() + POLL_SECONDS * 1_000 >= deadline) {
-      if (readResult) {
-        continue
+    const left = deadline - performance.now()
+    if (readResult) {
+      // A tap or Back can return before the next screen is drawn. Use the remaining time for the last read.
+      if (left > 0) {
+        await sleep(Math.min(POLL_SECONDS, left / 1_000))
       }
+      continue
+    }
+    if (left <= POLL_SECONDS * 1_000) {
       break
     }
     await sleep(POLL_SECONDS)
