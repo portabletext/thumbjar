@@ -5,7 +5,12 @@ import {fileURLToPath} from 'node:url'
 import {describe, expect, test, vi} from 'vitest'
 import type {Step} from '../steps.ts'
 import {runSuite, writeSuiteSession} from '../suite.test-support.ts'
-import {jar} from './jar.ts'
+import {
+  expectConversionRowGone,
+  expectFailure,
+  expectPageException,
+  jar,
+} from './jar.ts'
 
 const submitted = vi.hoisted(() => ({steps: [] as unknown[]}))
 
@@ -47,11 +52,11 @@ const EN_SESSION = writeSuiteSession({
 })
 
 /** A context the chain can hold without a test to report to. */
-function fakeContext() {
+function fakeContext(fails = false) {
   return {
     signal: new AbortController().signal,
     skip: () => {},
-    task: {name: 'a test'},
+    task: {name: 'a test', fails},
     onTestFinished: () => {},
   } as never
 }
@@ -204,9 +209,49 @@ describe(jar.name, () => {
     expect(await submittedSteps(chain)).toEqual([{type: 'enter'}])
   })
 
-  test('the module exports `jar` and the two expectation helpers', async () => {
+  test('all routes share the declaration counter in either order', () => {
+    const routes = [
+      (context: never) => expectFailure(context, {kind: 'composition-split'}),
+      (context: never) => expectFailure(context, {kind: 'conversion-row-gone'}),
+      (context: never) =>
+        expectFailure(context, {kind: 'page-exception', message: /boom/}),
+      (context: never) => expectPageException(context, /boom/),
+      (context: never) => expectConversionRowGone(context),
+    ]
+    for (const first of routes) {
+      for (const second of routes) {
+        const context = fakeContext(true)
+        first(context)
+        expect(() => second(context)).toThrow('a test declares one')
+      }
+    }
+  })
+
+  test('expectFailure refuses malformed declarations', () => {
+    for (const value of [
+      null,
+      undefined,
+      [],
+      {},
+      {kind: 'unknown'},
+      {kind: ['composition-split']},
+      {kind: 'page-exception', message: 'boom'},
+      {kind: 'composition-split', message: /boom/},
+      {kind: 'conversion-row-gone', pattern: {}},
+    ]) {
+      expect(() => expectFailure(fakeContext(), value as never)).toThrow(
+        /expectFailure.*(kind|RegExp)/,
+      )
+    }
+    expect(() =>
+      expectFailure(null as never, {kind: 'composition-split'}),
+    ).toThrow(/context Vitest passes/)
+  })
+
+  test('the module exports `jar` and the expectation helpers', async () => {
     expect(Object.keys(await import('./jar.ts')).sort()).toEqual([
       'expectConversionRowGone',
+      'expectFailure',
       'expectPageException',
       'jar',
     ])

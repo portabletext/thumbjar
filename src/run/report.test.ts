@@ -179,6 +179,69 @@ function reported(
   }))
 }
 
+test('revalidates split declarations and fails skipped tests with unaccepted calls', () => {
+  const split = {
+    ...healthy('split'),
+    state: 'composition-split',
+    keyboard: 'ja-JP',
+    outcome: 'failed',
+    reason: 'second start',
+    note: 'second start',
+  } as const
+  const expectation = {
+    kind: 'composition-split',
+    decision: 'matched',
+    callId: 'split',
+  }
+  const forged = [
+    {...split, id: 'ios', platform: 'ios' as const},
+    {...split, id: 'passed', outcome: 'passed' as const},
+    call('page'),
+  ]
+  const entries = reported(
+    [split, ...forged, healthy('done')],
+    [
+      {name: 'matched', calls: ['split'], expectation},
+      {name: 'caught', calls: ['split', 'done']},
+      {name: 'skipped', state: 'not run', calls: ['split', 'done']},
+      {
+        name: 'wrong id',
+        calls: ['split'],
+        expectation: {...expectation, callId: 'other'},
+      },
+      {
+        name: 'unknown',
+        calls: ['split'],
+        expectation: {...expectation, kind: 'composition'},
+      },
+      {
+        name: 'pattern',
+        calls: ['split'],
+        expectation: {...expectation, pattern: {}},
+      },
+      {name: 'not last', calls: ['split', 'done'], expectation},
+      {name: 'missing', calls: ['missing', 'split'], expectation},
+      ...forged.map(({id}) => ({
+        name: id,
+        calls: [id],
+        expectation: {...expectation, callId: id},
+      })),
+    ],
+  )
+  expect(entries[0]).toEqual({
+    name: 'matched',
+    outcome: 'expected failure',
+    reason: split.reason,
+  })
+  expect(entries.slice(1).map((entry) => entry.outcome)).toEqual(
+    Array(10).fill('failed'),
+  )
+  expect(entries.slice(1, 3).map((entry) => entry.reason)).toEqual([
+    split.reason,
+    split.reason,
+  ])
+})
+
 test('revalidates conversion-row-gone against the last call, including not run decisions', () => {
   const reason =
     'The conversion row is no longer shown in step 3 for 今日 with きょう in the field.'

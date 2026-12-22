@@ -1,4 +1,4 @@
-import {expectConversionRowGone, jar} from 'thumbjar/vitest'
+import {expectConversionRowGone, expectFailure, jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 import {compositionstartPerStep, nestedCompositions} from './composition.ts'
 
@@ -24,6 +24,28 @@ test.fails('Scenario: The conversion row is no longer shown after wrapping the r
     .thumb.keys('')
     .pick('今日')
     .run()
+})
+
+test.fails('Scenario: A second composition starts after wrapping the reading', async (context) => {
+  await expectFailure(context, {kind: 'composition-split'})
+    .page('load', 'foo')
+    .thumb.keys('kyo')
+    .page('wrapComposing')
+    .thumb.keys('u')
+    .pick('今日')
+    .run()
+})
+
+test('Scenario: Continuing the reading after a noop page step', async (context) => {
+  const run = await jar(context)
+    .page('load', 'foo')
+    .thumb.keys('kyo')
+    .page('noop')
+    .thumb.keys('u')
+    .pick('今日')
+    .run()
+  expect(run.text).toBe('foo今日')
+  expect(compositionstartPerStep(run)).toEqual([0, 1, 0, 0])
 })
 
 test('Scenario: Composing kyou', async (context) => {

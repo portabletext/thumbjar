@@ -69,6 +69,7 @@
           ? [...field.children].map((block) => block.textContent)
           : {field: 'removed'}),
       actions: {
+        noop: () => {},
         dropOnSpace: () => {
           field.addEventListener('keydown', (event) => {
             if (event.key === ' ') field.remove()
