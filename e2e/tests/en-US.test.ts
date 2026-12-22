@@ -1,3 +1,4 @@
+import './short-field.ts'
 import {jar} from 'thumbjar/vitest'
 import {expect, test} from 'vitest'
 import {ATTEMPT_SECONDS} from '../../src/device/budget.ts'

@@ -5,12 +5,40 @@ import {AdbError, CommandError} from '../../device/adb.ts'
 import {driverRuns} from '../../driver.ts'
 import {composes} from '../../keyboard.ts'
 import {runSteps} from '../../run-steps.test-support.ts'
+import {fieldRect} from './prepared-gboard.ts'
 import {suiteSession} from './session.ts'
 
 beforeEach(() => {
   globalThis.gboardDevice.reset()
   globalThis.gboardDevice.keyboard = suiteSession().keyboard
   vi.useFakeTimers()
+})
+
+test('Scenario: A user field under one CSS pixel tall fails the call as a mistake in the case, with no tap and no retry', async (context) => {
+  globalThis.gboardDevice.fieldRect = {...fieldRect, height: 0.5}
+  const running = runSteps(context, [
+    {type: 'page', name: 'load', args: 'foo'},
+  ]).then(
+    (run) => run,
+    (error: unknown) => error as Error,
+  )
+  await vi.runAllTimersAsync()
+  const error = await running
+
+  expect({
+    message: error instanceof Error ? error.message.split('\n')[0] : error,
+    state: driverRuns.at(-1)?.state,
+    attempts: globalThis.gboardDevice.attempt,
+    taps: globalThis.gboardDevice.calls.filter((call) =>
+      call.startsWith('tap'),
+    ),
+  }).toEqual({
+    message:
+      'the field tap was refused: the field has no area to tap, so give it a size of at least one CSS pixel each way',
+    state: 'case-mistake',
+    attempts: 1,
+    taps: [],
+  })
 })
 
 test("Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection", async (context) => {

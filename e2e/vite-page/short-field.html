@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Short field</title>
+  <style>
+    textarea,
+    button {
+      display: block;
+      width: 240px;
+      box-sizing: border-box;
+      font-size: 20px;
+      height: 30px;
+    }
+    textarea {
+      max-height: 30px;
+    }
+  </style>
+  <textarea></textarea>
+  <button>Next</button>
+  <script type="module">
+    import {connectJar} from '../../src/page.ts'
+
+    const field = document.querySelector('textarea')
+    const rect = () => field.getBoundingClientRect().toJSON()
+    const initial = rect()
+    connectJar({
+      field,
+      getText: () => field.value,
+      getState: () => ({
+        initial,
+        current: rect(),
+        touches: window.__thumbjar.touchEnds(),
+      }),
+    })
+  </script>
+</html>

@@ -2,6 +2,7 @@ import {mkdtempSync, readFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {expect, test, vi} from 'vitest'
+import {CaretCaseError} from '../caret.ts'
 import {cdpEval} from '../device/cdp.ts'
 import type {Device} from '../device/u2.ts'
 import {runAbortable} from '../device/util.ts'
@@ -31,7 +32,11 @@ function fixture(name: string) {
   )
 }
 
-function discovery(initial: string, field = 'window.__thumbjar.field()') {
+function discovery(
+  initial: string,
+  field = 'window.__thumbjar.field()',
+  height = 30,
+) {
   const state = {xml: initial, text: '', blurred: false, onDump: () => {}}
   vi.mocked(cdpEval).mockImplementation((expression) => {
     if (expression === `${field}.value`) {
@@ -59,6 +64,11 @@ function discovery(initial: string, field = 'window.__thumbjar.field()') {
         devicePixelRatio: 2.625,
         innerHeight: 786,
         screenHeight: 915,
+        width: 400,
+        height,
+        viewportLeft: 0,
+        viewportTop: 0,
+        scale: 1,
       })
     }
     throw new Error(`Unexpected discovery expression: ${expression}`)
@@ -90,7 +100,7 @@ test('English discovery can restart on its initial shifted page after clearing a
   const {backend, click, state} = discovery(upper)
   click.mockImplementation((x, y) => {
     if (state.blurred) {
-      expect([x, y]).toEqual([542, 919])
+      expect([x, y]).toEqual([542, 856])
       state.blurred = false
       state.xml = upper
       return Promise.resolve()
@@ -305,7 +315,10 @@ test('Japanese editor scratch reset reopens the IME after Chrome hides it on blu
   // CI 4 showed the keyboard before search and lost it in the read after
   // reset. Logcat shows null input, editable input, then the pending hide.
   const visible = fixture('ja-keyboard')
-  const hidden = fixture('ci4-ja-search-hidden')
+  const hidden = fixture('ci4-ja-search-hidden').replace(
+    '<hierarchy>',
+    '<hierarchy><node class="android.webkit.WebView" package="com.android.chrome" bounds="[0,275][1080,2338]"/>',
+  )
   const field = 'frame.contentDocument.querySelector("textarea")'
   const {click, state, device} = discovery(visible, field)
   const backend = androidKeyboardWalk(device, field, 'frame.contentDocument')
@@ -324,6 +337,27 @@ test('Japanese editor scratch reset reopens the IME after Chrome hides it on blu
   await backend.reset()
   expect((await backend.read()).keys.length).toBeGreaterThan(0)
   expect(click).toHaveBeenCalledTimes(1)
+})
+
+test('Japanese editor scratch reset refuses a scratch field with no area without tapping, as a driver fault', async () => {
+  const visible = fixture('ja-keyboard').replace(
+    '<hierarchy>',
+    '<hierarchy><node class="android.webkit.WebView" package="com.android.chrome" bounds="[0,275][1080,2338]"/>',
+  )
+  const field = 'frame.contentDocument.querySelector("textarea")'
+  const {click, device} = discovery(visible, field, 0.5)
+  const backend = androidKeyboardWalk(device, field, 'frame.contentDocument')
+  const error = await backend.reset().catch((thrown: unknown) => thrown)
+  expect({
+    message: error instanceof Error ? error.message : undefined,
+    caseMistake: error instanceof CaretCaseError,
+    clicks: click.mock.calls.length,
+  }).toEqual({
+    message:
+      'the scratch field has no area to tap, so the driver cannot reset the keyboard',
+    caseMistake: false,
+    clicks: 0,
+  })
 })
 
 test('a character on no discovered page is named, with the pages searched for it', async () => {
