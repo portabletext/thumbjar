@@ -1411,11 +1411,24 @@ describe(runInChrome.name, () => {
     'wrong layout',
     'row gone',
     'hidden history',
+    'rewritten history',
+    'other keyboard',
     'null update',
     'committed input',
     'disconnected',
   ])('composition split: %s', async (scenario) => {
-    writePreparedLayout(runOptions.out, 'ja-JP')
+    writePreparedLayout(
+      runOptions.out,
+      scenario === 'other keyboard' ? 'en-US' : 'ja-JP',
+    )
+    if (scenario === 'other keyboard') {
+      // The emulator reports en-US while the fake still shows the Japanese layout of the recording.
+      vi.mocked(adb).mockImplementation((args) =>
+        args.includes('input_method')
+          ? Promise.resolve(inputMethodDump().replace('ja-JP', 'en-US'))
+          : adbImplementation(args),
+      )
+    }
     const fixture = (file: string) =>
       readFileSync(new URL(`../fixtures/ja-${file}`, import.meta.url), 'utf8')
     const source =
@@ -1486,6 +1499,9 @@ describe(runInChrome.name, () => {
           edit: () => {
             field.value = probe.after3.text
             events.push(...probe.after3.events)
+            if (scenario === 'rewritten history') {
+              events[0] = {...events[0]!, text: 'rewritten'}
+            }
             if (scenario === 'range') {
               field.setSelectionRange(3, 5)
             }
@@ -1587,7 +1603,7 @@ describe(runInChrome.name, () => {
       'split',
       {
         ...runOptions,
-        keyboard: 'ja-JP',
+        keyboard: scenario === 'other keyboard' ? 'en-US' : 'ja-JP',
         steps: [
           {type: 'compose', letters: 'kyo', commit: 'none'},
           ...(scenario === 'no page' ? [] : [edit]),

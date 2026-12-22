@@ -6,7 +6,13 @@ import {isForm, unsupportedKeyboard} from '../ios/form.ts'
 import {regionalKeyboard, resolveKeyboard} from '../keyboard.ts'
 import type {} from './context.ts'
 
-export {expectConversionRowGone, expectPageException, jar} from './jar.ts'
+export {
+  expectConversionRowGone,
+  expectFailure,
+  expectPageException,
+  jar,
+  type FailureExpectation,
+} from './jar.ts'
 export {jarTarget, type JarTarget} from './target.ts'
 
 /**
@@ -51,9 +57,9 @@ export type JarProjectOptions =
  * layout is not the project's, naming both and the `thumbjar run` line to use.
  * The iOS backend uses a local Appium XCUITest server on port 4723 and makes one attempt, without a retry.
  * A setup file fails a test file in which an adb process outlived SIGKILL or the page threw while the
- * driver typed, other than the exception a `test.fails` test expects with `expectPageException`, or whose
+ * driver typed, other than the exception a `test.fails` test declared and matched, or whose
  * `test.fails` test ended inconclusive, with the device offline, on a driver fault or never completed, or
- * had an undeclared `conversion-row-gone` call or an unmet declaration. It appends each test file's
+ * had an unaccepted `conversion-row-gone` or `composition-split` call or an unmet declaration. It appends each test file's
  * outcome counts and a table of its tests to
  * `GITHUB_STEP_SUMMARY` when set, so a GitHub Actions run gets them in its job summary.
  *

@@ -55,6 +55,7 @@ export type CallState =
   | 'aborted'
   | 'page-exception'
   | 'conversion-row-gone'
+  | 'composition-split'
   | 'case-mistake'
   | 'inconclusive'
   | 'device-offline'
@@ -104,7 +105,7 @@ export type CallRecord = {
   layout?: string
   /**
    * How the call ended, in one word: `passed` for a call that returned what the page recorded, `failed`
-   * for a page exception, a `conversion-row-gone` result, a malformed step, or when
+   * for a page exception, `conversion-row-gone`, `composition-split`, a malformed step, or when
    * the device showed another mistake in the case, such as a caret tap with text selected,
    * `unsupported` for a case the keyboard cannot drive, which the pre-device check finds before the
    * device is touched and Gboard's search for a `type` character's key only on the device, and `driver
@@ -121,7 +122,7 @@ export type CallRecord = {
   state?: CallState
   /** Whether the test the call was made for is marked `test.fails`. */
   fails?: true
-  /** Why an `inconclusive`, `device-offline`, `case-mistake` or `conversion-row-gone` call ended there. */
+  /** Why an `inconclusive`, `device-offline`, `case-mistake`, `conversion-row-gone` or `composition-split` call ended there. */
   reason?: string
   /** The page's exception, for a `page-exception` call. */
   pageException?: string
@@ -180,6 +181,13 @@ export type PagePattern = {source: string; flags: string}
 export type ExpectedFailure =
   | {kind: 'page-exception'; pattern: PagePattern}
   | {kind: 'conversion-row-gone'}
+  | {kind: 'composition-split'}
+
+export function isCompositionFailure(
+  kind: unknown,
+): kind is 'conversion-row-gone' | 'composition-split' {
+  return kind === 'conversion-row-gone' || kind === 'composition-split'
+}
 
 /**
  * A failure a `test.fails` test declared for one call. `matched` when that call ended with the

@@ -3,6 +3,8 @@
 
 import {readFileSync} from 'node:fs'
 import {join} from 'node:path'
+import {isDeepStrictEqual} from 'node:util'
+import type {Bridge} from '../bridge.ts'
 import type {CaretRead, GlyphRead, PageRead, Touches} from '../caret-page.ts'
 import {
   androidFrame,
@@ -119,6 +121,16 @@ export class ConversionRowGoneError extends Error {
   override name = 'ConversionRowGoneError'
 }
 
+export class CompositionSplitError extends Error {
+  override name = 'CompositionSplitError'
+  readonly events: PageEvent[]
+
+  constructor(message: string, events: PageEvent[]) {
+    super(message)
+    this.events = events
+  }
+}
+
 /** The keys the driver tapped in one step and the events the page recorded during it. */
 export type StepTaps = {keys: string[]; events: PageEvent[]}
 
@@ -203,6 +215,7 @@ export async function runInChrome(
     }
     const outcome = await runSteps(device, name, result, steps, {
       records,
+      keyboard,
       out,
       hooks,
       onTaps,
@@ -480,12 +493,14 @@ async function runSteps(
   steps: Step[],
   {
     records,
+    keyboard,
     out,
     hooks,
     onTaps,
     keyMap,
   }: {
     records: StepRecord[]
+    keyboard: string
     out: string
     keyMap?: KeyMap | undefined
     hooks?: AttemptHooks | undefined
@@ -507,6 +522,7 @@ async function runSteps(
   const firstEnd = last.state.events.length
   let eventsBefore = firstEnd
   let readingStart: number | undefined
+  let history: SplitHistory | undefined
   for (const [index, step] of steps.entries()) {
     const position = index + 1
     const entry: StepTaps = {keys: [], events: []}
@@ -531,6 +547,9 @@ async function runSteps(
         entry.keys,
         keyMap,
         readingStart,
+        step.type === 'compose' && step.letters.length > 0 && history?.afterPage
+          ? {...history, eventsBefore}
+          : undefined,
       )
       last = await readBoundary()
       after = last.state
@@ -541,21 +560,25 @@ async function runSteps(
     } catch (error) {
       // A step whose `type` throws when read again leaves the records of the steps before it, so the
       // step's error still propagates.
-      currentInspection().guard(
-        () =>
-          records.push(
-            ...failedStepRecords(
-              steps,
-              index,
-              guardedErrorRepr(thrownValue(error)),
-              entry.keys,
-            ),
-          ),
-        undefined,
-      )
+      currentInspection().guard(() => {
+        const failed = failedStepRecords(
+          steps,
+          index,
+          guardedErrorRepr(thrownValue(error)),
+          entry.keys,
+        )
+        if (isInstance(error, CompositionSplitError)) {
+          entry.events = error.events
+          failed[0]!.events = entry.events
+        }
+        records.push(...failed)
+      }, undefined)
       throw error
     }
     entry.events = after.events.slice(eventsBefore)
+    if (keyboard === 'ja-JP') {
+      history = splitHistory(history, step, last, entry.events, firstEnd)
+    }
     records.push({
       type: step.type,
       status: 'done',
@@ -602,6 +625,7 @@ export function failedStepRecords(
 
 type Boundary = {
   state: PageState
+  rawSelection: ReturnType<Bridge['selection']>
   selection: GraphemeSelection | null
   focused: boolean | null
 }
@@ -622,11 +646,12 @@ async function readBoundary(wait = true): Promise<Boundary | null> {
   }
   const {state, selection, focused} = reply as {
     state: PageState
-    selection: unknown
+    selection: Boundary['rawSelection']
     focused: unknown
   }
   return {
     state,
+    rawSelection: selection,
     selection: graphemeSelection(selection),
     focused: typeof focused === 'boolean' ? focused : null,
   }
@@ -647,6 +672,7 @@ async function runStep(
   sent: string[],
   keyMap: KeyMap | undefined,
   readingStart: number | undefined,
+  continuation: Continuation | undefined,
 ): Promise<void> {
   const tap = (label: string, center: [number, number], id?: string) => {
     sent.push(label)
@@ -664,6 +690,7 @@ async function runStep(
     case 'type':
       return compose(device, name, result, {
         readingStart,
+        continuation,
         letters: step.type === 'compose' ? step.letters : step.text,
         literal: step.type === 'type',
         keyMap,
@@ -1556,24 +1583,26 @@ function openReading(
   return typeof reading === 'string' && reading.length > 0 ? reading : undefined
 }
 
+async function scanBoundary() {
+  return (await cdpEval(FIELD_BOUNDARY, false).catch((error: unknown) => {
+    throwIfAborted()
+    if (isInstance(error, PageExceptionError)) {
+      throw error
+    }
+    throwIfStrictLoss(error)
+    return null
+  })) as {
+    state: PageState
+    selection: {text: string | null; anchor: number; focus: number} | null
+    focused: boolean
+  } | null
+}
+
 async function fieldWithReading(
   reading: string,
   from: number | undefined,
 ): Promise<string | undefined> {
-  const boundary = (await cdpEval(FIELD_BOUNDARY, false).catch(
-    (error: unknown) => {
-      throwIfAborted()
-      if (isInstance(error, PageExceptionError)) {
-        throw error
-      }
-      throwIfStrictLoss(error)
-      return null
-    },
-  )) as {
-    state: PageState
-    selection: {text: string | null; focus: number} | null
-    focused: boolean
-  } | null
+  const boundary = await scanBoundary()
   if (boundary?.focused !== true || !boundary.selection) {
     return undefined
   }
@@ -1587,11 +1616,192 @@ async function fieldWithReading(
     : undefined
 }
 
+type SplitHistory = {
+  reading: string
+  text: string
+  offset: number
+  events: PageEvent[]
+  afterPage: boolean
+}
+
+type Continuation = SplitHistory & {eventsBefore: number}
+
+function splitHistory(
+  previous: SplitHistory | undefined,
+  step: Step,
+  boundary: Boundary,
+  events: PageEvent[],
+  firstEnd: number,
+): SplitHistory | undefined {
+  const {state, rawSelection, focused} = boundary
+  const text = rawSelection?.text
+  const offset = rawSelection?.focus
+  if (
+    !focused ||
+    typeof text !== 'string' ||
+    state.text !== text ||
+    typeof offset !== 'number' ||
+    !Number.isInteger(offset) ||
+    offset !== rawSelection?.anchor ||
+    offset > text.length
+  ) {
+    return undefined
+  }
+  let reading: string | undefined
+  if (step.type === 'compose' && step.commit === 'none' && step.letters) {
+    const prior = state.events.slice(
+      firstEnd,
+      state.events.length - events.length,
+    )
+    const lastComposition = prior.findLast(
+      (event) =>
+        event.type === 'compositionstart' || event.type === 'compositionend',
+    )
+    if (
+      lastComposition?.type === 'compositionstart' ||
+      events.some(
+        (event) =>
+          event.type === 'compositionend' ||
+          (event.type === 'input' &&
+            (event.inputType !== 'insertCompositionText' ||
+              event.isComposing !== true)),
+      )
+    ) {
+      return undefined
+    }
+    reading = openReading(events, 0)
+  } else if (
+    step.type === 'page' &&
+    previous &&
+    events.every(
+      (event) => event.type === 'keyup' || event.type === 'keydown',
+    ) &&
+    isDeepStrictEqual(
+      state.events.slice(0, previous.events.length),
+      previous.events,
+    )
+  ) {
+    reading = previous.reading
+  }
+  if (
+    !reading ||
+    !text.endsWith(reading, offset) ||
+    text.indexOf(reading) !== text.lastIndexOf(reading)
+  ) {
+    return undefined
+  }
+  return {
+    reading,
+    text,
+    offset,
+    events: state.events,
+    afterPage: step.type === 'page',
+  }
+}
+
+function splitUpdate(
+  events: PageEvent[],
+  {text, offset}: Continuation,
+): string | undefined {
+  let started = false
+  let update: string | undefined
+  let pending = false
+  for (const event of events) {
+    switch (event.type) {
+      case 'keydown':
+      case 'keyup':
+        break
+      case 'compositionstart': {
+        const selection = event.selection as {
+          anchor: number
+          focus: number
+        } | null
+        if (
+          started ||
+          event.text !== text ||
+          selection?.anchor !== offset ||
+          selection.focus !== offset
+        ) {
+          return undefined
+        }
+        started = true
+        break
+      }
+      case 'compositionupdate':
+        if (
+          !started ||
+          pending ||
+          typeof event.data !== 'string' ||
+          !event.data
+        ) {
+          return undefined
+        }
+        update = event.data
+        pending = true
+        break
+      case 'beforeinput':
+      case 'input':
+        if (
+          !pending ||
+          event.inputType !== 'insertCompositionText' ||
+          event.isComposing !== true ||
+          event.data !== update
+        ) {
+          return undefined
+        }
+        pending = event.type === 'beforeinput'
+        break
+      default:
+        return undefined
+    }
+  }
+  return pending ? undefined : update
+}
+
+async function compositionSplit(history: Continuation, composing: PageState) {
+  const boundary = await scanBoundary()
+  if (boundary?.focused !== true || !boundary.selection) {
+    return undefined
+  }
+  const {state, selection} = boundary
+  const {text, offset, eventsBefore, reading} = history
+  if (
+    !Array.isArray(state.events) ||
+    !Array.isArray(composing.events) ||
+    !isDeepStrictEqual(
+      composing.events.slice(0, eventsBefore),
+      history.events,
+    ) ||
+    !isDeepStrictEqual(
+      state.events.slice(0, composing.events.length),
+      composing.events,
+    )
+  ) {
+    return undefined
+  }
+  const events = state.events.slice(eventsBefore)
+  const update = splitUpdate(events, history)
+  if (!update) {
+    return undefined
+  }
+  const expected = text.slice(0, offset) + update + text.slice(offset)
+  if (
+    selection.text !== expected ||
+    state.text !== expected ||
+    selection.anchor !== offset + update.length ||
+    selection.focus !== selection.anchor
+  ) {
+    return undefined
+  }
+  return {reading, offset, update, events, text: expected}
+}
+
 async function scanCandidates(
   device: Device,
   wanted: string,
   composing: PageState,
   from: number | undefined,
+  continuation: Continuation | undefined,
 ) {
   const reading = openReading(composing.events, from)
   const ids = new Set<string>()
@@ -1613,7 +1823,13 @@ async function scanCandidates(
         : undefined
     if (final) {
       const text = await evidence
-      return {keys, ended: earlier ? text : undefined}
+      const split =
+        continuation &&
+        ids.has(`${GBOARD}:id/${MORE_CANDIDATES_ID}`) &&
+        keyboardState(nodes) === 'japanese-qwerty'
+          ? await compositionSplit(continuation, composing)
+          : undefined
+      return {keys, ended: earlier ? text : undefined, split}
     }
     const [text] = await Promise.all([evidence, sleep(0.5)])
     if (text !== undefined) {
@@ -1634,6 +1850,7 @@ async function compose(
   {
     letters,
     readingStart,
+    continuation,
     literal,
     keyMap,
     mappedTap,
@@ -1644,6 +1861,7 @@ async function compose(
   }: {
     letters: string
     readingStart: number | undefined
+    continuation: Continuation | undefined
     literal: boolean
     keyMap?: KeyMap | undefined
     mappedTap: Parameters<typeof typeMappedText>[3]
@@ -1683,14 +1901,15 @@ async function compose(
     return
   }
   const wanted = commit === 'space' ? undefined : commit.candidate
-  const {keys, ended} =
+  const {keys, ended, split} =
     wanted === undefined
-      ? {keys: await gboardKeys(device), ended: undefined}
+      ? {keys: await gboardKeys(device), ended: undefined, split: undefined}
       : await scanCandidates(
           device,
           wanted,
           composing as PageState,
           readingStart,
+          continuation,
         )
   result[`candidates${position}`] = [...keys.keys()]
     .filter((label) => pyLen(label) <= 6 && !isAscii(label))
@@ -1700,6 +1919,13 @@ async function compose(
     await tap(wanted!, candidate)
     result[`picked${position}`] = wanted
   } else if (wanted !== undefined) {
+    if (split) {
+      result[`split${position}`] = split
+      throw new CompositionSplitError(
+        `A second composition started in step ${position} without a recorded end after a page step: candidate ${pyRepr(wanted)} was absent, open reading ${pyRepr(split.reading)}, new update ${pyRepr(split.update)} at offset ${split.offset}`,
+        split.events,
+      )
+    }
     if (ended !== undefined) {
       throw new ConversionRowGoneError(
         `The conversion row is no longer shown in step ${position} for ${pyRepr(wanted)} with ${pyRepr(ended)} in the field`,

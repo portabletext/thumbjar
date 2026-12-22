@@ -22,6 +22,7 @@ import {
 /** One declaration: the expected failure, its chain, and the call once it settled. */
 type Declaration = {
   expected: ExpectedFailure
+  helper: string
   /** Why the declaration cannot be met whatever its call does, for one made wrongly. */
   misuse?: string
   state: ChainState
@@ -55,14 +56,8 @@ const accepted = new WeakSet<DriverRun>()
 
 type DeclaringContext = Pick<TestContext, 'task' | 'signal' | 'onTestFinished'>
 
-export function helperName(expected: ExpectedFailure): string {
-  return expected.kind === 'page-exception'
-    ? '`expectPageException`'
-    : '`expectConversionRowGone`'
-}
-
-export function repeatRefusal(expected: ExpectedFailure): string {
-  return `${helperName(expected)} can't be used in a test that runs more than once (retry or repeats); remove retry/repeats from this test.`
+export function repeatRefusal(helper: string): string {
+  return `${helper} can't be used in a test that runs more than once (retry or repeats); remove retry/repeats from this test.`
 }
 
 /** Whether Vitest is set to run `task` more than once: its `retry` count or `repeats` is above zero. */
@@ -82,6 +77,7 @@ export function runsMoreThanOnce(task: {
 export function declare(
   context: DeclaringContext,
   expected: ExpectedFailure,
+  helper: string,
   state: ChainState,
   misuse: string | undefined,
 ): (record: CallRecord, run: DriverRun | undefined) => void {
@@ -113,6 +109,7 @@ export function declare(
   const target = entry
   const declaration: Declaration = {
     expected,
+    helper,
     state,
     ...(misuse === undefined ? {} : {misuse}),
   }
@@ -177,10 +174,16 @@ export function decide(test: RunnerTestCase): Expectation | undefined {
     }
     return {...declared, decision: 'matched'}
   }
+  const description =
+    expected.kind === 'page-exception'
+      ? `a page exception matching ${patternText(expected.pattern)}`
+      : expected.kind === 'composition-split'
+        ? 'a composition-split result after a page step'
+        : 'the conversion row to disappear during composition'
   return {
     ...declared,
     decision: judged.decision,
-    diagnostic: `"${test.name}" expected ${expected.kind === 'page-exception' ? `a page exception matching ${patternText(expected.pattern)}` : 'the conversion row to disappear during composition'}. ${judged.diagnostic}`,
+    diagnostic: `"${test.name}" expected ${description}. ${judged.diagnostic}`,
   }
 }
 
@@ -201,18 +204,18 @@ function observedNothing({frozen}: Entry): boolean {
  */
 function refusal(test: RunnerTestCase, entry: Entry): Judged | undefined {
   const {declarations} = entry
-  const {expected} = declarations[0]!
+  const {helper} = declarations[0]!
   if (runsMoreThanOnce(test) || (test.result?.attempts?.length ?? 1) > 1) {
-    return {decision: 'rejected', diagnostic: repeatRefusal(expected)}
+    return {decision: 'rejected', diagnostic: repeatRefusal(helper)}
   }
   if (declarations.length > 1) {
     return {
       decision: 'rejected',
-      diagnostic: declarations.some(
-        (each) => each.expected.kind !== expected.kind,
-      )
-        ? '`expectPageException` and `expectConversionRowGone` were both called; a test declares one.'
-        : `${helperName(expected)} was called ${declarations.length} times; a test declares one.`,
+      diagnostic: declarations.every((each) => each.helper === helper)
+        ? `${helper} was called ${declarations.length} times; a test declares one.`
+        : declarations.some((each) => each.helper === '`expectFailure`')
+          ? '`expectFailure` was called alongside another expectation helper; a test declares one.'
+          : '`expectPageException` and `expectConversionRowGone` were both called; a test declares one.',
     }
   }
   const [declaration] = declarations
@@ -288,7 +291,7 @@ function judge(test: RunnerTestCase, entry: Entry): Judged {
     const missing =
       expected.kind === 'page-exception'
         ? 'without a page exception'
-        : 'without a conversion-row-gone result'
+        : `without a ${expected.kind} result`
     return {
       decision: 'missing',
       callId,

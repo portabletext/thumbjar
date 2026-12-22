@@ -7,6 +7,7 @@
 
 import {createRequire} from 'node:module'
 import {
+  isCompositionFailure,
   matchesPattern,
   readCalls,
   readTests,
@@ -127,7 +128,7 @@ type Entry = {
   errorMessage?: string
   /** Why the failure the test declared was not met. */
   diagnostic?: string
-  /** The call that decides the test's outcome: a page exception or `conversion-row-gone` call it did not declare, else a mistake in the case, else its last. */
+  /** The deciding call: an unaccepted page exception or composition failure, else a mistake in the case, else its last. */
   call?: CallRecord
   /** The test's own name without its suites, which heads its taps block, for a failed test. */
   tapsName?: string
@@ -151,16 +152,16 @@ function testEntries(tests: TestRecord[], calls: CallRecord[]): Entry[] {
     })
     const {accepted, diagnostic} = expectationOf(test, byId)
     // The call that decides the test's outcome and what the verdict says about the device: a page
-    // exception or `conversion-row-gone` call the test did not declare, which fails it wherever it came,
+    // exception or composition failure the test did not declare, which fails it wherever it came,
     // else a call that ended as a mistake in the case, which fails it the same way, else the call that
     // ended it.
+    const unaccepted = made.find(
+      (call) =>
+        (call.state === 'page-exception' || isCompositionFailure(call.state)) &&
+        !accepted?.includes(call),
+    )
     const last =
-      made.find(
-        (call) =>
-          (call.state === 'page-exception' ||
-            call.state === 'conversion-row-gone') &&
-          !accepted?.includes(call),
-      ) ??
+      unaccepted ??
       made.find((call) => call.state === 'case-mistake') ??
       made.at(-1)
     // Whether any call ended as a mistake in the case, whichever call decides the test: an undeclared page
@@ -172,7 +173,7 @@ function testEntries(tests: TestRecord[], calls: CallRecord[]): Entry[] {
     // skipped is still a failed declaration, or a failed case.
     const outcome: Outcome | undefined =
       test.state === 'not run'
-        ? diagnostic === undefined && !mistaken
+        ? diagnostic === undefined && !mistaken && !unaccepted
           ? undefined
           : 'failed'
         : unmet(
@@ -235,8 +236,8 @@ function expectationOf(
     expectation !== null &&
     typeof expectation === 'object' &&
     'kind' in expectation &&
-    expectation.kind === 'conversion-row-gone'
-      ? 'conversion-row-gone result'
+    isCompositionFailure(expectation.kind)
+      ? `${expectation.kind} result`
       : 'page exception'
   if (!isExpectation(expectation)) {
     return {
@@ -276,8 +277,11 @@ function expectationOf(
     call !== undefined &&
     call.id === expectation.callId &&
     call.state === expectation.kind &&
-    (expectation.kind === 'conversion-row-gone'
-      ? call.platform === 'android' && call.outcome === 'failed'
+    (expectation.kind !== 'page-exception'
+      ? call.platform === 'android' &&
+        call.outcome === 'failed' &&
+        (expectation.kind !== 'composition-split' ||
+          (test.platform === 'android' && call.keyboard === 'ja-JP'))
       : matchesPattern(expectation.pattern, call.pageException))
     ? {accepted: [call]}
     : {
@@ -302,7 +306,7 @@ function isExpectation(value: unknown): value is Expectation {
     unknown
   >
   return (
-    ((kind === 'conversion-row-gone' && pattern === undefined) ||
+    ((isCompositionFailure(kind) && pattern === undefined) ||
       (kind === 'page-exception' &&
         typeof pattern === 'object' &&
         pattern !== null &&
