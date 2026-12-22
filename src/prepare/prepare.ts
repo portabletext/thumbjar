@@ -106,7 +106,7 @@ export async function prepare(
     pageUrl: string
     port: string
     booted: number
-    /** Whether the device is an emulator `thumbjar run` found running, whose boot's log lines may be gone. */
+    /** Whether `thumbjar run` reused a device whose boot log may be gone. */
     reused?: boolean
   },
   dependencies: {

@@ -36,7 +36,7 @@ Build the page first, or serve it from a dev server with `--url` and `--server`.
 
 ### Device selection
 
-- **Android:** 1) `ANDROID_SERIAL` (must be online in `adb devices`); 2) first running `thumbjar` AVD emulator; 3) boot the `thumbjar` AVD (headless on Linux without `DISPLAY`).
+- **Android:** 1) `ANDROID_SERIAL` (must be online in `adb devices`); 2) first running `thumbjar` AVD emulator; 3) boot the `thumbjar` AVD (headless on Linux without `DISPLAY`). In cases 1 and 2, `ja-JP` runs restart Gboard to reload the dictionary if Japanese is already set up, but not if the run adds it.
 - **iOS:** `THUMBJAR_IOS_UDID` must match the requested form. Otherwise use `thumbjar` for `phone` (default) or `thumbjar-tablet` for `tablet` (newest runtime if multiple). Reused only if already `Booted` (a run closes a simulator it booted itself, so two plain runs in a row don't reuse one), its `AppleKeyboards` are settled for `--keyboard`, and `keyboard-audio` is `false`; otherwise shut down, seeded and booted. Preparation still runs on a reused simulator, and stops a Safari already running on it so the tips switch takes effect. Uses any Appium already answering `http://127.0.0.1:4723/status`, else starts `~/.thumbjar/appium` and stops it afterwards.
 
 For a tablet, use `--device ios --form tablet --keyboard en-US` with `vitest run --project ios-tablet-en-US`. Only iPad Pro 11-inch in portrait is supported; a landscape simulator is refused. `ranOn.model` gives the exact model, not the form.
