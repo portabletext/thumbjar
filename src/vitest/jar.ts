@@ -7,11 +7,14 @@ import type {ChainState, Jar} from '../chain.ts'
 import {GUARDED_INSPECTION} from '../device/util.ts'
 import {recordOpenChain, type DriverRun} from '../driver.ts'
 import {driveChain, UnsupportedStepsError} from '../open-jar.ts'
-import type {CallRecord, ExpectedFailure} from '../records.ts'
+import {
+  isCompositionFailure,
+  type CallRecord,
+  type ExpectedFailure,
+} from '../records.ts'
 import {
   declarationCount,
   declare,
-  helperName,
   repeatRefusal,
   runsMoreThanOnce,
 } from './expectation.ts'
@@ -42,6 +45,58 @@ export function jar(context: TestContext): Jar {
     )
   }
   return openChain(context).chain
+}
+
+/**
+ * The exact failure a `test.fails` test expects from its last call.
+ *
+ * @public
+ */
+export type FailureExpectation =
+  | {kind: 'page-exception'; message: RegExp}
+  | {kind: 'conversion-row-gone'}
+  | {kind: 'composition-split'}
+
+/**
+ * Start the last awaited chain of a `test.fails` test. Only the declared failure matches.
+ * `composition-split` requires a second recorded start after a page step without a recorded
+ * end for the open reading. Both composition results require Android Gboard ja-JP.
+ *
+ * @public
+ */
+export function expectFailure(
+  context: TestContext,
+  failure: FailureExpectation,
+): Jar {
+  if (!isTestContext(context)) {
+    throw new Error(
+      '`expectFailure` takes the context Vitest passes to the test.',
+    )
+  }
+  if (
+    failure &&
+    typeof failure === 'object' &&
+    !Array.isArray(failure) &&
+    Object.hasOwn(failure, 'kind')
+  ) {
+    const keys = Reflect.ownKeys(failure)
+    const {kind} = failure
+    if (
+      kind === 'page-exception' &&
+      keys.length === 2 &&
+      keys.includes('message')
+    ) {
+      const {message} = failure
+      if (message instanceof RegExp) {
+        return expectedChain(context, {kind, message}, '`expectFailure`')
+      }
+    } else if (isCompositionFailure(kind) && keys.length === 1) {
+      return expectedChain(context, {kind}, '`expectFailure`')
+    }
+  }
+  throw new TypeError(
+    "`expectFailure` takes one kind: 'composition-split', 'conversion-row-gone', or 'page-exception' with a RegExp message.",
+  )
 }
 
 /**
@@ -79,8 +134,11 @@ export function expectPageException(
       '`expectPageException` takes the message it expects as a RegExp, such as `/removeChild/`',
     )
   }
-  const pattern = {source: message.source, flags: message.flags}
-  return expectedChain(context, {kind: 'page-exception', pattern})
+  return expectedChain(
+    context,
+    {kind: 'page-exception', message},
+    '`expectPageException`',
+  )
 }
 
 /**
@@ -95,15 +153,32 @@ export function expectConversionRowGone(context: TestContext): Jar {
       '`expectConversionRowGone` takes the context Vitest passes to the test.',
     )
   }
-  return expectedChain(context, {kind: 'conversion-row-gone'})
+  return expectedChain(
+    context,
+    {kind: 'conversion-row-gone'},
+    '`expectConversionRowGone`',
+  )
 }
 
-function expectedChain(context: TestContext, expected: ExpectedFailure): Jar {
-  const helper = helperName(expected)
+function expectedChain(
+  context: TestContext,
+  failure: FailureExpectation,
+  helper: string,
+): Jar {
+  const expected: ExpectedFailure =
+    failure.kind === 'page-exception'
+      ? {
+          kind: failure.kind,
+          pattern: {
+            source: failure.message.source,
+            flags: failure.message.flags,
+          },
+        }
+      : {kind: failure.kind}
   const misuse = !context.task.fails
     ? `${helper} only goes in a \`test.fails\` test.`
     : runsMoreThanOnce(context.task)
-      ? repeatRefusal(expected)
+      ? repeatRefusal(helper)
       : declarationCount(context) > 0
         ? `${helper} was called again; a test declares one.`
         : undefined
@@ -113,17 +188,18 @@ function expectedChain(context: TestContext, expected: ExpectedFailure): Jar {
     declare(
       context,
       expected,
+      helper,
       {ran: false, awaited: false, settled: false},
       misuse,
     )
     throw new Error(misuse)
   }
   const {chain, state, settled} = openChain(context)
-  settled.to = declare(context, expected, state, undefined)
+  settled.to = declare(context, expected, helper, state, undefined)
   return chain
 }
 
-/** The chain `jar` and both expectation helpers return, and the state the test's end reads. */
+/** The chain `jar` and the expectation helpers return, and the state the test's end reads. */
 function openChain(context: TestContext): {
   chain: Jar
   state: ChainState

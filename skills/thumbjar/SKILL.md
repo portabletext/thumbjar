@@ -52,12 +52,12 @@ npx thumbjar serve <dir> [--port 8765] # serve a built page directory, to open t
 
 - Never report a test as passed unless `out/verdict.json` from this run lists it with `"outcome": "passed"` (or `"expected failure"` for `test.fails`). An exit code, log line or green workflow alone is not a pass.
 - If the test could not run (no device, no workflow, no `gh` auth, no artifact), report it as **blocked**, with the reason.
-- Separate page bugs (`failed`, unless the call's state is `case-mistake` or the reason starts `Malformed step`, which are mistakes in the case) from infrastructure (`inconclusive`, `device offline`, `driver fault`, failed preparation). See [references/results.md](references/results.md).
+- Separate possible page failures (`failed`, unless the call's state is `case-mistake` or the reason starts `Malformed step`, which are mistakes in the case) from infrastructure (`inconclusive`, `device offline`, `driver fault`, failed preparation). See [references/results.md](references/results.md).
 - Never loosen an assertion or manually rerun a failing test to get a pass; a failed assertion is a result about the page.
 
 ## References
 
-- [references/writing-tests.md](references/writing-tests.md): `jarProject`, `jarTarget()`, `connectJar`, `jar(context)` steps, Android vs iOS differences, assertions.
+- [references/writing-tests.md](references/writing-tests.md): `jarProject`, `jarTarget()`, `connectJar`, `jar(context)` steps, `expectFailure`, Android vs iOS differences, assertions.
 - [references/running.md](references/running.md): `thumbjar setup`, `thumbjar run` and its flags, device selection, retries, `thumbjar serve`.
 - [references/results.md](references/results.md): `out/` layout on Android and iOS, reading `verdict.json`, classifying failures.
 - [references/ci.md](references/ci.md): Android and iOS GitHub Actions steps, dispatching and downloading artifacts via `gh`.

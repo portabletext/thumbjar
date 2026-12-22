@@ -197,6 +197,7 @@ test('revalidates split declarations and fails skipped tests with unaccepted cal
     {...split, id: 'ios', platform: 'ios' as const},
     {...split, id: 'passed', outcome: 'passed' as const},
     call('page'),
+    {...split, id: 'other keyboard', keyboard: 'en-US' as const},
   ]
   const entries = reported(
     [split, ...forged, healthy('done')],
@@ -234,12 +235,21 @@ test('revalidates split declarations and fails skipped tests with unaccepted cal
     reason: split.reason,
   })
   expect(entries.slice(1).map((entry) => entry.outcome)).toEqual(
-    Array(10).fill('failed'),
+    Array(11).fill('failed'),
   )
   expect(entries.slice(1, 3).map((entry) => entry.reason)).toEqual([
     split.reason,
     split.reason,
   ])
+})
+
+test('fails a skipped test whose only unaccepted call is an undeclared page exception', () => {
+  expect(
+    reported(
+      [call('thrown', {pageException: 'Error: thrown', note: 'Error: thrown'})],
+      [{name: 'skipped', state: 'not run', calls: ['thrown']}],
+    ),
+  ).toEqual([{name: 'skipped', outcome: 'failed', reason: 'Error: thrown'}])
 })
 
 test('revalidates conversion-row-gone against the last call, including not run decisions', () => {

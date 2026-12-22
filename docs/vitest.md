@@ -114,11 +114,38 @@ The device a chain types on does not come from here. `thumbjar run` writes the d
 - appends one line per test to `out/tests.jsonl`: its name, file, state, `test.fails`, duration, first error, the ids of the device calls it made and any declared expectation;
 - fails the file when an `adb` process outlived `SIGKILL` (Android) or when the page threw while the driver typed, unless a `test.fails` test expected that exception (see [Expecting a page exception](#expecting-a-page-exception));
 - fails the file when a `test.fails` test left an unrun or unawaited `jar(context)` chain, made no driver call, or ended inconclusive, with the device offline, on a driver fault or without finishing (`test.fails` accepts any error as expected, so this stops infrastructure errors from passing as page bugs);
-- fails the file when a call ended in `conversion-row-gone` in any test, unless a `test.fails` test expected it with `expectConversionRowGone` (see [Expecting the conversion row to disappear](#expecting-the-conversion-row-to-disappear)); and when a declared expectation was not met, whether `test.fails` passed the test on another error or the test skipped after its call.
+- fails the file for an unaccepted `conversion-row-gone` or `composition-split` call in any test, and for an unmet declaration, even if the test caught the rejection, skipped or passed under `test.fails` on another error.
+
+## Expecting a failure
+
+For new code use `expectFailure(context, failure)` from `thumbjar/vitest`. It returns a `Jar` like `jar(context)`. Pass exactly one `FailureExpectation`:
+
+- `{kind: 'composition-split'}` for a second recorded `compositionstart` after a page step without a recorded `compositionend` for the open reading.
+- `{kind: 'conversion-row-gone'}` for [a missing conversion row](#expecting-the-conversion-row-to-disappear). `expectConversionRowGone(context)` remains equivalent.
+- `{kind: 'page-exception', message: /removeChild/}` for [a matching page exception](#expecting-a-page-exception). `expectPageException(context, /removeChild/)` remains equivalent.
+
+```ts
+import {expectFailure} from 'thumbjar/vitest'
+import {test} from 'vitest'
+
+test.fails('Continuing a reading after wrapping it in bold', async (context) => {
+  await expectFailure(context, {kind: 'composition-split'})
+    .page('load', 'foo')
+    .thumb.keys('kyo')
+    .page('wrapComposing')
+    .thumb.keys('u')
+    .pick('今日')
+    .run()
+})
+```
+
+On Android Gboard `ja-JP`, the first `.keys()` leaves `きょ` open. After one or more page steps the caret must still be at the end of that reading. Here the next step records a new start there and an update `う`. The focused field must contain the previous text with that update inserted at the caret. The final complete Japanese keyboard read must show the conversion row without `今日`. A successful pick always wins. This signature can indicate a page failure; it does not establish the cause or the keyboard's internal state.
+
+Use one declaration across all helpers in a `test.fails` test, without `retry` or `repeats`. Await `.run()` last and let it reject. Another kind never matches, including a page exception recorded during cleanup. A completed call is an unexpected pass. The [rules for skips and unfinished calls](#expecting-a-page-exception) apply to all three kinds. The iOS driver cannot leave a reading open across a page step, so this chain skips (`not run`). On a supported iOS chain a missing candidate remains a driver fault.
 
 ## Expecting a page exception
 
-A known bug can make the page throw while the driver types. To pin it, declare the exception in a `test.fails` test with `expectPageException`:
+A known bug can make the page throw while the driver types. To pin it, declare the exception in a `test.fails` test with `expectPageException` or `expectFailure(context, {kind: 'page-exception', …})`. The setup rules after this example also apply to `{kind: 'conversion-row-gone'}` and `{kind: 'composition-split'}`:
 
 ```ts
 import {expectPageException} from 'thumbjar/vitest'
@@ -136,19 +163,19 @@ test.fails('Enter in an empty list item', async (context) => {
 
 When the bug is fixed, the call completes and the test body passes. Vitest fails a `test.fails` test whose body passes, and the verdict lists it as `failed`. Remove `.fails` and assert on what the page should do.
 
-The setup file fails the test file when:
+The setup file fails the test file for a declaration of any kind when:
 
-- the page threw an exception that does not match, or the call ended without one: a driver fault, an inconclusive call or a timeout;
+- the call did not end on the declared kind, such as a page exception that does not match, or a call that ended without one: a driver fault, an inconclusive call or a timeout;
 - the test caught the exception and made another call, or caught it and passed;
 - the call had not finished when the test ended, such as one a timeout cut off: it stays rejected even if its cleanup finishes later;
 - the call completed and the test then failed on something else, such as an assertion;
 - the chain was never run with `.run()`, or what `.run()` returned was never awaited;
-- `expectPageException` was called more than once, alongside `expectConversionRowGone`, or in a test without `.fails`;
-- the test runs more than once: a test that uses `expectPageException` must not use `retry` or `repeats`.
+- a declaration was made more than once, including through different helpers, or in a test without `.fails`;
+- the test runs more than once: a test that declares an expected failure must not use `retry` or `repeats`.
 
 A skip does not undo these: a declared call that completed, or ended on a matching exception the test caught, still fails the file when the test then skips. Only a valid declaration whose call observed nothing is left undecided (`not run`): its chain never ran, or its call was skipped for a case the keyboard cannot drive. The refusals above fail the file even when the test catches the error and skips.
 
-Make the expected call the last awaited statement of the test, and match enough of the text to tell this exception from any other the page could throw. A `test.fails` test that does not call `expectPageException` gets no exception accepted: the setup file fails its file when the page throws.
+Make the expected call the last awaited statement of the test, and match enough of the text to tell this exception from any other the page could throw. An undeclared page exception fails the file even under `test.fails`.
 
 Every `jar(context).run()` call appends its own line to `out/calls.jsonl` as it settles. After your command exits, `thumbjar run` reads both files and writes [`out/verdict.json`](running.md#verdictjson) and the `$GITHUB_STEP_SUMMARY` table from them, so the verdict covers every worker of the run rather than one file at a time.
 
@@ -172,9 +199,9 @@ test.fails('Conversion after wrapping the reading in bold', async (context) => {
 
 Here `wrapComposing` is a page action that replaces the text node with the same text inside `<b>` and places the caret at its end. `.keys('')` adds no letters before the pick.
 
-Only a `conversion-row-gone` call matches. The page must still record one open composition with the same reading. The last keyboard read and at least one earlier read of that scan must show the toolbar instead of the conversion row on a complete Japanese layout, with the field still focused. A row without the requested word, repeated composition starts or incomplete evidence leaves a missing candidate as a fault. **On iOS a missing candidate is always a fault**, even with this declaration.
+Only a `conversion-row-gone` call matches. The page must still record one open composition with the same reading. The last keyboard read and at least one earlier read of that scan must show the toolbar instead of the conversion row on a complete Japanese layout, with the field still focused. A visible row without the requested word remains a fault unless the [split signature](#expecting-a-failure) is recorded. Incomplete evidence remains a fault.
 
-Use one declaration per `test.fails` test across both helpers, without `retry` or `repeats`. Await `.run()` last and let it reject. The [same rules for skipped and unfinished calls](#expecting-a-page-exception) apply. A completed call, a page exception or a driver fault fails the file. An unaccepted `conversion-row-gone` call fails the file in every test, `test.fails` or not, as an unaccepted page exception does. That includes an ordinary test that catches the rejection: the verdict and the job summary count it as failed too.
+The [same declaration rules](#expecting-a-failure) apply. An unaccepted `conversion-row-gone` call fails the file in every test, even an ordinary test that catches the rejection. The verdict and the job summary count it as failed too.
 
 ## Migrating from 1.2.1
 

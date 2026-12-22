@@ -16,7 +16,7 @@ import {
 } from 'node:fs'
 import {isAbsolute, join, relative, resolve, sep} from 'node:path'
 import {stripVTControlCharacters} from 'node:util'
-import {VERDICT_FILE, type CallRecord} from './records.ts'
+import {isCompositionFailure, VERDICT_FILE, type CallRecord} from './records.ts'
 import type {PageEvent, StepRecord} from './steps.ts'
 import {OUTCOMES, type Outcome} from './summary.ts'
 
@@ -240,7 +240,7 @@ function reasonFor(
     case 'driver fault':
       return call?.reason ?? call?.fault
     case 'failed':
-      if (call?.state === 'conversion-row-gone') {
+      if (call && isCompositionFailure(call.state)) {
         return call.reason ?? errorMessage
       }
       return call?.state === 'page-exception'
@@ -250,7 +250,7 @@ function reasonFor(
           : errorMessage
     // An expected failure is one the test declared, and matched; it includes the recorded reason.
     case 'expected failure':
-      if (call?.state === 'conversion-row-gone') {
+      if (call && isCompositionFailure(call.state)) {
         return call.reason
       }
       return call?.state === 'page-exception' ? call.pageException : undefined

@@ -21,7 +21,12 @@ import {
 } from './driver.ts'
 import {readKeyMap, type KeyMap} from './key-map.ts'
 import {resolveKeyboard} from './keyboard.ts'
-import {appendCall, RECORD_VERSION, type CallRecord} from './records.ts'
+import {
+  appendCall,
+  isCompositionFailure,
+  RECORD_VERSION,
+  type CallRecord,
+} from './records.ts'
 import {readSession, type Session} from './session.ts'
 import {MalformedStepsError} from './step-shape.ts'
 import type {ResolvedRunOptions, Run, Step} from './steps.ts'
@@ -347,7 +352,7 @@ function callRecord(
     run.state === 'complete'
       ? ('passed' as const)
       : run.state === 'page-exception' ||
-          run.state === 'conversion-row-gone' ||
+          isCompositionFailure(run.state) ||
           run.state === 'case-mistake'
         ? ('failed' as const)
         : // A `type` character Gboard has no key for, which its search knows only on the device. The case

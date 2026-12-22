@@ -2,7 +2,12 @@
 // Nothing here is Vitest's: the caller hands it a test's name, duration, outcome and why.
 
 import {stripVTControlCharacters} from 'node:util'
-import type {CallRecord, CallState, CallTaps} from './records.ts'
+import {
+  isCompositionFailure,
+  type CallRecord,
+  type CallState,
+  type CallTaps,
+} from './records.ts'
 import type {RanOn} from './verdict.ts'
 
 export const OUTCOMES = [
@@ -39,7 +44,7 @@ const DEVICE_UNCONFIRMED_NOTE =
 /**
  * A test's outcome from its final result and the driver call that decides it, usually the last it made. An
  * inconclusive call, a lost device and a driver fault are counted apart from a failure, since none says
- * anything about the page. A page exception or `conversion-row-gone` result fails the test, unless the
+ * anything about the page. A page exception or composition failure fails the test, unless the
  * test declared it and it matched. A call that ended as a mistake in the case fails it too, also under
  * `test.fails`, where a rejection is otherwise the expected failure.
  */
@@ -70,8 +75,7 @@ export function testOutcome({
   if (
     !passed ||
     state === 'case-mistake' ||
-    ((state === 'page-exception' || state === 'conversion-row-gone') &&
-      !accepted)
+    ((state === 'page-exception' || isCompositionFailure(state)) && !accepted)
   ) {
     return 'failed'
   }
@@ -129,7 +133,7 @@ export function summaryLines(
      * exception the test declared shows it too.
      */
     pageException?: string | undefined
-    /** Why the test's deciding driver call ended inconclusive, offline, faulted, as a mistake in the case or with `conversion-row-gone`. */
+    /** Why the deciding call ended inconclusive, offline, faulted, as a mistake in the case or with a composition failure. */
     reason?: string | undefined
     outcome: Outcome | undefined
     /** The taps of a failed test, printed after the table and notes. */

@@ -130,7 +130,7 @@ afterAll(({}, file) => {
   if (unmet.length > 0) {
     fail(unmet.join(' '))
   }
-  // A page exception its test declared with `expectPageException` and matched is that test's expected
+  // A page exception its test declared and matched is that test's expected
   // failure. Every other one fails the file.
   const pageExceptions = driverRuns.filter(
     (run) => run.state === 'page-exception' && !isAcceptedRun(run),
@@ -146,6 +146,14 @@ afterAll(({}, file) => {
   if (ended.length > 0) {
     throw new Error(
       `The conversion row is no longer shown while the page still records an open composition, which can be an editor failure, so it is not retried: ${ended.map((run) => `"${run.test}": ${run.reason}`).join(', ')}.`,
+    )
+  }
+  const splits = driverRuns.filter(
+    (run) => run.state === 'composition-split' && !isAcceptedRun(run),
+  )
+  if (splits.length > 0) {
+    fail(
+      `A second compositionstart was recorded after a page step without a recorded compositionend for the open reading. This can be a page failure, so it is not retried: ${splits.map((run) => `"${run.test}": ${run.reason}`).join(', ')}.`,
     )
   }
   const unresolved = driverRuns
