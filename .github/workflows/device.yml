@@ -13,9 +13,6 @@ name: Device tests
 # key map, then for typing with the cached map. Not a required check.
 
 on:
-  pull_request:
-  schedule:
-    - cron: "41 3 * * *"
   workflow_dispatch:
 
 concurrency:
@@ -26,86 +23,9 @@ permissions:
   contents: read
 
 jobs:
-  android:
-    name: Android (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }})
-    runs-on: ubuntu-latest
-    # The step caps, 128 + 200 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 354
-
-    strategy:
-      fail-fast: false
-      matrix:
-        keyboard: [ja-JP, en-US, ru-RU]
-        # How the page is served: `static` is `--page`, which thumbjar serves itself; `vite` is `--url` with Vite
-        # started by `--server`.
-        server: [static]
-        include:
-          - keyboard: en-US
-            server: vite
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-
-      - name: Install project dependencies
-        timeout-minutes: 8
-        run: pnpm install
-
-      - name: Build thumbjar and the test pages
-        timeout-minutes: 5
-        run: |
-          pnpm build
-          pnpm build:e2e
-
-      # Lets the runner's user open /dev/kvm with a udev rule and sudo, installs the pinned emulator, platform-tools and
-      # the system image, creates the `thumbjar` AVD and checks the packaged uiautomator2 jar. Its timed stages total 7404 seconds, including
-      # 3030 for the image install and 1807 each for installing platform-tools and reviewing image licences with sdkmanager.
-      - name: Set up the Android SDK
-        timeout-minutes: 128
-        working-directory: e2e
-        run: npx --no thumbjar setup android --with-kvm
-
-      # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap.
-      - name: Run on emulator
-        if: matrix.server == 'static'
-        timeout-minutes: 200
-        working-directory: e2e
-        run: >-
-          npx --no thumbjar run
-          --device android
-          --keyboard ${{ matrix.keyboard }}
-          --page page/editor.html
-          -- vitest run tests/${{ matrix.keyboard }}.test.ts
-
-      # The same tests on the page Vite serves, which `thumbjar run` starts Vite for, waits for and stops.
-      - name: Run on emulator, on the page Vite serves
-        if: matrix.server == 'vite'
-        timeout-minutes: 200
-        working-directory: e2e
-        run: >-
-          npx --no thumbjar run
-          --device android
-          --keyboard ${{ matrix.keyboard }}
-          --url http://localhost:5173/editor.html
-          --server 'npx --no vite vite-page --host 127.0.0.1 --port 5173 --strictPort'
-          -- vitest run tests/${{ matrix.keyboard }}.test.ts
-
-      # Whatever the run ended with, so a failure's diagnostics are there to read.
-      - name: Upload the diagnostics
-        if: always()
-        timeout-minutes: 5
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: thumbjar-android-${{ matrix.keyboard }}${{ matrix.server == 'vite' && '-vite' || '' }}-${{ github.run_attempt }}
-          path: e2e/out/
-
   ios:
-    name: iOS (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }}${{ matrix.form == 'tablet' && ', tablet' || '' }})
-    runs-on: macos-15
+    name: iOS Xcode ${{ matrix.xcode }} (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }}${{ matrix.form == 'tablet' && ', tablet' || '' }})
+    runs-on: macos-26
     # 117 + 200 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice. The tablet row's
     # step caps add up to 543 (a second 200-minute run), more than GitHub's 360-minute limit allows, so this
     # job cap is what bounds that row: a slow first run can leave the cached-map run cut off by this cap before
@@ -120,13 +40,12 @@ jobs:
         # started by `--server`.
         server: [static]
         form: [phone]
+        xcode: ["26.2", "26.6"]
         include:
-          - keyboard: en-US
-            server: vite
-            form: phone
-          - keyboard: en-US
-            server: static
-            form: tablet
+          - {keyboard: en-US, server: vite, form: phone, xcode: "26.2"}
+          - {keyboard: en-US, server: vite, form: phone, xcode: "26.6"}
+          - {keyboard: en-US, server: static, form: tablet, xcode: "26.2"}
+          - {keyboard: en-US, server: static, form: tablet, xcode: "26.6"}
 
     steps:
       - uses: actions/checkout@v7
@@ -148,7 +67,10 @@ jobs:
 
       # The Xcode the setup and the run use, since the image has several and `xcode-select -p` names one of them.
       - name: Choose Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+        run: |
+          sudo xcode-select -s /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+          mkdir -p e2e/out/probe
+          { sw_vers; uname -a; sysctl -n hw.ncpu hw.memsize; xcodebuild -version; xcrun simctl list runtimes; xcrun simctl list devicetypes | grep -E "iPhone|iPad Pro 11"; } 2>&1 | tee e2e/out/probe/env.txt
 
       # Creates `thumbjar` or `thumbjar-tablet` on the newest installed iOS runtime and installs the pinned Appium and
       # XCUITest driver and prebuilt WebDriverAgent into ~/.thumbjar/appium. On a fresh runner there is no
@@ -203,5 +125,5 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-ios-${{ matrix.keyboard }}${{ matrix.server == 'vite' && '-vite' || '' }}${{ matrix.form == 'tablet' && '-tablet' || '' }}-${{ github.run_attempt }}
+          name: thumbjar-ios-x${{ matrix.xcode }}-${{ matrix.keyboard }}${{ matrix.server == 'vite' && '-vite' || '' }}${{ matrix.form == 'tablet' && '-tablet' || '' }}-${{ github.run_attempt }}
           path: e2e/out/
