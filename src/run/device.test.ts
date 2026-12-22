@@ -262,7 +262,7 @@ async function startAndClose(device: Device, out: string) {
 }
 
 describe('chooseDevice', () => {
-  test('uses the device ANDROID_SERIAL names when adb lists it online, and never boots or closes it', async () => {
+  test('uses the device ANDROID_SERIAL names when adb lists it online, marks it reused, and never boots or closes it', async () => {
     const {out, calls} = fixture({
       devices: [
         {serial: 'emulator-5554', state: 'device', avd: 'thumbjar'},
@@ -283,7 +283,7 @@ describe('chooseDevice', () => {
       error: undefined,
       notes: ['device: R5CT1234, from ANDROID_SERIAL'],
       boots: false,
-      reused: false,
+      reused: true,
       started: {env: {ANDROID_SERIAL: 'R5CT1234'}},
       progress: [],
       closed: undefined,
