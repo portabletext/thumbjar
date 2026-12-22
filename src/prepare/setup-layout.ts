@@ -11,13 +11,14 @@ import {
   enabledGboard,
   GBOARD,
   matchesKeyboard,
+  registeredSubtypes,
   selectGboardSubtype,
   subtypeTag,
 } from '../gboard/subtype.ts'
 import {composes} from '../keyboard.ts'
 
 async function enabledFor(keyboard: string, deadline?: number) {
-  const {hashes} = await enabledGboard()
+  const {hashes, ime} = await enabledGboard()
   let dump = await adb(['shell', 'dumpsys', 'input_method'])
   if (deadline !== undefined) {
     dump = await waitForSubtypes(hashes, deadline, dump)
@@ -30,6 +31,12 @@ async function enabledFor(keyboard: string, deadline?: number) {
     hashes,
     matching: candidates.filter((hash) =>
       matchesKeyboard(subtypeTag(dump, hash), keyboard),
+    ),
+    // Gboard's own records for this keyboard that Android has not enabled.
+    registered: registeredSubtypes(dump, ime).filter(
+      ({hash, record}) =>
+        !candidates.includes(hash) &&
+        matchesKeyboard(subtypeTag(record, hash), keyboard),
     ),
   }
 }
@@ -44,11 +51,11 @@ export async function setupLayout(
   const japanese = composes(keyboard)
   const wanted = japanese ? 'QWERTY' : layout
   let state = await enabledFor(keyboard)
-  let hash = installedHash(state, wanted)
+  let hash = reusableHash(state, wanted)
   if (hash === undefined && japanese && addJapanese !== undefined) {
     await addJapanese()
     state = await enabledFor(keyboard, deadline)
-    hash = installedHash(state, wanted)
+    hash = reusableHash(state, wanted)
   }
   hash ??= await addLayout(keyboard, wanted, out, state, deadline)
 
@@ -56,7 +63,7 @@ export async function setupLayout(
   if (japanese) {
     const english = await enabledFor('en-US')
     keep.push(
-      installedHash(english, undefined) ??
+      reusableHash(english, undefined) ??
         (await addLayout('en-US', undefined, out, english, deadline)),
     )
   }
@@ -154,19 +161,50 @@ function subtypeLayout(dump: string, hash: string) {
   }
 }
 
-function installedHash({dump, matching}: Enabled, layout: string | undefined) {
+function fitsLayout(
+  dump: string,
+  hash: string,
+  layout: string | undefined,
+  registered: boolean,
+) {
   const wanted = layout?.toLocaleLowerCase()
-  const matches = matching.filter((hash) => {
-    const {name, type, label} = subtypeLayout(dump, hash)
-    if (wanted !== undefined) {
-      return (
-        type === wanted || label === wanted || name?.endsWith(`(${wanted})`)
-      )
-    }
-    // Gboard uses the regional name for its default and adds a layout suffix for alternatives.
-    return !name || !/\)\s*\([^()]+\)$/.test(name)
-  })
+  const {name, type, label} = subtypeLayout(dump, hash)
+  if (wanted !== undefined) {
+    // A registered record is reused only on a label or name suffix, never on the physical type.
+    return (
+      (!registered && type === wanted) ||
+      label === wanted ||
+      name?.endsWith(`(${wanted})`)
+    )
+  }
+  // Gboard uses the regional name for its default and adds a layout suffix for alternatives.
+  return registered
+    ? Boolean(name) && !/\)\s*\([^()]+\)$/.test(name!)
+    : !name || !/\)\s*\([^()]+\)$/.test(name)
+}
+
+function installedHash(
+  {dump, matching}: Enabled,
+  layout: string | undefined,
+): string | undefined {
+  const matches = matching.filter((hash) =>
+    fitsLayout(dump, hash, layout, false),
+  )
   return matches.length === 1 ? matches[0] : undefined
+}
+
+// An enabled match wins. Otherwise one registered record whose own line fits is reused.
+function reusableHash(state: Enabled, layout: string | undefined) {
+  const {dump, matching, registered} = state
+  if (matching.some((hash) => fitsLayout(dump, hash, layout, false))) {
+    return installedHash(state, layout)
+  }
+  const hashes = new Set(
+    registered
+      .filter(({hash, record}) => fitsLayout(record, hash, layout, true))
+      .map(({hash}) => hash),
+  )
+  return hashes.size === 1 ? [...hashes][0] : undefined
 }
 
 function escapeRegex(text: string): string {
