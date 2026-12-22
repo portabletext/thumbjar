@@ -668,7 +668,7 @@ describe('prepare.sh', () => {
         ...SETTLE_AND_DIAGNOSE,
         ...DEVICE_SETTINGS,
         'node setup-ja.js out',
-        'node dictionary.js reload out 1793515010 http://localhost:8765/editor.html',
+        'node dictionary.js reload out 1793515010',
         'node dictionary.js check out http://localhost:8765/editor.html thumbjar-prep-restart-1',
         ...SERVE,
       ],
