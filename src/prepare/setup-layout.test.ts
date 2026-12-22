@@ -1174,32 +1174,36 @@ test('addLayout sends one Back from an inline search that does not change', asyn
 // reachLanguages on its own, with the dumps and the clock each case scripts. Imported here so this file
 // still loads against code without the helper.
 async function reach(
-  dumps: (index: number) => string,
+  dumps: (index: number, at: number) => string,
   options: {
     snapSeconds?: number
     tapSeconds?: number
+    backSeconds?: number
   } = {},
 ) {
   const {reachLanguages} = await import('./gboard-languages.ts')
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-reach-'))
   let clock = 0
   const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
-  vi.mocked(sleep).mockImplementation((seconds) => {
-    clock += seconds * 1_000
-    return Promise.resolve()
-  })
   const taps: [number, number][] = []
   const backs: number[] = []
   const snaps: string[] = []
+  const sleeps: number[] = []
   let dumped = 0
+  vi.mocked(sleep).mockImplementation((seconds) => {
+    sleeps.push(seconds)
+    clock += seconds * 1_000
+    return Promise.resolve()
+  })
   vi.mocked(adbPassthrough).mockImplementation((args) => {
     if (args.includes('KEYCODE_BACK')) {
       backs.push(dumped)
+      clock += (options.backSeconds ?? 0) * 1_000
     }
     return Promise.resolve(undefined as never)
   })
   const device = {
-    dumpHierarchy: () => Promise.resolve(dumps(dumped++)),
+    dumpHierarchy: () => Promise.resolve(dumps(dumped++, clock)),
     clickOnce: (x: number, y: number) => {
       taps.push([x, y])
       clock += (options.tapSeconds ?? 0) * 1_000
@@ -1219,7 +1223,7 @@ async function reach(
     vi.mocked(sleep).mockReset()
     rmSync(out, {recursive: true, force: true})
   }
-  return {run, saved, taps, backs, snaps, dumped: () => dumped, done}
+  return {run, saved, taps, backs, snaps, sleeps, dumped: () => dumped, done}
 }
 const stamped = (xml: string, index: number) =>
   xml.replace('</hierarchy>', `<!-- dump ${index} --></hierarchy>`)
@@ -1301,6 +1305,53 @@ test('reachLanguages observes a tap even when the following wait crosses the dea
     gboard.done()
   }
 })
+
+// The destination renders at 14.9 s. An immediate read after a 14.8 s action still returns the start screen.
+test.each([
+  {via: 'tap', start: screens.rootText, seconds: 14.8, waits: [0.2]},
+  {via: 'tap', start: screens.rootText, seconds: 15, waits: []},
+  {via: 'tap', start: screens.rootText, seconds: 15.2, waits: []},
+  {via: 'Back', start: screens.addKeyboard, seconds: 14.8, waits: [0.2]},
+  {via: 'Back', start: screens.addKeyboard, seconds: 15, waits: []},
+  {via: 'Back', start: screens.addKeyboard, seconds: 15.2, waits: []},
+])(
+  'reachLanguages checks for a delayed screen after $via returns at $seconds s',
+  async ({via, start, seconds, waits}) => {
+    const key = via === 'tap' ? 'tapSeconds' : 'backSeconds'
+    const check = (gboard: Awaited<ReturnType<typeof reach>>) => {
+      expect(gboard.taps).toHaveLength(via === 'tap' ? 1 : 0)
+      expect(gboard.backs).toHaveLength(via === 'Back' ? 1 : 0)
+      expect(gboard.sleeps).toEqual(waits)
+      expect(gboard.dumped()).toBe(via === 'tap' ? 3 : 2)
+    }
+    const rendered = await reach(
+      (_, at) => (at >= 14_900 ? screens.languagesDesc : start),
+      {[key]: seconds},
+    )
+    try {
+      await rendered.run()
+      check(rendered)
+    } finally {
+      rendered.done()
+    }
+    const same = await reach((_, at) => stamped(start, at), {
+      [key]: seconds,
+    })
+    try {
+      await expect(same.run()).rejects.toThrow(
+        via === 'tap'
+          ? /the Languages row did not open Languages/
+          : /Back from the add-keyboard screen did not reach Languages/,
+      )
+      check(same)
+      expect(same.saved()).toContain(
+        `<!-- dump ${Math.max(seconds * 1_000, 15_000)} -->`,
+      )
+    } finally {
+      same.done()
+    }
+  },
+)
 
 test('reachLanguages sends no tap from the last of its 30 dumps', async () => {
   const gboard = await reach((index) =>
