@@ -664,6 +664,21 @@ const keyboardKey = row({
   'resource-id': `${GBOARD}:id/key_pos_0_0`,
   'content-desc': 'q',
 })
+const searchField = (text: string, hint = 'Search language') =>
+  row({
+    'class': 'android.widget.EditText',
+    text,
+    hint,
+    'resource-id': `${GBOARD}:id/0_resource_name_obfuscated`,
+    'clickable': 'true',
+  })
+const clearQuery = row({
+  'class': 'android.widget.ImageView',
+  'content-desc': 'Clear query',
+  'resource-id': `${GBOARD}:id/0_resource_name_obfuscated`,
+  'clickable': 'true',
+})
+const keyboardHolder = row({'resource-id': `${GBOARD}:id/keyboard_holder`})
 const screens = {
   rootText: screenOf(header('Settings'), languagesRow({text: 'Languages'})),
   rootDesc: screenOf(
@@ -707,6 +722,49 @@ const screens = {
     }),
     row({'resource-id': `${GBOARD}:id/keyboard_holder`}),
   ),
+  // Gboard 15.1 inline search (run 51077060379, ja-setup-02 to 04): an EditText under the Add keyboard header.
+  // The typed query replaces the hint in its text and adds a Clear query button. Its ids are obfuscated.
+  inlineSearch: screenOf(
+    header('Add keyboard'),
+    searchField('Search language'),
+  ),
+  inlineTyped: screenOf(
+    header('Add keyboard'),
+    searchField('Japanese'),
+    clearQuery,
+  ),
+  inlineTypedKeys: screenOf(
+    header('Add keyboard'),
+    searchField('Japanese'),
+    clearQuery,
+    keyboardHolder,
+  ),
+  inlineOtherQueryKeys: screenOf(
+    header('Add keyboard'),
+    searchField('Russian'),
+    clearQuery,
+    keyboardHolder,
+  ),
+  inlineNoHeader: screenOf(searchField('Japanese'), clearQuery, keyboardHolder),
+  inlineOtherHeader: screenOf(
+    header('Theme'),
+    searchField('Japanese'),
+    clearQuery,
+    keyboardHolder,
+  ),
+  inlineForeignField: screenOf(
+    header('Add keyboard'),
+    searchField('Japanese').replace(GBOARD, 'com.android.systemui'),
+    clearQuery,
+    keyboardHolder,
+  ),
+  inlineOtherField: screenOf(
+    header('Add keyboard'),
+    searchField('Japanese', 'Name'),
+    clearQuery,
+    keyboardHolder,
+  ),
+  clearOnly: screenOf(header('Add keyboard'), clearQuery, keyboardHolder),
   unrelatedSearch: screenOf(
     header('Theme'),
     row({
@@ -1039,6 +1097,251 @@ test('addLayout sends nothing when the dump leaves no time to see the result', a
   try {
     await expect(gboard.run()).rejects.toThrow(/did not reach Languages/)
     expect(gboard.taps).toEqual([])
+    expect(gboard.backs).toEqual([])
+  } finally {
+    gboard.done()
+  }
+})
+
+// Back transitions below are simulated from the recorded screens, not observed on a device.
+test.each([
+  {start: 'inlineSearch' as const, backs: ['inlineSearch']},
+  {start: 'inlineTyped' as const, backs: ['inlineTyped']},
+  {
+    start: 'inlineTypedKeys' as const,
+    backs: ['inlineTypedKeys', 'inlineTyped'],
+  },
+  {
+    start: 'inlineOtherQueryKeys' as const,
+    backs: ['inlineOtherQueryKeys', 'inlineTyped'],
+  },
+])(
+  'addLayout backs out of the inline search $start with Back only',
+  async ({start, backs}) => {
+    const gboard = resumeAt(start, {
+      back: {
+        inlineTypedKeys: 'inlineTyped',
+        inlineOtherQueryKeys: 'inlineTyped',
+        inlineTyped: 'languagesDesc',
+        inlineSearch: 'languagesDesc',
+      },
+      churn: true,
+      backLag: 1,
+    })
+    try {
+      await gboard.run()
+      expect(gboard.result().hash).toBe(gboard.hash)
+      expect(gboard.backs).toEqual(backs)
+      expect(gboard.taps).toEqual([])
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test.each([
+  'inlineNoHeader',
+  'inlineOtherHeader',
+  'inlineForeignField',
+  'inlineOtherField',
+  'clearOnly',
+] as const)(
+  'addLayout sends neither tap nor Back on the inline search lookalike %s',
+  async (start) => {
+    const gboard = resumeAt(start)
+    try {
+      await expect(gboard.run()).rejects.toThrow(/did not reach Languages/)
+      expect(gboard.taps).toEqual([])
+      expect(gboard.backs).toEqual([])
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test('addLayout sends one Back from an inline search that does not change', async () => {
+  const gboard = resumeAt('inlineTypedKeys', {churn: true})
+  try {
+    await expect(gboard.run()).rejects.toThrow(
+      /Back from the search-keyboard screen did not reach Languages/,
+    )
+    expect(gboard.backs).toEqual(['inlineTypedKeys'])
+  } finally {
+    gboard.done()
+  }
+})
+
+// reachLanguages on its own, with the dumps and the clock each case scripts. Imported here so this file
+// still loads against code without the helper.
+async function reach(
+  dumps: (index: number) => string,
+  options: {
+    snapSeconds?: number
+    tapSeconds?: number
+  } = {},
+) {
+  const {reachLanguages} = await import('./gboard-languages.ts')
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-reach-'))
+  let clock = 0
+  const now = vi.spyOn(performance, 'now').mockImplementation(() => clock)
+  vi.mocked(sleep).mockImplementation((seconds) => {
+    clock += seconds * 1_000
+    return Promise.resolve()
+  })
+  const taps: [number, number][] = []
+  const backs: number[] = []
+  const snaps: string[] = []
+  let dumped = 0
+  vi.mocked(adbPassthrough).mockImplementation((args) => {
+    if (args.includes('KEYCODE_BACK')) {
+      backs.push(dumped)
+    }
+    return Promise.resolve(undefined as never)
+  })
+  const device = {
+    dumpHierarchy: () => Promise.resolve(dumps(dumped++)),
+    clickOnce: (x: number, y: number) => {
+      taps.push([x, y])
+      clock += (options.tapSeconds ?? 0) * 1_000
+      return Promise.resolve()
+    },
+  } as unknown as Device
+  const snap = (name: string) => {
+    snaps.push(name)
+    clock += (options.snapSeconds ?? 0) * 1_000
+    return Promise.resolve()
+  }
+  const run = () => reachLanguages(device, out, snap)
+  const saved = () =>
+    readFileSync(join(out, 'gboard-missing-languages.xml'), 'utf8')
+  const done = () => {
+    now.mockRestore()
+    vi.mocked(sleep).mockReset()
+    rmSync(out, {recursive: true, force: true})
+  }
+  return {run, saved, taps, backs, snaps, dumped: () => dumped, done}
+}
+const stamped = (xml: string, index: number) =>
+  xml.replace('</hierarchy>', `<!-- dump ${index} --></hierarchy>`)
+const movedRow = screens.rootText.replaceAll(
+  '[189,569][446,646]',
+  '[189,869][446,946]',
+)
+
+test('reachLanguages taps nothing when a slow settings snapshot uses the budget', async () => {
+  const gboard = await reach((index) => stamped(screens.rootText, index), {
+    snapSeconds: 14.8,
+  })
+  try {
+    const error = await gboard.run().catch((caught: Error) => caught)
+    expect(gboard.taps).toEqual([])
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toMatch(
+      /stopped before tapping the Languages row/,
+    )
+    expect((error as Error).message).not.toMatch(/did not open/)
+    expect(gboard.snaps).toEqual(['settings', 'missing-languages'])
+    // The dump after the snapshot is the one saved, not the one taken before it.
+    expect(gboard.saved()).toContain('<!-- dump 1 -->')
+    expect(gboard.dumped()).toBe(2)
+  } finally {
+    gboard.done()
+  }
+})
+
+test('reachLanguages taps the row of a fresh dump after a timely settings snapshot', async () => {
+  const dumps = [screens.rootText, movedRow, screens.languagesDesc]
+  const gboard = await reach((index) => dumps[index]!, {snapSeconds: 0.2})
+  try {
+    await gboard.run()
+    expect(gboard.taps).toEqual([[317, 907]])
+    expect(gboard.snaps).toEqual(['settings', 'languages'])
+  } finally {
+    gboard.done()
+  }
+})
+
+test.each([
+  {name: 'shows Languages', after: screens.languagesDesc, ok: true},
+  {name: 'still shows Settings', after: screens.rootText, ok: false},
+])(
+  'reachLanguages takes one last dump after a tap that crosses the deadline and $name',
+  async ({after, ok}) => {
+    const gboard = await reach(
+      (index) => stamped(index < 2 ? screens.rootText : after, index),
+      {tapSeconds: 15},
+    )
+    try {
+      if (ok) {
+        await gboard.run()
+      } else {
+        await expect(gboard.run()).rejects.toThrow(
+          /the Languages row did not open Languages/,
+        )
+        expect(gboard.saved()).toContain('<!-- dump 2 -->')
+      }
+      expect(gboard.taps).toHaveLength(1)
+      expect(gboard.dumped()).toBe(3)
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test('reachLanguages observes a tap even when the following wait crosses the deadline', async () => {
+  const gboard = await reach(
+    (index) => (index < 2 ? screens.rootText : screens.languagesDesc),
+    {tapSeconds: 14.8},
+  )
+  try {
+    await gboard.run()
+    expect(gboard.taps).toHaveLength(1)
+    expect(gboard.dumped()).toBe(3)
+  } finally {
+    gboard.done()
+  }
+})
+
+test('reachLanguages sends no tap from the last of its 30 dumps', async () => {
+  const gboard = await reach((index) =>
+    index < 29 ? screens.titleOnly : screens.rootText,
+  )
+  try {
+    vi.mocked(sleep).mockReset()
+    await expect(gboard.run()).rejects.toThrow(
+      /stopped before tapping the Languages row/,
+    )
+    expect(gboard.taps).toEqual([])
+    expect(gboard.dumped()).toBe(30)
+  } finally {
+    gboard.done()
+  }
+})
+
+test('reachLanguages observes the Back sent from its second to last dump', async () => {
+  const gboard = await reach((index) =>
+    index < 28
+      ? screens.titleOnly
+      : index === 28
+        ? screens.addKeyboard
+        : screens.languagesDesc,
+  )
+  try {
+    vi.mocked(sleep).mockReset()
+    await gboard.run()
+    expect(gboard.backs).toEqual([29])
+    expect(gboard.dumped()).toBe(30)
+  } finally {
+    gboard.done()
+  }
+})
+
+test('addLayout reports that no Back was sent when the dump leaves no time', async () => {
+  const gboard = resumeAt('addKeyboard', {dumpSeconds: 14.8})
+  try {
+    await expect(gboard.run()).rejects.toThrow(
+      /stopped before sending Back from the add-keyboard screen/,
+    )
     expect(gboard.backs).toEqual([])
   } finally {
     gboard.done()
