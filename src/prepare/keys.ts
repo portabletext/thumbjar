@@ -1,12 +1,10 @@
 import {writeFileSync} from 'node:fs'
-import {createServer} from 'node:http'
 import {join} from 'node:path'
 import {adb} from '../device/adb.ts'
 import {purposePageUrl} from '../device/page-url.ts'
-import {Device} from '../device/u2.ts'
 import {phase, sleep} from '../device/util.ts'
 import {androidKeyboardWalk, isRichPanelSwitch} from '../gboard/key-map.ts'
-import {closeChrome, openKeyboard} from '../gboard/typing.ts'
+import {openKeyboard} from '../gboard/typing.ts'
 import {
   KeyWalkStrandedError,
   readKeyMap,
@@ -16,18 +14,9 @@ import {
 import {composes} from '../keyboard.ts'
 import {avdHome, avdName} from '../setup/android.ts'
 import {versionName} from './diagnose.ts'
-import {readPageModule} from './page-module.ts'
+import {withKeyboardPage} from './keyboard-page.ts'
 
 const PACKAGE = 'com.google.android.inputmethod.latin'
-// The discovery page connects its own `textarea` with thumbjar's built `thumbjar/page`, which the server
-// serves at `/page.js`.
-const FIELD = `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-<textarea id="field" style="width:95vw"></textarea>
-<script type="module">
-import {connectJar} from './page.js'
-const field = document.getElementById('field')
-connectJar({field, getText: () => field.value})
-</script>`
 
 async function prepareKeys(
   keyboard: string,
@@ -51,43 +40,17 @@ async function prepareKeys(
       : undefined
   const cached = cacheFile && readKeyMap(cacheFile)
 
-  const pageModule = readPageModule()
-  const server = createServer((request, response) => {
-    if (request.url === '/page.js') {
-      response.writeHead(200, {'content-type': 'text/javascript'})
-      response.end(pageModule)
-      return
-    }
-    response.writeHead(200, {'content-type': 'text/html'})
-    response.end(FIELD)
-  })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(0, '127.0.0.1', resolve)
-  })
-  const address = server.address()
-  if (!address || typeof address === 'string') {
-    throw new Error('The Gboard discovery page could not get a port.')
-  }
-  const url = purposePageUrl(
-    `http://localhost:${address.port}/`,
-    'key-discovery',
-  )
-  const devices: Device[] = []
-  try {
+  await withKeyboardPage(async (page, connect) => {
     const device = await openKeyboard(
       'key-discovery',
       {
-        url,
+        ...page,
+        url: purposePageUrl(page.url, 'key-discovery'),
         keyboard,
         out,
         ...(requestedLayout === undefined ? {} : {layout: requestedLayout}),
       },
-      async () => {
-        const device = await Device.connect()
-        devices.push(device)
-        return device
-      },
+      connect,
       {},
       undefined,
       false,
@@ -121,17 +84,7 @@ async function prepareKeys(
       ...(cacheFile && {cacheFile}),
     })
     phase(`Gboard key discovery mapped ${map.pages.length} pages`)
-  } finally {
-    server.close()
-    try {
-      await closeChrome()
-    } finally {
-      await Promise.all([
-        ...devices.map((device) => device.close()),
-        adb(['reverse', '--remove', `tcp:${address.port}`]).catch(() => {}),
-      ])
-    }
-  }
+  }, 'throw')
 }
 
 const [keyboard, out, requestedLayout] = process.argv.slice(2)

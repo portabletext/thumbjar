@@ -550,9 +550,7 @@ export async function prepare(
           const earlier = read(join(out, 'ja-dictionary.log')).length
           const wait = await node(
             dependencies.dictionary ?? entry('prepare/dictionary'),
-            reload
-              ? ['reload', out, String(booted), pageUrl]
-              : ['wait', out, String(booted)],
+            [reload ? 'reload' : 'wait', out, String(booted)],
             waitSeconds + prepDeadlines.dictionaryWait.seconds,
             prepDeadlines.dictionaryWait.killAfter,
             'ja-dictionary.log',

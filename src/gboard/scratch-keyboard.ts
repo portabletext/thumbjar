@@ -22,6 +22,7 @@ import {
   languageKey,
   openKeyboard,
   roleKey,
+  type KeyboardPage,
 } from './typing.ts'
 
 const GBOARD = 'com.google.android.inputmethod.latin'
@@ -52,30 +53,25 @@ export function openScratchKeyboard(
 }
 
 /**
- * Open `pageUrl` in Chrome, raise Gboard on its field and switch it to Japanese, for the dictionary reload
- * after Gboard was force-stopped. The URL carries its own `thumbjar` search parameter, as the check's does.
+ * After force-stop, the native tap must give the private textarea fresh focus. The page owner closes
+ * every connection, including when the switch fails.
  */
 export async function raiseJapaneseKeyboard(
-  pageUrl: string,
+  page: KeyboardPage,
   connect: () => Promise<Device>,
   out: string,
-): Promise<Device> {
+): Promise<void> {
   const device = await openKeyboard(
     'dictionary-reload',
     {
-      url: purposePageUrl(pageUrl, 'dictionary-reload'),
+      ...page,
+      url: purposePageUrl(page.url, 'dictionary-reload'),
       out,
     },
     connect,
     {},
   )
-  try {
-    await scratchKeyboard(device, out).switchToJapanese()
-    return device
-  } catch (error) {
-    await device.close()
-    throw error
-  }
+  await scratchKeyboard(device, out).switchToJapanese()
 }
 
 const GBOARD_IME = `${GBOARD}/com.android.inputmethod.latin.LatinIME`
