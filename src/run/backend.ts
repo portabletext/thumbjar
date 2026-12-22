@@ -16,8 +16,8 @@ export type Device = {
   /** Whether `start` boots the device, so its boot time is known only after it. */
   boots: boolean
   /**
-   * Whether the device was already running and prepared, so an earlier run may have prepared it long ago: an
-   * Android emulator of the `thumbjar` AVD, or a booted simulator that already holds the run's keyboards.
+   * Whether the run reuses an online Android device (`ANDROID_SERIAL` or a running `thumbjar` AVD)
+   * or a booted simulator that already holds the run's keyboards.
    */
   reused: boolean
   /**

@@ -81,7 +81,8 @@ export async function chooseDevice(
         error: `ANDROID_SERIAL is ${given}, but \`adb devices\` ${state === undefined ? 'does not list it' : `lists it as ${state}, not device`}. Check the serial with \`adb devices\`, or unset ANDROID_SERIAL to use or boot the ${AVD} emulator.`,
       }
     }
-    return kept(given, [`device: ${given}, from ANDROID_SERIAL`], adb)
+    // A device ANDROID_SERIAL names was running before this run, so its boot log may be gone, as on a running AVD.
+    return kept(given, [`device: ${given}, from ANDROID_SERIAL`], adb, true)
   }
   const running: string[] = []
   for (const {serial} of listed) {

@@ -54,7 +54,7 @@ const USAGE = `Usage:
 //     Chrome and Gboard, add the Japanese layout for `--keyboard ja-JP` and wait until Gboard has loaded its Japanese
 //     dictionary, at most 360 seconds after --booted, when the emulator came online, or after the prep started
 //     without it, check that <url> answers and reverse its port to the device when it is on localhost. With
-//     --reused, for an emulator that was already running with Japanese set up, it restarts Gboard and waits for
+//     --reused, for a device that was already running with Japanese set up, it restarts Gboard and waits for
 //     the load that restart logs, since the boot's own may have left the log long ago.
 
 // The port `thumbjar run` serves the page on without --port.
