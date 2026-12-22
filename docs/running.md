@@ -55,6 +55,8 @@ npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ 
 
 `run` starts the server before booting the device. The 120-second wait is for the URL's port to take a connection. The page check that follows has its own budget: up to six attempts of five seconds each, one second apart. Both waits count toward the whole-run deadline.
 
+On Android, serve the test page with its field connected through `connectJar` even when thumbjar adds a query parameter to the URL you pass to `--url`. For example, if your page is at `/editor`, the `en-US` warm-up opens `/editor?thumbjar=english-warmup` and the `ja-JP` dictionary check opens `/editor?thumbjar=dictionary-check`. Keep the `thumbjar` parameter in the browser URL because thumbjar matches the Chrome tab by its full URL.
+
 The server gets `THUMBJAR_PAGE_PORT` and, on Android, the `PATH` that selects the same `adb` as `run`. It inherits your environment, but `run` does not give it the device's `ANDROID_SERIAL`, `THUMBJAR_IOS_UDID` or `THUMBJAR_IOS_VERSION`. Those values are available to preparation and your command after the device starts.
 
 `run` fails before booting the device, with the reason in `out/phases.log` and any server output in `out/http.log`, when:
