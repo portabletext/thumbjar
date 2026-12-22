@@ -4,11 +4,16 @@ import {PassThrough} from 'node:stream'
 import {vi} from 'vitest'
 import {PageExceptionError} from '../../device/cdp.ts'
 import {currentSignal} from '../../device/util.ts'
-import {FIELD_FOCUSED, FIELD_RECT, PAGE_STATE} from '../../gboard/field.ts'
+import {
+  FIELD_FOCUSED,
+  FIELD_RECT,
+  PAGE_STATE,
+  type FieldRect,
+} from '../../gboard/field.ts'
 import {packageNodes, parseXml} from '../../gboard/hierarchy.ts'
 import {FIELD_BOUNDARY} from '../../gboard/typing.ts'
 import {composes} from '../../keyboard.ts'
-import {writePreparedGboard} from './prepared-gboard.ts'
+import {fieldRect, writePreparedGboard} from './prepared-gboard.ts'
 
 // A fake device the real driver runs on: Gboard shows the recorded dumps of its layouts, a tap on a key
 // edits the page's field the way Chrome does, Chrome runs in a process whose pid the device shell reports,
@@ -122,6 +127,10 @@ const device = vi.hoisted(() => {
     /** The layout the next dump shows instead of the current one, `undefined` when it is not lagging. */
     staleLayout: undefined as Layout | undefined,
     attempt: 0,
+    /** Whether Chrome opened and the page's first field read, which starts the attempt, is yet to come. */
+    opened: false,
+    /** The page's measure of its field, `fieldRect` unless a test sets another. */
+    fieldRect: undefined as FieldRect | undefined,
     taps: 0,
     /** The tap of each attempt, the field's being the first, that the device rejects. */
     rejectedTaps: [] as Array<number | undefined>,
@@ -321,9 +330,18 @@ vi.mock(import('../../device/u2.ts'), async (importOriginal) => {
       if (device.conversionDump && device.composing) {
         return Promise.resolve(device.conversionDump)
       }
-      device.dumps += 1
+      // The field tap dumps the hierarchy for the web view before it measures the page, which starts the
+      // attempt. That dump is no part of the attempt's count, nor does the device reject it.
+      const counted = !device.opened
+      if (counted) {
+        device.dumps += 1
+      }
       const rejectedFrom = device.rejectedDumpsFrom[device.attempt - 1]
-      if (rejectedFrom !== undefined && device.dumps >= rejectedFrom) {
+      if (
+        counted &&
+        rejectedFrom !== undefined &&
+        device.dumps >= rejectedFrom
+      ) {
         return Promise.reject(new Error('injected dump was rejected'))
       }
       const after = device.hungDumpsAfterTap[device.attempt - 1]
@@ -462,6 +480,7 @@ mSubtypeLanguageTag=${device.keyboard} mSubtypeHashCode=${hash}`)
     device.chromePid = 0
   }
   if (call === 'open chrome') {
+    device.opened = true
     // The page creates its field's text each time it loads.
     device.text = device.pageText
     device.composing = ''
@@ -657,7 +676,7 @@ function keyAt(xCoordinate: number, yCoordinate: number) {
 
 /** The label of the key at `xCoordinate`, `yCoordinate`, `field` for the page's field. */
 function keyLabel(xCoordinate: number, yCoordinate: number): string {
-  if (xCoordinate === 100 && yCoordinate === 100) {
+  if (xCoordinate === fieldRect.x && yCoordinate === 275 + fieldRect.y) {
     return 'field'
   }
   return (
@@ -788,14 +807,6 @@ function untilAborted(): Promise<never> {
   })
 }
 
-const fieldRect = {
-  x: 100,
-  y: 100,
-  devicePixelRatio: 1,
-  innerHeight: 800,
-  screenHeight: 800,
-}
-
 function pageReply(expression: string): unknown {
   if (expression.includes("document.createElement('iframe')")) {
     const {text, composing, events} = device
@@ -902,13 +913,14 @@ function pageReply(expression: string): unknown {
     return 'http://localhost:8765/editor.html'
   }
   if (expression === FIELD_RECT) {
+    device.opened = false
     device.attempt += 1
     device.taps = 0
     device.reads = 0
     device.dumps = 0
     device.evaluations = []
     device.calls.push(`attempt ${device.attempt}`)
-    return fieldRect
+    return device.fieldRect ?? fieldRect
   }
   if (expression.startsWith('(window.__thumbjar?.action(')) {
     device.pageActions.push(expression)

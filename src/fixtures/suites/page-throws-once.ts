@@ -1,6 +1,6 @@
 import {readFileSync} from 'node:fs'
 import {vi} from 'vitest'
-import {writePreparedGboard} from './prepared-gboard.ts'
+import {fieldRect, writePreparedGboard} from './prepared-gboard.ts'
 
 const page = vi.hoisted(() => ({attempt: 0}))
 
@@ -105,13 +105,7 @@ function evaluate(expression: string): Record<string, unknown> {
   }
   if (expression.includes('getBoundingClientRect')) {
     page.attempt += 1
-    return value({
-      x: 100,
-      y: 100,
-      devicePixelRatio: 1,
-      innerHeight: 800,
-      screenHeight: 800,
-    })
+    return value(fieldRect)
   }
   if (
     expression.includes('window.__thumbjar') &&

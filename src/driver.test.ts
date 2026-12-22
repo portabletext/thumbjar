@@ -1983,6 +1983,10 @@ describe('the step records of a `jar(context).run()` call', () => {
       errors: [],
       tests: [
         {
+          name: 'Scenario: A user field under one CSS pixel tall fails the call as a mistake in the case, with no tap and no retry',
+          state: 'passed',
+        },
+        {
           name: "Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection",
           state: 'passed',
         },
@@ -2157,6 +2161,10 @@ describe('the step records of a `jar(context).run()` call', () => {
       file: 'passed',
       errors: [],
       tests: [
+        {
+          name: 'Scenario: A user field under one CSS pixel tall fails the call as a mistake in the case, with no tap and no retry',
+          state: 'passed',
+        },
         {
           name: "Scenario: Each step's record holds whether the field has focus, read in the same evaluation as its text and selection",
           state: 'passed',

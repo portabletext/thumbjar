@@ -122,7 +122,7 @@ describe(openScratchKeyboard.name, () => {
       fake.timeline.filter(
         (entry) => entry === 'open' || entry.startsWith('tap'),
       ),
-    ).toEqual(['open', 'tap Wait', 'tap 110,60'])
+    ).toEqual(['open', 'tap Wait', 'tap 110,335'])
   })
 
   test('opens the page again when Chrome is not in front once it loaded, before it taps the field', async () => {
@@ -145,7 +145,7 @@ describe(openScratchKeyboard.name, () => {
       fake.timeline.filter(
         (entry) => entry === 'open' || entry.startsWith('tap'),
       ),
-    ).toEqual(['open', 'open', 'tap 110,60'])
+    ).toEqual(['open', 'open', 'tap 110,335'])
   })
 
   test.each(['', '?mode=a'])(
@@ -186,7 +186,7 @@ describe(openScratchKeyboard.name, () => {
       )
 
       expect(fake.timeline.filter((entry) => entry.startsWith('tap'))).toEqual([
-        'tap 110,60',
+        'tap 110,335',
       ])
     },
   )
@@ -338,7 +338,6 @@ function loadScratchPage(): void {
     url: 'https://example.test/textarea.html',
     runScripts: 'outside-only',
   })
-  Object.defineProperty(window.screen, 'height', {value: 768})
   const field = window.document.querySelector('textarea')!
   field.getBoundingClientRect = () => new window.DOMRect(10, 20, 200, 80)
   fake.window = window as unknown as Window & typeof globalThis

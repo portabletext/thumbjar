@@ -13,6 +13,7 @@ import {
   vi,
 } from 'vitest'
 import type {Bridge} from '../bridge.ts'
+import {CaretCaseError} from '../caret.ts'
 import {adb} from '../device/adb.ts'
 import {openedPageUrl} from '../device/page-url.ts'
 import {RPCError, UiObject, type Device} from '../device/u2.ts'
@@ -514,6 +515,146 @@ describe(runInChrome.name, () => {
     )
   })
 
+  test('the field tap starts at the WebView, excluding the bottom inset', async () => {
+    fake.foreground = 'com.android.chrome'
+    fake.opened = () => {
+      loadNamedTextareaPage()
+      const page = fake.window!
+      Object.defineProperty(page, 'devicePixelRatio', {value: 2.625})
+      Object.defineProperty(page, 'innerHeight', {value: 786})
+      Object.defineProperty(page, 'screen', {value: {height: 915}})
+      page.document.querySelector('textarea')!.getBoundingClientRect = () =>
+        new page.DOMRect(10, 85, 200, 30)
+    }
+    await expect(
+      runInChrome('inset', options, () => connectDevice(webView(275))),
+    ).rejects.toThrow('stop after the tap')
+    expect(fake.timeline.filter((entry) => entry.startsWith('tap '))).toEqual([
+      'tap 289,538',
+    ])
+  })
+
+  test.each([
+    [0, 30],
+    [200, 0.5],
+  ])(
+    'refuses a %d by %d user field as a mistake in the case before tapping',
+    async (width, height) => {
+      fake.foreground = 'com.android.chrome'
+      fake.opened = () => {
+        loadNamedTextareaPage()
+        const page = fake.window!
+        page.document.querySelector('textarea')!.getBoundingClientRect = () =>
+          new page.DOMRect(10, 20, width, height)
+      }
+      const error = await runInChrome('empty', options, connectDevice).catch(
+        (thrown: unknown) => thrown,
+      )
+      expect({
+        error,
+        caseMistake: error instanceof CaretCaseError,
+        taps: fake.timeline.filter((entry) => entry.startsWith('tap ')),
+      }).toEqual({
+        error: new CaretCaseError(
+          'the field tap was refused: the field has no area to tap, so give it a size of at least one CSS pixel each way',
+        ),
+        caseMistake: true,
+        taps: [],
+      })
+    },
+  )
+
+  test('refuses a missing WebView before tapping', async () => {
+    fake.foreground = 'com.android.chrome'
+    fake.opened = () => loadNamedTextareaPage()
+    const error = await runInChrome('missing', options, () =>
+      connectDevice('<hierarchy/>'),
+    ).catch((thrown: unknown) => thrown)
+    expect({error, caseMistake: error instanceof CaretCaseError}).toEqual({
+      error: new Error('the native hierarchy has no web view'),
+      caseMistake: false,
+    })
+    expect(fake.timeline.filter((entry) => entry.startsWith('tap '))).toEqual(
+      [],
+    )
+  })
+
+  test('the field tap starts the viewport at pageLeft and pageTop less the scroll, not at the conflicting offsets, and applies the scale', async () => {
+    fake.foreground = 'com.android.chrome'
+    fake.opened = () => {
+      loadNamedTextareaPage()
+      Object.defineProperty(fake.window, 'scrollX', {value: 3})
+      Object.defineProperty(fake.window, 'scrollY', {value: 200})
+      Object.defineProperty(fake.window, 'visualViewport', {
+        value: {
+          pageLeft: 13,
+          pageTop: 220,
+          offsetLeft: 90,
+          offsetTop: 400,
+          scale: 1.5,
+        },
+      })
+    }
+    await expect(
+      runInChrome('zoom', options, () => connectDevice(webView(275, 5))),
+    ).rejects.toThrow('stop after the tap')
+    expect(fake.timeline).toContain('tap 155,335')
+  })
+
+  test('the field tap with no visual viewport starts the viewport at 0,0 at scale 1', async () => {
+    fake.foreground = 'com.android.chrome'
+    fake.opened = () => {
+      loadNamedTextareaPage()
+      Object.defineProperty(fake.window, 'scrollY', {value: 200})
+      Object.defineProperty(fake.window, 'visualViewport', {value: undefined})
+    }
+    await expect(
+      runInChrome('plain', options, () => connectDevice(webView(275, 5))),
+    ).rejects.toThrow('stop after the tap')
+    expect(fake.timeline).toContain('tap 115,335')
+  })
+
+  test('after six checks that find no keyboard, the retap measures the field and dumps the hierarchy again, so a moved field and WebView give a different point', async () => {
+    fake.foreground = 'com.android.chrome'
+    const boxes = [
+      [10, 20, 200, 80],
+      [30, 50, 200, 80],
+    ] as const
+    fake.opened = () => {
+      loadNamedTextareaPage()
+      const page = fake.window!
+      let reads = 0
+      page.document.querySelector('textarea')!.getBoundingClientRect = () =>
+        new page.DOMRect(...boxes[Math.min(reads++, boxes.length - 1)]!)
+    }
+    const tops = [275, 300]
+    const device = await connectTappingDevice()
+    Object.assign(device, {
+      dumpHierarchy: () => Promise.resolve(webView(tops.shift() ?? 300)),
+    })
+    const adbImplementation = vi.mocked(adb).getMockImplementation()!
+    let checks = 0
+    await vi.mocked(adb).withImplementation(
+      (args) => {
+        if (!args.includes('input_method')) {
+          return adbImplementation(args)
+        }
+        return ++checks <= 6
+          ? Promise.resolve('mInputShown=false')
+          : Promise.reject(new Error('stop after the retap'))
+      },
+      async () => {
+        await expect(
+          runInChrome('retap', options, () => Promise.resolve(device)),
+        ).rejects.toThrow('stop after the retap')
+      },
+    )
+    expect({
+      taps: fake.timeline.filter((entry) => entry.startsWith('tap ')),
+      sleeps: fake.timeline.filter((entry) => entry === 'sleep 1').length,
+    }).toEqual({taps: ['tap 110,335', 'tap 130,390'], sleeps: 6})
+  })
+
   test('while Chrome stays in front, the driver waits for the page once and taps its field', async () => {
     fake.foreground = 'com.android.chrome'
     fake.opened = () => loadNamedTextareaPage()
@@ -535,7 +676,7 @@ describe(runInChrome.name, () => {
       'phase page loaded: https://example.test/textarea.html',
       "phase before field lookup: {'package': 'com.android.chrome', 'activity': 'Main', 'pid': 1}",
       'cdp FIELD_RECT',
-      "phase field rect {'x': 110, 'y': 60, 'devicePixelRatio': 1, 'innerHeight': 768, 'screenHeight': 768}, tapping 110,60 on 1080x2400",
+      "phase field rect {'x': 110, 'y': 60, 'width': 200, 'height': 80, 'devicePixelRatio': 1, 'viewportLeft': 0, 'viewportTop': 0, 'scale': 1}, tapping 110,60 on 1080x2400",
       'tap 110,60',
     ])
   })
@@ -2663,7 +2804,6 @@ function loadLateFieldPage(sleeps: number): void {
     url: openedPageUrl(options.url),
     runScripts: 'outside-only',
   })
-  Object.defineProperty(window.screen, 'height', {value: 768})
   fake.window = window as unknown as Window & typeof globalThis
   const field = window.document.querySelector('textarea')!
   field.getBoundingClientRect = () => new window.DOMRect(10, 20, 200, 80)
@@ -2714,7 +2854,6 @@ function loadNamedTextareaPage(): void {
     '<div contenteditable="true">bar</div><textarea>foo</textarea>',
     {url: openedPageUrl(options.url), runScripts: 'outside-only'},
   )
-  Object.defineProperty(window.screen, 'height', {value: 768})
   window.document.querySelector('div')!.getBoundingClientRect = () =>
     new window.DOMRect(0, 0, 10, 10)
   const field = window.document.querySelector('textarea')!
@@ -2752,7 +2891,7 @@ function loadGboardTextareaPage(
     url: openedPageUrl(runOptions.url),
     runScripts: 'outside-only',
   })
-  Object.defineProperty(window.screen, 'height', {value: 768})
+  gboard.shown = false
   const field = window.document.querySelector('textarea')!
   field.value = text
   field.getBoundingClientRect = () => new window.DOMRect(10, 20, 200, 80)
@@ -2871,6 +3010,7 @@ function useGboardTextarea(getState?: () => Json): void {
 }
 
 const gboard = {
+  shown: true,
   dump: '',
   tap: (_x: number, _y: number) => {},
   /** Fire an `input` event of `data` on the field that changes nothing, as the page itself could. */
@@ -2904,8 +3044,10 @@ function connectGboard() {
       Promise.resolve({package: fake.foreground, activity: 'Main', pid: 1}),
     screenshot: () => Promise.resolve(),
     find: () => ({exists: () => Promise.resolve(false)}),
-    dumpHierarchy: () => Promise.resolve(gboard.dump),
+    dumpHierarchy: () =>
+      Promise.resolve(gboard.shown ? gboard.dump : webView()),
     click: (x: number, y: number) => {
+      gboard.shown = true
       fake.timeline.push(`tap ${x},${y}`)
       gboard.tap(x, y)
       return Promise.resolve()
@@ -2913,8 +3055,13 @@ function connectGboard() {
   } as never)
 }
 
-function connectDevice() {
+function webView(top = 0, left = 0) {
+  return `<node class="android.webkit.WebView" package="com.android.chrome" bounds="[${left},${top}][1080,2338]"/>`
+}
+
+function connectDevice(xml = webView()) {
   return Promise.resolve({
+    dumpHierarchy: () => Promise.resolve(xml),
     info: () => Promise.resolve({productName: 'fake'}),
     windowSize: () => Promise.resolve([1080, 2400]),
     appCurrent: () =>
@@ -2930,6 +3077,7 @@ function connectDevice() {
 
 function connectTappingDevice() {
   return Promise.resolve({
+    dumpHierarchy: () => Promise.resolve(webView()),
     info: () => Promise.resolve({productName: 'fake'}),
     windowSize: () => Promise.resolve([1080, 2400]),
     appCurrent: () =>

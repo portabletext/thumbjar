@@ -4,7 +4,7 @@ import {PageExceptionError} from '../../device/cdp.ts'
 import {sleep} from '../../device/util.ts'
 import {FIELD_FOCUSED, FIELD_RECT} from '../../gboard/field.ts'
 import {FIELD_BOUNDARY} from '../../gboard/typing.ts'
-import {writePreparedGboard} from './prepared-gboard.ts'
+import {fieldRect, writePreparedGboard} from './prepared-gboard.ts'
 
 /**
  * How one attempt fails: the device rejects its `rejectedTap`th tap, the field's being the first, or
@@ -137,13 +137,7 @@ function pageReply(expression: string): unknown {
     page.attempt += 1
     page.taps = 0
     page.boundaries = 0
-    return {
-      x: 100,
-      y: 100,
-      devicePixelRatio: 1,
-      innerHeight: 800,
-      screenHeight: 800,
-    }
+    return fieldRect
   }
   if (expression === FIELD_BOUNDARY) {
     page.boundaries += 1
