@@ -19,6 +19,8 @@ const USAGE = `Usage:
       --form phone|tablet is iOS-only. Use phone (default) for the thumbjar iPhone or tablet for
       thumbjar-tablet (iPad Pro 11-inch, en-US, portrait). THUMBJAR_IOS_UDID must match that form.
       Run one simulator at a time. The verdict reports the exact model in ranOn.model.
+      Only one run at a time can use an out/ directory. A second run for the same directory exits 1 and
+      reports the conflict on stderr without changing out/. Wait for the first run to finish and try again.
       iOS uses the Appium server on port 4723, starting the one thumbjar setup
       installed when nothing answers there.
       Either way it closes only a device it booted, and stops itself after 195 minutes, the retry included.

@@ -38,7 +38,20 @@ npx thumbjar run --device android --keyboard en-US --url http://localhost:5173/ 
 
 Your command has no time limit of its own. The whole `thumbjar run` invocation, the retry included, has a 195-minute ceiling, which is what bounds it. When it expires, `run` stops your command, logs `RUN TIMED OUT`, closes any device it booted and exits with `1`. Subtracting the modelled worst-case device work around it leaves a single attempt about 154 minutes on Android and about 83 on iOS. That is a conservative estimate rather than a cap: quicker preparation leaves more, and nothing reserves it for your command (see [ci.md](ci.md#time-budgets)).
 
-`out/` is under the working directory. `run` empties it at the start of the first attempt so it contains only that run's files. If `out/` is a symlink, `run` keeps what it points at and removes only `verdict.json`, `calls.jsonl` and `tests.jsonl` there, the files it reads back to decide the verdict, noting that in `phases.log`. Those three it also moves to `out/attempt-1` before a retry, so each invocation and each attempt is reported on its own. Under a symlinked `out/`, `run` follows no symlink: one it would remove or move, such as `attempt-1` or a record, stays where it is and fails the run as `RECORDS NOT CLEARED`.
+`out/` is under the working directory. Only one `thumbjar run` at a time can use that directory, even through a symlink or on a different platform. This includes any retry. A second run for the same directory exits with `1` before device selection and leaves `out/` unchanged. For example, on stderr:
+
+```
+thumbjar run: /work/out is in use by another process (PID 4821). This run did not start and changed nothing there.
+Check which run is using the directory and wait for it to finish before trying again. Do not use files in /work/out as results of this run.
+```
+
+The refused run writes no logs or verdict. In CI, even if the job uploads `out/`, that artifact does not describe the refused run.
+
+If the first run was killed, you can run again once its process has exited. If another process now has the same PID, the directory can stay unavailable until that process exits. Check which process it is before stopping anything. If the message lists no PID, thumbjar could not identify the owner and left the directory alone.
+
+Both runs must use a version with this protection, under the same OS user on the same machine, with output on a local filesystem. In containers, they must also share `/tmp` and be able to see the same process IDs. The output check does not reserve the device: runs with different `out/` directories still need their own devices and ports.
+
+Once it holds `out/`, `run` empties it at the start of the first attempt so it contains only that run's files. If `out/` is a symlink, `run` preserves other files in the target directory and removes only `verdict.json`, `calls.jsonl` and `tests.jsonl` there, the files it reads back to decide the verdict, noting that in `phases.log`. Those three it also moves to `out/attempt-1` before a retry, so each invocation and each attempt is reported on its own. Within a symlinked `out/`, if cleanup or archival would move or remove a symlink such as `attempt-1` or `calls.jsonl`, `run` leaves the link in place and reports `RECORDS NOT CLEARED`.
 
 If one of those three is still in `out/` when an attempt is about to start your command, because something there could not be removed or moved, `run` does not start it. It logs `RECORDS NOT CLEARED` with the file and the error that left it, and exits with `1` without touching anything else. The records are appended to, so running your command over one would report an earlier run's or attempt's work as this one's. A run stopped or timed out before that writes no `verdict.json` or step summary from such a record.
 

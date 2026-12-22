@@ -7,6 +7,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs'
 import {dirname, join} from 'node:path'
@@ -44,6 +45,7 @@ import {
 import {background, stopBackground, type Background} from './child.ts'
 import {APPIUM_URL} from './ios/appium.ts'
 import {ios} from './ios/backend.ts'
+import {acquire, LeaseBusy} from './lease.ts'
 import {writeReport} from './report.ts'
 import {
   item,
@@ -172,7 +174,18 @@ export async function run(
     runSeconds * 1000,
   )
   const opened: {out?: string} = {}
+  // Held from before the device is chosen until the run is over, so no other run clears or writes this out meanwhile.
+  let lease: {release: () => void} | undefined
   try {
+    try {
+      lease = holdOut()
+    } catch (error) {
+      if (error instanceof LeaseBusy) {
+        process.stderr.write(busyOut(outOf(), error))
+        return 1
+      }
+      throw error
+    }
     // A terminal saw only the short account, so a run that failed says where the rest of it is.
     const locate = () => {
       if (onTerminal() && opened.out !== undefined) {
@@ -248,6 +261,7 @@ export async function run(
   } finally {
     clearTimeout(deadline)
     stop.dispose()
+    lease?.release()
   }
 
   /**
@@ -271,6 +285,30 @@ export async function run(
     const decision = retryAfter(read(join(out, 'timing.txt')).toString())
     return decision.retry ? {line: decision.line, out} : undefined
   }
+}
+
+/**
+ * Takes the lease on the directory `out` is, whichever path names it, and creates it as the attempt would. The
+ * directory's device and inode name it, so a symlink or another working directory that reaches it contends for the
+ * same lease, while `out` itself stays as written for the cleanup that treats a symlinked one differently.
+ */
+function holdOut() {
+  const out = outOf()
+  mkdirSync(out, {recursive: true})
+  const {dev, ino} = statSync(out, {bigint: true})
+  return acquire(`out-${dev}-${ino}`)
+}
+
+/** What `thumbjar run` says on stderr, and all it does, when another run holds `out`. */
+function busyOut(out: string, busy: LeaseBusy) {
+  const who =
+    busy.pid === undefined
+      ? 'a process that cannot be identified'
+      : `another process (PID ${busy.pid})`
+  return (
+    `thumbjar run: ${out} is in use by ${who}. This run did not start and changed nothing there.\n` +
+    `Check which run is using the directory and wait for it to finish before trying again. Do not use files in ${out} as results of this run.\n`
+  )
 }
 
 /** What a caller of `run` can replace, which only its tests do, apart from `boot`. */

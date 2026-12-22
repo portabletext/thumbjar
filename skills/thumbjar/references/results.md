@@ -1,6 +1,6 @@
 # Reading a thumbjar run
 
-`thumbjar run` empties `out/` under the working directory before starting. When `out/` is a symlink it keeps what the link points at and removes only `verdict.json`, `calls.jsonl` and `tests.jsonl` there. In CI, the uploaded artifact is that `out/`. Full docs at the installed version's tag: `docs/running.md` ("Artifacts", "verdict.json") and `docs/ci.md` ("Failures and flakes").
+`thumbjar run` empties `out/` under the working directory before starting. When `out/` is a symlink it keeps what the link points at and removes only `verdict.json`, `calls.jsonl` and `tests.jsonl` there. In CI, the uploaded artifact is that `out/`. If `thumbjar run` reported that `out/` was in use, it wrote nothing there. Read stderr instead of the artifact. Full docs at the installed version's tag: `docs/running.md` ("Artifacts", "verdict.json") and `docs/ci.md` ("Failures and flakes").
 
 ## Pass rule
 
@@ -8,7 +8,7 @@ Never report a test as passed without a `verdict.json` from this run whose entry
 
 ## What `out/` holds
 
-Start with `verdict.json`, then `phases.log` and `timing.txt`.
+If the run was not refused, start with `verdict.json`, then `phases.log` and `timing.txt`.
 
 | File                                                                                                                                        | Platform | What it holds                                                                                                                                                                                                                                                                                               |
 | ------------------------------------------------------------------------------------------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

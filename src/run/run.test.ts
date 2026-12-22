@@ -2827,6 +2827,42 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
     })
   })
 
+  test('holds the same lease on the out directory at the first start and the retry start, and none after the run', async () => {
+    const first = fakeDevice({log: 'first boot\n'})
+    const second = fakeDevice({log: 'second boot\n'})
+    const registry = `/tmp/thumbjar-leases-${process.getuid?.()}`
+    // Only the entry for the out directory this run was given: other runs' entries are none of this test's business.
+    let entry: string | undefined
+    const tokens = () =>
+      entry !== undefined && existsSync(entry) ? readdirSync(entry) : []
+    const found: string[][] = []
+    for (const fake of [first, second]) {
+      const start = fake.device.start
+      fake.device.start = (out, signal, note) => {
+        const {dev, ino} = statSync(out, {bigint: true})
+        entry = join(registry, `out-${dev}-${ino}`)
+        found.push(tokens())
+        return start(out, signal, note)
+      }
+    }
+    const result = await controlledRun({
+      keyboard: 'ja-JP',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: first,
+      retry: {device: second, prep: 0},
+    })
+    expect(found[0]).toHaveLength(1)
+    expect(found[0]![0]).toMatch(new RegExp(`^${process.pid}-[0-9a-f]{16}$`))
+    expect({status: result.status, found, after: tokens()}).toEqual({
+      status: 0,
+      found: [found[0], found[0]],
+      after: [],
+    })
+  })
+
   test("moves the first run's files but timing.txt, phases.log and emulator.log to out/attempt-1 before the retry, so the retry overwrites none", async () => {
     const result = await controlledRun({
       keyboard: 'ja-JP',
@@ -4836,8 +4872,8 @@ describe('thumbjar run on an out directory another run holds', () => {
    * run holding it.
    */
   const refusal = (out: string, pid: number | undefined) =>
-    `thumbjar run: ${out} is in use by the thumbjar run with PID ${pid}. This run did not start and changed nothing there.\n` +
-    `Wait for that run to finish, or check that process and stop it normally, then run again. What ${out} holds belongs to that run.\n`
+    `thumbjar run: ${out} is in use by another process (PID ${pid}). This run did not start and changed nothing there.\n` +
+    `Check which run is using the directory and wait for it to finish before trying again. Do not use files in ${out} as results of this run.\n`
 
   /**
    * Real `thumbjar run` processes over a fake adb, whose command writes a live record and an artifact into out
