@@ -43,24 +43,42 @@ export async function reachLanguages(
   ])
   let acted: Screen['kind'] | undefined
   let backs = 0
+  let snapped = false
+  let reason: string | undefined
   let xml = ''
   const deadline = performance.now() + DEADLINE_SECONDS * 1_000
-  for (let poll = 0; poll < POLLS && performance.now() < deadline; poll++) {
+  // Always read the screen after a snapshot, tap or Back, even if it or the poll wait used the remaining time.
+  let readResult = false
+  for (
+    let poll = 0;
+    poll < POLLS && (readResult || performance.now() < deadline);
+    poll++
+  ) {
     xml = await device.dumpHierarchy()
+    readResult = false
     const screen = recognise(xml)
     if (screen.kind === 'languages') {
       await snap?.('languages')
       return
     }
-    // A tap or Back sent from this stage is still settling. Act again only on a different recognised stage,
-    // and only when a later dump can still show the result.
-    if (
-      screen.kind !== 'unknown' &&
-      screen.kind !== acted &&
-      performance.now() + POLL_SECONDS * 1_000 < deadline
-    ) {
+    // A tap or Back sent from this stage is still settling. Act again only on a different recognised stage.
+    if (screen.kind !== 'unknown' && screen.kind !== acted) {
+      // Only act when a later dump can still show the result.
+      if (
+        poll + 1 >= POLLS ||
+        performance.now() + POLL_SECONDS * 1_000 >= deadline
+      ) {
+        reason = `stopped before ${action(screen)}, with no time left to see the result`
+        break
+      }
       if (screen.kind === 'settings') {
-        await snap?.('settings')
+        // The snapshot takes time, so the tap waits for the dump after it, which has current coordinates.
+        if (snap && !snapped) {
+          snapped = true
+          await snap('settings')
+          readResult = true
+          continue
+        }
         await device.clickOnce(screen.x, screen.y)
       } else if (backs < MAX_BACKS) {
         backs++
@@ -69,15 +87,28 @@ export async function reachLanguages(
         break
       }
       acted = screen.kind
+      readResult = true
+    }
+    if (performance.now() + POLL_SECONDS * 1_000 >= deadline) {
+      if (readResult) {
+        continue
+      }
+      break
     }
     await sleep(POLL_SECONDS)
   }
-  const reason = describe(recognise(xml), acted)
+  reason ??= describe(recognise(xml), acted)
   writeFileSync(join(out, 'gboard-missing-languages.xml'), xml)
   await snap?.('missing-languages')
   throw new Error(
     `Gboard settings did not reach Languages: ${reason}. The last hierarchy is in gboard-missing-languages.xml.`,
   )
+}
+
+function action(screen: Screen): string {
+  return screen.kind === 'settings'
+    ? 'tapping the Languages row'
+    : `sending Back from the ${screen.kind} screen`
 }
 
 function describe(screen: Screen, acted: Screen['kind'] | undefined): string {
@@ -110,7 +141,9 @@ function recognise(xml: string): Screen {
   if (has('language_specific_setting_done_button')) {
     return {kind: 'layouts'}
   }
-  // The search and its keyboard sit under the Add keyboard header, as in the v15.1 captures.
+  // The search and its keyboard sit under the Add keyboard header, as in the v15.1 captures. The search is
+  // either the AutoCompleteTextView or Gboard's inline EditText with the text 'Search language'. A typed
+  // query replaces that text, keeps the hint and adds a Clear query button. Its resource id is obfuscated.
   const header = nodes.some(
     ({attrs}) =>
       attrs['content-desc'] === 'Add keyboard' &&
@@ -119,7 +152,18 @@ function recognise(xml: string): Screen {
   if (!header) {
     return {kind: 'unknown'}
   }
-  if (has('search_src_text')) {
+  const clear = nodes.some(
+    ({attrs}) =>
+      attrs.class === 'android.widget.ImageView' &&
+      attrs['content-desc'] === 'Clear query',
+  )
+  const inline = nodes.some(
+    ({attrs}) =>
+      attrs.class === 'android.widget.EditText' &&
+      (attrs.text === 'Search language' ||
+        (attrs.hint === 'Search language' && clear)),
+  )
+  if (has('search_src_text') || inline) {
     return {kind: has('keyboard_holder') ? 'search-keyboard' : 'search'}
   }
   return nodes.some(
