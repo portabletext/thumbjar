@@ -396,8 +396,12 @@ export async function openKeyboard(
   // Chrome's content area starts below the status bar and toolbar, so derive its offset from the screen/viewport difference.
   const offset =
     (field.screenHeight - field.innerHeight) * field.devicePixelRatio
-  const tapX = Math.trunc(field.x * field.devicePixelRatio)
-  const tapY = Math.trunc(field.y * field.devicePixelRatio + offset)
+  const probeXml = await device.dumpHierarchy()
+  const probeFrame = androidFrame(probeXml)
+  const native = process.env.PROBE_ARM === 'C' && probeFrame.webView !== undefined
+  const tapX = Math.trunc(native ? probeFrame.webView!.left + field.x * field.devicePixelRatio : field.x * field.devicePixelRatio)
+  const tapY = Math.trunc(native ? probeFrame.webView!.top + field.y * field.devicePixelRatio : field.y * field.devicePixelRatio + offset)
+  console.log('PROBE ' + JSON.stringify({arm: process.env.PROBE_ARM ?? null, field, webView: probeFrame.webView ?? null, editables: probeFrame.editables, offsetTapY: Math.trunc(field.y * field.devicePixelRatio + offset), nativeTapY: probeFrame.webView ? Math.trunc(probeFrame.webView.top + field.y * field.devicePixelRatio) : null, tapX, tapY}))
   phase(
     `field rect ${pyRepr(field)}, tapping ${tapX},${tapY} on ${screenWidth}x${screenHeight}`,
   )

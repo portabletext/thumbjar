@@ -1,0 +1,42 @@
+name: Stretch probe
+on:
+  push:
+    branches: [scratch/field-stretch-probe]
+permissions:
+  contents: read
+jobs:
+  android:
+    name: Android en-US arm ${{ matrix.arm }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [A, B, C]
+        rep: [1, 2]
+    env:
+      PROBE_ARM: ${{ matrix.arm }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install
+      - run: |
+          pnpm build
+          pnpm build:e2e
+      - name: Set up the Android SDK
+        working-directory: e2e
+        run: npx --no thumbjar setup android --with-kvm
+      - name: Probe page
+        working-directory: e2e
+        run: >-
+          npx --no thumbjar run --device android --keyboard en-US
+          --page page/probe.html
+          -- vitest run tests/probe.test.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: probe-${{ matrix.arm }}-${{ matrix.rep }}
+          path: e2e/out/

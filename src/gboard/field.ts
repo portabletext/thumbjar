@@ -9,7 +9,7 @@ const FIELD = `(window.__thumbjar?.field() ?? null)`
 
 /** The center of `field`, an expression for an element or `null`, after stretching it to half the viewport. */
 export function fieldRect(field: string): string {
-  return `(() => { const field = ${field}; if (field === null) return null; field.style.minHeight = '50vh'; const rect = field.getBoundingClientRect(); return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, devicePixelRatio, innerHeight, screenHeight: screen.height}; })()`
+  return `(() => { const field = ${field}; if (field === null) return null; ${process.env.PROBE_ARM === undefined || process.env.PROBE_ARM === 'A' ? "field.style.minHeight = '50vh';" : ''} const rect = field.getBoundingClientRect(); return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, devicePixelRatio, innerHeight, screenHeight: screen.height}; })()`
 }
 
 export const FIELD_RECT = fieldRect(FIELD)

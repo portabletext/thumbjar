@@ -21,7 +21,7 @@ export default defineConfig({
       jarProject({
         device: 'android',
         keyboard: 'en-US',
-        include: ['tests/en-US.test.ts'],
+        include: ['tests/en-US.test.ts', 'tests/probe.test.ts'],
       }),
       jarProject({
         device: 'android',

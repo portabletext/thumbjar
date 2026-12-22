@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>stretch probe</title>
+  <p style="margin: 0 0 40px">A short field, capped by max-height, as an app composer is.</p>
+  <textarea
+    id="ed"
+    style="box-sizing: border-box; height: 30px; max-height: 30px; width: 90vw; font-size: 16px"
+  ></textarea>
+  <script type="module">
+    import {connectJar} from './page.js'
+    const field = document.getElementById('ed')
+    const loaded = field.getBoundingClientRect().height
+    connectJar({
+      field,
+      getText: () => field.value,
+      getState: () => ({
+        text: field.value,
+        loadedHeight: loaded,
+        height: field.getBoundingClientRect().height,
+        minHeight: field.style.minHeight,
+      }),
+    })
+  </script>
+</html>
