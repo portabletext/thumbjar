@@ -1,5 +1,7 @@
 // The simulator's mocks apply to the modules imported after it, so it comes first.
 import '../fixtures/suites/ios-simulator.ts'
+import {readdirSync, readFileSync} from 'node:fs'
+import {join} from 'node:path'
 import {JSDOM} from 'jsdom'
 import {expect, test, vi} from 'vitest'
 import {PageExceptionError} from '../device/cdp.ts'
@@ -20,11 +22,13 @@ import {
   walkedMap,
 } from '../fixtures/suites/ios-simulator.ts'
 import {unsupportedNote} from '../gboard/support.ts'
+import {openJar} from '../open-jar.ts'
 import {connectJar} from '../page.ts'
 import {runSteps} from '../run-steps.test-support.ts'
 import type {Json, PageEvent, Step} from '../steps.ts'
 import {summaryLines, testOutcome} from '../summary.ts'
 import {verdictTest} from '../verdict.ts'
+import {jar} from '../vitest/jar.ts'
 import {dumped, simulator, type Page} from './simulator.test-support.ts'
 import {runOnSimulator, simulatorUnsupportedNote} from './typing.ts'
 
@@ -2771,6 +2775,10 @@ async function useConnectedPage(
     page: ConnectedPage,
   ) => NonNullable<Parameters<typeof connectJar>[0]['actions']> = () => ({}),
   getState?: () => Json,
+  recording?: {
+    model: () => string
+    listen?: (field: HTMLTextAreaElement) => void
+  },
 ) {
   const dom = new JSDOM('<textarea></textarea>', {
     url: 'http://localhost:8765/editor.html',
@@ -2791,9 +2799,11 @@ async function useConnectedPage(
     field: () => window.document.querySelector('textarea')!,
     connect: () => {
       const field = window.document.querySelector('textarea')!
+      recording?.listen?.(field)
       page.disconnect = connectJar({
         field,
-        getText: () => field.value,
+        ...(recording && {timeline: true}),
+        getText: recording?.model ?? (() => field.value),
         actions: actions(page),
         ...(getState && {getState}),
       })
@@ -2834,7 +2844,7 @@ async function useConnectedPage(
       options?: {timeout?: number; interval?: number; timeoutMsg?: string},
     ) =>
       session.waitUntil(predicate, {interval: 100, timeout: 5000, ...options}),
-    execute: (script: unknown, ...args: unknown[]) => {
+    execute: async (script: unknown, ...args: unknown[]) => {
       if (typeof script === 'function') {
         return (script as (...args: unknown[]) => unknown)(...args)
       }
@@ -2842,7 +2852,10 @@ async function useConnectedPage(
       if (script === 'mobile: tap' || script === 'mobile: source') {
         return session.execute(script, ...args)
       }
-      page.beforeScript(String(script))
+      const blocked = page.beforeScript(String(script))
+      if (blocked) {
+        await blocked
+      }
       const disconnected = !('__thumbjar' in window)
       const result = (
         window.eval(`(function () {\n${String(script)}\n})`) as (
@@ -2869,7 +2882,7 @@ type ConnectedPage = {
   remount: (options?: {never?: boolean}) => void
   reconnect: boolean
   disconnectedReads: number
-  beforeScript: (script: string) => void
+  beforeScript: (script: string) => void | Promise<unknown>
   edit: (inputType: string, edit: (text: string) => string) => void
 }
 
@@ -2919,6 +2932,135 @@ test('a page that re-mounts its field after an input is waited for, and its even
     text: '',
     waited: 1,
   })
+})
+
+function timelines() {
+  return readdirSync(device.out, {recursive: true})
+    .filter((file) => String(file).endsWith('timeline.jsonl'))
+    .map((file) =>
+      readFileSync(join(device.out, String(file)), 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => JSON.parse(line)),
+    )
+}
+
+test('iOS keeps separate zero-step timelines for openJar and jar(context)', async (context) => {
+  device.keyboard = 'en-US'
+  await useConnectedPage(undefined, undefined, {model: () => ''})
+  await openJar({name: context.task.name}).steps([]).run()
+  await jar(context).steps([]).run()
+  expect(timelines().map((rows) => rows.map((row) => row.kind))).toEqual([
+    ['baseline', 'complete'],
+    ['baseline', 'complete'],
+  ])
+})
+
+test('iOS records an unavailable timeline baseline without repeating a throwing getter', async (context) => {
+  device.keyboard = 'en-US'
+  const model = vi.fn(() => {
+    throw new Error('initial model unavailable')
+  })
+  await useConnectedPage(undefined, undefined, {model})
+  await expect(
+    runOnSimulator(context, {
+      url: 'http://localhost:8765/editor.html',
+      keyboard: 'en-US',
+      steps: [],
+      out: device.out,
+    }),
+  ).rejects.toThrow('initial model unavailable')
+  expect(model).toHaveBeenCalledOnce()
+  const rows = timelines()[0]!
+  expect(rows.map((row) => row.kind)).toEqual([
+    'baseline',
+    'failed',
+    'complete',
+  ])
+  expect(rows[0].errors).toEqual(['boundary'])
+  expect('model' in rows[0]).toBe(false)
+})
+
+test('iOS saves the timeline before the next action and before fault diagnostics', async (context) => {
+  device.keyboard = 'ja-JP'
+  const blocked = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const later = vi.fn(() => {
+    throw new Error('late getter')
+  })
+  const toJSON = vi.fn(() => ({}))
+  const state = {}
+  let prefix: ReturnType<typeof timelines>[number] = []
+  let input: () => void
+  const fail = vi.fn(() => {
+    prefix = timelines()[0] ?? []
+    page.field().dispatchEvent(new CompositionEvent('compositionend'))
+    Object.defineProperty(state, 'toJSON', {value: toJSON})
+    throw new Error('Editor state did not settle')
+  })
+  const page = await useConnectedPage(
+    () => ({input: () => input(), fail}),
+    () => (fail.mock.calls.length ? later() : state),
+    {
+      model: () => (fail.mock.calls.length ? later() : ''),
+      listen(field) {
+        const listeners = vi.spyOn(field, 'addEventListener')
+        input = () => {
+          field.value = '今日'
+          const listener = listeners.mock.calls.find(
+            ([type]) => type === 'input',
+          )![1] as EventListener
+          listener({isTrusted: true} as Event)
+        }
+      },
+    },
+  )
+  page.beforeScript = (script) => {
+    if (fail.mock.calls.length && script.includes('const boundary')) {
+      blocked.resolve()
+      return release.promise
+    }
+  }
+  const result = jar(context)
+    .page('input')
+    .page('fail')
+    .run()
+    .catch((error: Error) => error)
+  await Promise.race([blocked.promise, result])
+  try {
+    expect(
+      prefix
+        .filter((row) => row.kind === 'boundary')
+        .map((row) => [row.step, row.live, row.model]),
+    ).toEqual([[1, '今日', '']])
+    expect(
+      timelines()[0]!
+        .filter((row) => row.kind === 'event')
+        .map((row) => [row.type, row.isTrusted, row.step]),
+    ).toEqual([
+      ['input', true, 1],
+      ['compositionend', false, 2],
+    ])
+    expect(driverRuns.at(-1)?.state).toEqual('page-exception')
+    expect(driverRuns.at(-1)?.pageException).toContain(
+      'Editor state did not settle',
+    )
+    expect(later).not.toHaveBeenCalled()
+    expect(toJSON).not.toHaveBeenCalled()
+    expect(fail).toHaveBeenCalledOnce()
+    expect(
+      timelines()[0]!
+        .slice(-2)
+        .map((row) => row.kind),
+    ).toEqual(['failed', 'complete'])
+  } finally {
+    release.resolve()
+  }
+  const fault = (await result) as Error
+  expect(fault.cause).toBeInstanceOf(PageExceptionError)
+  expect(fault.message).toContain('Editor state did not settle')
+  expect(fail).toHaveBeenCalledOnce()
+  expect(later).toHaveBeenCalledOnce()
 })
 
 test('a page that re-mounts its field inside a page action keeps the events of both fields in the step and the run', async (context) => {
