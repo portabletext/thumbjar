@@ -1,5 +1,11 @@
 import {spawnSync} from 'node:child_process'
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {JSDOM} from 'jsdom'
@@ -15,12 +21,17 @@ import {
 import type {Bridge} from '../bridge.ts'
 import {CaretCaseError} from '../caret.ts'
 import {adb} from '../device/adb.ts'
+import {PageExceptionError} from '../device/cdp.ts'
 import {openedPageUrl} from '../device/page-url.ts'
-import {RPCError, UiObject, type Device} from '../device/u2.ts'
+import {RPCError, UiObject, Device} from '../device/u2.ts'
+import {driverRuns, testArtifacts} from '../driver.ts'
 import split from '../fixtures/ja-split.json' with {type: 'json'}
 import {graphemeOffset} from '../graphemes.ts'
+import {openJar} from '../open-jar.ts'
 import {connectJar} from '../page.ts'
+import {SESSION_FILE, writeSession} from '../session.ts'
 import type {Json, PageEvent, ResolvedRunOptions} from '../steps.ts'
+import {jar} from '../vitest/jar.ts'
 import {FIELD_FOCUSED, FIELD_RECT, FOCUS_FIELD} from './field.ts'
 import {packageKeys, packageNodes} from './hierarchy.ts'
 import {
@@ -1337,6 +1348,35 @@ describe(withStepRecords.name, () => {
 describe(runInChrome.name, () => {
   const adbImplementation = vi.mocked(adb).getMockImplementation()!
 
+  async function timelineSession(keyboard: string) {
+    const {out, url} = runOptions
+    const file = join(out, SESSION_FILE)
+    writeSession(file, {
+      device: 'android',
+      keyboard,
+      out,
+      pageUrl: url,
+      keyMapFile: join(out, 'thumbjar-keys.json'),
+    })
+    vi.stubEnv('THUMBJAR_SESSION', file)
+    const device: Device = await connectGboard()
+    device.close = () => Promise.resolve()
+    const connect = vi.spyOn(Device, 'connect').mockResolvedValue(device)
+    onTestFinished(() => connect.mockRestore())
+    return device
+  }
+
+  function timelineRows() {
+    return readdirSync(runOptions.out, {recursive: true})
+      .filter((file) => String(file).endsWith('timeline.jsonl'))
+      .flatMap((file) =>
+        readFileSync(join(runOptions.out, String(file)), 'utf8')
+          .trim()
+          .split('\n')
+          .map((line) => JSON.parse(line)),
+      )
+  }
+
   beforeEach(() => {
     const out = mkdtempSync(join(tmpdir(), 'thumbjar-run-'))
     runOptions.out = out
@@ -1522,6 +1562,7 @@ describe(runInChrome.name, () => {
 
   test.each([
     'wrap',
+    'wrap with timeline',
     'insertbefore',
     'control-noop',
     'late candidate',
@@ -1651,6 +1692,7 @@ describe(runInChrome.name, () => {
             }
           },
         },
+        scenario === 'wrap with timeline',
       )
       const page = fake.window!
       const field = page.document.querySelector('textarea')!
@@ -1753,6 +1795,9 @@ describe(runInChrome.name, () => {
             ? [{type: scenario} as const]
             : []),
           {type: 'compose', letters: 'u', commit: {candidate: '今日'}},
+          ...(scenario === 'wrap with timeline'
+            ? [{type: 'enter'} as const]
+            : []),
         ],
       },
       connect,
@@ -1762,6 +1807,7 @@ describe(runInChrome.name, () => {
     } else if (
       [
         'wrap',
+        'wrap with timeline',
         'insertbefore',
         'two pages',
         'unicode',
@@ -1774,8 +1820,28 @@ describe(runInChrome.name, () => {
       })
       const artifact = JSON.parse(
         readFileSync(join(runOptions.out, 'split.json'), 'utf8'),
-      ) as {records: Array<{events: PageEvent[]}>}
-      expect(artifact.records.at(-1)?.events).toEqual(next)
+      ) as {records: Array<{events: PageEvent[]; status: string}>}
+      expect(
+        artifact.records.find((record) => record.status === 'failed')?.events,
+      ).toEqual(next)
+      if (scenario === 'wrap with timeline') {
+        expect(artifact.records.map((record) => record.status)).toEqual([
+          'done',
+          'done',
+          'failed',
+          'skipped',
+        ])
+        expect(timelineRows().map((row) => [row.kind, row.step])).toEqual([
+          ['baseline', 0],
+          ['start', 1],
+          ['boundary', 1],
+          ['start', 2],
+          ['boundary', 2],
+          ['start', 3],
+          ['failed', 3],
+          ['complete', 3],
+        ])
+      }
     } else {
       await expect(running).rejects.toThrow(
         'Gboard did not offer the candidate',
@@ -2489,6 +2555,168 @@ describe(runInChrome.name, () => {
     })
   })
 
+  test.each([false, true])(
+    'Android zero-step timeline enabled=%s',
+    async (timeline) => {
+      fake.opened = () =>
+        loadGboardTextareaPage(
+          '今日',
+          'en-keyboard.xml',
+          undefined,
+          undefined,
+          undefined,
+          timeline,
+        )
+      await timelineSession('en-US')
+      await openJar({name: 'baseline'}).steps([]).run()
+      const files = readdirSync(runOptions.out, {recursive: true}).filter(
+        (file) => String(file).endsWith('timeline.jsonl'),
+      )
+      expect(files).toHaveLength(timeline ? 1 : 0)
+      expect(timelineRows().map((row) => row.kind)).toEqual(
+        timeline ? ['baseline', 'complete'] : [],
+      )
+    },
+  )
+
+  test('Android saves the timeline before the next action and before fault diagnostics', async (context) => {
+    writePreparedLayout(runOptions.out, 'ja-JP')
+    let prefix: ReturnType<typeof timelineRows> = []
+    const error = new PageExceptionError('Editor state did not settle')
+    const later = vi.fn(() => {
+      throw new Error('late getter')
+    })
+    const toJSON = vi.fn(() => ({}))
+    const state = {}
+    const fail = vi.fn(() => {
+      prefix = timelineRows()
+      const field = document.querySelector('textarea')!
+      field.dispatchEvent(new CompositionEvent('compositionend'))
+      Object.defineProperty(state, 'toJSON', {value: toJSON})
+      throw error
+    })
+    fake.opened = () => {
+      loadGboardTextareaPage(
+        '',
+        'ja-keyboard.xml',
+        undefined,
+        () => (fail.mock.calls.length ? later() : state),
+        {
+          input: () => {
+            field.value = '今日'
+            const input = listeners.mock.calls.find(
+              ([type]) => type === 'input',
+            )![1] as EventListener
+            input({isTrusted: true} as Event)
+          },
+          fail,
+        },
+        true,
+        () => (fail.mock.calls.length ? later() : ''),
+      )
+      const field = fake.window!.document.querySelector('textarea')!
+      const listeners = vi.spyOn(field, 'addEventListener')
+    }
+    const blocked = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const device = await timelineSession('ja-JP')
+    const dump = device.dumpHierarchy
+    device.dumpHierarchy = async () => {
+      if (!fail.mock.calls.length) {
+        return dump()
+      }
+      blocked.resolve()
+      await release.promise
+      return dump()
+    }
+    const result = jar(context)
+      .page('input')
+      .page('fail')
+      .run()
+      .catch((fault: Error) => fault)
+    await Promise.race([blocked.promise, result])
+    try {
+      expect(
+        prefix
+          .filter((row) => row.kind === 'boundary')
+          .map((row) => [row.step, row.live, row.model]),
+      ).toEqual([[1, '今日', '']])
+      expect(
+        timelineRows()
+          .filter((row) => row.kind === 'event')
+          .map((row) => [row.type, row.isTrusted, row.step]),
+      ).toEqual([
+        ['input', true, 1],
+        ['compositionend', false, 2],
+      ])
+      expect(later).not.toHaveBeenCalled()
+      expect(toJSON).not.toHaveBeenCalled()
+      expect(fail).toHaveBeenCalledOnce()
+      expect(
+        timelineRows()
+          .slice(-2)
+          .map((row) => row.kind),
+      ).toEqual(['failed', 'complete'])
+      expect(driverRuns.at(-1)?.state).toEqual('page-exception')
+      expect(driverRuns.at(-1)?.pageException).toEqual(error.message)
+      expect(
+        testArtifacts(context.task).filter((file) =>
+          file.endsWith('timeline.jsonl'),
+        ),
+      ).toHaveLength(1)
+    } finally {
+      release.resolve()
+    }
+    const fault = (await result) as Error
+    expect(fault.cause).toBe(error)
+    expect(fault.message).toContain(error.message)
+    expect(fail).toHaveBeenCalledOnce()
+    expect(later).toHaveBeenCalledOnce()
+  })
+
+  test('Android keeps the timeline when only the boundary getter throws', async () => {
+    let changed = false
+    const error = new PageExceptionError('boundary failed')
+    fake.opened = () =>
+      loadGboardTextareaPage(
+        '',
+        'en-keyboard.xml',
+        undefined,
+        () => {
+          if (changed) {
+            throw error
+          }
+          return null
+        },
+        {
+          change: () => {
+            gboard.inputFromPage('tail')
+            changed = true
+          },
+        },
+        true,
+      )
+    await expect(
+      runInChrome(
+        'getter',
+        {
+          ...runOptions,
+          steps: [{type: 'page', name: 'change'}, {type: 'enter'}],
+        },
+        connectGboard,
+      ),
+    ).rejects.toBe(error)
+    const rows = timelineRows()
+    expect(rows.map((row) => row.kind)).toEqual([
+      'baseline',
+      'start',
+      'event',
+      'failed',
+      'complete',
+    ])
+    expect([rows[3].phase, rows[3].skipped]).toEqual(['boundary', 1])
+  })
+
   test('a page that re-mounts its field inside a page action keeps the events of both fields in the step and the run', async () => {
     fake.opened = () =>
       loadGboardTextareaPage('foo', 'en-keyboard.xml', undefined, undefined, {
@@ -2886,6 +3114,8 @@ function loadGboardTextareaPage(
   editDump: (xml: string) => string = (xml) => xml,
   getState?: () => Json,
   actions?: Parameters<typeof connectJar>[0]['actions'],
+  timeline = false,
+  model?: () => string,
 ): void {
   const {window} = new JSDOM('<textarea></textarea>', {
     url: openedPageUrl(runOptions.url),
@@ -2942,12 +3172,18 @@ function loadGboardTextareaPage(
       vi.stubGlobal(global, window[global])
     }
     gboard.connect()
+    if (timeline) {
+      const bridge = (window as {__thumbjar?: Bridge}).__thumbjar!
+      const state = bridge.state
+      bridge.state = () => JSON.parse(JSON.stringify(state()))
+    }
   }
   gboard.connect = () => {
     disconnects.set(
       fake.window!,
       connectJar({
-        getText: () => field.value,
+        ...(timeline && {timeline}),
+        getText: model ?? (() => field.value),
         field,
         ...(getState && {getState}),
         ...(actions && {actions}),

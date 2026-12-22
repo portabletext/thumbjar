@@ -4,6 +4,8 @@ import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest'
 import type {Bridge} from './bridge.ts'
 import type {CaretRead, GlyphRead} from './caret-page.ts'
 
+const PAGE_LIMITS = {rows: 10, bytes: 64 * 1024}
+
 // A page loads `thumbjar/page` once, so each test loads its own, with an empty event log.
 let page: typeof import('./page.ts')
 let connectJar: typeof import('./page.ts').connectJar
@@ -34,6 +36,97 @@ function jar(): Bridge {
 }
 
 describe('connectJar', () => {
+  test('the timeline is absent by default', () => {
+    connect({field: document.createElement('textarea'), getText: () => ''})
+    expect('timeline' in jar()).toBe(false)
+  })
+
+  test('timeline reads isolate mutable values, dispatch order and UTF-16 selection from state polls', () => {
+    document.body.innerHTML = '<textarea>initial</textarea>'
+    const field = document.querySelector('textarea')!
+    field.focus()
+    field.value = '😀今日'
+    field.setSelectionRange(2, 4, 'backward')
+    const state = {history: ['first']}
+    const getState = vi.fn(() => state)
+    connect({field, getText: () => state.history[0]!, getState, timeline: true})
+    const read = jar().timeline!
+    const request = {
+      limits: PAGE_LIMITS,
+      attempt: 'one',
+      step: 0,
+      steps: 1,
+      cursor: 0,
+      kind: 'baseline',
+    } as const
+    const baseline = read(request)!
+    state.history[0] = 'second'
+    const event = new InputEvent('input', {data: '今日', cancelable: true})
+    field.dispatchEvent(event)
+    event.preventDefault()
+    expect(getState).toHaveBeenCalledOnce()
+    expect(jar().state().state).toEqual({history: ['second']})
+    const reply = read({...request, step: 1, kind: 'boundary'})!
+    const rows = JSON.parse(reply).lines.map((line: string) => JSON.parse(line))
+    expect(JSON.parse(baseline).lines).toEqual(
+      JSON.parse(reply).lines.slice(0, 2),
+    )
+    expect(rows.map((row: {kind: string}) => row.kind)).toEqual([
+      'baseline',
+      'start',
+      'event',
+      'boundary',
+    ])
+    expect([
+      rows[0].markup,
+      rows[0].live,
+      rows[0].focused,
+      rows[0].selectionUnit,
+      rows[0].selection,
+    ]).toEqual(['initial', '😀今日', true, 'UTF-16', {anchor: 4, focus: 2}])
+    expect([rows[0].state, rows[0].model, rows[3].model]).toEqual([
+      {history: ['first']},
+      'first',
+      'second',
+    ])
+    expect([
+      rows[2].provisional,
+      rows[2].isTrusted,
+      rows[2].event.defaultPrevented,
+    ]).toEqual([true, false, undefined])
+    expect(read({...request, step: 1, kind: 'boundary'})).toEqual(reply)
+    expect(getState).toHaveBeenCalledTimes(3)
+  })
+
+  test('timeline sampling errors keep the other channels without changing ordinary reads', () => {
+    const field = document.createElement('textarea')
+    field.value = 'today'
+    connect({
+      field,
+      timeline: true,
+      getText: () => {
+        throw new Error('model')
+      },
+      getState: () => '日'.repeat(5461),
+    })
+    const reply = jar().timeline!({
+      limits: PAGE_LIMITS,
+      kind: 'baseline',
+      attempt: 'one',
+      step: 0,
+      steps: 0,
+      cursor: 0,
+    })!
+    const row = JSON.parse(JSON.parse(reply).lines[0])
+    expect([row.live, row.errors, 'state' in row, 'model' in row]).toEqual([
+      'today',
+      ['model', 'state'],
+      false,
+      false,
+    ])
+    expect(() => jar().state()).toThrow('model')
+  })
+
   test('reads the optional state on each call', () => {
     document.body.innerHTML = '<textarea>foo</textarea>'
     const field = document.querySelector('textarea')!
