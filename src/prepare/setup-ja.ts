@@ -9,6 +9,7 @@ import {adbOutput, adbPassthrough} from '../device/adb.ts'
 import {Device, type UiObject} from '../device/u2.ts'
 import {pySorted, sleep} from '../device/util.ts'
 import {composes} from '../keyboard.ts'
+import {reachLanguages} from './gboard-languages.ts'
 import {openJapaneseLayouts, TWELVE} from './open-japanese-layouts.ts'
 import {setupLayout} from './setup-layout.ts'
 
@@ -42,16 +43,7 @@ async function main(): Promise<void> {
 }
 
 async function addJapanese(device: Device): Promise<void> {
-  await adbPassthrough([
-    'shell',
-    'am',
-    'start',
-    '-n',
-    `${GBOARD}/com.google.android.apps.inputmethod.latin.preference.SettingsActivity`,
-  ])
-  await device.find({textMatches: '(?i)^Languages$'}).wait(15)
-  await snap(device, 'settings')
-  await tapText(device, '^Languages$', 'languages')
+  await reachLanguages(device, out, (name) => snap(device, name))
   await tapText(device, '^Add keyboard$', 'add-keyboard')
   // The list holds hundreds of languages. Use its search instead of scrolling.
   // The same Gboard build shows one of two screens: a search button that opens an AutoCompleteTextView

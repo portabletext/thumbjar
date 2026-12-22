@@ -401,10 +401,7 @@ test('reuses a named Russian default from the Languages screen', async () => {
     find,
     close: vi.fn(),
     // Clickable row from 06-after-done.xml in the same device probe.
-    dumpHierarchy: () =>
-      Promise.resolve(
-        `<hierarchy><node package="${GBOARD}" clickable="true" content-desc="Русский (Россия), Русский" /></hierarchy>`,
-      ),
+    dumpHierarchy: () => Promise.resolve(screens.languagesDesc),
   } as unknown as Device)
   try {
     await setupLayout('ru-RU', 'Русский', out)
@@ -412,7 +409,6 @@ test('reuses a named Russian default from the Languages screen', async () => {
     expect(
       JSON.parse(readFileSync(join(out, 'gboard-layout.json'), 'utf8')),
     ).toEqual({keyboard: 'ru-RU', layout: 'Русский', hash})
-    expect(find).toHaveBeenCalledWith({textMatches: '(?i)^Languages$'})
     expect(find).not.toHaveBeenCalledWith({textMatches: '(?i)^Add keyboard$'})
   } finally {
     settings.mockRestore()
@@ -466,8 +462,14 @@ test.each([
           ? `<hierarchy>${keyboard === 'es-US' ? title(wrong) : ''}${title(row)}</hierarchy>`
           : screen === 'tiles'
             ? `<hierarchy><node package="${GBOARD}" clickable="true" content-desc="${layout === 'Missing' ? 'QWERTY' : (layout ?? 'QWERTY')}" selected="true" /></hierarchy>`
-            : '<hierarchy />',
+            : screen === 'settings'
+              ? screens.rootText
+              : screens.languagesDesc,
       ),
+    clickOnce: () => {
+      screen = 'languages'
+      return Promise.resolve()
+    },
     find: ({
       resourceId,
       text,
