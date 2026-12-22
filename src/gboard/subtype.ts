@@ -37,6 +37,47 @@ export function subtypeTag(dump: string, hash: string): string | undefined {
   )
 }
 
+// Subtype records inside Gboard's own entry of the dump's Input Methods section.
+// On Gboard 15 the manifest also lists unused languages. An explicit ID is a signal, not a guarantee.
+export function registeredSubtypes(
+  dump: string,
+  ime: string | undefined,
+): {hash: string; record: string}[] {
+  const lines = dump.split(/\r?\n/)
+  const indent = (line: string) => line.length - line.trimStart().length
+  const found: {hash: string; record: string}[] = []
+  for (let start = 0; start < lines.length; start++) {
+    const header = lines[start]!
+    if (!/^\s*InputMethod #\d+:\s*$/.test(header)) {
+      continue
+    }
+    if (!ime || lines[start + 1]?.trim().split(/\s+/)[0] !== `mId=${ime}`) {
+      continue
+    }
+    for (let index = start + 1; index < lines.length; index++) {
+      const line = lines[index]!
+      if (line.trim() !== '' && indent(line) <= indent(header)) {
+        break
+      }
+      const record = lines[index + 1]
+      if (!/^\s*InputMethodSubtype #\d+:\s*$/.test(line) || !record) {
+        continue
+      }
+      const hash = record.match(/\bmSubtypeHashCode=(-?\d+)(?=\s|$)/)?.[1]
+      const id = record.match(/\bmSubtypeId=(-?\d+)(?=\s|$)/)?.[1]
+      if (
+        hash !== undefined &&
+        id !== undefined &&
+        id !== '0' &&
+        /\bmSubtypeMode=keyboard(?=\s|$)/.test(record)
+      ) {
+        found.push({hash, record})
+      }
+    }
+  }
+  return found
+}
+
 export function currentSubtype(dump: string): string | undefined {
   const hex = dump.match(
     /\bmCurrentSubtype=android\.view\.inputmethod\.InputMethodSubtype@([\da-f]+)/i,

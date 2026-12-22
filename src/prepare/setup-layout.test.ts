@@ -68,11 +68,11 @@ function inputMethod(component: string, records: string[]) {
 }
 
 // Android with Gboard's registered subtypes in `dump` and `enabled` as the setting.
-function android(enabled: string, dump: string) {
+function android(enabled: string, dump: string, ignore?: 'enable' | 'select') {
   const state = {enabled, selected: undefined as string | undefined, puts: 0}
   vi.mocked(adb).mockImplementation((args) => {
     if (args.includes('enabled_input_methods')) {
-      if (args.includes('put')) {
+      if (args.includes('put') && ignore !== 'enable') {
         state.enabled = args.at(-1)!.replace(/^'|'$/g, '')
         state.puts++
       }
@@ -80,7 +80,8 @@ function android(enabled: string, dump: string) {
     }
     if (
       args.includes('selected_input_method_subtype') &&
-      args.includes('put')
+      args.includes('put') &&
+      ignore !== 'select'
     ) {
       state.selected = args.at(-1)
     }
@@ -122,6 +123,223 @@ test('Japanese setup enables the QWERTY subtype Gboard registered but Android ha
     rmSync(out, {recursive: true, force: true})
   }
 })
+
+const russian =
+  'mSubtypeNameOverride=Русский (Россия) mLayoutLabelNonLocalized= mPkLanguageTag= mPkLayoutType= mSubtypeId=-1807566855 mSubtypeLocale=ru_RU mSubtypeLanguageTag=ru-RU mSubtypeMode=keyboard mIsAuxiliary=false mOverridesImplicitlyEnabledSubtype=false mIsAsciiCapable=false mSubtypeHashCode=-1807566855'
+const dvorak =
+  'mSubtypeNameOverride=English (US) (Dvorak) mLayoutLabelNonLocalized= mPkLanguageTag= mPkLayoutType=dvorak mSubtypeId=77 mSubtypeLocale=en_US mSubtypeLanguageTag=en-US mSubtypeMode=keyboard mIsAuxiliary=false mOverridesImplicitlyEnabledSubtype=false mIsAsciiCapable=true mSubtypeHashCode=77'
+
+test.each([
+  {
+    name: 'the disabled English companion',
+    keyboard: 'ja-JP',
+    layout: 'qwerty',
+    enabled: '-1318396357',
+    dump: inputMethod(GBOARD_IME, [japaneseQwerty, english]),
+    keep: '-1318396357;1594443099',
+    selected: '-1318396357',
+  },
+  {
+    name: 'a non-Japanese default',
+    keyboard: 'ru-RU',
+    layout: undefined,
+    enabled: '1594443099',
+    dump: inputMethod(GBOARD_IME, [english, russian]),
+    keep: '-1807566855',
+    selected: '-1807566855',
+  },
+  {
+    name: 'a named layout by its name suffix',
+    keyboard: 'en-US',
+    layout: 'Dvorak',
+    enabled: '1594443099',
+    dump: inputMethod(GBOARD_IME, [english, dvorak]),
+    keep: '77',
+    selected: '77',
+  },
+  {
+    name: 'the enabled subtype over another registered one',
+    keyboard: 'ja-JP',
+    layout: 'qwerty',
+    enabled: '-1318396357;1594443099',
+    dump: inputMethod(GBOARD_IME, [
+      english,
+      japaneseQwerty,
+      japaneseQwerty.replaceAll('-1318396357', '-5'),
+    ]),
+    keep: '-1318396357;1594443099',
+    selected: '-1318396357',
+  },
+  {
+    name: 'one record listed twice',
+    keyboard: 'ja-JP',
+    layout: 'qwerty',
+    enabled: '1594443099',
+    dump: inputMethod(GBOARD_IME, [english, japaneseQwerty, japaneseQwerty]),
+    keep: '-1318396357;1594443099',
+    selected: '-1318396357',
+  },
+])(
+  'reuses $name',
+  async ({keyboard, layout, enabled, dump, keep, selected}) => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
+    const settings = vi
+      .spyOn(Device, 'connect')
+      .mockRejectedValue(new Error('opened the Add keyboard UI'))
+    const addJapanese = vi.fn()
+    const state = android(`${GBOARD_IME};${enabled}:${VOICE_IME}`, dump)
+    try {
+      await setupLayout(keyboard, layout, out, addJapanese)
+      expect(state.enabled).toBe(`${GBOARD_IME};${keep}:${VOICE_IME}`)
+      expect(state.selected).toBe(selected)
+      expect(addJapanese).not.toHaveBeenCalled()
+      expect(settings).not.toHaveBeenCalled()
+      expect(
+        JSON.parse(readFileSync(join(out, 'gboard-layout.json'), 'utf8')).hash,
+      ).toBe(selected)
+    } finally {
+      settings.mockRestore()
+      rmSync(out, {recursive: true, force: true})
+    }
+  },
+)
+
+const otherIme = (records: string[]) =>
+  inputMethod('com.example.ime/.Service', records)
+
+test.each([
+  {
+    name: 'a second distinct Japanese QWERTY record',
+    dump: inputMethod(GBOARD_IME, [
+      english,
+      japaneseQwerty,
+      japaneseQwerty.replaceAll('-1318396357', '-5'),
+    ]),
+  },
+  {
+    name: 'a manifest record with a zero ID',
+    dump: inputMethod(GBOARD_IME, [
+      english,
+      japaneseQwerty.replace('mSubtypeId=-1318396357', 'mSubtypeId=0'),
+    ]),
+  },
+  {
+    name: 'a record that is not a keyboard',
+    dump: inputMethod(GBOARD_IME, [
+      english,
+      japaneseQwerty.replace('mSubtypeMode=keyboard', 'mSubtypeMode=voice'),
+    ]),
+  },
+  {
+    name: 'only the 12-key layout',
+    dump: inputMethod(GBOARD_IME, [
+      english,
+      japaneseQwerty
+        .replace('（QWERTY）', '（12キー）')
+        .replace('extended', 'phone'),
+    ]),
+  },
+  {
+    name: 'only an extended layout type without a QWERTY name',
+    dump: inputMethod(GBOARD_IME, [
+      english,
+      japaneseQwerty.replace('日本語（QWERTY）', '日本語'),
+    ]),
+  },
+  {
+    name: 'a record under another service in the Gboard package',
+    dump: inputMethod(`${GBOARD}/.OtherService`, [english, japaneseQwerty]),
+  },
+  {
+    name: 'a record under another input method',
+    dump: [inputMethod(GBOARD_IME, [english]), otherIme([japaneseQwerty])].join(
+      '\n',
+    ),
+  },
+  {
+    name: 'a record after Gboard entry ends',
+    dump: `${inputMethod(GBOARD_IME, [english])}\n${japaneseQwerty}\nInput method client state`,
+  },
+  {
+    name: 'a dump without input method headers',
+    dump: [english, japaneseQwerty].join('\n'),
+  },
+])('adds Japanese through the UI for $name', async ({dump}) => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
+  const addJapanese = vi.fn().mockRejectedValue(new Error('opened the UI'))
+  const state = android(`${GBOARD_IME};1594443099:${VOICE_IME}`, dump)
+  try {
+    await expect(
+      setupLayout('ja-JP', 'qwerty', out, addJapanese),
+    ).rejects.toThrow('opened the UI')
+    expect(addJapanese).toHaveBeenCalledOnce()
+    expect(state.puts).toBe(0)
+  } finally {
+    rmSync(out, {recursive: true, force: true})
+  }
+})
+
+test('an explicit layout without a name suffix or label opens the UI', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
+  const settings = vi
+    .spyOn(Device, 'connect')
+    .mockRejectedValue(new Error('opened the Add keyboard UI'))
+  const state = android(
+    `${GBOARD_IME};1594443099`,
+    inputMethod(GBOARD_IME, [english, dvorak.replace(' (Dvorak)', '')]),
+  )
+  try {
+    await expect(setupLayout('en-US', 'Dvorak', out)).rejects.toThrow(
+      'opened the Add keyboard UI',
+    )
+    expect(state.puts).toBe(0)
+  } finally {
+    settings.mockRestore()
+    rmSync(out, {recursive: true, force: true})
+  }
+})
+
+test.each([
+  {
+    ignore: 'enable' as const,
+    error: 'Gboard did not keep the requested subtypes',
+  },
+  {
+    ignore: 'select' as const,
+    error: 'Gboard setup wanted ja-JP (-1318396357), but Android selected',
+  },
+])(
+  'writes no artifact when Android $ignore is rejected',
+  async ({ignore, error}) => {
+    const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
+    const addJapanese = vi.fn()
+    const now = vi.spyOn(performance, 'now')
+    android(
+      `${GBOARD_IME};1594443099`,
+      inputMethod(GBOARD_IME, [english, japaneseQwerty]),
+      ignore,
+    )
+    const original = vi.mocked(adb).getMockImplementation()!
+    vi.mocked(adb).mockImplementation((args, ...rest) => {
+      if (args.includes('selected_input_method_subtype')) {
+        now.mockReturnValue(Infinity)
+      }
+      return original(args, ...rest)
+    })
+    try {
+      await expect(
+        setupLayout('ja-JP', 'qwerty', out, addJapanese),
+      ).rejects.toThrow(error)
+      expect(addJapanese).not.toHaveBeenCalled()
+      expect(() => readFileSync(join(out, 'gboard-layout.json'))).toThrow(
+        'ENOENT',
+      )
+    } finally {
+      now.mockRestore()
+      rmSync(out, {recursive: true, force: true})
+    }
+  },
+)
 
 test('Japanese setup keeps romaji QWERTY and English for dictionary prep', async () => {
   const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
