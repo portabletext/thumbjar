@@ -51,7 +51,13 @@ const recoveries = ['retap', 'ime-set', 'blur'] as const
 const cases = recoveries.flatMap((recovery, index) => {
   const trial = index + 1
   const pair = (stop: boolean) =>
-    [true, false].map((focus) => ({trial, stop, focus, blur: false, recovery}))
+    (index % 2 ? [false, true] : [true, false]).map((focus) => ({
+      trial,
+      stop,
+      focus,
+      blur: false,
+      recovery,
+    }))
   return [
     ...pair(true),
     ...pair(false),
@@ -103,7 +109,7 @@ async function probe(arm: (typeof cases)[number]) {
     ])
     lastBinding = lines(
       ime,
-      /mCurMethod=|mBoundToMethod=|mCurId=|mSelectedMethodId=|mHaveConnection=|mCurToken=|mCurClient=|mCurFocusedWindow|mServedView=|mInputShown=|mIsInputViewShown=|mShowRequested=|mInputStarted=/,
+      /mCurMethod=|mBoundToMethod=|mCurId=|mSelectedMethodId=|mHaveConnection=|mHasMainConnection=|mVisibleBound=|mEnabledSession=|mCurToken=|mCurClient=|mCurFocusedWindow|mServedView=|mInputShown=|mIsInputViewShown=|mShowRequested=|mInputStarted=/,
     )
     timeline.push({
       stage,
