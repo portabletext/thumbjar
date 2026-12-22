@@ -4,12 +4,14 @@ import {
   appendFileSync,
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
+  rmdirSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -5169,6 +5171,68 @@ await fetch(${JSON.stringify(gateUrl)})
     openGate()
     expect(await ended(start(where))).toEqual(0)
   }, 120_000)
+
+  test('refuses an out directory while an unrelated process has the recorded PID', async () => {
+    const {tree, start, ended, openGate} = await cli()
+    const where = tree()
+    // Start with output from a completed run.
+    openGate()
+    expect(await ended(start(where))).toEqual(0)
+    const registry = `/tmp/thumbjar-leases-${process.getuid!()}`
+    const {dev, ino} = statSync(where.out, {bigint: true})
+    const entry = join(registry, `out-${dev}-${ino}`)
+    if (!existsSync(registry)) {
+      mkdirSync(registry, {mode: 0o700, recursive: true})
+    }
+    expect(lstatSync(registry).isDirectory()).toEqual(true)
+    // Not a run: it only waits for its stdin to close.
+    const stranger = childProcesses.spawn(
+      process.execPath,
+      ['-e', 'process.stdin.resume()'],
+      {stdio: ['pipe', 'ignore', 'ignore']},
+    )
+    const gone = new Promise<void>((done) =>
+      stranger.once('exit', () => done()),
+    )
+    const token = join(entry, `${stranger.pid}-0123456789abcdef`)
+    let made = false
+    // Removes only the two directories made here, whatever else the registry holds.
+    onTestFinished(async () => {
+      if (stranger.exitCode === null && stranger.signalCode === null) {
+        stranger.kill('SIGKILL')
+      }
+      await gone
+      if (made) {
+        for (const path of [token, entry]) {
+          try {
+            rmdirSync(path)
+          } catch {}
+        }
+      }
+    })
+    // The claim a run left when it was killed, whose PID the stranger now has.
+    mkdirSync(entry)
+    made = true
+    mkdirSync(token)
+    const before = where.files()
+    const refused = start(where, {serial: 'emulator-9999'})
+    expect({
+      status: await ended(refused),
+      stdout: refused.written.stdout,
+      stderr: refused.written.stderr,
+      files: where.files(),
+    }).toEqual({
+      status: 1,
+      stdout: '',
+      stderr: refusal(where.out, stranger.pid),
+      files: before,
+    })
+    stranger.stdin!.end()
+    await gone
+    expect(await ended(start(where))).toEqual(0)
+    expect(existsSync(entry)).toEqual(false)
+    made = false
+  }, 90_000)
 })
 
 async function interruptOnDevice(options: {
