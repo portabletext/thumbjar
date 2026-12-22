@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {expect, test, vi} from 'vitest'
 import {adb, adbPassthrough} from '../device/adb.ts'
 import {Device} from '../device/u2.ts'
+import {sleep} from '../device/util.ts'
 import {GBOARD, selectGboardSubtype} from '../gboard/subtype.ts'
 import {setupLayout} from './setup-layout.ts'
 
@@ -608,3 +609,436 @@ test.each(['30', '20'])(
     }
   },
 )
+
+// Gboard v15.1 settings screens, reduced to the nodes that identify them (ja-setup-01 to 07 captures).
+const row = (attrs: Record<string, string>, children = '') =>
+  `<node package="${GBOARD}" ${Object.entries({
+    'text': '',
+    'content-desc': '',
+    'resource-id': '',
+    'clickable': 'false',
+    ...attrs,
+  })
+    .map(([key, value]) => `${key}="${value}"`)
+    .join(' ')}>${children}</node>`
+const screenOf = (...nodes: string[]) =>
+  `<hierarchy>${nodes.join('')}</hierarchy>`
+const header = (title: string) =>
+  row({'class': 'android.widget.FrameLayout', 'content-desc': title})
+const languagesRow = (title: {'text'?: string; 'content-desc'?: string}) =>
+  row(
+    {
+      class: 'android.widget.LinearLayout',
+      clickable: 'true',
+      bounds: '[0,527][1080,744]',
+    },
+    row(
+      {class: 'android.widget.RelativeLayout', bounds: '[189,527][1038,744]'},
+      row({
+        'class': 'android.widget.TextView',
+        'resource-id': 'android:id/title',
+        'bounds': '[189,569][446,646]',
+        ...title,
+      }) +
+        row({
+          'class': 'android.widget.TextView',
+          'resource-id': 'android:id/summary',
+          'text': 'Русский (Россия) (Русский)',
+        }),
+    ),
+  )
+const installed = row({
+  'class': 'android.widget.RelativeLayout',
+  'clickable': 'true',
+  'content-desc': 'Русский (Россия), Русский',
+})
+const addButton = row({
+  'class': 'android.widget.Button',
+  'text': 'Add keyboard',
+  'resource-id': `${GBOARD}:id/add_language_button`,
+  'clickable': 'true',
+})
+const keyboardKey = row({
+  'resource-id': `${GBOARD}:id/key_pos_0_0`,
+  'content-desc': 'q',
+})
+const screens = {
+  rootText: screenOf(header('Settings'), languagesRow({text: 'Languages'})),
+  rootDesc: screenOf(
+    header('Settings'),
+    languagesRow({'content-desc': 'Languages'}),
+  ),
+  languagesDesc: screenOf(header('Languages'), installed, addButton),
+  languagesText: screenOf(
+    row({
+      'class': 'android.widget.TextView',
+      'text': 'Languages',
+      'resource-id': 'android:id/title',
+    }),
+    installed,
+    addButton,
+  ),
+  addKeyboard: screenOf(
+    header('Add keyboard'),
+    row({
+      'class': 'android.widget.Button',
+      'content-desc': 'Search for a language',
+      'clickable': 'true',
+    }),
+  ),
+  addKeyboardSearch: screenOf(
+    header('Add keyboard'),
+    row({
+      'class': 'android.widget.AutoCompleteTextView',
+      'text': 'Russian',
+      'resource-id': `${GBOARD}:id/search_src_text`,
+    }),
+    keyboardKey,
+  ),
+  // Search with its keyboard open (the keyboard_holder of ja-setup-04), and a search with no Add keyboard header.
+  addKeyboardKeys: screenOf(
+    header('Add keyboard'),
+    row({
+      'class': 'android.widget.AutoCompleteTextView',
+      'text': 'Russian',
+      'resource-id': `${GBOARD}:id/search_src_text`,
+    }),
+    row({'resource-id': `${GBOARD}:id/keyboard_holder`}),
+  ),
+  unrelatedSearch: screenOf(
+    header('Theme'),
+    row({
+      'class': 'android.widget.AutoCompleteTextView',
+      'resource-id': `${GBOARD}:id/search_src_text`,
+    }),
+    row({'resource-id': `${GBOARD}:id/keyboard_holder`}),
+  ),
+  searchOnly: screenOf(
+    row({
+      'class': 'android.widget.AutoCompleteTextView',
+      'resource-id': `${GBOARD}:id/search_src_text`,
+    }),
+  ),
+  layouts: screenOf(
+    header('Русский'),
+    row({
+      'class': 'android.widget.Button',
+      'text': 'Done',
+      'resource-id': `${GBOARD}:id/language_specific_setting_done_button`,
+      'clickable': 'true',
+    }),
+  ),
+  titleOnly: screenOf(header('Languages')),
+  // A Settings row whose title has no area.
+  rootZeroArea: screenOf(
+    header('Settings'),
+    languagesRow({text: 'Languages'}),
+  ).replace('[189,569][446,646]', '[189,569][189,646]'),
+  theme: screenOf(
+    header('Theme'),
+    row({
+      'class': 'android.widget.TextView',
+      'text': 'Languages',
+      'resource-id': 'android:id/title',
+    }),
+  ),
+}
+
+const texts = (xml: string) =>
+  [...xml.matchAll(/ text="([^"]+)"/g)].map((match) => match[1]).join('\n')
+
+// Gboard's settings with the Russian default already added. `lag` is how many dumps still show the old screen.
+function resumeAt(
+  start: keyof typeof screens,
+  options: {
+    back?: Partial<Record<keyof typeof screens, keyof typeof screens>>
+    lag?: number
+    blank?: number
+    // Dumps a Back takes to show its screen, and the unrelated status bar clock a dump carries.
+    backLag?: number
+    churn?: boolean
+    // Seconds each dump takes, on a clock that the mocked sleep also advances.
+    dumpSeconds?: number
+  } = {},
+) {
+  const out = mkdtempSync(join(tmpdir(), 'thumbjar-layout-'))
+  const hash = '-1807566855'
+  const dump = `mCurrentSubtype=android.view.inputmethod.InputMethodSubtype@9442b7f9\n${russian}`
+  vi.mocked(adb).mockImplementation((args) =>
+    Promise.resolve(
+      args.includes('enabled_input_methods')
+        ? `${GBOARD}/.LatinIME;${hash}`
+        : dump,
+    ),
+  )
+  let screen = start
+  let blank = options.blank ?? 0
+  let lag = 0
+  let pending: keyof typeof screens | undefined
+  let clock = 0
+  let dumps = 0
+  const now = options.dumpSeconds
+    ? vi.spyOn(performance, 'now').mockImplementation(() => clock)
+    : undefined
+  if (options.dumpSeconds) {
+    vi.mocked(sleep).mockImplementation((seconds) => {
+      clock += seconds * 1_000
+      return Promise.resolve()
+    })
+  }
+  const taps: string[] = []
+  const backs: string[] = []
+  vi.mocked(adbPassthrough).mockImplementation((args) => {
+    if (args.includes('KEYCODE_BACK')) {
+      backs.push(screen)
+      pending = options.back?.[screen]
+      lag = options.backLag ?? 0
+    }
+    return Promise.resolve(undefined as never)
+  })
+  const dumpHierarchy = () => {
+    if (blank > 0) {
+      blank--
+      return Promise.resolve('<hierarchy rotation="0" />')
+    }
+    if (pending && lag-- <= 0) {
+      screen = pending
+      pending = undefined
+    }
+    clock += (options.dumpSeconds ?? 0) * 1_000
+    dumps++
+    return Promise.resolve(
+      options.churn
+        ? screens[screen].replace(
+            '</hierarchy>',
+            `<node package="com.android.systemui" resource-id="com.android.systemui:id/clock" text="11:${dumps}" /></hierarchy>`,
+          )
+        : screens[screen],
+    )
+  }
+  const open = () => {
+    taps.push(screen)
+    pending = 'languagesDesc'
+    lag = options.lag ?? 0
+  }
+  const device = vi.spyOn(Device, 'connect').mockResolvedValue({
+    close: vi.fn(),
+    dumpHierarchy,
+    clickOnce: (x: number, y: number) => {
+      if (screen === 'rootText' || screen === 'rootDesc') {
+        expect(x).toBeGreaterThanOrEqual(189)
+        expect(x).toBeLessThanOrEqual(446)
+        expect(y).toBeGreaterThanOrEqual(569)
+        expect(y).toBeLessThanOrEqual(646)
+      }
+      open()
+      return Promise.resolve()
+    },
+    // A text lookup as the real selector reads it. Only the Languages row opens a screen.
+    find: ({textMatches}: {textMatches?: string}) => ({
+      click: async () => {
+        // The real selector polls the live screen before it gives up.
+        for (let poll = 0; poll < 6; poll++) {
+          await dumpHierarchy()
+        }
+        const text = textMatches?.replace('(?i)', '')
+        if (!text || !new RegExp(text, 'im').test(texts(screens[screen]))) {
+          throw new Error(`no node matching ${JSON.stringify(textMatches)}`)
+        }
+        if (text === '^Add keyboard$') {
+          throw new Error('tapped Add keyboard for an installed layout')
+        }
+        if (text === '^Languages$') {
+          open()
+        }
+      },
+    }),
+  } as unknown as Device)
+  const done = () => {
+    device.mockRestore()
+    now?.mockRestore()
+    vi.mocked(sleep).mockReset()
+    rmSync(out, {recursive: true, force: true})
+  }
+  const run = () => setupLayout('ru-RU', 'Русский', out)
+  const result = () =>
+    JSON.parse(readFileSync(join(out, 'gboard-layout.json'), 'utf8'))
+  return {out, run, result, taps, backs, done, hash, elapsed: () => clock}
+}
+
+test.each(['languagesDesc', 'languagesText'] as const)(
+  'addLayout continues when Gboard settings resume on Languages (%s)',
+  async (start) => {
+    const gboard = resumeAt(start)
+    try {
+      await gboard.run()
+      expect(gboard.result().hash).toBe(gboard.hash)
+      expect(gboard.taps).toEqual([])
+      expect(gboard.backs).toEqual([])
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test.each([
+  {start: 'rootText' as const, lag: 0},
+  {start: 'rootText' as const, lag: 2},
+  {start: 'rootDesc' as const, lag: 0},
+  {start: 'rootDesc' as const, lag: 2},
+])(
+  'addLayout taps the Settings row once, named by $start, destination $lag dumps late',
+  async ({start, lag}) => {
+    const gboard = resumeAt(start, {lag})
+    try {
+      await gboard.run()
+      expect(gboard.result().hash).toBe(gboard.hash)
+      expect(gboard.taps).toEqual([start])
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test('addLayout waits for a destination that renders late', async () => {
+  const gboard = resumeAt('languagesDesc', {blank: 4})
+  try {
+    await gboard.run()
+    expect(gboard.result().hash).toBe(gboard.hash)
+    expect(gboard.taps).toEqual([])
+  } finally {
+    gboard.done()
+  }
+})
+
+test.each([
+  {start: 'addKeyboard' as const, backs: ['addKeyboard']},
+  {
+    start: 'addKeyboardSearch' as const,
+    backs: ['addKeyboardSearch', 'addKeyboard'],
+  },
+  {start: 'layouts' as const, backs: ['layouts', 'addKeyboard']},
+])('addLayout backs out of $start with Back only', async ({start, backs}) => {
+  const gboard = resumeAt(start, {
+    back: {
+      layouts: 'addKeyboard',
+      addKeyboardSearch: 'addKeyboard',
+      addKeyboard: 'languagesDesc',
+    },
+  })
+  try {
+    await gboard.run()
+    expect(gboard.result().hash).toBe(gboard.hash)
+    expect(gboard.backs).toEqual(backs)
+    expect(gboard.taps).toEqual([])
+  } finally {
+    gboard.done()
+  }
+})
+
+test.each(['titleOnly', 'theme'] as const)(
+  'addLayout fails with the hierarchy on the unrecognised screen %s',
+  async (start) => {
+    const gboard = resumeAt(start)
+    try {
+      await expect(gboard.run()).rejects.toThrow(/did not reach Languages/)
+      expect(gboard.taps).toEqual([])
+      expect(gboard.backs).toEqual([])
+      expect(
+        readFileSync(join(gboard.out, 'gboard-missing-languages.xml'), 'utf8'),
+      ).toBe(screens[start])
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test.each(['unrelatedSearch', 'searchOnly', 'rootZeroArea'] as const)(
+  'addLayout sends neither tap nor Back on %s',
+  async (start) => {
+    const gboard = resumeAt(start)
+    try {
+      await expect(gboard.run()).rejects.toThrow(/did not reach Languages/)
+      expect(gboard.taps).toEqual([])
+      expect(gboard.backs).toEqual([])
+      expect(
+        readFileSync(join(gboard.out, 'gboard-missing-languages.xml'), 'utf8'),
+      ).toBe(screens[start])
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test.each(['addKeyboard', 'addKeyboardKeys'] as const)(
+  'addLayout sends one Back from %s while only the status bar clock changes',
+  async (start) => {
+    const gboard = resumeAt(start, {churn: true})
+    try {
+      await expect(gboard.run()).rejects.toThrow(/did not reach Languages/)
+      expect(gboard.backs).toEqual([start])
+    } finally {
+      gboard.done()
+    }
+  },
+)
+
+test('addLayout waits for a delayed Back that shows only clock changes meanwhile', async () => {
+  const gboard = resumeAt('addKeyboard', {
+    back: {addKeyboard: 'languagesDesc'},
+    backLag: 3,
+    churn: true,
+  })
+  try {
+    await gboard.run()
+    expect(gboard.result().hash).toBe(gboard.hash)
+    expect(gboard.backs).toEqual(['addKeyboard'])
+  } finally {
+    gboard.done()
+  }
+})
+
+test('addLayout sends a second Back only after the search keyboard is dismissed', async () => {
+  const gboard = resumeAt('addKeyboardKeys', {
+    back: {
+      addKeyboardKeys: 'addKeyboardSearch',
+      addKeyboardSearch: 'addKeyboard',
+      addKeyboard: 'languagesDesc',
+    },
+    backLag: 2,
+    churn: true,
+  })
+  try {
+    await gboard.run()
+    expect(gboard.result().hash).toBe(gboard.hash)
+    expect(gboard.backs).toEqual([
+      'addKeyboardKeys',
+      'addKeyboardSearch',
+      'addKeyboard',
+    ])
+  } finally {
+    gboard.done()
+  }
+})
+
+test('addLayout stops polling for Languages after 15 seconds', async () => {
+  const gboard = resumeAt('rootText', {lag: Infinity, dumpSeconds: 1})
+  try {
+    await expect(gboard.run()).rejects.toThrow(/did not reach Languages/)
+    expect(gboard.taps).toEqual(['rootText'])
+    expect(gboard.elapsed()).toBeLessThanOrEqual(16_000)
+  } finally {
+    gboard.done()
+  }
+})
+
+test('addLayout sends nothing when the dump leaves no time to see the result', async () => {
+  const gboard = resumeAt('rootText', {dumpSeconds: 14.8})
+  try {
+    await expect(gboard.run()).rejects.toThrow(/did not reach Languages/)
+    expect(gboard.taps).toEqual([])
+    expect(gboard.backs).toEqual([])
+  } finally {
+    gboard.done()
+  }
+})
