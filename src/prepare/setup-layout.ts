@@ -16,6 +16,7 @@ import {
   subtypeTag,
 } from '../gboard/subtype.ts'
 import {composes} from '../keyboard.ts'
+import {reachLanguages} from './gboard-languages.ts'
 
 async function enabledFor(keyboard: string, deadline?: number) {
   const {hashes, ime} = await enabledGboard()
@@ -285,14 +286,7 @@ async function addLayout(
   }
 
   try {
-    await adbPassthrough([
-      'shell',
-      'am',
-      'start',
-      '-n',
-      `${GBOARD}/com.google.android.apps.inputmethod.latin.preference.SettingsActivity`,
-    ])
-    await tap(device.find({textMatches: '(?i)^Languages$'}))
+    await reachLanguages(device, out)
     if (layout !== undefined && first.matching.length) {
       // The default subtype's name can omit its layout, which the Languages screen shows separately.
       const rows = parseXml(await device.dumpHierarchy()).flatMap(({attrs}) => {
