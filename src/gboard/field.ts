@@ -14,7 +14,7 @@ export function fieldRect(field: string): string {
 
 export const FIELD_RECT = fieldRect(FIELD)
 
-export const FOCUS_FIELD = `(() => { const field = ${FIELD}; if (field === null) return null; field.focus(); if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) { field.setSelectionRange(field.value.length, field.value.length); return; } const range = document.createRange(); range.selectNodeContents(field); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); })()`
+export const FOCUS_FIELD = `(() => { const field = ${FIELD}; if (field === null) return null; window.probeSnap?.('before-focus'); field.focus(); window.probeSnap?.('after-focus'); if (field instanceof HTMLTextAreaElement || field instanceof HTMLInputElement) { field.setSelectionRange(field.value.length, field.value.length); return; } const range = document.createRange(); range.selectNodeContents(field); range.collapse(false); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); window.probeSnap?.('after-collapse'); })()`
 
 export const FIELD_FOCUSED = `(() => { const field = ${FIELD}; return field !== null && document.activeElement !== null && field.contains(document.activeElement); })()`
 

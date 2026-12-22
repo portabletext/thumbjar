@@ -5,14 +5,14 @@
   <div id="ed" contenteditable="true" style="border: 1px solid #888; min-height: 3em; font-size: 20px"></div>
   <script type="module">
     import {connectJar} from './page.js'
-    const variant = 'none'
+    const variant = new URLSearchParams(location.search).has('thumbjar') ? 'none' : 'none'
     const field = document.getElementById('ed')
     const describe = (node, offset) => {
       if (node === null) return null
       const path = []
       for (let n = node; n && n !== field && n !== document; n = n.parentNode)
-        path.unshift(n.nodeType === 3 ? #text : n.nodeName.toLowerCase() + (n.dataset?.ptLineBreak ? \[lb\] : ))
-      return {inField: field.contains(node), path: path.join(>) || (node === field ? FIELD : node.nodeName), offset}
+        path.unshift(n.nodeType === 3 ? '#text' : n.nodeName.toLowerCase() + (n.dataset?.ptLineBreak ? '[lb]' : ''))
+      return {inField: field.contains(node), path: path.join('>') || (node === field ? 'FIELD' : node.nodeName), offset}
     }
     const log = []
     const snap = (why) => {
@@ -28,7 +28,7 @@
       field.focus()
       getSelection().collapse(field.querySelector('[data-pt-line-break]'), 0)
     }
-    snap('load')
+    window.probeSnap = snap; snap('load')
     document.addEventListener('selectionchange', () => snap('selectionchange'))
     field.addEventListener('focus', () => snap('focus'))
     field.addEventListener('pointerdown', (e) => log.push({why: 'pointerdown', trusted: e.isTrusted, t: Math.round(performance.now())}))

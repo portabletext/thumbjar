@@ -29,7 +29,7 @@ jobs:
         run: >-
           npx --no thumbjar run --device android --keyboard en-US
           --page page/probe-${{ matrix.variant }}.html
-          -- vitest run tests/probe-focus.test.ts
+          -- vitest run tests/android-probe-focus.test.ts
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -60,7 +60,7 @@ jobs:
         run: >-
           npx --no thumbjar run --device ios --keyboard en-US
           --page page/probe-${{ matrix.variant }}.html
-          -- vitest run tests/probe-focus.test.ts
+          -- vitest run tests/ios-probe-focus.test.ts
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
