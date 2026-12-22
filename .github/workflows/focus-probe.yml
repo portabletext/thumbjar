@@ -1,0 +1,68 @@
+name: Focus probe
+on:
+  push:
+    branches: [scratch/focus-probe]
+permissions:
+  contents: read
+jobs:
+  android:
+    name: Android en-US ${{ matrix.variant }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [mid, empty, none]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install
+      - run: |
+          pnpm build
+          pnpm build:e2e
+      - working-directory: e2e
+        run: npx --no thumbjar setup android --with-kvm
+      - working-directory: e2e
+        run: >-
+          npx --no thumbjar run --device android --keyboard en-US
+          --page page/probe-${{ matrix.variant }}.html
+          -- vitest run tests/probe-focus.test.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-${{ matrix.variant }}
+          path: e2e/out/
+  ios:
+    name: iOS en-US ${{ matrix.variant }}
+    runs-on: macos-15
+    timeout-minutes: 200
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [mid, empty, none]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: pnpm install
+      - run: |
+          pnpm build
+          pnpm build:e2e
+      - run: sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer
+      - working-directory: e2e
+        run: npx --no thumbjar setup ios
+      - working-directory: e2e
+        run: >-
+          npx --no thumbjar run --device ios --keyboard en-US
+          --page page/probe-${{ matrix.variant }}.html
+          -- vitest run tests/probe-focus.test.ts
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-${{ matrix.variant }}
+          path: e2e/out/
