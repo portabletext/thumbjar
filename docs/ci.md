@@ -131,4 +131,4 @@ Assertions never retry (`retry: 0` in `jarProject`). For driver-level retries on
 - **Common Android flakes:** slow emulator boots, dropped Chrome DevTools connections, partial Gboard accessibility dumps.
 - **Common iOS flakes:** cold WebDriverAgent builds on a fresh runner, Safari webview attach failures, iOS rewriting `AppleKeyboards` on boot.
 
-Keep infrastructure flakes separate from page assertions. When a job fails, download the uploaded artifact and start with `verdict.json`, `phases.log` and `timing.txt` (see [running.md](running.md#artifacts)).
+Keep infrastructure flakes separate from page assertions. When a job fails, download the uploaded artifact and start with `verdict.json`, `phases.log` and `timing.txt` (see [running.md](running.md#artifacts)). If `thumbjar run` reported that `out/` was in use, it wrote nothing there. Read stderr instead of the artifact.

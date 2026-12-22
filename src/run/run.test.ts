@@ -1,14 +1,17 @@
 import * as childProcesses from 'node:child_process'
+import {EventEmitter} from 'node:events'
 import {
   appendFileSync,
   chmodSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
   realpathSync,
   rmSync,
+  rmdirSync,
   statSync,
   symlinkSync,
   writeFileSync,
@@ -2826,6 +2829,42 @@ describe('thumbjar run on a fresh emulator after the one it booted failed as inf
     })
   })
 
+  test('holds the same lease on the out directory at the first start and the retry start, and none after the run', async () => {
+    const first = fakeDevice({log: 'first boot\n'})
+    const second = fakeDevice({log: 'second boot\n'})
+    const registry = `/tmp/thumbjar-leases-${process.getuid?.()}`
+    // Only the entry for the out directory this run was given: other runs' entries are none of this test's business.
+    let entry: string | undefined
+    const tokens = () =>
+      entry !== undefined && existsSync(entry) ? readdirSync(entry) : []
+    const found: string[][] = []
+    for (const fake of [first, second]) {
+      const start = fake.device.start
+      fake.device.start = (out, signal, note) => {
+        const {dev, ino} = statSync(out, {bigint: true})
+        entry = join(registry, `out-${dev}-${ino}`)
+        found.push(tokens())
+        return start(out, signal, note)
+      }
+    }
+    const result = await controlledRun({
+      keyboard: 'ja-JP',
+      prep: 3,
+      prepFailure: NEVER_LOADED,
+      tests: 0,
+      getState: 'device',
+      device: first,
+      retry: {device: second, prep: 0},
+    })
+    expect(found[0]).toHaveLength(1)
+    expect(found[0]![0]).toMatch(new RegExp(`^${process.pid}-[0-9a-f]{16}$`))
+    expect({status: result.status, found, after: tokens()}).toEqual({
+      status: 0,
+      found: [found[0], found[0]],
+      after: [],
+    })
+  })
+
   test("moves the first run's files but timing.txt, phases.log and emulator.log to out/attempt-1 before the retry, so the retry overwrites none", async () => {
     const result = await controlledRun({
       keyboard: 'ja-JP',
@@ -4828,6 +4867,373 @@ while :; do sleep 0.1; done
     rmSync(directory, {recursive: true, force: true})
   }
 }
+
+describe('thumbjar run on an out directory another run holds', () => {
+  /**
+   * What a refused run writes to stderr, and all it writes there: `out` as that run was given it, and the PID of the
+   * run holding it.
+   */
+  const refusal = (out: string, pid: number | undefined) =>
+    `thumbjar run: ${out} is in use by another process (PID ${pid}). This run did not start and changed nothing there.\n` +
+    `Check which run is using the directory and wait for it to finish before trying again. Do not use files in ${out} as results of this run.\n`
+
+  /**
+   * Real `thumbjar run` processes over a fake adb, whose command writes a live record and an artifact into out
+   * and then waits on a request to `gate` until the test answers it. Every process, server and directory goes
+   * when the test ends, passing or not.
+   */
+  async function cli() {
+    const children: childProcesses.ChildProcess[] = []
+    const directories: string[] = []
+    const holds: ServerResponse[] = []
+    const arrived = new EventEmitter()
+    // Once open, the command no longer waits.
+    let open = false
+    const gate = createServer((request, response) => {
+      if (open) {
+        response.end()
+        return
+      }
+      holds.push(response)
+      arrived.emit('held')
+    })
+    onTestFinished(() => {
+      for (const {pid, exitCode} of children) {
+        if (exitCode === null && pid !== undefined) {
+          try {
+            process.kill(-pid, 'SIGKILL')
+          } catch {}
+        }
+      }
+      gate.closeAllConnections()
+      gate.close()
+      for (const directory of directories) {
+        rmSync(directory, {recursive: true, force: true})
+      }
+    })
+    await new Promise<void>((done) => gate.listen(0, '127.0.0.1', done))
+    const gateUrl = `http://127.0.0.1:${(gate.address() as {port: number}).port}/`
+    /** Rejects when `promise` has not settled in `seconds`, and clears its timer when it does. */
+    const bounded = async <Result>(
+      promise: Promise<Result>,
+      what: string,
+      seconds = 30,
+    ) => {
+      let timer: NodeJS.Timeout | undefined
+      try {
+        return await Promise.race([
+          promise,
+          new Promise<never>((_, fail) => {
+            timer = setTimeout(
+              () => fail(new Error(`${what} did not happen in ${seconds}s`)),
+              seconds * 1000,
+            )
+          }),
+        ])
+      } finally {
+        clearTimeout(timer)
+      }
+    }
+    /** A working directory with the fake tools and the command, and the hook its runs import. */
+    const tree = () => {
+      const directory = realpathSync(
+        mkdtempSync(join(tmpdir(), 'thumbjar-twice-')),
+      )
+      directories.push(directory)
+      deviceTree(directory)
+      const bin = join(directory, 'bin')
+      writeFileSync(join(bin, 'commands.sh'), '#!/usr/bin/env bash\nexit 0\n')
+      writeFileSync(
+        join(bin, 'adb'),
+        `#!/usr/bin/env bash
+case "$*" in
+  devices) printf 'List of devices attached\\nemulator-5554\\tdevice\\n' ;;
+  "-s emulator-5554 emu avd name") printf 'thumbjar\\r\\nOK\\r\\n' ;;
+esac
+`,
+      )
+      chmodSync(join(bin, 'commands.sh'), 0o755)
+      chmodSync(join(bin, 'adb'), 0o755)
+      const command = join(directory, 'command.mjs')
+      writeFileSync(
+        command,
+        `import {appendFileSync,writeFileSync} from 'node:fs'
+appendFileSync('out/calls.jsonl','{"id":"live"}\\n')
+writeFileSync('out/live.txt','live')
+await fetch(${JSON.stringify(gateUrl)})
+`,
+      )
+      // Written once: a run reads it while the directory's other runs start.
+      const hook = hooks(directory)
+      const out = join(directory, 'out')
+      const files = () =>
+        Object.fromEntries(
+          (readdirSync(out, {recursive: true}) as string[])
+            .filter((name) => statSync(join(out, name)).isFile())
+            .map((name) => [name, readFileSync(join(out, name), 'utf8')]),
+        )
+      return {directory, bin, command, hook, out, files}
+    }
+    type Tree = ReturnType<typeof tree>
+    /** Starts `thumbjar run` in `where`, over its fake adb and the device `device` names, on a port of its own. */
+    const start = (
+      where: Tree,
+      options: {device?: 'android' | 'ios'; serial?: string} = {},
+    ) => {
+      const child = childProcesses.spawn(
+        process.execPath,
+        [
+          fileURLToPath(new URL('../bin.ts', import.meta.url)),
+          'run',
+          '--device',
+          options.device ?? 'android',
+          '--keyboard',
+          'en-US',
+          '--page',
+          'dist/index.html',
+          '--port',
+          freePort(),
+          '--',
+          process.execPath,
+          where.command,
+        ],
+        {
+          cwd: where.directory,
+          detached: true,
+          env: {
+            ...process.env,
+            PATH: `${where.bin}:${process.env.PATH}`,
+            ANDROID_HOME: where.directory,
+            NODE_PATH: '',
+            THUMBJAR_KEYBOARD: undefined,
+            THUMBJAR_PAGE_URL: undefined,
+            THUMBJAR_PAGE_PORT: undefined,
+            THUMBJAR_BOOTED: undefined,
+            DISPLAY: undefined,
+            ANDROID_SERIAL: options.serial,
+            NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import=${where.hook}`,
+          },
+        },
+      )
+      children.push(child)
+      const written = {stdout: '', stderr: ''}
+      child.stdout!.on('data', (chunk) => (written.stdout += chunk))
+      child.stderr!.on('data', (chunk) => (written.stderr += chunk))
+      const closed = new Promise<number | null>((done) =>
+        child.once('close', (status) => done(status)),
+      )
+      return {child, written, closed}
+    }
+    type Started = ReturnType<typeof start>
+    /** Resolves once `count` commands have reached the gate, and fails if `run` ends before that. */
+    const held = (count: number, run: Started) =>
+      bounded(
+        Promise.race([
+          new Promise<void>((done) => {
+            const check = () => {
+              if (holds.length >= count) {
+                arrived.off('held', check)
+                done()
+              }
+            }
+            arrived.on('held', check)
+            check()
+          }),
+          run.closed.then((status) => {
+            throw new Error(
+              `the run ended with ${status} before its command reached the gate: ${JSON.stringify(run.written)}`,
+            )
+          }),
+        ]),
+        'the run reaching its command',
+      )
+    const ended = (run: Started) => bounded(run.closed, 'the run ending', 20)
+    return {
+      tree,
+      start,
+      held,
+      ended,
+      release: () => holds.forEach((response) => response.end()),
+      openGate: () => {
+        open = true
+        holds.forEach((response) => response.end())
+      },
+    }
+  }
+
+  test('refuses a second run before clearing active output', async () => {
+    const {tree, start, held, ended, release} = await cli()
+    const where = tree()
+    const owner = start(where)
+    await held(1, owner)
+    const live = where.files()
+    expect(Object.keys(live).sort()).toEqual([
+      'calls.jsonl',
+      'http.log',
+      'live.txt',
+      'logcat.txt',
+      'phases.log',
+      'thumbjar-session.json',
+      'timing.txt',
+      'vitest.log',
+    ])
+    // A device adb does not list fails the second run at the choice, so only the shared out can refuse it.
+    const second = start(where, {serial: 'emulator-9999'})
+    expect({
+      status: await ended(second),
+      stdout: second.written.stdout,
+      stderr: second.written.stderr,
+      files: where.files(),
+    }).toEqual({
+      status: 1,
+      stdout: '',
+      stderr: refusal(where.out, owner.child.pid),
+      files: live,
+    })
+    release()
+    expect(await ended(owner)).toEqual(0)
+    const finished = where.files()
+    expect([
+      finished['live.txt'],
+      finished['phases.log']?.includes('tests rc=0'),
+    ]).toEqual(['live', true])
+  }, 60_000)
+
+  test('refuses a run in another directory whose out links to the active one, and leaves a run with its own out alone', async () => {
+    const {tree, start, held, ended, release} = await cli()
+    const where = tree()
+    const owner = start(where)
+    await held(1, owner)
+    const live = where.files()
+    const linked = tree()
+    symlinkSync(where.out, linked.out)
+    // A device adb does not list fails the second run at the choice, so only the shared out can refuse it.
+    const second = start(linked, {serial: 'emulator-9999'})
+    expect({
+      status: await ended(second),
+      stderr: second.written.stderr,
+      files: where.files(),
+    }).toEqual({
+      status: 1,
+      stderr: refusal(linked.out, owner.child.pid),
+      files: live,
+    })
+    // The same two directories' runs would collide on nothing else: one with an out of its own runs beside the owner.
+    const apart = start(tree())
+    await held(2, apart)
+    release()
+    expect([await ended(owner), await ended(apart)]).toEqual([0, 0])
+  }, 90_000)
+
+  test('refuses an iOS run for the out directory an Android run holds, before it looks for a simulator', async () => {
+    const {tree, start, held, ended, release} = await cli()
+    const where = tree()
+    const owner = start(where)
+    await held(1, owner)
+    const live = where.files()
+    const second = start(where, {device: 'ios'})
+    expect({
+      status: await ended(second),
+      stderr: second.written.stderr,
+      files: where.files(),
+    }).toEqual({
+      status: 1,
+      stderr: refusal(where.out, owner.child.pid),
+      files: live,
+    })
+    release()
+    expect(await ended(owner)).toEqual(0)
+  }, 60_000)
+
+  test('frees the out directory when its run completes, is stopped or is killed', async () => {
+    const {tree, start, held, ended, release, openGate} = await cli()
+    const where = tree()
+    const first = start(where)
+    await held(1, first)
+    const refused = start(where, {serial: 'emulator-9999'})
+    expect([await ended(refused), refused.written.stderr]).toEqual([
+      1,
+      refusal(where.out, first.child.pid),
+    ])
+    release()
+    expect(await ended(first)).toEqual(0)
+    // Finished: the next run takes the directory.
+    const stopped = start(where)
+    await held(2, stopped)
+    stopped.child.kill('SIGTERM')
+    await ended(stopped)
+    // Stopped by a signal: the next run takes it again.
+    const killed = start(where)
+    await held(3, killed)
+    process.kill(-killed.child.pid!, 'SIGKILL')
+    await ended(killed)
+    // Killed without a chance to clean up: its claim names a process that is gone, so the next run takes it.
+    openGate()
+    expect(await ended(start(where))).toEqual(0)
+  }, 120_000)
+
+  test('refuses an out directory while an unrelated process has the recorded PID', async () => {
+    const {tree, start, ended, openGate} = await cli()
+    const where = tree()
+    // Start with output from a completed run.
+    openGate()
+    expect(await ended(start(where))).toEqual(0)
+    const registry = `/tmp/thumbjar-leases-${process.getuid!()}`
+    const {dev, ino} = statSync(where.out, {bigint: true})
+    const entry = join(registry, `out-${dev}-${ino}`)
+    if (!existsSync(registry)) {
+      mkdirSync(registry, {mode: 0o700, recursive: true})
+    }
+    expect(lstatSync(registry).isDirectory()).toEqual(true)
+    // Not a run: it only waits for its stdin to close.
+    const stranger = childProcesses.spawn(
+      process.execPath,
+      ['-e', 'process.stdin.resume()'],
+      {stdio: ['pipe', 'ignore', 'ignore']},
+    )
+    const gone = new Promise<void>((done) =>
+      stranger.once('exit', () => done()),
+    )
+    const token = join(entry, `${stranger.pid}-0123456789abcdef`)
+    let made = false
+    // Removes only the two directories made here, whatever else the registry holds.
+    onTestFinished(async () => {
+      if (stranger.exitCode === null && stranger.signalCode === null) {
+        stranger.kill('SIGKILL')
+      }
+      await gone
+      if (made) {
+        for (const path of [token, entry]) {
+          try {
+            rmdirSync(path)
+          } catch {}
+        }
+      }
+    })
+    // The claim a run left when it was killed, whose PID the stranger now has.
+    mkdirSync(entry)
+    made = true
+    mkdirSync(token)
+    const before = where.files()
+    const refused = start(where, {serial: 'emulator-9999'})
+    expect({
+      status: await ended(refused),
+      stdout: refused.written.stdout,
+      stderr: refused.written.stderr,
+      files: where.files(),
+    }).toEqual({
+      status: 1,
+      stdout: '',
+      stderr: refusal(where.out, stranger.pid),
+      files: before,
+    })
+    stranger.stdin!.end()
+    await gone
+    expect(await ended(start(where))).toEqual(0)
+    expect(existsSync(entry)).toEqual(false)
+    made = false
+  }, 90_000)
+})
 
 async function interruptOnDevice(options: {
   stopAt: 'command' | 'device check log'
