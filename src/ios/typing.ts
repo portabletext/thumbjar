@@ -634,7 +634,11 @@ export async function runOnSimulator(
       )
     }
     await web()
-    await browser.url(openedPageUrl(options.url))
+    const probeUrl = process.env.THUMBJAR_PROBE_BUST === "1" ? openedPageUrl(options.url) + (openedPageUrl(options.url).includes("?") ? "&" : "?") + "probe=" + Date.now() : openedPageUrl(options.url)
+    const probeBefore = await browser.execute(() => { const w = window as any; return {nonce: w.__probeNonce ?? null, origin: performance.timeOrigin, href: location.href, ready: document.readyState, wdc: Object.keys((document as any).$wdc_ ?? {}).length} })
+    await browser.url(probeUrl)
+    const probeAfter = await browser.execute(() => { const w = window as any; const prev = w.__probeNonce ?? null; if (!w.__probeNonce) { w.__probeNonce = Math.random().toString(36).slice(2); w.addEventListener("pageshow", (e: any) => { w.__probePersisted = e.persisted }) } const nav = performance.getEntriesByType("navigation")[0] as any; return {prevNonce: prev, nonce: w.__probeNonce, origin: performance.timeOrigin, navType: nav?.type ?? null, persisted: w.__probePersisted ?? null, href: location.href, ready: document.readyState, wdc: Object.keys((document as any).$wdc_ ?? {}).length} })
+    console.log("PROBE-DOC " + JSON.stringify({before: probeBefore, after: probeAfter}))
     let field: WebdriverIO.Element | null = null
     await browser.waitUntil(
       async () => (field = await browser.execute(readyField)) !== null,
@@ -654,6 +658,7 @@ export async function runOnSimulator(
     // page when the tap landed. `focused` names a tap only once the keyboard came up after it.
     result.firstTap = firstTap
     await web()
+    console.log("PROBE-FIELD " + JSON.stringify(field))
     await browser.$(field).click()
     await native()
     const keyboard = browser.$('//XCUIElementTypeKeyboard')

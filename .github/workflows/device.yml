@@ -24,7 +24,7 @@ permissions:
 
 jobs:
   ios:
-    name: iOS Xcode 26.6 r${{ matrix.rep }} (${{ matrix.row.keyboard }}${{ matrix.row.server == 'vite' && ', vite' || '' }}${{ matrix.row.form == 'tablet' && ', tablet' || '' }})
+    name: iOS 26.6 ${{ matrix.arm }} r${{ matrix.rep }} (${{ matrix.row.keyboard }}${{ matrix.row.server == 'vite' && ', vite' || '' }}${{ matrix.row.form == 'tablet' && ', tablet' || '' }})
     runs-on: macos-26
     # 117 + 200 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice. The tablet row's
     # step caps add up to 543 (a second 200-minute run), more than GitHub's 360-minute limit allows, so this
@@ -36,12 +36,13 @@ jobs:
       fail-fast: false
       matrix:
         rep: [1, 2, 3]
+        arm: [plain, bust]
         row:
           - {keyboard: en-US, server: static, form: phone}
-          - {keyboard: ja-JP, server: static, form: phone}
           - {keyboard: en-US, server: vite, form: phone}
-          - {keyboard: en-US, server: static, form: tablet}
 
+    env:
+      THUMBJAR_PROBE_BUST: ${{ matrix.arm == 'bust' && '1' || '0' }}
     steps:
       - uses: actions/checkout@v7
 
@@ -120,5 +121,5 @@ jobs:
         timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-ios-x26.6-r${{ matrix.rep }}-${{ matrix.row.keyboard }}${{ matrix.row.server == 'vite' && '-vite' || '' }}${{ matrix.row.form == 'tablet' && '-tablet' || '' }}-${{ github.run_attempt }}
+          name: thumbjar-ios-${{ matrix.arm }}-r${{ matrix.rep }}-${{ matrix.row.keyboard }}${{ matrix.row.server == 'vite' && '-vite' || '' }}${{ matrix.row.form == 'tablet' && '-tablet' || '' }}-${{ github.run_attempt }}
           path: e2e/out/
