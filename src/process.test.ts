@@ -95,6 +95,9 @@ test('kills the stage and leaves it no descriptor before execute resolves when o
   })
   try {
     await vi.waitFor(() => expect(typeof guardPid).toEqual('number'))
+    // A host that cannot inspect a live stage must not pass the cleanup checks below.
+    expect(processAlive(stagePid!)).toEqual(true)
+    expect(openDescriptors(stagePid!)).toContain('1')
     process.kill(guardPid!, 'SIGKILL')
     expect((await running).status).toEqual(137)
     expect(openDescriptors(stagePid!)).toEqual([])
