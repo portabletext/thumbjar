@@ -38,7 +38,7 @@ import {chooseDevice} from './device.ts'
 import {keyboardsChanged, keyboardsFor} from './keyboards.ts'
 import {hasProcessList, safariRunning} from './launchctl.ts'
 import {plistStrings, readPlistKey, simulatorDeviceType} from './plist.ts'
-import {prepDiagnostics} from './prep-diagnostics.ts'
+import {inspectorEvents, prepDiagnostics} from './prep-diagnostics.ts'
 import {retryAfter} from './retry.ts'
 import {noSessionOpened} from './session.ts'
 import {
@@ -164,6 +164,14 @@ export function iosBackend(waits: Waits = {}): Backend {
         )
       ) {
         context.timing('PREP NO_SESSION')
+      }
+      if (context.env.ATTACH_TIMELINE !== '1') {
+        return
+      }
+      try {
+        await inspectorEvents(context, udidOf(context), signal)
+      } catch {
+        // The diagnostic must not replace the test outcome.
       }
     },
 
@@ -462,7 +470,11 @@ async function startAppium(
   let server
   try {
     // Its own process group, so the stop reaches the XCUITest driver and the WebDriverAgent build it starts.
-    server = spawn(binary, appiumArgs(log), {
+    const args = appiumArgs(
+      log,
+      context.env.ATTACH_TIMELINE === '1' ? 'debug' : 'info',
+    )
+    server = spawn(binary, args, {
       detached: true,
       stdio: ['ignore', descriptor, descriptor],
       env: {...context.env, APPIUM_HOME: appiumHome()},

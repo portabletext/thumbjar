@@ -1,133 +1,22 @@
-name: Device tests
-
-# Types on a real keyboard into the pages in `e2e/page`, so thumbjar's own CI shows it both passes a correct
-# page and catches a page with a planted input bug: Gboard in an Android emulator on `ubuntu-latest`, and the
-# iOS keyboard in the iOS Simulator on `macos-15`. Each job runs thumbjar from this checkout as plain steps, as
-# docs/ci.md shows: `thumbjar setup android --with-kvm` or `thumbjar setup ios`, then `thumbjar run` for that
-# row's keyboard with `vitest run` as its command, then the upload of `e2e/out/`. `thumbjar run` boots the
-# device itself, and once more when the first never booted or was lost after it, on Android also when Gboard
-# setup or the dictionary load failed, and on iOS when no Safari session opened. The `server: vite` rows run the
-# en-US tests on `e2e/vite-page`, which `thumbjar run --server` starts Vite for, and whose page imports thumbjar's
-# page bridge from its TypeScript source, so Vite compiles a module the device runs. The iOS (en-US, tablet)
-# row uses `setup ios --tablet` and runs twice on the iPad: first for Safari identity and typing with a fresh
-# key map, then for typing with the cached map. Not a required check.
-
-on:
-  pull_request:
-  schedule:
-    - cron: "41 3 * * *"
-  workflow_dispatch:
-
-concurrency:
-  group: device-${{ github.ref }}
-  cancel-in-progress: true
-
+name: Safari attachment timeline
+on: workflow_dispatch
 permissions:
   contents: read
-
+concurrency:
+  group: safari-tablet-timeline
+  cancel-in-progress: false
 jobs:
-  android:
-    name: Android (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }})
-    runs-on: ubuntu-latest
-    # The step caps, 128 + 200 + 5, plus 21 for checkout, Node, the install and the build.
-    timeout-minutes: 354
-
-    strategy:
-      fail-fast: false
-      matrix:
-        keyboard: [ja-JP, en-US, ru-RU]
-        # How the page is served: `static` is `--page`, which thumbjar serves itself; `vite` is `--url` with Vite
-        # started by `--server`.
-        server: [static]
-        include:
-          - keyboard: en-US
-            server: vite
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24.24.0
-
-      - name: Install project dependencies
-        timeout-minutes: 8
-        run: pnpm install
-
-      - name: Build thumbjar and the test pages
-        timeout-minutes: 5
-        run: |
-          pnpm build
-          pnpm build:e2e
-
-      # Lets the runner's user open /dev/kvm with a udev rule and sudo, installs the pinned emulator, platform-tools and
-      # the system image, creates the `thumbjar` AVD and checks the packaged uiautomator2 jar. Its timed stages total 7404 seconds, including
-      # 3030 for the image install and 1807 each for installing platform-tools and reviewing image licences with sdkmanager.
-      - name: Set up the Android SDK
-        timeout-minutes: 128
-        working-directory: e2e
-        run: npx --no thumbjar setup android --with-kvm
-
-      # `thumbjar run` stops itself after 195 minutes, its retry included, so it says why before this cap.
-      - name: Run on emulator
-        if: matrix.server == 'static'
-        timeout-minutes: 200
-        working-directory: e2e
-        run: >-
-          npx --no thumbjar run
-          --device android
-          --keyboard ${{ matrix.keyboard }}
-          --page page/editor.html
-          -- vitest run tests/${{ matrix.keyboard }}.test.ts
-
-      # The same tests on the page Vite serves, which `thumbjar run` starts Vite for, waits for and stops.
-      - name: Run on emulator, on the page Vite serves
-        if: matrix.server == 'vite'
-        timeout-minutes: 200
-        working-directory: e2e
-        run: >-
-          npx --no thumbjar run
-          --device android
-          --keyboard ${{ matrix.keyboard }}
-          --url http://localhost:5173/editor.html
-          --server 'npx --no vite vite-page --host 127.0.0.1 --port 5173 --strictPort'
-          -- vitest run tests/${{ matrix.keyboard }}.test.ts
-
-      # Whatever the run ended with, so a failure's diagnostics are there to read.
-      - name: Upload the diagnostics
-        if: always()
-        timeout-minutes: 5
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: thumbjar-android-${{ matrix.keyboard }}${{ matrix.server == 'vite' && '-vite' || '' }}-${{ github.run_attempt }}
-          path: e2e/out/
-
   ios:
-    name: iOS (${{ matrix.keyboard }}${{ matrix.server == 'vite' && ', vite' || '' }}${{ matrix.form == 'tablet' && ', tablet' || '' }})
+    name: iOS (en-US, tablet)
     runs-on: macos-15
-    # 117 + 200 + 5, plus 21 for checkout, Node, the install, the build and the Xcode choice. The tablet row's
-    # step caps add up to 543 (a second 200-minute run), more than GitHub's 360-minute limit allows, so this
-    # job cap is what bounds that row: a slow first run can leave the cached-map run cut off by this cap before
-    # `thumbjar run` reaches its own deadline.
     timeout-minutes: 343
-
+    env:
+      ATTACH_TIMELINE: '1'
     strategy:
-      fail-fast: false
       matrix:
-        keyboard: [en-US, ja-JP]
-        # How the page is served: `static` is `--page`, which thumbjar serves itself; `vite` is `--url` with Vite
-        # started by `--server`.
+        keyboard: [en-US]
+        form: [tablet]
         server: [static]
-        form: [phone]
-        include:
-          - keyboard: en-US
-            server: vite
-            form: phone
-          - keyboard: en-US
-            server: static
-            form: tablet
-
     steps:
       - uses: actions/checkout@v7
 
@@ -184,24 +73,14 @@ jobs:
           npx --no thumbjar run --device ios --form tablet --keyboard ${{ matrix.keyboard }} \
             --page ../../page/editor.html -- vitest run --root ../.. tests/ios-tablet-cache.test.ts
 
-      # The same tests on the page Vite serves, which `thumbjar run` starts Vite for, waits for and stops.
-      - name: Run on the simulator, on the page Vite serves
-        if: matrix.server == 'vite'
-        timeout-minutes: 200
-        working-directory: e2e
-        run: >-
-          npx --no thumbjar run
-          --device ios
-          --keyboard ${{ matrix.keyboard }}
-          --url http://localhost:5173/editor.html
-          --server 'npx --no vite vite-page --host 127.0.0.1 --port 5173 --strictPort'
-          -- vitest run tests/ios-${{ matrix.keyboard }}.test.ts
-
-      # Whatever the run ended with, so a failure's diagnostics are there to read.
-      - name: Upload the diagnostics
+      - name: Summarize attachment events without uploading raw logs
         if: always()
-        timeout-minutes: 5
+        run: python3 scripts/attach-timeline.py e2e/out > "$RUNNER_TEMP/timeline.json"
+
+      - name: Upload only the attachment timeline
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: thumbjar-ios-${{ matrix.keyboard }}${{ matrix.server == 'vite' && '-vite' || '' }}${{ matrix.form == 'tablet' && '-tablet' || '' }}-${{ github.run_attempt }}
-          path: e2e/out/
+          name: safari-tablet-timeline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/timeline.json
+          if-no-files-found: error

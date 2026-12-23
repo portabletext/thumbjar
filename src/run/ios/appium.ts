@@ -85,14 +85,17 @@ export function statusVersion(body: unknown): string | undefined {
 }
 
 /** The arguments `thumbjar run` starts Appium with, logging to `log`. */
-export function appiumArgs(log: string): string[] {
+export function appiumArgs(
+  log: string,
+  level: 'info' | 'debug' = 'info',
+): string[] {
   return [
     '--keep-alive-timeout',
     String(KEEP_ALIVE_SECONDS),
     '--log',
     log,
     '--log-level',
-    'info',
+    level,
   ]
 }
 

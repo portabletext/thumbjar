@@ -196,3 +196,36 @@ function logStart(since: number): string {
   const pad = (value: number) => String(value).padStart(2, '0')
   return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())} ${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}:${pad(at.getUTCSeconds())}+0000`
 }
+
+// Diagnostic run only. Read simulator events after the test, before simulator shutdown.
+// Reuse the outer diagnostics signal, with no new deadline, wait or session.
+export async function inspectorEvents(
+  context: StageContext,
+  udid: string,
+  signal: AbortSignal,
+) {
+  const status = await captured('inspector.ndjson', (output) =>
+    intoFile(
+      context,
+      signal,
+      'inspector.ndjson',
+      [
+        'simctl',
+        'spawn',
+        udid,
+        'log',
+        'show',
+        '--start',
+        logStart(context.booted * 1000),
+        '--style',
+        'ndjson',
+        '--info',
+        '--debug',
+        '--predicate',
+        'process == "webinspectord"',
+      ],
+      output,
+    ),
+  )
+  writeFileSync(join(context.out, 'inspector.status'), status)
+}
