@@ -1,5 +1,49 @@
 # thumbjar
 
+## 2.6.0
+
+### Minor Changes
+
+- [#174](https://github.com/portabletext/thumbjar/pull/174) [`5e7ba12`](https://github.com/portabletext/thumbjar/commit/5e7ba1258a665be9c10b65c3c2445b7982692765) Thanks [@christianhg](https://github.com/christianhg)! - feat: record page events and step boundaries in `*.timeline.jsonl` files
+
+  To compare the field with your editor's model on Android or iOS, pass `timeline: true` to `connectJar` and rebuild the page with the same version of `thumbjar/page` as your driver. Recording is off by default. Pages built before this option was available write no timeline. Recording makes extra synchronous calls to `getText()` and `getState()`, which can affect timing. If a getter throws during sampling or its value exceeds the size limit, the row omits that value and lists its name in `errors`.
+
+  `openJar()` scripts and `jar(context)` tests save `<name>.timeline.jsonl` in the call directory under `out/`, even when the last page action throws. An Android driver retry writes `<name>-retry.timeline.jsonl`. A lost connection can leave an incomplete recording. The file can include typed text, markup and `getState()` data. Check what your CI workflow uploads before enabling it.
+
+- [#168](https://github.com/portabletext/thumbjar/pull/168) [`cf5ba0b`](https://github.com/portabletext/thumbjar/commit/cf5ba0bea876ed8ffedf8f4ee894fc4524b4a235) Thanks [@christianhg](https://github.com/christianhg)! - feat: let a test expect a page step to split the composition
+
+  Use `expectFailure(context, {kind: 'composition-split'})` in `test.fails` when the next letters start a second recorded composition after a page step during an open Android Gboard `ja-JP` reading, without a recorded end for that reading. The call fails without a retry. `expectFailure` also covers `conversion-row-gone` and `page-exception`; `expectConversionRowGone` and `expectPageException` keep working. A skipped test that caught an undeclared page exception is now reported as failed, as the setup gate already fails its file.
+
+### Patch Changes
+
+- [#170](https://github.com/portabletext/thumbjar/pull/170) [`a4b2bfd`](https://github.com/portabletext/thumbjar/commit/a4b2bfd1689aee22c6f40668938faa7f459cd5b8) Thanks [@christianhg](https://github.com/christianhg)! - fix: tap the field where it is on Android without resizing it
+
+  Opening Gboard no longer sets `min-height: 50vh` on your field. For example, typing `ab` into a `textarea` with `height: 30px` and `max-height: 30px` leaves it 30 pixels tall. The tap targets the center of the field instead of landing below it on screens with a bottom inset. iOS still taps the field without resizing it.
+
+  Give the Android field at least one CSS pixel of width and height. A smaller field fails a test call without a retry (`case-mistake`). If the driver cannot locate Chrome's web view, the tap fails as a driver fault. If the field cannot be tapped during the English warm-up or the Japanese dictionary check, `thumbjar run` stops before the tests start.
+
+- [#171](https://github.com/portabletext/thumbjar/pull/171) [`00da5e7`](https://github.com/portabletext/thumbjar/commit/00da5e7f5e0c0320f5f38da61def2ba2627849a8) Thanks [@christianhg](https://github.com/christianhg)! - fix: reload the Japanese dictionary on a device selected with `ANDROID_SERIAL`
+
+  For `ja-JP` runs on a device selected with `ANDROID_SERIAL`, if Japanese is already set up, thumbjar now restarts Gboard and waits for a fresh dictionary load. Previously, preparation could time out if the earlier load had dropped out of the log. If the run adds Japanese, thumbjar still waits for the download without restarting Gboard.
+
+- [#177](https://github.com/portabletext/thumbjar/pull/177) [`88218ac`](https://github.com/portabletext/thumbjar/commit/88218acfe07d1216dfbb42fc4d6a60a49c2df4db) Thanks [@christianhg](https://github.com/christianhg)! - fix: reload Gboard's Japanese dictionary even when your page focuses the editor on startup
+
+  On a reused Android emulator with Japanese already set up, `thumbjar run --keyboard ja-JP` now gets through the Gboard dictionary reload when your page focuses its editor on load. Before, it could stop with `Gboard window did not appear` before any test ran.
+
+  Dictionary reload screenshots in `out/` show a textarea on a thumbjar page instead of your editor. thumbjar still checks on your page that typing `kyou` offers conversion candidates. iOS is unchanged.
+
+- [#175](https://github.com/portabletext/thumbjar/pull/175) [`7ef999b`](https://github.com/portabletext/thumbjar/commit/7ef999bc601731edb66b1b883635a380b5e810bd) Thanks [@christianhg](https://github.com/christianhg)! - fix: continue Android setup when Gboard reopens on Languages
+
+  On Android, `thumbjar run` no longer fails with `no node matching "^Languages$"` when Gboard's settings reopen on the Languages screen, as they can on a reused emulator. Setup continues from there for `--keyboard ja-JP` and for other Gboard languages and layouts.
+
+  Setup can press Back up to three times to return from Add keyboard, its language search or the layout chooser. On an unfamiliar screen, setup stops without tapping or pressing Back and saves `out/gboard-missing-languages.xml`. iOS is unchanged.
+
+- [#173](https://github.com/portabletext/thumbjar/pull/173) [`e906c10`](https://github.com/portabletext/thumbjar/commit/e906c10af81953bb01e51568c611bca45e23a707) Thanks [@christianhg](https://github.com/christianhg)! - fix: reuse a Gboard layout Android has registered but not enabled
+
+  On a reused Android emulator, `thumbjar run --keyboard ja-JP` can now enable Japanese QWERTY when Gboard already lists it but Android has enabled only English. Setup no longer tries to add the same layout again in Gboard settings when it finds a single match.
+
+  Setup can also reuse the English keyboard for the Japanese dictionary check and layouts for other languages, such as English Dvorak. iOS preparation is unchanged.
+
 ## 2.5.0
 
 ### Minor Changes
