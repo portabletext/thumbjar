@@ -10,12 +10,14 @@ import {
   writeFileSync,
   symlinkSync,
   readdirSync,
+  realpathSync,
 } from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {setTimeout as delay} from 'node:timers/promises'
 import {fileURLToPath} from 'node:url'
 import {describe, expect, test, vi} from 'vitest'
+import {processAlive} from '../process-state.test-support.ts'
 import * as processes from '../process.ts'
 import {retryAfter} from '../run/retry.ts'
 import * as prepareModule from './prepare.ts'
@@ -155,7 +157,9 @@ test("writes what the device runs to ran-on.json from diagnose's reads, with the
 }, 60_000)
 
 test('passes caller paths and the inherited environment to the dictionary check', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'thumbjar-environment-'))
+  const directory = realpathSync(
+    mkdtempSync(join(tmpdir(), 'thumbjar-environment-')),
+  )
   const bin = join(directory, 'bin')
   const snapshot = join(directory, 'environment.json')
   mkdirSync(bin)
@@ -1143,9 +1147,10 @@ function prepareIn(directory: string, options: PrepareOptions) {
       options.earlierDictionaryLog,
     )
   }
+  // The restricted PATH below mirrors /usr/bin, which has no bash on macOS.
   writeFileSync(
     join(bin, 'adb'),
-    `#!/usr/bin/env bash
+    `#!/bin/bash
 case "$*" in
   "logcat -v epoch -b main") exec ${realSleep} 60 ;;
 esac
@@ -1175,7 +1180,7 @@ esac
   )
   writeFileSync(
     join(bin, 'node'),
-    `#!/usr/bin/env bash
+    `#!/bin/bash
 echo "node $(basename "$1") \${*:2}" >> ${calls}
 case "$(basename "$1") $2" in
   "setup-ja.js out") ${options.setup === 'exits 3' ? 'exit 3' : options.setup === 'already set up' ? "echo 'JA_SETUP already set up'" : ''} ;;
@@ -1371,13 +1376,11 @@ exit 0
         .map(Number)
       await vi.waitFor(
         () =>
-          expect(
-            [...started, ...captures].filter((pid) => isAlive(pid)),
-          ).toEqual([]),
+          expect([...started, ...captures].filter(processAlive)).toEqual([]),
         {timeout: 8000},
       )
     }
-    const left = started.filter((pid) => isAlive(pid))
+    const left = started.filter(processAlive)
     for (const pid of left) {
       process.kill(pid, 'SIGKILL')
     }
@@ -1405,6 +1408,7 @@ exit 0
 
 function scriptFor(path: string, directory: string): string {
   const source = `import {existsSync, readFileSync, writeFileSync} from 'node:fs'
+import {processAlive} from ${JSON.stringify(new URL('../process-state.test-support.ts', import.meta.url).href)}
 import {prepare} from ${JSON.stringify(prepareScript)}
 process.exitCode = await prepare({
   keyboard: process.env.THUMBJAR_KEYBOARD,
@@ -1419,7 +1423,10 @@ process.exitCode = await prepare({
   deadline: undefined,
 })
 const readers=${JSON.stringify(join(directory, 'readers'))}
-if(existsSync(readers))writeFileSync(${JSON.stringify(join(directory, 'at-return.json'))},JSON.stringify(readFileSync(readers,'utf8').trim().split('\\n').map(Number).filter(pid=>{try{return !/^\\d+ \\(.*\\) Z /.test(readFileSync('/proc/'+pid+'/stat','utf8'))}catch{return false}})))
+if (existsSync(readers)) {
+  const pids = readFileSync(readers, 'utf8').trim().split('\\n').map(Number)
+  writeFileSync(${JSON.stringify(join(directory, 'at-return.json'))}, JSON.stringify(pids.filter(processAlive)))
+}
 `
   const shortened =
     path === 'runs past'
@@ -1431,15 +1438,6 @@ if(existsSync(readers))writeFileSync(${JSON.stringify(join(directory, 'at-return
   const bootstrap = join(directory, 'prepare.mjs')
   writeFileSync(bootstrap, shortened)
   return bootstrap
-}
-
-/** Whether `pid` still runs. A process that died and waits to be reaped, a zombie, does not. */
-function isAlive(pid: number): boolean {
-  try {
-    return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
-  } catch {
-    return false
-  }
 }
 
 function shellString(text: string) {

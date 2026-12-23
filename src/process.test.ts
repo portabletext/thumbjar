@@ -12,7 +12,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {expect, onTestFinished, test, vi} from 'vitest'
-import {processAlive} from './process.test-support.ts'
+import {openDescriptors, processAlive} from './process-state.test-support.ts'
 import {entry, execute, killGroup} from './process.ts'
 
 const workers = [
@@ -231,12 +231,14 @@ async function stopGuardedStage(
   const records = join(directory, 'writers')
   const stage = join(directory, 'stage.sh')
   const runner = join(directory, 'runner.mjs')
+  // Block in read, not in opening the FIFO. On macOS, interrupting open makes Bash
+  // write to the killed runner's closed stderr and die before its trap runs.
   writeFileSync(
     stage,
     `#!/bin/bash
 trap 'echo stage >> "${directory}/terminated"; wait; exit 0' TERM INT
 printf 'stage %s %s\\n' "$$" "$PPID" >> '${records}'
-bash -c 'trap "echo descendant >> ${directory}/terminated; exit 0" TERM INT; printf "descendant %s\\n" "$$" >> "${records}"; read -r line < "${directory}/hold"' &
+bash -c 'trap "echo descendant >> ${directory}/terminated; exit 0" TERM INT; printf "descendant %s\\n" "$$" >> "${records}"; read -r line <> "${directory}/hold"' &
 wait
 `,
   )
@@ -311,14 +313,6 @@ process.exitCode=stop.status()
       .trim()
       .split('\n')
       .sort(),
-  }
-}
-
-function openDescriptors(pid: number) {
-  try {
-    return readdirSync(`/proc/${pid}/fd`)
-  } catch {
-    return []
   }
 }
 
