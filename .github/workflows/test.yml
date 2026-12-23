@@ -10,7 +10,8 @@ on:
 jobs:
   test:
     timeout-minutes: 60
-    name: Unit tests (node ${{ matrix.node }})
+    # Keep the existing Ubuntu check name for branch protection.
+    name: ${{ matrix.os == 'ubuntu-latest' && 'Unit tests' || 'macOS unit tests' }} (node ${{ matrix.node }})
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.experimental }}
 
@@ -18,7 +19,7 @@ jobs:
       # we want to know if a test fails on a specific node version
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, macos-15]
         node: [lts/*]
         experimental: [false]
 
