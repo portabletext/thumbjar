@@ -12,7 +12,7 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {fileURLToPath, pathToFileURL} from 'node:url'
 import {expect, onTestFinished, test, vi} from 'vitest'
-import {openDescriptors, processAlive} from './process-state.test-support.ts'
+import {descriptorProbe, processAlive} from './process-state.test-support.ts'
 import {entry, execute, killGroup} from './process.ts'
 
 const workers = [
@@ -97,10 +97,14 @@ test('kills the stage and leaves it no descriptor before execute resolves when o
     await vi.waitFor(() => expect(typeof guardPid).toEqual('number'))
     // A host that cannot inspect a live stage must not pass the cleanup checks below.
     expect(processAlive(stagePid!)).toEqual(true)
-    expect(openDescriptors(stagePid!)).toContain('1')
+    const live = descriptorProbe(stagePid!)
+    onTestFinished(live.close)
+    expect(live.read()).toContain('1')
+    const afterExit = descriptorProbe(stagePid!)
+    onTestFinished(afterExit.close)
     process.kill(guardPid!, 'SIGKILL')
     expect((await running).status).toEqual(137)
-    expect(openDescriptors(stagePid!)).toEqual([])
+    expect(afterExit.read()).toEqual([])
     await vi.waitFor(() => expect(processAlive(stagePid!)).toEqual(false), {
       timeout: 5_000,
     })
