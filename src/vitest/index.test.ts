@@ -403,7 +403,9 @@ test.each([
   async ({entry}) => {
     // thumbjar as a consumer installs it, its own Vitest beside it. The src case resolves the package's
     // paths to their sources, as the `source` condition does.
-    const directory = mkdtempSync(join(tmpdir(), 'thumbjar-adapter-'))
+    const directory = realpathSync(
+      mkdtempSync(join(tmpdir(), 'thumbjar-adapter-')),
+    )
     try {
       const thumbjar = join(directory, 'thumbjar')
       const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as {

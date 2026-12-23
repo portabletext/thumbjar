@@ -12,7 +12,7 @@ import {tmpdir} from 'node:os'
 import {join, relative} from 'node:path'
 import {afterEach, describe, expect, test, vi} from 'vitest'
 import {COMMAND_READ_SECONDS} from '../device/budget.ts'
-import {processAlive} from '../process.test-support.ts'
+import {processAlive} from '../process-state.test-support.ts'
 import type {Device} from './backend.ts'
 import {chooseDevice} from './device.ts'
 

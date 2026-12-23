@@ -2,14 +2,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {onTestFinished} from 'vitest'
-
-export function processAlive(pid: number) {
-  try {
-    return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
-  } catch {
-    return false
-  }
-}
+import {processAlive} from './process-state.test-support.ts'
 
 /**
  * A launcher shaped like cmdline-tools' `sdkmanager` and `avdmanager`: a shell script that prints a line, runs

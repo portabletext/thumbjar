@@ -29,7 +29,7 @@ import {
   KILL_GRACE_SECONDS,
   RUN_DEADLINE_SECONDS,
 } from '../device/budget.ts'
-import {processAlive} from '../process.test-support.ts'
+import {processAlive} from '../process-state.test-support.ts'
 import * as processes from '../process.ts'
 import type {RanOn} from '../verdict.ts'
 import type {Backend, StageContext} from './backend.ts'
@@ -109,6 +109,11 @@ setInterval(()=>{},1000)
       writeFileSync(
         loader,
         `import {registerHooks} from 'node:module'
+import {writeFileSync} from 'node:fs'
+// Record the worker's actual arguments without relying on /proc or splitting paths on spaces.
+if (process.argv[1]?.endsWith('/run/logcat.ts')) {
+  writeFileSync(${JSON.stringify(join(directory, 'worker-'))} + process.pid, JSON.stringify(process.argv))
+}
 registerHooks({load(url,context,next){if(url.endsWith('/bin.ts') && ['serve','prepare'].includes(process.argv[2]))return {format:'module',shortCircuit:true,source:${JSON.stringify(`await import(${JSON.stringify(stageFile)})`)}};return next(url,context)}})
 `,
       )
@@ -192,9 +197,9 @@ if(process.argv.slice(2).join(' ')==='logcat -v time') {fs.appendFileSync(${JSON
       // ends it: the whole run's, which it was started with, so it records for as long as a command may run.
       const recorder = started.find(([name]) => name === 'logcat')!
       expect(processAlive(Number(recorder[2]))).toEqual(true)
-      const argv = readFileSync(`/proc/${recorder[2]}/cmdline`, 'utf8').split(
-        '\0',
-      )
+      const argv = JSON.parse(
+        readFileSync(join(directory, `worker-${recorder[2]}`), 'utf8'),
+      ) as string[]
       expect({
         worker: argv[1]?.endsWith('/run/logcat.ts'),
         seconds: argv[2],
@@ -764,6 +769,15 @@ describe('thumbjar run with a page its server does not answer', () => {
 })
 
 describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
+  // The fixture unsets DISPLAY. Only Linux boots headless. Apple Silicon also uses the software GPU.
+  const graphics =
+    process.platform === 'linux'
+      ? ' -no-window -gpu swiftshader_indirect'
+      : process.arch === 'arm64'
+        ? ' -gpu swiftshader_indirect'
+        : ''
+  const bootCommand = `emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim${graphics}`
+
   test('boots the emulator, prepares it for the keyboard it was given, runs the command and closes it', () => {
     expect([
       thumbjarRunOnFakeDevice({
@@ -783,7 +797,7 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
       {
         status: 0,
         calls: [
-          'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
+          bootCommand,
           'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir out --booted BOOTED',
           'command THUMBJAR_SESSION=thumbjar-session.json',
           'adb logcat -d -b crash',
@@ -804,7 +818,7 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
         // A command that failed on a reachable device is not retried.
         status: 1,
         calls: [
-          'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
+          bootCommand,
           'pnpm exec thumbjar prepare --keyboard en-US --page-url http://localhost:8765/index.html --out-dir out --booted BOOTED',
           'command THUMBJAR_SESSION=thumbjar-session.json',
           'adb get-state',
@@ -852,10 +866,10 @@ describe('thumbjar run on a CI runner, booting the SDK emulator', () => {
     expect(result).toEqual({
       status: 1,
       calls: [
-        'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
+        bootCommand,
         'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir out --booted BOOTED',
         'adb get-state',
-        'emulator -avd thumbjar -port 5554 -no-snapshot -noaudio -no-boot-anim -no-window -gpu swiftshader_indirect',
+        bootCommand,
         'pnpm exec thumbjar prepare --keyboard ja-JP --page-url http://localhost:8765/index.html --out-dir out --booted BOOTED',
         'adb get-state',
       ],
