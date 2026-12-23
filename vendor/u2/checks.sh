@@ -82,7 +82,7 @@ check_dependencies() {
     LC_ALL=C sort -u >"$committed" || fail "could not read the runtime dependencies in $2"
   [[ -s $committed ]] || fail "$2 has no runtime dependencies listed"
   # comm -3 prints the removed ones (only in NOTICES.txt) as they are and the added ones after a tab.
-  drift=$(LC_ALL=C comm -3 "$committed" "$resolved" | sed 's/^\t/+ /; t; s/^/- /') ||
+  drift=$(LC_ALL=C comm -3 "$committed" "$resolved" | awk 'sub(/^\t/, "+ ") { print; next } { print "- " $0 }') ||
     fail "could not compare the runtime dependencies with $2"
   rm -f "$resolved" "$committed"
   [[ -z $drift ]] || fail "the runtime dependencies differ from the ones NOTICES.txt covers (+ added, - removed):

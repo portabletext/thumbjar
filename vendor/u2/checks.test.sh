@@ -5,7 +5,7 @@
 # src/device/u2-jar.test.ts runs it.
 set -uo pipefail
 
-checks=$(cd "$(dirname "$0")" && pwd)/checks.sh
+checks=$(CDPATH= cd "$(dirname "$0")" && pwd)/checks.sh
 failures=0
 
 # expect <passes|fails> <case> <script>: runs the script in a new bash with `set -euo pipefail` and checks.sh sourced.
@@ -70,6 +70,10 @@ expect passes 'dependencies drift with only an added entry lists only that' "$no
 printf 'a:a:1\nb:b:1\nc:c:2\n' >\$resolved
 message=\$(check_dependencies \$resolved \$notices 2>&1) && exit 1
 [[ \$(grep -c '^[+-] ' <<<\"\$message\") == 1 && \$message == *'+ c:c:2'* ]]"
+expect passes 'dependencies drift with only a removed entry lists only that' "$notices
+printf 'a:a:1\n' >\$resolved
+message=\$(check_dependencies \$resolved \$notices 2>&1) && exit 1
+[[ \$(grep -c '^[+-] ' <<<\"\$message\") == 1 && \$message == *'- b:b:1'* ]]"
 expect fails 'dependencies when the build resolved none' "$notices; : >\$resolved; check_dependencies \$resolved \$notices"
 expect fails 'dependencies when NOTICES.txt has no list' \
   "$notices; printf 'Notices\n' >\$notices; printf 'a:a:1\n' >\$resolved; check_dependencies \$resolved \$notices"
